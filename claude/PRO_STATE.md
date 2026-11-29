@@ -122,6 +122,12 @@ Decision (user, 2026-10-23): standalone copy on its own branch, does not touch t
 - Build APK run 353 (2026-11-16) SUCCESS for 2f6bdf2 (one compile fix: TBtn has no `locked` param). Artifact MyNotes-Pro id 14238246633. AI files unchanged, so AI eval not rerun (last eval 5badc7e success). APK not inspected here (artifact storage unreachable from the cloud session).
 - Earlier on 2026-11-16: HandwritingWords used ML Kit 19 package names while the app ships digital-ink 18.1.0 → imports switched to com.google.mlkit.vision.digitalink.*; buildConfig = true (Settings shows BuildConfig.VERSION_NAME). Build APK for b135941 succeeded.
 
+### 2026-11-28/29: android-app 5e7e867 merge + internet search + auto mind map
+- Merged android-app 6fcf240..5e7e867 (tape tool, floating bars, import from photos/several PDFs, dark mode). Exporter.kt and EditablePdf.kt taken from android-app as a whole (the v2 pieces are entangled with LibraryRepository/AppController, so excluding them would not compile); no Premium, no sign-in.
+- New WebSearch.kt: Wikipedia + (Brave key from Settings, optional) else DuckDuckGo; ranks reliable domains, caches 7 days in files/ai/web/q. Toggle «الإنترنت للتصحيح والشرح» (OFF by default). WebFix: per-section correction pass, accepts only small OLD=>NEW replacements whose new words are in the summary or the sources; list shown in «تصحيحات الإنترنت»; mind map and cards are built from the corrected text. «اشرح» adds «إضافة من مصدر» with numbered sources.
+- Auto mind map toggle (builds/caches MindMapAi after each organize). Review cards: per-document memory of carded points (files/ai/cards/<doc>.txt) so adding highlights does not repeat cards. AI summary saved after every part (full re-run clears the «continue» state first).
+- Build APK run 393 SUCCESS for f4d17d2, artifact MyNotes-Pro id 15275450617; AI summary eval success. APK not inspected here. On-device quality of web corrections is unverified.
+
 ## Pro UI
 - Templates + TemplatePicker, PagePanel (⋯), tab bar contrast, document settings, toolbar customization page, default toolbar + ✦ AI button, library multi-select, «manual edits» bar removed from summaries.
 - #168: bottom snackbar shows ONLY copy confirmations. #169: highlight-count badge on the summaries drawer button removed.

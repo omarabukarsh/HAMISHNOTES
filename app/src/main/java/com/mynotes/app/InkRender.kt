@@ -156,13 +156,35 @@ internal fun DrawScope.drawInk(
             for (j in 1 until n) {
                 val a = pt(j - 1)
                 val c = pt(j)
-                drawLine(
-                    color,
-                    Offset(a.x * w, a.y * w),
-                    Offset(c.x * w, c.y * w),
-                    strokeWidth = width * w * (base + gain * c.p),
-                    cap = StrokeCap.Round
-                )
+                val x0 = a.x * w
+                val y0 = a.y * w
+                val x1 = c.x * w
+                val y1 = c.y * w
+                // مظهر فقط: القطعة الطويلة (حركة سريعة) تُقسَّم وتُنعَّم بمنحنى وتتدرج سماكتها، فلا يظهر الخط كدرج
+                val unit = (width * w * (base + gain * maxOf(a.p, c.p))).coerceAtLeast(1f) * 0.9f
+                val len = kotlin.math.hypot(x1 - x0, y1 - y0)
+                val k = if (len > unit) minOf(10, kotlin.math.ceil(len / unit).toInt()) else 1
+                if (k <= 1) {
+                    drawLine(color, Offset(x0, y0), Offset(x1, y1), strokeWidth = width * w * (base + gain * c.p), cap = StrokeCap.Round)
+                } else {
+                    val p0 = pt(maxOf(j - 2, 0))
+                    val p3 = pt(minOf(j + 1, n - 1))
+                    var lx = x0
+                    var ly = y0
+                    for (s in 1..k) {
+                        val u = s / k.toFloat()
+                        val u2 = u * u
+                        val u3 = u2 * u
+                        fun cr(q0: Float, q1: Float, q2: Float, q3: Float) =
+                            0.5f * (2f * q1 + (-q0 + q2) * u + (2f * q0 - 5f * q1 + 4f * q2 - q3) * u2 + (-q0 + 3f * q1 - 3f * q2 + q3) * u3)
+                        val nx = if (s == k) x1 else cr(p0.x * w, x0, x1, p3.x * w)
+                        val ny = if (s == k) y1 else cr(p0.y * w, y0, y1, p3.y * w)
+                        val pr = a.p + (c.p - a.p) * ((s - 0.5f) / k)
+                        drawLine(color, Offset(lx, ly), Offset(nx, ny), strokeWidth = width * w * (base + gain * pr), cap = StrokeCap.Round)
+                        lx = nx
+                        ly = ny
+                    }
+                }
             }
         }
         Tool.HIGHLIGHTER -> drawPath(

@@ -151,6 +151,8 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         canvas.onEnd = { [weak self] in self?.inkEnded() }
         canvas.onStroke = { [weak self] st in self?.newStroke(st) }
         canvas.onErase = { [weak self] d in self?.erased(d) }
+        canvas.onEraseAt = { [weak self] p, r in self?.eraseMarks(at: p, radius: r) }
+        canvas.onEraseEnd = { [weak self] ok in self?.finishMarkErase(commit: ok) }
         // إعدادات القلم تُقرأ عند كل خط: أي تغيير في لوحة القلم يسري فورًا
         canvas.configProvider = { [weak self] in PageOverlayView.inkConfig(k: self?.k ?? 1) }
         // نقرة القلم تضع ملاحظة أو نصًا أو ملصقًا ولا تُرسم نقطة
@@ -639,6 +641,32 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         }
         c.say(.error, L("لا يوجد نص مقروء تحت التمييز، فحُفظ كتمييز حر", "No readable text under the highlight, so it was kept as a free highlight"))
         return false
+    }
+
+    /// الممحاة تمسح كلمات التمييز الملتقط (لا الحبر): تظهر فورًا وتُحفظ مرة واحدة عند رفع القلم.
+    private var pendingMarks: [TextMark]?
+
+    private func eraseMarks(at p: CGPoint, radius r: CGFloat) {
+        guard let s = session, let idx = s.index(of: pageId) else { return }
+        let W = max(1, pageSize.width)
+        let base = pendingMarks ?? s.marks(onPage: pageId)
+        guard !base.isEmpty,
+              let next = MarkErase.apply(marks: base, words: s.words(idx), at: RelPt(x: p.x / W, y: p.y / W), radius: r / W) else { return }
+        pendingMarks = next
+        marksView.marks = next.filter { !$0.free }
+        marksView.rebuild()
+    }
+
+    private func finishMarkErase(commit: Bool) {
+        guard let pending = pendingMarks else { return }
+        pendingMarks = nil
+        guard let s = session else { return }
+        if commit {
+            let pid = pageId
+            s.edit { d in d.marks = d.marks.filter { $0.page != pid } + pending }
+        } else {
+            reloadMarks()
+        }
     }
 
     func reloadMarks() {
@@ -1142,7 +1170,14 @@ final class LaserView: UIView {
     var width: CGFloat = 6 { didSet { if width != oldValue { styleLayers() } } }
     var mode: LaserMode = .dot
     var fingerWrites = false
-    private var trail: [(CGPoint, CFTimeInterval)] = []
+    /// مسارات الأثر: كل لمسة مسار مستقل (فلا يُوصل خط بين رفعتين). تبقى ما دام القلم على الشاشة
+    /// وتختفي بعد رفعه بـ hold ثانية على مدى fadeTime.
+    private var segs: [[CGPoint]] = []
+    private var needNewSeg = true
+    private var releasedAt: CFTimeInterval?
+    private let hold: CFTimeInterval = 1.5
+    private let fadeTime: CFTimeInterval = 0.4
+    private let maxPoints = 3000
     private var dot: CGPoint?
     private var link: CADisplayLink?
     /// الأثر: توهج عريض خافت، ثم خط بلون الليزر، ثم قلب أبيض رفيع (كشعاع ضوء). كلها على المعالج الرسومي.
@@ -1164,8 +1199,6 @@ final class LaserView: UIView {
             layer.addSublayer(l)
         }
         styleLayers()
-        // القلم يحوم فوق الشاشة دون لمسها: الليزر يتبعه (آيباد يدعم التحويم)
-        addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(onHover(_:))))
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -1205,17 +1238,6 @@ final class LaserView: UIView {
         headCore.fillColor = UIColor.white.cgColor
     }
 
-    @objc private func onHover(_ g: UIHoverGestureRecognizer) {
-        switch g.state {
-        case .began, .changed:
-            add(g.location(in: self))
-            startLink()
-        default:
-            dot = nil
-            render()
-        }
-    }
-
     private func accept(_ t: UITouch) -> Bool { fingerWrites || t.type == .pencil }
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
@@ -1225,6 +1247,8 @@ final class LaserView: UIView {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let t = touches.first, accept(t) else { return }
+        needNewSeg = true
+        releasedAt = nil
         add(t.preciseLocation(in: self))
         startLink()
     }
@@ -1235,16 +1259,30 @@ final class LaserView: UIView {
         render()
     }
 
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { dot = nil; if mode == .dot { trail.removeAll() }; render() }
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { dot = nil; render() }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { lifted() }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { lifted() }
+
+    private func lifted() {
+        dot = nil
+        if mode == .dot { segs.removeAll() } else if !segs.isEmpty { releasedAt = CACurrentMediaTime(); startLink() }
+        render()
+    }
 
     private func add(_ p: CGPoint, render now: Bool = true) {
         dot = p
         // نمط «نقطة»: نقطة واحدة تحت القلم بلا أثر خلفها
-        if mode == .dot { trail.removeAll(); if now { render() }; return }
-        // نقاط متقاربة جدًا لا تضيف شيئًا (وتثقل المسار)
-        if let last = trail.last?.0, hypot(p.x - last.x, p.y - last.y) < 0.8 { trail[trail.count - 1].1 = CACurrentMediaTime() } else {
-            trail.append((p, CACurrentMediaTime()))
+        if mode == .dot { segs.removeAll(); if now { render() }; return }
+        if needNewSeg || segs.isEmpty {
+            segs.append([p]); needNewSeg = false
+        } else if let last = segs[segs.count - 1].last, hypot(p.x - last.x, p.y - last.y) < 0.8 {
+            // نقاط متقاربة جدًا لا تضيف شيئًا (وتثقل المسار)
+        } else {
+            segs[segs.count - 1].append(p)
+        }
+        var total = segs.reduce(0) { $0 + $1.count }
+        while total > maxPoints, !segs.isEmpty {
+            segs[0].removeFirst(); total -= 1
+            if segs[0].isEmpty { segs.removeFirst() }
         }
         if now { render() }
     }
@@ -1257,11 +1295,9 @@ final class LaserView: UIView {
     }
 
     @objc private func tick() {
-        let now = CACurrentMediaTime()
-        let life: CFTimeInterval = mode == .line ? 1.5 : 0.35
-        trail.removeAll { now - $0.1 > life }
+        if let r = releasedAt, CACurrentMediaTime() - r > hold + fadeTime { segs.removeAll(); releasedAt = nil }
         render()
-        if (trail.isEmpty && dot == nil) || mode == .dot { link?.invalidate(); link = nil }
+        if (segs.isEmpty && dot == nil) || mode == .dot { link?.invalidate(); link = nil }
     }
 
     /// مسار ناعم عبر نقاط الأثر.
@@ -1282,11 +1318,15 @@ final class LaserView: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        let path = smooth(trail.map { $0.0 })
-        // الأثر يخفت كله كلما قصر (لا قطع بشفافيات مختلفة تظهر حبيبات عند التقائها)
-        let life: CFTimeInterval = mode == .line ? 1.5 : 0.35
-        let age = trail.first.map { CACurrentMediaTime() - $0.1 } ?? life
-        let fade = Float(max(0.35, 1 - age / life * 0.5))
+        let all = CGMutablePath()
+        for s in segs { if let sp = smooth(s) { all.addPath(sp) } }
+        let path: CGPath? = all.isEmpty ? nil : all
+        // الأثر كامل الوضوح والقلم على الشاشة، ثم يخفت بعد الرفع
+        var fade: Float = 1
+        if let r = releasedAt {
+            let age = CACurrentMediaTime() - r
+            fade = age <= hold ? 1 : Float(max(0, 1 - (age - hold) / fadeTime))
+        }
         for l in [glow, beam, core] {
             l.path = path
             l.opacity = fade

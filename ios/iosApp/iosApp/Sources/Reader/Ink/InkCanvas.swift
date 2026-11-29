@@ -164,6 +164,10 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
     var onStroke: ((InkStroke) -> Void)?
     /// انتهى مسح غيّر الحبر: الحبر الجديد كاملًا.
     var onErase: ((InkDrawing) -> Void)?
+    /// الممحاة مرّت بهذه النقطة (بنقاط الصفحة) بهذا النصف قطر: لمسح كلمات التمييز الملتقط.
+    var onEraseAt: ((CGPoint, CGFloat) -> Void)?
+    /// انتهى المسح (true) أو أُلغي (false).
+    var onEraseEnd: ((Bool) -> Void)?
 
     private(set) var drawing = InkDrawing()
     let input = InkInput()
@@ -337,6 +341,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
             erasing = false
             lastErase = nil
             if eraseChanged { onErase?(drawing) }
+            onEraseEnd?(true)
             staticView.layer.displayIfNeeded()
             onEnd?()
             return
@@ -371,6 +376,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
             erasing = false
             // المسح الملغى يُعاد كما كان
             if eraseChanged { setDrawing(InkDrawing(strokes: eraseStart)) }
+            onEraseEnd?(false)
         }
         pts = []
         clearLive()
@@ -487,6 +493,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
             if n > 1 { samples = (1...n).map { i in CGPoint(x: a.x + (p.x - a.x) * CGFloat(i) / CGFloat(n), y: a.y + (p.y - a.y) * CGFloat(i) / CGFloat(n)) } }
         }
         lastErase = p
+        for q in samples { onEraseAt?(q, r) }
         var cur = drawing.strokes
         var dirty = CGRect.null
         for q in samples {

@@ -160,6 +160,8 @@ struct ToolSettingsPanel: View {
     @ObservedObject private var pm = Premium.shared
     let onCustomColor: () -> Void
     @State private var label = ""
+    @State private var draft = ""
+    @State private var editLabel = false
     @State private var confirmClear = false
 
     var body: some View {
@@ -226,11 +228,25 @@ struct ToolSettingsPanel: View {
     // ---------- الهايلايتر
 
     @ViewBuilder private var highlighterSection: some View {
-        TextField(L("تصنيف هذا اللون", "Label for this color"), text: $label)
-            .font(Fonts.sans(13))
+        // TextField من UIKit لا يُرسم داخل حركة النوافذ (EdgeFold): يظهر مربع أصفر. نعرض الاسم بـ SwiftUI،
+        // والكتابة في تنبيه نظام خارج الحركة.
+        Button { draft = label; editLabel = true } label: {
+            HStack {
+                Text(label.isEmpty ? L("تصنيف هذا اللون", "Label for this color") : label)
+                    .font(Fonts.sans(13)).foregroundColor(label.isEmpty ? Palette.textSecondary : Palette.textPrimary).lineLimit(1)
+                Spacer(minLength: 0)
+                PhIcon("ph_pencil", Palette.textSecondary, 15)
+            }
             .padding(.horizontal, 10).padding(.vertical, 8)
             .background(RoundedRectangle(cornerRadius: 8).stroke(Palette.divider, lineWidth: 1))
-            .onChange(of: label) { _, v in app.setLabel(app.colorFor(.highlighter), v) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .alert(L("تصنيف هذا اللون", "Label for this color"), isPresented: $editLabel) {
+            TextField(L("الاسم", "Name"), text: $draft)
+            Button(L("حفظ", "Save")) { label = draft; app.setLabel(app.colorFor(.highlighter), draft) }
+            Button(L("إلغاء", "Cancel"), role: .cancel) {}
+        }
         PanelSwitch(label: L("التقاط النص", "Text snap"), isOn: Binding(get: { app.highlightSnap && pm.active }, set: { v in
             if !v || pm.require(.snap) { app.highlightSnap = v }
         }))

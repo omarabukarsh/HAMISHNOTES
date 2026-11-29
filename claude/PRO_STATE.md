@@ -128,6 +128,10 @@ Decision (user, 2026-10-23): standalone copy on its own branch, does not touch t
 - Auto mind map toggle (builds/caches MindMapAi after each organize). Review cards: per-document memory of carded points (files/ai/cards/<doc>.txt) so adding highlights does not repeat cards. AI summary saved after every part (full re-run clears the «continue» state first).
 - Build APK run 393 SUCCESS for f4d17d2, artifact MyNotes-Pro id 15275450617; AI summary eval success. APK not inspected here. On-device quality of web corrections is unverified.
 
+### 2026-11-30: stroke smoothing (appearance only)
+- InkRender.kt drawInk FOUNTAIN/BRUSH: long segments (fast pen) are split, curved (Catmull-Rom) and width-interpolated so strokes no longer look stepped. Short segments draw exactly as before; stored data and input untouched.
+- Build APK run 46323176775 SUCCESS for 8193609, artifact MyNotes-Pro id 15334429776. On-device look unverified.
+
 ## Pro UI
 - Templates + TemplatePicker, PagePanel (⋯), tab bar contrast, document settings, toolbar customization page, default toolbar + ✦ AI button, library multi-select, «manual edits» bar removed from summaries.
 - #168: bottom snackbar shows ONLY copy confirmations. #169: highlight-count badge on the summaries drawer button removed.

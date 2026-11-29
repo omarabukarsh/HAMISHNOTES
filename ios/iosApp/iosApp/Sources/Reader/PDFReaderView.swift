@@ -58,6 +58,12 @@ final class ReaderHostView: UIView {
         super.layoutSubviews()
         pdfView.frame = bounds
         night.frame = bounds
+        // سقف للتكبير (5× عرض الصفحة) حتى لا تتجاوز طبقة الحبر الذاكرة المعقولة
+        let fit = pdfView.scaleFactorForSizeToFit
+        if fit > 0, abs(pdfView.maxScaleFactor - fit * 5) > 0.001 {
+            pdfView.maxScaleFactor = fit * 5
+            pdfView.minScaleFactor = fit * 0.5
+        }
     }
 }
 
@@ -103,7 +109,7 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
         // الأشرطة فوق العناصر تتبعها مع التمرير والتكبير
         DispatchQueue.main.async { [weak self] in
             guard let self, let v = self.pdfView, let sv = PDFCoordinator.scrollView(in: v) else { return }
-            sv.publisher(for: \.contentOffset).sink { [weak self] _ in self?.session.geo.tick &+= 1 }.store(in: &self.bag)
+            sv.publisher(for: \.contentOffset).sink { [weak self] _ in self?.session.geo.tick &+= 1; self?.noteScroll() }.store(in: &self.bag)
         }
         session.scrubHook = { [weak self] f in self?.scrub(f) }
         session.trayDropHook = { [weak self] wp, done in
@@ -133,7 +139,9 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
         session.$textSel.receive(on: RunLoop.main)
             .sink { [weak self] sel in
                 guard let v = self?.pdfView else { return }
-                if let sel = sel { sel.color = UIColor(Palette.navy).withAlphaComponent(0.25); v.setCurrentSelection(sel, animate: false) } else { v.clearSelection() }
+                // التظليل تتولاه طبقات الصفحات (showTextSel): لا تظليل مزدوج من PDFKit
+                v.clearSelection()
+                self?.overlays.values.forEach { $0.showTextSel() }
             }.store(in: &bag)
         // الكتابة في مربع نص وتحديده
         session.$inlineEditId.combineLatest(session.$selectedBox, session.$selectedNote).dropFirst().receive(on: RunLoop.main)
@@ -177,6 +185,8 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
     }
 
     func pdfView(_ pdfView: PDFView, willDisplayOverlayView overlayView: UIView, for page: PDFPage) {
+        if !PageOverlayView.scrollBusy { (overlayView as? PageOverlayView)?.loadInkIfPending() }
+        (overlayView as? PageOverlayView)?.showTextSel()
         (overlayView as? PageOverlayView)?.applyTool()
         // الصفحة ظهرت: تُرسم بدقة الشاشة الحالية فورًا، ثم تُراجع بعد استقرارها في مكانها
         (overlayView as? PageOverlayView)?.updateRenderScale()
@@ -276,6 +286,19 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
     }
 
     private var sharpenWork: DispatchWorkItem?
+    private var idleWork: DispatchWorkItem?
+
+    /// التمرير جارٍ: الصفحات الظاهرة حديثًا لا ترسم حبرها الآن، بل بعد أن يهدأ التمرير (0.15 ث).
+    private func noteScroll() {
+        PageOverlayView.scrollBusy = true
+        idleWork?.cancel()
+        let w = DispatchWorkItem { [weak self] in
+            PageOverlayView.scrollBusy = false
+            self?.overlays.values.forEach { $0.loadInkIfPending() }
+        }
+        idleWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: w)
+    }
 
     /// بعد أن يهدأ التكبير أو التصغير: يُعاد رسم ما فوق الصفحات الظاهرة بدقة الشاشة الجديدة
     /// (أثناء الحركة يُكبَّر المرسوم مؤقتًا، كما في أندرويد).

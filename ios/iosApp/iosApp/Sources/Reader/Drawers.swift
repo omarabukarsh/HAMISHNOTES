@@ -2,6 +2,7 @@ import SwiftUI
 import PDFKit
 import PhotosUI
 import Photos
+import CryptoKit
 
 // ---------------------------------------------------------------- الصور المصغّرة للصفحات
 
@@ -32,37 +33,101 @@ struct PageThumb: View {
         .task(id: "\(index)-\(version)") { await render() }
     }
 
-    /// الرسم في الخلفية حتى لا تتقطع الكتابة والدرج مفتوح.
+    /// الصورة تُحفظ في الذاكرة وعلى القرص، ولا يُعاد رسمها إلا إن تغيّر شيء في الصفحة نفسها.
     private func render() async {
         guard let page = session.pdf?.page(at: index), let pid = session.pageId(index) else { return }
-        let key = "\(session.id)|\(pid)|\(version)|\(Int(width))" as NSString
-        if let hit = Self.cache.object(forKey: key) { image = hit; return }
-        // لا نرسم أثناء حركة فتح الدرج (≈0.33 ث) حتى لا تتقطع
+        let memKey = "\(session.id)|\(pid)|\(Int(width))|\(version)" as NSString
+        if let hit = Self.cache.object(forKey: memKey) { image = hit; return }
+        let job = ThumbStore.Job(
+            page: page, pid: pid, docId: session.id, size: session.pageSize(index), width: width,
+            data: session.data, live: session.cachedDrawing(pid),
+            unsaved: session.dirtyInk.contains(pid) || session.hasUnsavedPDF, inkVersion: session.inkVersion,
+            repo: session.repo)
+        // 1) من القرص: سريع، فيظهر فورًا دون انتظار الحركة
+        if let disk = await Task.detached(priority: .utility, operation: { ThumbStore.cached(job) }).value {
+            if !Task.isCancelled { Self.cache.setObject(disk, forKey: memKey); image = disk }
+            return
+        }
+        // 2) رسم جديد: بعد انتهاء حركة فتح الدرج (≈0.33 ث) كي لا تتقطع
         if image == nil { try? await Task.sleep(nanoseconds: 380_000_000) }
         if Task.isCancelled { return }
-        let size = session.pageSize(index)
-        let scale: CGFloat = 2
-        let tw = width * scale
-        let k = tw / max(1, size.width)
-        let drawing = session.drawing(for: pid)
-        let data = session.data
-        let docId = session.id
-        let th = size.height * k
-        let img = await Task.detached(priority: .utility) { () -> UIImage in
-            let base = page.thumbnail(of: CGSize(width: tw, height: th), for: .cropBox)
-            let fmt = UIGraphicsImageRendererFormat()
-            fmt.scale = 1
-            return UIGraphicsImageRenderer(size: CGSize(width: tw, height: th), format: fmt).image { ctx in
-                base.draw(in: CGRect(x: 0, y: 0, width: tw, height: th))
-                // كل ما على الصفحة كما في التصدير: تمييز، تعبئة، صور، ملاحظات، نصوص، حبر
-                let c = ctx.cgContext
-                c.saveGState()
-                c.scaleBy(x: k, y: k)
-                Exporter.drawOverlay(c, size: size, pid: pid, data: data, docId: docId, ink: drawing, inkScale: max(0.5, k))
-                c.restoreGState()
+        let img = await Task.detached(priority: .utility, operation: { ThumbStore.render(job) }).value
+        if !Task.isCancelled { Self.cache.setObject(img, forKey: memKey); image = img }
+    }
+}
+
+/// مخزن الصور المصغّرة على القرص (Caches: يستطيع النظام تفريغه، فتُرسم من جديد).
+enum ThumbStore {
+    struct Job {
+        let page: PDFPage, pid: String, docId: String, size: CGSize, width: CGFloat
+        let data: DocData, live: InkDrawing?, unsaved: Bool, inkVersion: Int, repo: Repository
+    }
+
+    private static let scale: CGFloat = 2
+
+    private static func folder(_ docId: String) -> URL {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("PageThumbs/\(docId)", isDirectory: true)
+    }
+
+    /// بصمة محتوى الصفحة: عناصرها + ملف الحبر + ملف الـPDF. تتغير فقط إن تغيّرت الصفحة.
+    private static func signature(_ j: Job) -> String {
+        struct S: Encodable {
+            let f: [ShapeFill], m: [TextMark], i: [ImageItem], n: [StickyNote], b: [TextBox], t: [Tape], c: [ConvertedLine]
+        }
+        let d = j.data
+        let s = S(f: d.fills.filter { $0.page == j.pid }, m: d.marks.filter { $0.page == j.pid }, i: d.images.filter { $0.page == j.pid },
+                  n: d.notes.filter { $0.page == j.pid }, b: d.boxes.filter { $0.page == j.pid }, t: d.tapes.filter { $0.page == j.pid },
+                  c: d.converted.filter { $0.page == j.pid })
+        var bytes = (try? JSONEncoder().encode(s)) ?? Data()
+        let docDir = j.repo.pdfURL(j.docId).deletingLastPathComponent()
+        func stat(_ u: URL) -> String {
+            guard let a = try? FileManager.default.attributesOfItem(atPath: u.path) else { return "-" }
+            return "\((a[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)|\(a[.size] as? Int ?? 0)"
+        }
+        bytes.append(Data("|\(stat(docDir.appendingPathComponent("ink/\(j.pid)")))|\(stat(j.repo.pdfURL(j.docId)))|\(Int(j.width))".utf8))
+        let hash = SHA256.hash(data: bytes).prefix(10).map { String(format: "%02x", $0) }.joined()
+        return j.unsaved ? "u\(j.inkVersion)-\(hash)" : hash
+    }
+
+    private static func file(_ j: Job, _ sig: String) -> URL {
+        folder(j.docId).appendingPathComponent("\(j.pid)-\(sig).jpg")
+    }
+
+    static func cached(_ j: Job) -> UIImage? {
+        if j.unsaved { return nil }
+        guard let data = try? Data(contentsOf: file(j, signature(j))) else { return nil }
+        return UIImage(data: data)
+    }
+
+    static func render(_ j: Job) -> UIImage {
+        let tw = j.width * scale
+        let k = tw / max(1, j.size.width)
+        let th = j.size.height * k
+        let drawing = j.live ?? j.repo.loadInk(j.docId, page: j.pid)
+        let base = j.page.thumbnail(of: CGSize(width: tw, height: th), for: .cropBox)
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1
+        let img = UIGraphicsImageRenderer(size: CGSize(width: tw, height: th), format: fmt).image { ctx in
+            base.draw(in: CGRect(x: 0, y: 0, width: tw, height: th))
+            // كل ما على الصفحة كما في التصدير: تمييز، تعبئة، صور، ملاحظات، نصوص، حبر
+            let c = ctx.cgContext
+            c.saveGState()
+            c.scaleBy(x: k, y: k)
+            Exporter.drawOverlay(c, size: j.size, pid: j.pid, data: j.data, docId: j.docId, ink: drawing, inkScale: max(0.5, k))
+            c.restoreGState()
+        }
+        // لا يُحفظ على القرص ما لم يُحفظ أصله بعد (الحبر الحي)
+        if !j.unsaved, let jpg = img.jpegData(compressionQuality: 0.85) {
+            let dir = folder(j.docId)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            // الصور القديمة لنفس الصفحة تُحذف
+            if let old = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+                for u in old where u.lastPathComponent.hasPrefix(j.pid + "-") { try? FileManager.default.removeItem(at: u) }
             }
-        }.value
-        if !Task.isCancelled { Self.cache.setObject(img, forKey: key); image = img }
+            try? jpg.write(to: file(j, signature(j)), options: .atomic)
+        }
+        return img
     }
 }
 

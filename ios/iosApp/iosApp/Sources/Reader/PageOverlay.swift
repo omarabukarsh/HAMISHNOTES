@@ -111,6 +111,8 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
     private let eraserCursor = CAShapeLayer()
     private let dropLayer = CAShapeLayer()
     private let wordSelLayer = CAShapeLayer()
+    /// تظليل تحديد نص الكتاب (نرسمه بأنفسنا فلا نعتمد على رسم PDFKit له).
+    private let textSelLayer = CAShapeLayer()
     private let ribbon = UIImageView()
     private let pageNo = UILabel()
     private var miniBar: InlineMiniBar?
@@ -239,6 +241,8 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         marksView.addSubview(pageNo)
         wordSelLayer.fillColor = UIColor(Palette.navy).withAlphaComponent(0.25).cgColor
         marksView.layer.addSublayer(wordSelLayer)
+        textSelLayer.fillColor = UIColor(Palette.navy).withAlphaComponent(0.28).cgColor
+        marksView.layer.addSublayer(textSelLayer)
         // معاينة الشكل المرتب والقلم ما زال على الشاشة، ودائرة الممحاة، وإطار الإفلات
         for l in [holdFill, holdPreview, eraserCursor, dropLayer] {
             l.zPosition = 50
@@ -255,7 +259,8 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         dropLayer.lineWidth = 4
 
         layoutContent()
-        setDrawing(session.drawing(for: pageId))
+        // أثناء التمرير لا نقرأ الحبر ولا نرسمه: يُرسم بعد أن يتوقف التمرير (loadInkIfPending)
+        if PageOverlayView.scrollBusy { inkPending = true } else { setDrawing(session.drawing(for: pageId)) }
         applyTool()
         reloadItems()
     }
@@ -308,18 +313,9 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         return hypot(a.x - b.x, a.y - b.y) <= max(2, diag * 0.05) ? p : nil
     }
 
-    /// دائرة تبيّن مكان الممحاة وحجمها.
+    /// دائرة الممحاة أُلغيت (لا مؤشر يتبع القلم): تبقى الدالة فارغة كي لا يتغير غيرها.
     private func showEraserCursor(_ p: CGPoint?) {
-        let c = AppController.shared
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        if let p = p, c.tool == .eraser, !c.lassoActive, canvas.isUserInteractionEnabled {
-            let r = c.eraserMode == .stroke ? 9 : max(4, Sizes.width(.eraser, c.sizeFor(.eraser)) * k / 2)
-            eraserCursor.path = UIBezierPath(ovalIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)).cgPath
-        } else {
-            eraserCursor.path = nil
-        }
-        CATransaction.commit()
+        eraserCursor.path = nil
     }
 
     /// الممحاة على الأشرطة اللاصقة: الشريط الذي تلمسه يختفي، ويُزال عند رفع القلم (خطوة تراجع واحدة).
@@ -374,9 +370,10 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         super.layoutSubviews()
         if layoutContent() {
             // الحبر محفوظ بنقاط الصفحة (متجهات): يُعاد رسمه بالنسبة الجديدة من الأصل، لا بتكبير المرسوم
-            if let s = session { setDrawing(s.drawing(for: pageId)) }
+            if let s = session, !inkPending { setDrawing(s.drawing(for: pageId)) }
             applyTool()
             reloadItems()
+            showTextSel()
         }
         marksView.k = k * pageSize.width
         marksView.pk = k
@@ -521,8 +518,24 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
     // ======================================================== الحبر
 
     func setDrawing(_ d: InkDrawing) {
+        inkPending = false
         canvas.k = k
         canvas.setDrawing(d)
+    }
+
+    /// التمرير جارٍ الآن في أي قارئ: الصفحات الجديدة تؤجّل رسم حبرها.
+    static var scrollBusy = false
+    private var inkPending = false
+
+    func loadInkIfPending() {
+        guard inkPending, let s = session else { return }
+        setDrawing(s.drawing(for: pageId))
+    }
+
+    /// أول لمسة على صفحة لم يُرسم حبرها بعد: يُحمَّل قبل أن تبدأ الكتابة (حتى لا يُحفظ حبر ناقص).
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        loadInkIfPending()
+        return super.hitTest(point, with: event)
     }
 
     private func inkBegan() {
@@ -840,6 +853,17 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
     }
 
     /// تحديد الكلمات المقروءة (صفحات ممسوحة ضوئيًا وخط اليد) يظهر مظللًا.
+    func showTextSel() {
+        guard let s = session, let sel = s.textSel, let pg = page else { textSelLayer.path = nil; return }
+        let W = pageSize.width * k
+        let p = UIBezierPath()
+        for r in s.selectionRects(sel, page: pg) {
+            p.append(UIBezierPath(roundedRect: r.scaled(W).insetBy(dx: -1, dy: -1), cornerRadius: 2))
+        }
+        textSelLayer.frame = marksView.bounds
+        textSelLayer.path = p.isEmpty ? nil : p.cgPath
+    }
+
     func showWordSel() {
         guard let s = session, let sel = s.wordSel, s.index(of: pageId) == sel.page else { wordSelLayer.path = nil; return }
         let W = pageSize.width * k
@@ -1000,7 +1024,12 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         if g.state == .ended || g.state == .cancelled || g.state == .failed {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.pressSelActive = false }
         }
-        defer { if g.state == .began { pressSelActive = (session?.textSel != nil || session?.wordSel != nil) } }
+        defer {
+            if g.state == .began {
+                pressSelActive = (session?.textSel != nil || session?.wordSel != nil)
+                if pressSelActive { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+            }
+        }
         // القلم بدأ يكتب أثناء انتظار الضغط المطوّل (راحة اليد على الشاشة): يُلغى دون أي نافذة
         if g.state == .began && PalmGuard.pencilRecently() {
             g.isEnabled = false

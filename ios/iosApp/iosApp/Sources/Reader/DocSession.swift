@@ -241,6 +241,10 @@ final class DocSession: ObservableObject, Identifiable {
 
     // ======================================================== الحبر
 
+    /// حبر الصفحة إن كان محمّلًا في الذاكرة (بلا قراءة من القرص).
+    func cachedDrawing(_ pageId: String) -> InkDrawing? { drawings[pageId] }
+    var hasUnsavedPDF: Bool { pdfDirty }
+
     func drawing(for pageId: String) -> InkDrawing {
         if let d = drawings[pageId] { return d }
         var d = repo.loadInk(id, page: pageId)

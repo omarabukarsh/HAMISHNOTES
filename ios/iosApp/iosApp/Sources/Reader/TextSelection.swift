@@ -56,6 +56,21 @@ struct TextSelectionBar: View {
 
     var body: some View {
         let text = (session.textSel?.string ?? session.wordSel?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        VStack(spacing: 6) {
+        // ما الذي حُدّد: بداية النص وعدد كلماته
+        if !text.isEmpty {
+            let flat = text.replacingOccurrences(of: "\n", with: " ")
+            let words = flat.split(whereSeparator: { $0 == " " }).count
+            let head = flat.count > 70 ? String(flat.prefix(70)) + "…" : flat
+            Text("\(head)  ·  " + L("\(words) كلمة", "\(words) words"))
+                .font(Fonts.sans(12.5)).foregroundColor(Palette.textPrimary).lineLimit(2)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .frame(maxWidth: 360)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.chromeBg)
+                    .shadow(color: .black.opacity(0.15), radius: 6, y: 2))
+                .fixedSize(horizontal: false, vertical: true)
+        }
         CtxBar {
             CtxBtn(label: L("إلى الملخصات", "To summaries"), primary: true) {
                 if let sel = session.textSel { session.markSelection(sel) } else if let ws = session.wordSel { session.markWords(ws) }
@@ -82,6 +97,7 @@ struct TextSelectionBar: View {
                 }
                 CtxItem(label: L("إلغاء", "Cancel")) { close(); clear() }
             }
+        }
         }
         .modifier(TranslateModifier(text: text, isPresented: $translating))
         .dialogSheet(item: $card) { d in

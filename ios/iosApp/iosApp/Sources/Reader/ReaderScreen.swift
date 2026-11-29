@@ -64,9 +64,12 @@ private struct ReaderContent: View {
                 }
                 ZStack {
                     // على الشاشة العريضة: المستند ينزاح بجانب درج الصفحات بدل أن يُغطّى
+                    // إزاحة بتحويل واحد (لا إعادة تخطيط لـ PDFView في كل إطار): يُقصّ من الصفحة جانبها الأيمن فقط
                     PDFReaderView(session: s)
-                        .padding(.leading, s.drawerOpen && UIScreen.main.bounds.width >= 1000 ? PagesDrawer.width + 24 : 0)
+                        .offset(x: s.drawerOpen && UIScreen.main.bounds.width >= 1000 ? PagesDrawer.width + 24 : 0)
                         .animation(Motion.shift, value: s.drawerOpen)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
                     if !s.summaryOpen && !s.pageMenuOpen {
                         PageScrubber(session: s).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     }

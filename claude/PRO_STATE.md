@@ -142,3 +142,8 @@ Decision (user, 2026-10-23): standalone copy on its own branch, does not touch t
 ## Next steps
 - Wait for GitHub Actions and «نفّذ», then stage A (text reading fixes) verified with golden.py and slides before pushing.
 - User installs #175 and reports real time per summary on the MatePad.
+
+
+## 2026-11-30 (evening)
+- f3aa5d2: Sage & Cream colours for the LIGHT theme (Theme.kt only: Palette/Lib light values; Lib.accent/accentDeep now theme-aware). Build run 46510837532 success. Dark theme unchanged.
+- ed092df: pen speed also scales thickness for pressure pens (Pens.kt pressureFor, factor 0.6..1). Build run 46511875179 success, artifact 15424230247. Ribbon rendering not done. Not verified on device.

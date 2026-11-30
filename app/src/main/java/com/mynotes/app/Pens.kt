@@ -282,11 +282,14 @@ object PenInput {
      */
     fun pressureFor(type: PointerType, raw: Float, tool: Tool, speed: SpeedWidth, x: Float, y: Float, t: Long, widthPx: Float): Float {
         val pen = if (type == PointerType.Stylus || type == PointerType.Eraser) current() else null
+        val sv = speed.next(x, y, t, widthPx)
+        // السرعة تتحكم بالسمك أيضًا: الحركة السريعة تُرقّق الخط (0.6 عند السرعة العالية، 1 عند البطء)
+        val slow = 0.6f + 0.4f * ((sv - 0.38f) / 0.42f).coerceIn(0f, 1f)
         val base = when {
-            pen == null -> speed.next(x, y, t, widthPx)
-            pen.flatPressure || raw <= 0f -> speed.next(x, y, t, widthPx)
-            pen.calibrated && pen.hi - pen.lo > 0.05f -> 0.2f + 0.7f * ((raw - pen.lo) / (pen.hi - pen.lo)).coerceIn(0f, 1f)
-            else -> raw
+            pen == null -> sv
+            pen.flatPressure || raw <= 0f -> sv
+            pen.calibrated && pen.hi - pen.lo > 0.05f -> (0.2f + 0.7f * ((raw - pen.lo) / (pen.hi - pen.lo)).coerceIn(0f, 1f)) * slow
+            else -> raw * slow
         }
         // الفرشاة: إمالة القلم تعرّض الخط كفرشاة حقيقية
         val tilted = if (tool == Tool.BRUSH && pen != null && pen.hasTilt) {

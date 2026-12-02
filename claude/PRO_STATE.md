@@ -150,3 +150,4 @@ Decision (user, 2026-10-23): standalone copy on its own branch, does not touch t
 
 ## 2026-12-02
 - 968421e: light theme recoloured from the user-supplied green HEX list (dark green #1E4D2B toolbar/active tab, mint #E6F2EB sides, #F5F7F8 workspace, #FCFBF4 paper). Theme.kt only; fonts and pen rendering untouched. Build run 46849950206 success, artifact 15589126254. Not verified on device; APK not checked with aapt2/apksigner.
+- 5fa1f6e: dark green top strip (TabRail/ChromeRail #174225), mint selected-tool chip (ChromeChip/ChromeOnChip), drawer/desk tints, per the user mockup. Theme.kt + 3 lines in ReaderScreen.kt. Build run 46859640490 success, artifact 15593507343. Not verified on device.

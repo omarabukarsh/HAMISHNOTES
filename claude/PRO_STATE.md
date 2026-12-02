@@ -147,3 +147,6 @@ Decision (user, 2026-10-23): standalone copy on its own branch, does not touch t
 ## 2026-11-30 (evening)
 - f3aa5d2: Sage & Cream colours for the LIGHT theme (Theme.kt only: Palette/Lib light values; Lib.accent/accentDeep now theme-aware). Build run 46510837532 success. Dark theme unchanged.
 - ed092df: pen speed also scales thickness for pressure pens (Pens.kt pressureFor, factor 0.6..1). Build run 46511875179 success, artifact 15424230247. Ribbon rendering not done. Not verified on device.
+
+## 2026-12-02
+- 968421e: light theme recoloured from the user-supplied green HEX list (dark green #1E4D2B toolbar/active tab, mint #E6F2EB sides, #F5F7F8 workspace, #FCFBF4 paper). Theme.kt only; fonts and pen rendering untouched. Build run 46849950206 success, artifact 15589126254. Not verified on device; APK not checked with aapt2/apksigner.

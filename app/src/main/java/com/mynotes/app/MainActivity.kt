@@ -404,7 +404,8 @@ private fun TabItem(
     val glow by androidx.compose.animation.core.animateFloatAsState(
         if (pressed) 1f else 0f, androidx.compose.animation.core.tween(if (pressed) 90 else 220), label = "tabPress"
     )
-    val shape = RoundedCornerShape(topStart = r, topEnd = r)
+    // المظهر الفاتح: لسان بحواف مستديرة كاملة (الشريط الأخضر الداكن لا يتصل بالبطاقة فلا حاجة للزوايا المقعّرة)
+    val shape = if (ThemeState.light) RoundedCornerShape(14.dp) else RoundedCornerShape(topStart = r, topEnd = r)
     val bg = if (active) activeBg else Color.Transparent
     // لون النص حسب خلفية التبويب (داكنة أو فاتحة)
     val under = if (active) activeBg else (if (AppController.activeId == null) Palette.TabRail else Palette.ChromeRail)
@@ -415,7 +416,7 @@ private fun TabItem(
         Row(
             Modifier.height(40.dp)
                 .drawBehind {
-                    if (!active) return@drawBehind
+                    if (!active || ThemeState.light) return@drawBehind
                     // زاويتان مقعّرتان عند التقاء التبويب بالبطاقة
                     val rp = r.toPx(); val h = size.height; val w = size.width
                     val left = androidx.compose.ui.graphics.Path().apply {

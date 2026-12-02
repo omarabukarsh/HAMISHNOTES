@@ -294,7 +294,7 @@ private fun TabBar() {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f)) {
         val n = c.tabs.size
         // عرض التبويب: يتقاسم المستندون الشريط (حتى 240)، ويصغر حتى 170 ثم يثبت ويُسحب الباقي
-        val tabW = if (n == 0) 0.dp else ((maxWidth - (n * 1).dp) / n).coerceIn(170.dp, 240.dp)
+        val tabW = if (n == 0) 0.dp else ((maxWidth - 36.dp - (n * 1).dp) / n).coerceIn(170.dp, 240.dp)
         val scroll = rememberScrollState()
         val density = androidx.compose.ui.platform.LocalDensity.current
         // التبويب النشط يظهر دائمًا (عند فتحه أو التنقل إليه)
@@ -311,7 +311,8 @@ private fun TabBar() {
             }
             scroll.animateScrollTo(target.coerceIn(0, scroll.maxValue.coerceAtLeast(target)))
         }
-        Row(Modifier.horizontalScroll(scroll).scrollFadeH(scroll, railBg), verticalAlignment = Alignment.Bottom) {
+        // هامش بقدر نصف قطر الزاوية كي لا تقصّ حاوية التمرير الزاويتين المقعّرتين خارج حدود التبويب
+        Row(Modifier.horizontalScroll(scroll).scrollFadeH(scroll, railBg).padding(horizontal = 18.dp), verticalAlignment = Alignment.Bottom) {
         c.tabs.forEachIndexed { i, s ->
             val prevActive = if (i == 0) libraryActive else c.activeId == c.tabs[i - 1].id
             if (!prevActive && c.activeId != s.id) TabSeparator()
@@ -397,7 +398,7 @@ private fun TabItem(
     fixedWidth: androidx.compose.ui.unit.Dp? = null,
     modifier: Modifier = Modifier
 ) {
-    val r = 12.dp
+    val r = 18.dp
     // أثر النقر: إضاءة ناعمة داخل شكل التبويب تتلاشى (بدل التموّج المستطيل الحاد)
     val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()

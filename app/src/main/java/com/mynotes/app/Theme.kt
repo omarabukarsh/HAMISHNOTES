@@ -89,7 +89,7 @@ object Palette {
     val ChromeLine: Color get() = if (ThemeState.light) Color(0xFF2E6340) else Color(0xFF333333)
     /** شريط التبويبات ومكتب القراءة خلف الصفحات. */
     val ChromeRail: Color get() = if (ThemeState.light) Color(0xFF0F2E19) else Color(0xFF000000)
-    val ReaderDesk: Color get() = if (ThemeState.light) Desk else Color(0xFF121212)
+    val ReaderDesk: Color get() = if (ThemeState.light) Color(0xFF14361F) else Color(0xFF121212)
 }
 
 /**

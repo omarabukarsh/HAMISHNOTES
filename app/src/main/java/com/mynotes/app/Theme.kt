@@ -56,15 +56,15 @@ object Palette {
     /** سطح النوافذ والبطاقات (الإعدادات، الأدراج، القوائم المنسدلة): أبيض في الفاتح، فحمي في الداكن. */
     val Surface: Color get() = if (D) Color(0xFF1E2128) else Color(0xFFFAFBFC)
     val Ivory: Color get() = if (D) Color(0xFF1A1D23) else Color(0xFFFCFBF4)
-    val DrawerBg: Color get() = if (D) Color(0xFF17191E) else Color(0xFFEDF6F0)
+    val DrawerBg: Color get() = if (D) Color(0xFF17191E) else Color(0xFFE1ECE5)
     val Divider: Color get() = if (D) Color(0xFF30343D) else Color(0xFFD7E5DC)
 
     /** مكتب القراءة: رمادي أزرق هادئ يُظهر بياض الصفحات. */
-    val Desk: Color get() = if (ThemeState.light) Color(0xFFF5F7F8) else Color(0xFFDCE1E8)
+    val Desk: Color get() = if (ThemeState.light) Color(0xFFE7EDE8) else Color(0xFFDCE1E8)
     val ReaderBackground = Color(0xFFD9DEE5)
     val TabBar: Color get() = Ink
     /** خلفية شريط التبويبات: أغمق من الشريط الجانبي للمكتبة كي يظهر التبويب النشط متصلًا بما تحته. */
-    val TabRail: Color get() = if (ThemeState.light) Color(0xFFDCEBE2) else Color(0xFF000000)
+    val TabRail: Color get() = if (ThemeState.light) Color(0xFF174225) else Color(0xFF000000)
     /** التبويبات غير النشطة: لون ثالث واضح بين الشريط والتبويب النشط. */
     val TabIdle: Color get() = if (ThemeState.light) Color(0xFFCFCBB6) else Color(0xFF1F1F1F)
 
@@ -81,11 +81,14 @@ object Palette {
     val ChromeFg: Color get() = if (ThemeState.light) Color(0xFFF2F7F4) else Color(0xFFECECEC)
     val ChromeMuted: Color get() = if (ThemeState.light) Color(0xFFB9D8C4) else Color(0xFFB4B4B4)
     /** الأداة المختارة: كحلي في الفاتح، وذهبي فاتح في الداكن. */
-    val ChromeAccent: Color get() = if (ThemeState.light) Color(0xFFFFFFFF) else Color(0xFFF0D58E)
+    val ChromeAccent: Color get() = if (ThemeState.light) Color(0xFFBFF0CF) else Color(0xFFF0D58E)
+    /** خلفية الأداة المختارة (شريحة مينت ساطعة على الشريط الأخضر الداكن) ولون أيقونتها. */
+    val ChromeChip: Color get() = if (ThemeState.light) Color(0xFFA6E8BC) else Color(0xFF2E2E2E)
+    val ChromeOnChip: Color get() = if (ThemeState.light) Color(0xFF1E4D2B) else Color(0xFFF0D58E)
     val ChromeSel: Color get() = if (ThemeState.light) Color(0xFF3C7A52) else Color(0xFF2E2E2E)
     val ChromeLine: Color get() = if (ThemeState.light) Color(0xFF2E6340) else Color(0xFF333333)
     /** شريط التبويبات ومكتب القراءة خلف الصفحات. */
-    val ChromeRail: Color get() = if (ThemeState.light) Color(0xFFE6F2EB) else Color(0xFF000000)
+    val ChromeRail: Color get() = if (ThemeState.light) Color(0xFF174225) else Color(0xFF000000)
     val ReaderDesk: Color get() = if (ThemeState.light) Desk else Color(0xFF121212)
 }
 

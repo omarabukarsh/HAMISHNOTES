@@ -459,7 +459,7 @@ private fun TextBoxDialog(
 internal fun tintFor(selected: Boolean): Color = if (selected) Palette.Navy else Palette.TextSecondary
 
 /** لون أيقونة في واجهة المحرر (تتبع المظهر الداكن). */
-internal fun chromeTint(selected: Boolean): Color = if (selected) Palette.ChromeAccent else Palette.ChromeMuted
+internal fun chromeTint(selected: Boolean): Color = if (selected) Palette.ChromeOnChip else Palette.ChromeMuted
 
 @Composable
 internal fun TBtn(
@@ -472,7 +472,7 @@ internal fun TBtn(
 ) {
     // انتقال لوني ناعم عند الاختيار، وانضغاط خفيف عند اللمس
     val bg by androidx.compose.animation.animateColorAsState(
-        if (selected && !toggle) Palette.ChromeSel else Color.Transparent, tween(Motion.ENTER), label = "tbtn"
+        if (selected && !toggle) Palette.ChromeChip else Color.Transparent, tween(Motion.ENTER), label = "tbtn"
     )
     // مسافة صغيرة بين كل زرين: الخلفيات المختارة لا تلتصق أبدًا
     Box(
@@ -615,7 +615,7 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
             verticalAlignment = Alignment.CenterVertically
         ) {
             // زر درج الصفحات
-            ChromeBtn(selected = s.drawerOpen, selectedBg = Palette.ChromeSel, onClick = { s.drawerOpen = !s.drawerOpen }) {
+            ChromeBtn(selected = s.drawerOpen, selectedBg = Palette.ChromeChip, onClick = { s.drawerOpen = !s.drawerOpen }) {
                 PagesGlyph(chromeTint(s.drawerOpen))
             }
             ToolbarSep()

@@ -64,7 +64,7 @@ object Palette {
     val ReaderBackground = Color(0xFFD9DEE5)
     val TabBar: Color get() = Ink
     /** خلفية شريط التبويبات: أغمق من الشريط الجانبي للمكتبة كي يظهر التبويب النشط متصلًا بما تحته. */
-    val TabRail: Color get() = if (ThemeState.light) Color(0xFF174225) else Color(0xFF000000)
+    val TabRail: Color get() = if (ThemeState.light) Color(0xFF0F2E19) else Color(0xFF000000)
     /** التبويبات غير النشطة: لون ثالث واضح بين الشريط والتبويب النشط. */
     val TabIdle: Color get() = if (ThemeState.light) Color(0xFFCFCBB6) else Color(0xFF1F1F1F)
 
@@ -88,7 +88,7 @@ object Palette {
     val ChromeSel: Color get() = if (ThemeState.light) Color(0xFF3C7A52) else Color(0xFF2E2E2E)
     val ChromeLine: Color get() = if (ThemeState.light) Color(0xFF2E6340) else Color(0xFF333333)
     /** شريط التبويبات ومكتب القراءة خلف الصفحات. */
-    val ChromeRail: Color get() = if (ThemeState.light) Color(0xFF174225) else Color(0xFF000000)
+    val ChromeRail: Color get() = if (ThemeState.light) Color(0xFF0F2E19) else Color(0xFF000000)
     val ReaderDesk: Color get() = if (ThemeState.light) Desk else Color(0xFF121212)
 }
 

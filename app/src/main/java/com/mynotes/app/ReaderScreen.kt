@@ -264,12 +264,15 @@ private fun ReaderContent(s: DocSession) {
             if (!c.focusMode) {
               // حجم أشرطة الأدوات (من الإعدادات): كثافة مكبّرة/مصغّرة لهذه الأشرطة فقط
               val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+              // المظهر الفاتح: الشريط العلوي (تبويبات + أدوات) على لون واحد ينتهي أسفل شريط الأدوات مباشرة
+              Box(Modifier.fillMaxWidth().background(if (ThemeState.light) Palette.ChromeRail else Color.Transparent)) {
               androidx.compose.runtime.CompositionLocalProvider(
                   androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
                       baseDensity.density * UiPrefs.toolbarScale, baseDensity.fontScale
                   )
               ) {
                 ReaderTopBar(s, pdf.count, exportDoc, exportSummary)
+              }
               }
                 c.exporting?.let { ExportStatusBar(it) }
             }

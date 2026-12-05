@@ -1964,9 +1964,9 @@ private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
 
         // على الشاشات العريضة يُزاح المستند بجانب درج الصفحات بدل أن يغطيه
         val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 720
-        val sidePad by androidx.compose.animation.core.animateDpAsState(
-            if (s.drawerOpen && wide) (PAGES_PANEL_W + 24).dp else 0.dp, tween(240), label = "sidePad"
-        )
+        // بلا تحريك: تغيّر العرض في كل إطار كان يعيد قياس صفحات المستند ورسمها طوال حركة الدرج (لاق)؛
+        // الدرج نفسه ينزلق فوق المساحة، فتتغير الصفحات مرة واحدة فقط
+        val sidePad = if (s.drawerOpen && wide) (PAGES_PANEL_W + 24).dp else 0.dp
         Box(
             Modifier.fillMaxSize().padding(start = sidePad)
                 // على الهاتف تظلل الصفحة قليلاً والدرج مفتوح (رسم فقط؛ القلم يبقى يكتب)

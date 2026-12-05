@@ -280,6 +280,8 @@ private fun ReaderContent(s: DocSession) {
                 PageArea(s, pdf, exportSummary)
                 // الأشرطة العائمة فوق الصفحة (دالة مستقلة: تحريكها لا يعيد بناء الصفحات)
                 if (!c.focusMode) FloatingBars(s, Modifier.align(Alignment.TopCenter))
+                // نافذة التراجع والإعادة: عائمة في أقصى اليسار
+                if (!c.focusMode && c.toolVisible("undo")) UndoRedoWindow(s, Modifier.align(Alignment.TopStart))
             }
             // نافذة الكتابة المكبّرة
             if (s.zoomBox != null && !c.focusMode) ZoomPanel(s, pdf)
@@ -612,7 +614,124 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
     // بطاقة الأدوات (B6): بيضاء بعرض الشاشة وحواف ناعمة، يتصل بها التبويب النشط من الأعلى.
     // زر درج الصفحات وزر الملخصات داخلها على الطرفين، والأدوات في الوسط بحجم أكبر قليلًا.
     val markCount = s.marks.values.sumOf { it.size }
-    Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
+    val v: (String) -> Boolean = { c.toolVisible(it) }
+    val dim = Palette.ChromeMuted.copy(alpha = 0.35f)
+    var insertOpen by remember { mutableStateOf(false) }
+    // زر اليد يظهر فقط بعد التعرف على قلم: محوّل قلم في الجهاز، أو قلم لمس الشاشة من قبل
+    val penKnown = remember { PenInput.hasStylusHardware() } || PenInput.pens.isNotEmpty()
+    val insertKeys = listOf("image", "stickers", "text", "sticky", "link", "split", "record", "zoomwin", "addpage", "ocr", "search", "export", "ai")
+    // أدوات الإدراج: تظهر في شريط ثانٍ عند الضغط على السهم
+    val insertTools: @Composable () -> Unit = {
+                if (v("image")) {
+                    // معرض صور الجهاز داخل التطبيق (و«من الملفات» داخله)
+                    Box(Modifier.onGloballyPositioned { val r = it.boundsInWindow(); if (s.trayAnchors["photos"] != r) s.trayAnchors["photos"] = r }) {
+                        TBtn(selected = s.trayMode == "photos", onClick = { s.trayMode = if (s.trayMode == "photos") null else "photos" }) {
+                            ImageGlyph(chromeTint(s.trayMode == "photos"))
+                        }
+                    }
+                }
+                if (v("stickers")) {
+                    Box(Modifier.onGloballyPositioned { val r = it.boundsInWindow(); if (s.trayAnchors["stickers"] != r) s.trayAnchors["stickers"] = r }) {
+                        TBtn(selected = s.trayMode == "stickers", onClick = { s.trayMode = if (s.trayMode == "stickers") null else "stickers" }) {
+                            PhIcon(R.drawable.ph_sticker, chromeTint(s.trayMode == "stickers"))
+                        }
+                    }
+                }
+                if (v("text")) {
+                    // نقرة تفعّل أداة النص، ونقرة ثانية (أو أثناء الكتابة في مربع) تفتح نافذة مربع النص
+                    var textMenu by remember { mutableStateOf(false) }
+                    Box {
+                        TBtn(selected = PenPrefs.textActive || s.inlineEditId != null, onClick = {
+                            if (PenPrefs.textActive || s.inlineEditId != null) {
+                                textMenu = true
+                            } else {
+                                s.finishInlineEdit()
+                                c.lassoActive = false
+                                PenPrefs.shapeActive = false
+                                PenPrefs.stickyActive = false
+                                TapeTool.active = false
+                                PenPrefs.textActive = true
+                                c.say(MsgKind.TIP, L("انقر على الصفحة حيث تريد الكتابة، ونقرة ثانية على الزر لإعدادات النص", "Tap the page where you want to type; tap the button again for text options"))
+                            }
+                        }) { TextGlyph(chromeTint(PenPrefs.textActive || s.inlineEditId != null)) }
+                        DropdownMenu(fromEdge = true,
+                            expanded = textMenu, onDismissRequest = { textMenu = false },
+                            shape = RoundedCornerShape(18.dp), containerColor = SheetBg, shadowElevation = 12.dp
+                        ) {
+                            TextToolWindow(s, onTurnOff = {
+                                textMenu = false
+                                PenPrefs.textActive = false
+                                s.finishInlineEdit()
+                            })
+                        }
+                    }
+                }
+                if (v("sticky")) {
+                    // أداة الملاحظات اللاصقة: شريط ألوان، ثم نقرة على الصفحة تضع الملاحظة
+                    TBtn(selected = PenPrefs.stickyActive, onClick = {
+                        if (PenPrefs.stickyActive) {
+                            PenPrefs.stickyActive = false
+                        } else {
+                            c.lassoActive = false
+                            PenPrefs.shapeActive = false
+                            PenPrefs.textActive = false
+                            TapeTool.active = false
+                            PenPrefs.stickyActive = true
+                            c.say(MsgKind.TIP, L("اختر لونًا ثم انقر على الصفحة، أو اضغط مطوّلًا على اللون واسحبه إليها", "Pick a color and tap the page, or long-press a color and drag it there"))
+                        }
+                    }) { PhIcon(R.drawable.ph_sticky_note, chromeTint(PenPrefs.stickyActive)) }
+                }
+                if (v("link")) {
+                    TBtn(onClick = { linkDialog = true }) { PhIcon(R.drawable.ph_link, Palette.ChromeMuted) }
+                }
+                if (v("split")) {
+                    val splitOn = c.splitId != null
+                    TBtn(selected = splitOn, onClick = { if (splitOn) c.closeSplit() else splitDialog = true }) {
+                        PhIcon(R.drawable.ph_split, chromeTint(splitOn))
+                    }
+                }
+                if (v("record")) {
+                    val recHere = AudioNotes.recordingDoc == s.id
+                    TBtn(selected = recHere, onClick = { audioDialog = true }) {
+                        if (recHere) {
+                            Text(mmss(AudioNotes.recElapsed), color = Palette.Danger, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        } else PhIcon(R.drawable.ph_mic, Palette.ChromeMuted)
+                    }
+                }
+                if (v("zoomwin")) {
+                    TBtn(selected = s.zoomBox != null, onClick = {
+                        s.zoomBox = if (s.zoomBox != null) null else ZoomBox(cur, if (I18n.english) 0.04f else 0.56f, 0.12f, 0.4f)
+                    }) { PhIcon(R.drawable.ph_zoom_write, chromeTint(s.zoomBox != null)) }
+                }
+                if (v("addpage")) TBtn(onClick = { addDialog = true }) { AddPageGlyph(Palette.ChromeMuted) }
+                if (v("ocr")) {
+                    TBtn(selected = s.ocrRunning, onClick = {
+                        if (s.ocrRunning) s.stopOcr() else s.startOcr()
+                    }) { OcrGlyph(chromeTint(s.ocrRunning)) }
+                }
+                // ✦ الذكاء الاصطناعي: يفتح الملخصات على تبويب «ذكاء»
+                if (v("ai")) {
+                    val aiOn = s.summaryOpen && s.summaryAiMode
+                    TBtn(selected = aiOn, onClick = {
+                        if (aiOn) s.summaryOpen = false
+                        else { s.summaryAiMode = true; s.summaryOpen = true; s.pageMenuOpen = false }
+                    }) { Text("✦", fontSize = 20.sp, color = if (aiOn) Palette.GoldDeep else Palette.Gold, fontWeight = FontWeight.Bold) }
+                }
+                if (v("search")) {
+                    TBtn(selected = s.searchOpen, onClick = {
+                        if (s.searchOpen) s.closeSearch() else s.searchOpen = true
+                    }) { SearchGlyph(chromeTint(s.searchOpen)) }
+                }
+                if (v("export")) {
+                    // مشاركة مباشرة أو حفظ: نسخة قابلة للتعديل أو نهائية، والملخصات
+                    TBtn(enabled = c.exporting == null, onClick = { exportMenu = true }) {
+                        ExportGlyph(Palette.ChromeMuted)
+                    }
+                    if (exportMenu) ShareExportDialog(s.id) { exportMenu = false }
+                }
+
+    }
+    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
         Row(
             Modifier.fillMaxWidth().background(Palette.ChromeBg, ToolbarShape).padding(horizontal = 2.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -636,8 +755,6 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val v: (String) -> Boolean = { c.toolVisible(it) }
-                val dim = Palette.ChromeMuted.copy(alpha = 0.35f)
 
                 // التنقل بين الصفحات
                 if (v("nav")) {
@@ -783,7 +900,7 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                     if (autoDlg) AutoFontDialog { autoDlg = false }
                 }
                 // التبديل بين الكتابة بالقلم فقط، والكتابة بالقلم والإصبع
-                if (PenInput.showToggle) {
+                if (PenInput.showToggle && penKnown) {
                     TBtn(selected = PenInput.fingerWrites, toggle = true, onClick = {
                         val on = !PenInput.fingerWrites
                         PenInput.chooseFingerWrites(on)
@@ -800,7 +917,13 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                 }
 
                 // بقية الأدوات: تتمرر وحدها (الأجزاء الثابتة على الطرفين لا تتحرك)
-                if (listOf("image", "stickers", "text", "sticky", "zoomwin", "addpage", "ocr", "search", "export", "ai").any(v)) ToolbarSep()
+                // سهم يفتح شريط الأدوات الثاني (الصورة … المشاركة)
+                if (insertKeys.any(v)) {
+                    TBtn(selected = insertOpen, toggle = true, onClick = { insertOpen = !insertOpen }) {
+                        ChevronGlyph(Palette.ChromeFg, up = insertOpen)
+                    }
+                    ToolbarSep()
+                }
                 Box(if (fitAll) Modifier else Modifier.weight(1f, fill = s.searchOpen)) {
                 // البحث: يحل محل وسط الشريط (الأدوات الأساسية و«⋮» تبقى)، فلا نافذة فوق الصفحة
                 if (s.searchOpen) ReaderSearchBar(s, if (fitAll) Modifier.width(520.dp) else Modifier.fillMaxWidth()) else
@@ -808,128 +931,6 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                     (if (fitAll) Modifier else { val sc = rememberScrollState(); Modifier.scrollFade(sc).horizontalScroll(sc) }),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                if (v("image")) {
-                    // معرض صور الجهاز داخل التطبيق (و«من الملفات» داخله)
-                    Box(Modifier.onGloballyPositioned { val r = it.boundsInWindow(); if (s.trayAnchors["photos"] != r) s.trayAnchors["photos"] = r }) {
-                        TBtn(selected = s.trayMode == "photos", onClick = { s.trayMode = if (s.trayMode == "photos") null else "photos" }) {
-                            ImageGlyph(chromeTint(s.trayMode == "photos"))
-                        }
-                    }
-                }
-                if (v("stickers")) {
-                    Box(Modifier.onGloballyPositioned { val r = it.boundsInWindow(); if (s.trayAnchors["stickers"] != r) s.trayAnchors["stickers"] = r }) {
-                        TBtn(selected = s.trayMode == "stickers", onClick = { s.trayMode = if (s.trayMode == "stickers") null else "stickers" }) {
-                            PhIcon(R.drawable.ph_sticker, chromeTint(s.trayMode == "stickers"))
-                        }
-                    }
-                }
-                if (v("text")) {
-                    // نقرة تفعّل أداة النص، ونقرة ثانية (أو أثناء الكتابة في مربع) تفتح نافذة مربع النص
-                    var textMenu by remember { mutableStateOf(false) }
-                    Box {
-                        TBtn(selected = PenPrefs.textActive || s.inlineEditId != null, onClick = {
-                            if (PenPrefs.textActive || s.inlineEditId != null) {
-                                textMenu = true
-                            } else {
-                                s.finishInlineEdit()
-                                c.lassoActive = false
-                                PenPrefs.shapeActive = false
-                                PenPrefs.stickyActive = false
-                                TapeTool.active = false
-                                PenPrefs.textActive = true
-                                c.say(MsgKind.TIP, L("انقر على الصفحة حيث تريد الكتابة، ونقرة ثانية على الزر لإعدادات النص", "Tap the page where you want to type; tap the button again for text options"))
-                            }
-                        }) { TextGlyph(chromeTint(PenPrefs.textActive || s.inlineEditId != null)) }
-                        DropdownMenu(fromEdge = true,
-                            expanded = textMenu, onDismissRequest = { textMenu = false },
-                            shape = RoundedCornerShape(18.dp), containerColor = SheetBg, shadowElevation = 12.dp
-                        ) {
-                            TextToolWindow(s, onTurnOff = {
-                                textMenu = false
-                                PenPrefs.textActive = false
-                                s.finishInlineEdit()
-                            })
-                        }
-                    }
-                }
-                if (v("sticky")) {
-                    // أداة الملاحظات اللاصقة: شريط ألوان، ثم نقرة على الصفحة تضع الملاحظة
-                    TBtn(selected = PenPrefs.stickyActive, onClick = {
-                        if (PenPrefs.stickyActive) {
-                            PenPrefs.stickyActive = false
-                        } else {
-                            c.lassoActive = false
-                            PenPrefs.shapeActive = false
-                            PenPrefs.textActive = false
-                            TapeTool.active = false
-                            PenPrefs.stickyActive = true
-                            c.say(MsgKind.TIP, L("اختر لونًا ثم انقر على الصفحة، أو اضغط مطوّلًا على اللون واسحبه إليها", "Pick a color and tap the page, or long-press a color and drag it there"))
-                        }
-                    }) { PhIcon(R.drawable.ph_sticky_note, chromeTint(PenPrefs.stickyActive)) }
-                }
-                if (v("link")) {
-                    TBtn(onClick = { linkDialog = true }) { PhIcon(R.drawable.ph_link, Palette.ChromeMuted) }
-                }
-                if (v("split")) {
-                    val splitOn = c.splitId != null
-                    TBtn(selected = splitOn, onClick = { if (splitOn) c.closeSplit() else splitDialog = true }) {
-                        PhIcon(R.drawable.ph_split, chromeTint(splitOn))
-                    }
-                }
-                if (v("record")) {
-                    val recHere = AudioNotes.recordingDoc == s.id
-                    TBtn(selected = recHere, onClick = { audioDialog = true }) {
-                        if (recHere) {
-                            Text(mmss(AudioNotes.recElapsed), color = Palette.Danger, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        } else PhIcon(R.drawable.ph_mic, Palette.ChromeMuted)
-                    }
-                }
-                if (v("zoomwin")) {
-                    TBtn(selected = s.zoomBox != null, onClick = {
-                        s.zoomBox = if (s.zoomBox != null) null else ZoomBox(cur, if (I18n.english) 0.04f else 0.56f, 0.12f, 0.4f)
-                    }) { PhIcon(R.drawable.ph_zoom_write, chromeTint(s.zoomBox != null)) }
-                }
-                if (v("addpage")) TBtn(onClick = { addDialog = true }) { AddPageGlyph(Palette.ChromeMuted) }
-                if (v("ocr")) {
-                    TBtn(selected = s.ocrRunning, onClick = {
-                        if (s.ocrRunning) s.stopOcr() else s.startOcr()
-                    }) { OcrGlyph(chromeTint(s.ocrRunning)) }
-                }
-                // ✦ الذكاء الاصطناعي: يفتح الملخصات على تبويب «ذكاء»
-                if (v("ai")) {
-                    val aiOn = s.summaryOpen && s.summaryAiMode
-                    TBtn(selected = aiOn, onClick = {
-                        if (aiOn) s.summaryOpen = false
-                        else { s.summaryAiMode = true; s.summaryOpen = true; s.pageMenuOpen = false }
-                    }) { Text("✦", fontSize = 20.sp, color = if (aiOn) Palette.GoldDeep else Palette.Gold, fontWeight = FontWeight.Bold) }
-                }
-                if (v("search")) {
-                    TBtn(selected = s.searchOpen, onClick = {
-                        if (s.searchOpen) s.closeSearch() else s.searchOpen = true
-                    }) { SearchGlyph(chromeTint(s.searchOpen)) }
-                }
-                if (v("export")) {
-                    // مشاركة مباشرة أو حفظ: نسخة قابلة للتعديل أو نهائية، والملخصات
-                    TBtn(enabled = c.exporting == null, onClick = { exportMenu = true }) {
-                        ExportGlyph(Palette.ChromeMuted)
-                    }
-                    if (exportMenu) ShareExportDialog(s.id) { exportMenu = false }
-                }
-
-                // تراجع وإعادة
-                if (v("undo")) {
-                    ToolbarSep()
-                    val canUndo = s.undoStack.isNotEmpty()
-                    val canRedo = s.redoStack.isNotEmpty()
-                    TBtn(enabled = canUndo, onClick = { s.undo() }) {
-                        UndoGlyph(if (canUndo) Palette.ChromeFg else dim)
-                    }
-                    TBtn(enabled = canRedo, onClick = { s.redo() }) {
-                        UndoGlyph(if (canRedo) Palette.ChromeFg else dim, redo = true)
-                    }
-                }
-
-                ToolbarSep()
 
                 // التكبير
                 if (v("zoom")) {
@@ -1005,6 +1006,14 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                 }
             }
         }
+        if (insertOpen && insertKeys.any(v)) {
+            Row(
+                Modifier.padding(top = 6.dp).align(Alignment.CenterHorizontally)
+                    .background(Palette.ChromeBg, ToolbarShape).padding(horizontal = 6.dp, vertical = 4.dp)
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically
+            ) { insertTools() }
+        }
     }
 
     if (jump) {
@@ -1044,6 +1053,25 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                 c.addBlankPage(s, after, choice.kind, choice.color, choice.ratio())
             }
         )
+    }
+}
+
+/** نافذة عائمة صغيرة للتراجع والإعادة، في أقصى يسار الصفحة. */
+@Composable
+private fun UndoRedoWindow(s: DocSession, modifier: Modifier = Modifier) {
+    val canUndo = s.undoStack.isNotEmpty()
+    val canRedo = s.redoStack.isNotEmpty()
+    val dim = Palette.ChromeMuted.copy(alpha = 0.35f)
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier.padding(start = 12.dp, top = 10.dp)
+            .shadow(6.dp, shape, ambientColor = Palette.Ink, spotColor = Palette.Ink)
+            .background(Palette.ChromeBg, shape).border(1.dp, Palette.ChromeLine, shape).clip(shape).blockTouches()
+            .padding(horizontal = 2.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TBtn(enabled = canUndo, onClick = { s.undo() }) { UndoGlyph(if (canUndo) Palette.ChromeFg else dim) }
+        TBtn(enabled = canRedo, onClick = { s.redo() }) { UndoGlyph(if (canRedo) Palette.ChromeFg else dim, redo = true) }
     }
 }
 

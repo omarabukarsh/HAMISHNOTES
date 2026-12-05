@@ -513,6 +513,17 @@ private fun SettingsPane(
                             ThemeCard(L("تلقائي", "System"), c.themeFollowsSystem, null, Modifier.weight(1f)) { c.setThemeSystem(sysDark) }
                         }
                     }
+                    GroupLabel(L("الألوان", "Colors"))
+                    SettingsGroup {
+                        Row(
+                            Modifier.fillMaxWidth().padding(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Schemes.all.forEach { sc ->
+                                SchemeSwatch(sc, ThemeState.scheme.id == sc.id, Modifier.weight(1f)) { c.setScheme(sc) }
+                            }
+                        }
+                    }
                     GroupLabel(L("الأحجام", "Sizes"))
                     SettingsGroup {
                         // صغير، متوسط (جديد بين الصغير والكبير)، كبير (المتوسط السابق)، أكبر
@@ -708,6 +719,30 @@ private fun ThemeCard(label: String, selected: Boolean, theme: AppTheme?, modifi
         } else ThemePreview(theme)
         Spacer(Modifier.height(8.dp))
         Text((if (selected) "✓ " else "") + label, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary)
+    }
+}
+
+@Composable
+private fun SchemeSwatch(sc: ColorScheme, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier.clip(shape).border(2.dp, if (selected) Palette.Gold else Palette.Divider, shape)
+            .clickable(onClick = onClick).padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Column(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(9.dp))) {
+            Box(Modifier.fillMaxWidth().weight(1f).background(sc.rail))
+            Row(Modifier.fillMaxWidth().weight(1.4f)) {
+                Box(Modifier.weight(1f).fillMaxHeight().background(sc.deep))
+                Box(Modifier.weight(1f).fillMaxHeight().background(sc.chip))
+                Box(Modifier.weight(1f).fillMaxHeight().background(sc.soft))
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            (if (selected) "✓ " else "") + L(sc.nameAr, sc.nameEn), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+            color = Palette.TextPrimary, maxLines = 1
+        )
     }
 }
 

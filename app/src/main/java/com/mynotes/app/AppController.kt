@@ -262,6 +262,11 @@ object AppController {
         prefs.edit().putString("theme", t.name).putBoolean("theme_system", false).apply()
     }
 
+    fun setScheme(sc: ColorScheme) {
+        ThemeState.scheme = sc
+        prefs.edit().putString("color_scheme", sc.id).apply()
+    }
+
     /** يجعل المظهر يتبع الجهاز؛ dark = مظهر الجهاز الآن. */
     fun setThemeSystem(dark: Boolean) {
         themeFollowsSystem = true
@@ -820,6 +825,7 @@ object AppController {
             AppTheme.NAVY
         }
         themeFollowsSystem = prefs.getBoolean("theme_system", false)
+        ThemeState.scheme = Schemes.byId(prefs.getString("color_scheme", null))
         laserMode = try {
             LaserMode.valueOf(prefs.getString("laser_mode", "DOT") ?: "DOT")
         } catch (e: Throwable) {

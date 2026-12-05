@@ -281,7 +281,11 @@ private fun ReaderContent(s: DocSession) {
                 // الأشرطة العائمة فوق الصفحة (دالة مستقلة: تحريكها لا يعيد بناء الصفحات)
                 if (!c.focusMode) FloatingBars(s, pdf.count, Modifier.align(Alignment.TopCenter))
                 // نافذة التراجع والإعادة: عائمة في أقصى اليسار
-                if (!c.focusMode && c.toolVisible("undo")) UndoRedoWindow(s, Modifier.align(Alignment.TopStart))
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !c.focusMode && c.toolVisible("undo") && !s.drawerOpen,
+                    modifier = Modifier.align(Alignment.TopStart),
+                    enter = fadeIn(tween(Motion.ENTER)), exit = fadeOut(tween(Motion.EXIT))
+                ) { UndoRedoWindow(s) }
             }
             // نافذة الكتابة المكبّرة
             if (s.zoomBox != null && !c.focusMode) ZoomPanel(s, pdf)
@@ -341,6 +345,19 @@ private fun FloatingBars(s: DocSession, count: Int, modifier: Modifier = Modifie
                 // الأشرطة العائمة فوق الصفحة: لا تدفعها للأسفل، ولا تحجب منها إلا حدودها
                 // تتوسط المساحة المتبقية للصفحة فقط: لا تظهر فوق لوحة الصفحات أو الملخصات أو خيارات الصفحة
     val c = AppController
+    // شريط واحد فقط يظهر: فتح شريط الإدراج يغلق شريط الأقلام/الأشكال/الملاحظات/الشريط اللاصق، وفتح أي منها يغلق الإدراج
+    val penBarShown = c.toolbarStyle == ToolbarStyle.PEN_BAR && c.penBarOpen && !c.lassoActive && !PenPrefs.shapeActive && !TapeTool.active &&
+        (c.tool.isPen() || c.tool == Tool.HIGHLIGHTER)
+    val otherBarShown = penBarShown || (PenPrefs.shapeActive && !c.lassoActive) || PenPrefs.stickyActive || TapeTool.active
+    LaunchedEffect(c.insertBarOpen) {
+        if (c.insertBarOpen) {
+            c.penBarOpen = false
+            PenPrefs.shapeActive = false
+            PenPrefs.stickyActive = false
+            TapeTool.active = false
+        }
+    }
+    LaunchedEffect(otherBarShown) { if (otherBarShown) c.insertBarOpen = false }
     val barStart = androidx.compose.animation.core.animateDpAsState(
                     if (s.drawerOpen) (PAGES_PANEL_W + 12).dp else 0.dp, tween(240), label = "barStart"
                 )

@@ -39,7 +39,7 @@ object Palette {
     /** الكحلي: في الداكن أفتح قليلًا كي يُقرأ على الخلفيات الداكنة (والنص الأبيض عليه يبقى واضحًا). */
     val Navy: Color get() = if (D) Color(0xFF4B6FA8) else Color(0xFF1E4D2B)
     /** كعب المجلد: شريط التبويبات (وفي الكحلي الشريط الجانبي أيضًا). */
-    val Ink: Color get() = if (ThemeState.light) Color(0xFF1E4D2B) else Color(0xFF000000)
+    val Ink: Color get() = if (ThemeState.light) Color(0xFF0F2E19) else Color(0xFF000000)
     /** الشريط الجانبي للمكتبة. */
     val Spine: Color get() = if (ThemeState.light) Color(0xFFE6F2EB) else Color(0xFF0A0A0A)
     val InkRaised: Color get() = if (ThemeState.light) Color(0xFFEDF6F0) else Color(0xFF1C1C1C)
@@ -88,7 +88,7 @@ object Palette {
     val ChromeSel: Color get() = if (ThemeState.light) Color(0xFF3C7A52) else Color(0xFF2E2E2E)
     val ChromeLine: Color get() = if (ThemeState.light) Color(0xFF2E6340) else Color(0xFF333333)
     /** شريط التبويبات ومكتب القراءة خلف الصفحات. */
-    val ChromeRail: Color get() = if (ThemeState.light) Color(0xFF1E4D2B) else Color(0xFF000000)
+    val ChromeRail: Color get() = if (ThemeState.light) Color(0xFF0F2E19) else Color(0xFF000000)
     val ReaderDesk: Color get() = if (ThemeState.light) Desk else Color(0xFF121212)
 }
 

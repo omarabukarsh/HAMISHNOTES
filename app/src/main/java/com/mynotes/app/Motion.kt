@@ -408,7 +408,13 @@ internal class EdgeFx {
         image = null
         if (open.value < 1f) {
             // ننتظر أول قياس للنافذة ثم إطارًا واحدًا: بناء محتوى النافذة الثقيل لا يأكل أول إطارات الحركة
-            snapshotFlow { ready && edge != null }.first { it }
+            // إن لم يستقر القياس خلال لحظة (ارتفاع النافذة لم يطابق المساحة المتاحة بدقة، كما يحدث مع بعض أحجام الشريط)
+            // نظهرها على أي حال بدل أن تبقى شفافة للأبد؛ المحتوى يتمرر داخلها إن طال
+            val settled = withTimeoutOrNull(300L) { snapshotFlow { ready && edge != null }.first { it } }
+            if (settled == null) {
+                snapshotFlow { edge != null }.first { it }
+                ready = true
+            }
             withFrameNanos { }
             open.animateTo(1f, tween(EDGE_OPEN_MS, easing = LinearEasing))
         }

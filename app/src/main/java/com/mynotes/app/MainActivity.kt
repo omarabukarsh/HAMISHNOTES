@@ -98,7 +98,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         handleOpenIntent(intent)
         setContent {
             val light = ThemeState.light
-            SideEffect { applySystemBars(light) }
+            val schemeKey = ThemeState.scheme // يعيد ضبط شريطي النظام عند تغيّر اللون
+            SideEffect { schemeKey.id; applySystemBars(light) }
             // حجم الكتابة في التطبيق (من الإعدادات)
             val d = androidx.compose.ui.platform.LocalDensity.current
             androidx.compose.runtime.CompositionLocalProvider(
@@ -112,7 +113,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     /** شريطا النظام بلون شريط التبويبات: كحلي بأيقونات فاتحة، أو رمادي فاتح بأيقونات داكنة. */
     @Suppress("DEPRECATION")
     private fun applySystemBars(light: Boolean) {
-        val bar = (if (light) Color(0xFFE4E9F0) else Color(0xFF13233B)).toArgb()
+        val bar = systemBarColor(light).toArgb()
         window.statusBarColor = bar
         window.navigationBarColor = bar
         var flags = window.decorView.systemUiVisibility
@@ -255,6 +256,7 @@ fun MyNotesApp() {
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+        if (c.colorEditorOpen) ColorEditorPanel(Modifier.align(Alignment.BottomStart))
     }
     if (c.settingsOpen) SettingsDialog(onDismiss = { c.settingsOpen = false })
     ImportProgressDialog()
@@ -482,7 +484,7 @@ private fun TabItem(
 }
 
 /** لون شريطي النظام (يُرسم خلفهما): بلون شريط التبويبات، كحلي أو رمادي فاتح. */
-fun systemBarColor(light: Boolean): Color = if (light) Color(0xFFE4E9F0) else Color(0xFF13233B)
+fun systemBarColor(light: Boolean): Color = if (light) ThemeState.scheme.drawer else ThemeState.scheme.rail
 
 
 /** نافذة إضافة ملف: الاسم والنسبة والمرحلة وزر الإلغاء؛ التطبيق يبقى يستجيب أثناءها. */

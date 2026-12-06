@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -58,7 +59,49 @@ object Schemes {
         c(0xFF202020), c(0xFF000000), c(0xFF202020), c(0xFFEDEDED), c(0xFFF4F4F4), c(0xFFD9D9D9), c(0xFFE4E4E4), c(0xFFE8E8E8),
         c(0xFF111111), c(0xFF555555), c(0xFFFFFFFF), c(0xFFCFCFCF), c(0xFFD9D9D9), c(0xFF3A3A3A), c(0xFF3A3A3A), c(0xFFC9C9C9))
     val all = listOf(Green, Ocean, Violet, Terracotta, Charcoal, Black)
-    fun byId(id: String?) = all.firstOrNull { it.id == id } ?: Green
+    const val CUSTOM_ID = "custom"
+    fun byId(id: String?) = if (id == CUSTOM_ID) CustomColors.build() else all.firstOrNull { it.id == id } ?: Green
+}
+
+/** تباين WCAG بين لونين (1..21). */
+fun contrastRatio(a: Color, b: Color): Float {
+    val la = a.luminance(); val lb = b.luminance()
+    return (maxOf(la, lb) + 0.05f) / (minOf(la, lb) + 0.05f)
+}
+
+/** أسود أو أبيض أيهما أوضح فوق هذا اللون. */
+fun bestOn(bg: Color): Color = if (contrastRatio(Color.Black, bg) >= contrastRatio(Color.White, bg)) Color.Black else Color.White
+
+/** يعتّم أو يفتّح [c] حتى يبلغ التباين [min] مع [bg]. */
+fun fixContrast(c: Color, bg: Color, min: Float): Color {
+    if (contrastRatio(c, bg) >= min) return c
+    val target = if (bg.luminance() > 0.5f) Color.Black else Color.White
+    var t = 0.05f; var r = c
+    while (t <= 1f) { r = androidx.compose.ui.graphics.lerp(c, target, t); if (contrastRatio(r, bg) >= min) return r; t += 0.05f }
+    return target
+}
+
+/** ألوان يختارها المستخدم بنفسه (لوحة «مخصّص» في المظهر). */
+object CustomColors {
+    var bar by mutableStateOf(Color(0xFF3A7F8B))
+    var icon by mutableStateOf(Color(0xFFFFFFFF))
+    var text by mutableStateOf(Color(0xFF111111))
+    var accent by mutableStateOf(Color(0xFFA6D8B8))
+    var penBg by mutableStateOf<Color?>(null)
+    var penFg by mutableStateOf<Color?>(null)
+
+    fun build(): ColorScheme {
+        fun mix(t: Float, to: Color = Color.White) = androidx.compose.ui.graphics.lerp(bar, to, t)
+        val soft = mix(0.88f)
+        return ColorScheme(
+            Schemes.CUSTOM_ID, "مخصّص", "Custom",
+            bar, mix(0.4f, Color.Black), fixContrast(bar, soft, 4.5f),
+            soft, mix(0.93f), mix(0.75f), mix(0.84f), mix(0.9f),
+            text, fixContrast(androidx.compose.ui.graphics.lerp(text, Color.White, 0.35f), Color(0xFFF5F7F8), 4.5f),
+            icon, androidx.compose.ui.graphics.lerp(icon, bar, 0.25f),
+            accent, mix(0.16f), mix(0.25f, Color.Black), accent
+        )
+    }
 }
 
 object ThemeState {
@@ -124,18 +167,18 @@ object Palette {
     val ChromeAccent: Color get() = ThemeState.scheme.chip
     /** خلفية الأداة المختارة (شريحة مينت ساطعة على الشريط الأخضر الداكن) ولون أيقونتها. */
     val ChromeChip: Color get() = ThemeState.scheme.chip
-    val ChromeOnChip: Color get() = Color(0xFF000000)
+    val ChromeOnChip: Color get() = bestOn(ThemeState.scheme.chip)
     val ChromeSel: Color get() = ThemeState.scheme.sel
     val ChromeLine: Color get() = ThemeState.scheme.chromeLine
     /** شريط التبويبات ومكتب القراءة خلف الصفحات. */
     val ChromeRail: Color get() = ThemeState.scheme.rail
     // الأشرطة العائمة فوق الصفحة (القلم، التراجع، الإدراج…): أبيض بأيقونات سوداء في الفاتح، وأسود بأيقونات بيضاء في الداكن
-    val BarBg: Color get() = if (ThemeState.light) Color(0xFFFFFFFF) else Color(0xFF1C1C1C)
-    val BarFg: Color get() = if (ThemeState.light) Color(0xFF111111) else Color(0xFFF2F2F2)
-    val BarMuted: Color get() = if (ThemeState.light) Color(0xFF3A3A3A) else Color(0xFFC8C8C8)
+    val BarBg: Color get() = CustomColors.penBg.takeIf { ThemeState.scheme.id == Schemes.CUSTOM_ID } ?: if (ThemeState.light) Color(0xFFFFFFFF) else Color(0xFF1C1C1C)
+    val BarFg: Color get() = CustomColors.penFg.takeIf { ThemeState.scheme.id == Schemes.CUSTOM_ID } ?: if (ThemeState.light) Color(0xFF111111) else Color(0xFFF2F2F2)
+    val BarMuted: Color get() = CustomColors.penFg.takeIf { ThemeState.scheme.id == Schemes.CUSTOM_ID } ?: if (ThemeState.light) Color(0xFF3A3A3A) else Color(0xFFC8C8C8)
     val BarLine: Color get() = if (ThemeState.light) Color(0xFFD5D8DD) else Color(0xFF333333)
     val BarAccent: Color get() = ThemeState.scheme.sel
-    val BarOnChip: Color get() = Color(0xFF000000)
+    val BarOnChip: Color get() = bestOn(ThemeState.scheme.chip)
     /** لون العلامة للأزرار الممتلئة بنص أبيض (يتبع الثيم في الوضعين). */
     val Brand: Color get() = ThemeState.scheme.deep
     /** مفاتيح التبديل: مسار فاتح وإبهام داكن في الوضع الداكن كي يظهر المفعّل. */

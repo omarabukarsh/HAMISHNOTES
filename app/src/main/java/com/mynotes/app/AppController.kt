@@ -267,6 +267,38 @@ object AppController {
         prefs.edit().putString("color_scheme", sc.id).apply()
     }
 
+    /** لوحة تحرير الألوان المخصّصة العائمة. */
+    var colorEditorOpen by mutableStateOf(false)
+
+    fun selectCustomScheme() {
+        setScheme(CustomColors.build())
+    }
+
+    /** يطبّق ألوان «مخصّص» ويحفظها. يمرّر null لمسح لون شريط القلم. */
+    fun applyCustom(
+        bar: Color = CustomColors.bar, icon: Color = CustomColors.icon, text: Color = CustomColors.text,
+        accent: Color = CustomColors.accent, penBg: Color? = CustomColors.penBg, penFg: Color? = CustomColors.penFg
+    ) {
+        CustomColors.bar = bar; CustomColors.icon = icon; CustomColors.text = text; CustomColors.accent = accent
+        CustomColors.penBg = penBg; CustomColors.penFg = penFg
+        prefs.edit()
+            .putInt("cc_bar", bar.toArgb()).putInt("cc_icon", icon.toArgb()).putInt("cc_text", text.toArgb())
+            .putInt("cc_accent", accent.toArgb())
+            .putInt("cc_penbg", penBg?.toArgb() ?: 0).putInt("cc_penfg", penFg?.toArgb() ?: 0)
+            .apply()
+        if (ThemeState.scheme.id == Schemes.CUSTOM_ID) ThemeState.scheme = CustomColors.build()
+    }
+
+    private fun loadCustom() {
+        fun col(k: String, d: Color) = prefs.getInt(k, 0).let { if (it == 0) d else Color(it) }
+        CustomColors.bar = col("cc_bar", CustomColors.bar)
+        CustomColors.icon = col("cc_icon", CustomColors.icon)
+        CustomColors.text = col("cc_text", CustomColors.text)
+        CustomColors.accent = col("cc_accent", CustomColors.accent)
+        CustomColors.penBg = prefs.getInt("cc_penbg", 0).let { if (it == 0) null else Color(it) }
+        CustomColors.penFg = prefs.getInt("cc_penfg", 0).let { if (it == 0) null else Color(it) }
+    }
+
     /** يجعل المظهر يتبع الجهاز؛ dark = مظهر الجهاز الآن. */
     fun setThemeSystem(dark: Boolean) {
         themeFollowsSystem = true
@@ -825,6 +857,7 @@ object AppController {
             AppTheme.NAVY
         }
         themeFollowsSystem = prefs.getBoolean("theme_system", false)
+        loadCustom()
         ThemeState.scheme = Schemes.byId(prefs.getString("color_scheme", null))
         laserMode = try {
             LaserMode.valueOf(prefs.getString("laser_mode", "DOT") ?: "DOT")

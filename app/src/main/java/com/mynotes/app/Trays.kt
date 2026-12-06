@@ -551,7 +551,7 @@ fun BoxScope.TrayDragGhost(s: DocSession) {
             .graphicsLayer { alpha = if (dragging != null) 0.9f else 1f }
             .shadow(if (dragging != null) 10.dp else 0.dp, shape)
             .clip(shape)
-            .background(stickyColor ?: if (onPage) Color.Transparent else if (p is TrayPayload.Photo) Color(0xFFEEF0F4) else Color.White.copy(alpha = 0.85f))
+            .background(stickyColor ?: if (onPage) Color.Transparent else if (p is TrayPayload.Photo) Palette.SoftFill else Color.White.copy(alpha = 0.85f))
             .then(
                 if (dragging == null) Modifier
                 else if (onPage) Modifier.drawWithContent {
@@ -598,7 +598,7 @@ private fun TrayTile(
     Box(
         Modifier.fillMaxWidth().aspectRatio(1f)
             .clip(shape)
-            .background(if (!ThemeState.light) CardBg else if (photo) Color(0xFFEEF0F4) else Color.White)
+            .background(if (!ThemeState.light) CardBg else if (photo) Palette.SoftFill else Color.White)
             .then(
                 when {
                     armed -> Modifier.border(2.5.dp, Palette.NavyText, shape)
@@ -790,7 +790,7 @@ private fun PhotoTrayContent(s: DocSession, forSticker: Boolean) {
                 val payload = remember(p.uri) { TrayPayload.Photo(p.uri) }
                 if (forSticker) {
                     Box(
-                        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(if (ThemeState.light) Color(0xFFEEF0F4) else CardBg)
+                        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(if (ThemeState.light) Palette.SoftFill else CardBg)
                             .clickable { StickerStore.addFromUri(p.uri); s.trayMode = "stickers" }
                     ) { img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
                 } else {

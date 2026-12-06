@@ -521,6 +521,11 @@ private fun SettingsPane(
                             Schemes.all.forEach { sc ->
                                 SchemeSwatch(sc, ThemeState.scheme.id == sc.id, Modifier.weight(1f)) { c.setScheme(sc) }
                             }
+                            CustomSwatch(ThemeState.scheme.id == Schemes.CUSTOM_ID, Modifier.weight(1f)) {
+                                c.selectCustomScheme()
+                                c.settingsOpen = false
+                                c.colorEditorOpen = true
+                            }
                         }
                     }
                     GroupLabel(L("الأحجام", "Sizes"))
@@ -718,6 +723,28 @@ private fun ThemeCard(label: String, selected: Boolean, theme: AppTheme?, modifi
         } else ThemePreview(theme)
         Spacer(Modifier.height(8.dp))
         Text((if (selected) "✓ " else "") + label, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary)
+    }
+}
+
+@Composable
+private fun CustomSwatch(selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier.clip(shape).border(2.dp, if (selected) Palette.Gold else Palette.Divider, shape)
+            .clickable(onClick = onClick).padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(9.dp)).background(
+                Brush.sweepGradient(listOf(Color(0xFFE5484D), Color(0xFFF4C95D), Color(0xFF2E9D6B), Color(0xFF3B82F6), Color(0xFF8B5CF6), Color(0xFFE5484D)))
+            ),
+            contentAlignment = Alignment.Center
+        ) { Text("✎", fontSize = 22.sp, color = Color.White, fontWeight = FontWeight.Bold) }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            (if (selected) "✓ " else "") + L("مخصّص", "Custom"), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+            color = Palette.TextPrimary, maxLines = 1
+        )
     }
 }
 

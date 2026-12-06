@@ -269,7 +269,7 @@ private fun GalleryCell(uri: Uri, order: Int, onClick: () -> Unit) {
     val ctx = LocalContext.current
     val img by produceState<ImageBitmap?>(null, uri) { value = PhotoLibrary.thumbnail(ctx, uri) }
     Box(
-        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(Color(0xFFEEF0F4))
+        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(Palette.SoftFill)
             .then(if (order >= 0) Modifier.border(3.dp, Palette.Gold, RoundedCornerShape(8.dp)) else Modifier)
             .clickable(onClick = onClick)
     ) {

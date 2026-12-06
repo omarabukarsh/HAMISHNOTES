@@ -80,8 +80,8 @@ private val Finishes = listOf(
 )
 private val GoldStops = listOf(Color(0xFFFBE7A6), Color(0xFFC9A44C), Color(0xFF7A5A16))
 private val TipStops = listOf(Color(0xFFE9E6DF), Color(0xFFB9B3A6), Color(0xFF6F695E))
-private val HeroTop = Color(0xFF2C4F80)
-private val HeroDeep = Color(0xFF0D1D35)
+private val HeroTop: Color get() = Palette.ChromeSel
+private val HeroDeep: Color get() = Palette.ChromeRail
 private val LiveGreen = Color(0xFF4ADE80)
 
 /**

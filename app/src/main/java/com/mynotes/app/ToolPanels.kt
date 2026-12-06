@@ -166,7 +166,7 @@ fun SizeSlots(t: Tool) {
             Box {
                 Box(
                     Modifier.barItem().clip(RoundedCornerShape(12.dp))
-                        .background(if (sel) Palette.NavySoft else Color.Transparent)
+                        .background(if (sel) Palette.ChromeChip else Color.Transparent)
                         .clickable { if (sel) edit = true else c.setSize(sz) },
                     contentAlignment = Alignment.Center
                 ) {
@@ -174,7 +174,7 @@ fun SizeSlots(t: Tool) {
                     val thick = (2 + sz * 1.3f).dp
                     Box(
                         Modifier.width(26.dp).height(thick).clip(RoundedCornerShape(50))
-                            .background(if (sel) Palette.Navy else Palette.ChromeMuted)
+                            .background(if (sel) Palette.BarOnChip else Palette.BarMuted)
                     )
                 }
                 DropdownMenu(fromEdge = true,

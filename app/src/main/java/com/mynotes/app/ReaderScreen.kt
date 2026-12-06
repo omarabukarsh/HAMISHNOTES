@@ -1160,7 +1160,7 @@ private fun PenBar() {
                     val active = c.tool == p.tool && c.colorFor(p.tool) == col && c.sizeFor(p.tool) == p.size
                     Box(
                         Modifier.barItem().clip(RoundedCornerShape(12.dp))
-                            .background(if (active) Palette.NavySoft else Color.Transparent)
+                            .background(if (active) Palette.ChromeChip else Color.Transparent)
                             .combinedClickable(onClick = { c.applyPreset(p) }, onLongClick = { c.removePreset(p) }),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1252,7 +1252,7 @@ private fun PenBar() {
 private fun ColorSwatch(col: Color, selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.size(32.dp).clip(CircleShape)
-            .then(if (selected) Modifier.border(2.dp, Palette.Navy, CircleShape) else Modifier)
+            .then(if (selected) Modifier.border(2.5.dp, Palette.BarFg, CircleShape) else Modifier)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -1315,8 +1315,8 @@ private fun ToolSlot(
     Box {
         TBtn(selected = selected, onClick = onTap) {
             ToolGlyph(
-                tool, tintFor(selected),
-                if (tool == Tool.ERASER) tintFor(selected) else c.colorFor(tool),
+                tool, chromeTint(selected),
+                if (tool == Tool.ERASER) chromeTint(selected) else c.colorFor(tool),
                 filled = selected
             )
         }

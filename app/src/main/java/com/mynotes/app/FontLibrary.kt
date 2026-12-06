@@ -251,9 +251,9 @@ fun FontLibraryDialog(sample: String, current: String, onPick: (String) -> Unit,
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         L("مكتبة الخطوط", "Font library"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp, color = Palette.Navy, modifier = Modifier.weight(1f)
+                        fontSize = 20.sp, color = Palette.NavyText, modifier = Modifier.weight(1f)
                     )
-                    TextButton(onClick = { onPick(""); onDismiss() }) { Text(L("الخط الافتراضي", "Default font"), color = Palette.Navy) }
+                    TextButton(onClick = { onPick(""); onDismiss() }) { Text(L("الخط الافتراضي", "Default font"), color = Palette.NavyText) }
                     TextButton(onClick = onDismiss) { Text(L("إغلاق", "Close")) }
                 }
                 OutlinedTextField(
@@ -326,7 +326,7 @@ private fun FontCard(e: FontEntry, sample: String, selected: Boolean, auto: Bool
     Column(
         Modifier.fillMaxWidth().clip(shape)
             .background(if (selected) Palette.NavySoft else Color.White)
-            .border(if (selected) 2.dp else 1.dp, if (selected) Palette.Navy else Palette.Divider, shape)
+            .border(if (selected) 2.dp else 1.dp, if (selected) Palette.NavyText else Palette.Divider, shape)
             .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Text(
@@ -339,8 +339,8 @@ private fun FontCard(e: FontEntry, sample: String, selected: Boolean, auto: Bool
             Text(e.name, fontSize = 11.5.sp, color = Palette.TextSecondary, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
             when {
                 st == false -> CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = Palette.GoldDeep)
-                e.bundled != null -> Tag(L("مثبت", "Built-in"), Palette.NavySoft, Palette.Navy)
-                ready -> Tag(L("منزّل", "Downloaded"), Palette.NavySoft, Palette.Navy)
+                e.bundled != null -> Tag(L("مثبت", "Built-in"), Palette.NavySoft, Palette.NavyText)
+                ready -> Tag(L("منزّل", "Downloaded"), Palette.NavySoft, Palette.NavyText)
                 else -> Tag(L("⤓ تنزيل", "⤓ Get"), Palette.GoldSoft, Palette.GoldDeep)
             }
             Spacer(Modifier.width(6.dp))

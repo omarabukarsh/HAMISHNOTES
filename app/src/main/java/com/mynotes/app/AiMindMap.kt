@@ -257,7 +257,7 @@ object AiMap {
         Color(0xFF1B365D), Color(0xFF8C6A1F), Color(0xFF2E7D6B), Color(0xFFB0475A),
         Color(0xFF5B4B9A), Color(0xFF2F6FA8), Color(0xFF9A5B2E), Color(0xFF4F7A2C)
     )
-    fun colorOf(n: Node): Color = if (n.level == 0) Palette.Navy else branchColors[n.branch % branchColors.size]
+    fun colorOf(n: Node): Color = if (n.level == 0) Palette.NavyText else branchColors[n.branch % branchColors.size]
 
     /** موضع عقدة في المخطط (بوحدة dp قبل التكبير). */
     class Placed(val node: Node, val x: Float, val y: Float, val w: Float, val h: Float, val parent: Placed?)
@@ -613,7 +613,7 @@ fun AiMindMapDialog(docId: String, title: String, summary: String, notes: List<M
                 ) {
                     Text(
                         L("✦ خريطة ذهنية", "✦ Mind map"), fontFamily = Fonts.Display, fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold, color = Palette.Navy, modifier = Modifier.weight(1f)
+                        fontWeight = FontWeight.Bold, color = Palette.NavyText, modifier = Modifier.weight(1f)
                     )
                     ChoiceChip(L("المهم فقط", "Key points"), important) { important = true; collapsed.clear() }
                     ChoiceChip(L("كل النقاط", "All points"), !important) { important = false; collapsed.clear() }

@@ -410,7 +410,7 @@ private fun TabItem(
     // لون النص حسب خلفية التبويب (داكنة أو فاتحة)
     val under = if (active) activeBg else (if (AppController.activeId == null) Palette.TabRail else Palette.ChromeRail)
     val darkBg = under.luminance() < 0.4f
-    val fg = if (darkBg) Color(0xFFEDE6D4) else Palette.Navy
+    val fg = if (darkBg) Color(0xFFEDE6D4) else Palette.NavyText
     val fgMuted = if (darkBg) Color(0xFFB4BFD0) else Palette.TextSecondary
     Column(if (fixedWidth != null) modifier.width(fixedWidth) else modifier.width(IntrinsicSize.Max)) {
         Row(
@@ -499,7 +499,7 @@ private fun ImportProgressDialog() {
             Modifier.width(360.dp).clip(RoundedCornerShape(22.dp)).background(Palette.Surface).padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            androidx.compose.material3.CircularProgressIndicator(Modifier.size(40.dp), color = Palette.Navy, strokeWidth = 3.5.dp)
+            androidx.compose.material3.CircularProgressIndicator(Modifier.size(40.dp), color = Palette.NavyText, strokeWidth = 3.5.dp)
             Spacer(Modifier.height(12.dp))
             Text(
                 p.title ?: if (p.count > 1) L("جارٍ إضافة الملفات (${p.index + 1} من ${p.count})…", "Adding files (${p.index + 1} of ${p.count})…")
@@ -512,7 +512,7 @@ private fun ImportProgressDialog() {
             androidx.compose.material3.LinearProgressIndicator(
                 progress = { frac },
                 modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-                color = Palette.Navy, trackColor = Palette.NavySoft
+                color = Palette.NavyText, trackColor = Palette.NavySoft
             )
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth()) {

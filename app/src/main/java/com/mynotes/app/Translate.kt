@@ -140,7 +140,7 @@ fun TranslateDialog(text: String, onDismiss: () -> Unit) {
                 when {
                     error != null -> Text(error!!, fontSize = 14.sp, color = Palette.TextPrimary)
                     result != null -> Column {
-                        Text(result!!, fontSize = 17.sp, lineHeight = 26.sp, fontWeight = FontWeight.Medium, color = Palette.Navy)
+                        Text(result!!, fontSize = 17.sp, lineHeight = 26.sp, fontWeight = FontWeight.Medium, color = Palette.NavyText)
                         Spacer(Modifier.height(8.dp))
                         // نسبة الترجمة إلى Google (شرط استخدام ML Kit للترجمة)
                         Text(L("مترجم بواسطة Google", "Translated by Google"), fontSize = 11.sp, color = Palette.TextSecondary)

@@ -138,14 +138,14 @@ fun StudyDialog(s: DocSession, cards: List<Card>, onDismiss: () -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text(
                             L("بطاقات المراجعة", "Review cards"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp, color = Palette.Navy
+                            fontSize = 20.sp, color = Palette.NavyText
                         )
                         Text(s.title, fontSize = 12.sp, color = Palette.TextSecondary, maxLines = 1)
                     }
                     TextButton(onClick = { adding = true }) {
-                        PhIcon(R.drawable.ph_plus, Palette.Navy, 16.dp)
+                        PhIcon(R.drawable.ph_plus, Palette.NavyText, 16.dp)
                         Spacer(Modifier.width(4.dp))
-                        Text(L("بطاقة جديدة", "New card"), color = Palette.Navy, fontWeight = FontWeight.Bold)
+                        Text(L("بطاقة جديدة", "New card"), color = Palette.NavyText, fontWeight = FontWeight.Bold)
                     }
                     ChoiceChip(L("الصعبة فقط (${cards.count { it.id in s.starred }})", "Hard only (${cards.count { it.id in s.starred }})"), hardOnly) {
                         hardOnly = !hardOnly
@@ -262,7 +262,7 @@ private fun FlipCard(card: Card, flipped: Boolean, onFlip: () -> Unit) {
             if (!showBack) {
                 Text(
                     card.front, fontSize = 22.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold,
-                    fontFamily = Fonts.Display, color = Palette.Navy, textAlign = TextAlign.Center
+                    fontFamily = Fonts.Display, color = Palette.NavyText, textAlign = TextAlign.Center
                 )
             } else {
                 Text(
@@ -416,7 +416,7 @@ fun DeckDialog(folder: String?, onDismiss: () -> Unit) {
                         Text(
                             (if (folder == null) L("كل البطاقات", "All cards") else L("بطاقات $folder", "$folder cards")) +
                                 (all?.let { " · ${it.size}" } ?: ""),
-                            fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Palette.Navy
+                            fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Palette.NavyText
                         )
                         Text(
                             if (folder == null) L("كل بطاقات التطبيق، حتى التي بلا ملف", "Every card in the app, including those without a file")
@@ -425,9 +425,9 @@ fun DeckDialog(folder: String?, onDismiss: () -> Unit) {
                         )
                     }
                     TextButton(onClick = { adding = true }) {
-                        PhIcon(R.drawable.ph_plus, Palette.Navy, 16.dp)
+                        PhIcon(R.drawable.ph_plus, Palette.NavyText, 16.dp)
                         Spacer(Modifier.width(4.dp))
-                        Text(L("بطاقة جديدة", "New card"), color = Palette.Navy, fontWeight = FontWeight.Bold)
+                        Text(L("بطاقة جديدة", "New card"), color = Palette.NavyText, fontWeight = FontWeight.Bold)
                     }
                     if (deck.size > 1) {
                         TextButton(onClick = { shuffled = deck.map { it.card.id }.shuffled(); restart() }) {
@@ -456,7 +456,7 @@ fun DeckDialog(folder: String?, onDismiss: () -> Unit) {
 
                 when {
                     all == null -> Box(Modifier.fillMaxWidth().heightIn(min = 200.dp), contentAlignment = Alignment.Center) {
-                        androidx.compose.material3.CircularProgressIndicator(color = Palette.Navy)
+                        androidx.compose.material3.CircularProgressIndicator(color = Palette.NavyText)
                     }
                     deck.isEmpty() -> EmptyCards(
                         if (hardOnly) L("لا توجد بطاقات مميزة بنجمة هنا.", "No starred cards here.")

@@ -307,7 +307,7 @@ private fun ReaderContent(s: DocSession) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(onClick = { c.linkBack = null; c.openPage(backId, backPage) }) {
-                        Text(L("↩ رجوع إلى $backName ص ${backPage + 1}", "↩ Back to $backName p. ${backPage + 1}"), color = Palette.Navy, maxLines = 1)
+                        Text(L("↩ رجوع إلى $backName ص ${backPage + 1}", "↩ Back to $backName p. ${backPage + 1}"), color = Palette.NavyText, maxLines = 1)
                     }
                     IconButton(onClick = { c.linkBack = null }) { PhIcon(R.drawable.ph_close, Palette.TextSecondary, 16.dp) }
                 }
@@ -438,7 +438,7 @@ private fun FocusOverlay(modifier: Modifier) {
 private fun ExportStatusBar(text: String) {
     Column(Modifier.fillMaxWidth().background(Palette.GoldSoft)) {
         Text(
-            text, fontSize = 12.sp, color = Palette.Navy,
+            text, fontSize = 12.sp, color = Palette.NavyText,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
         )
         LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.GoldDeep)
@@ -484,7 +484,7 @@ private fun TextBoxDialog(
 
 // ---------------------------------------------------------------- شريط الأدوات
 
-internal fun tintFor(selected: Boolean): Color = if (selected) Palette.Navy else Palette.TextSecondary
+internal fun tintFor(selected: Boolean): Color = if (selected) Palette.NavyText else Palette.TextSecondary
 
 /** لون أيقونة في واجهة المحرر (تتبع المظهر الداكن). */
 internal fun chromeTint(selected: Boolean): Color = if (selected) Palette.ChromeOnChip else Palette.ChromeMuted
@@ -1344,7 +1344,7 @@ private fun ToolSettingsPanel(onCustomColor: () -> Unit) {
     }
     Column(Modifier.width(264.dp).padding(horizontal = 12.dp, vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            PhIcon(toolIcon(t, true), Palette.Navy, 18.dp)
+            PhIcon(toolIcon(t, true), Palette.NavyText, 18.dp)
             Spacer(Modifier.width(8.dp))
             Text(toolName(t), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary)
         }
@@ -1447,7 +1447,7 @@ private fun ToolSettingsPanel(onCustomColor: () -> Unit) {
                             .padding(vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        EraserModeSample(m, if (sel) Color.White else Palette.Navy)
+                        EraserModeSample(m, if (sel) Color.White else Palette.NavyText)
                         Text(label, fontSize = 11.sp, color = if (sel) Color.White else Palette.TextPrimary)
                     }
                 }
@@ -2191,7 +2191,7 @@ private fun LassoBar(s: DocSession) {
             CtxItem(L("تكرار", "Duplicate")) { close(); s.lassoDuplicate() }
             CtxItem("☺ " + L("ملصق", "Sticker")) { close(); StickerStore.saveFromLasso(s) }
             // تشغيل التسجيل الصوتي من لحظة كتابة أول خط محدد
-            if (rec != null) CtxItem(L("▶ الصوت", "▶ Audio"), Palette.Navy) { close(); AudioNotes.play(rec, firstT - rec.start - 2000L) }
+            if (rec != null) CtxItem(L("▶ الصوت", "▶ Audio"), Palette.NavyText) { close(); AudioNotes.play(rec, firstT - rec.start - 2000L) }
             Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 c.penPalette.take(6).forEach { col ->
                     Box(
@@ -2216,7 +2216,7 @@ private fun PasteBar(s: DocSession, page: Int, at: Offset) {
         CtxBtn(L("مربع نص", "Text box")) {
             s.pasteAt = null
             val id = java.util.UUID.randomUUID().toString()
-            s.addTextBox(TextBox(id, page, (at.x - 0.02f).coerceIn(0f, 0.6f), at.y, 0.4f, "", Palette.Navy, 0.022f))
+            s.addTextBox(TextBox(id, page, (at.x - 0.02f).coerceIn(0f, 0.6f), at.y, 0.4f, "", Palette.NavyText, 0.022f))
             s.startInlineEdit(id)
         }
     }
@@ -2245,7 +2245,7 @@ private fun ImageBar(s: DocSession) {
 /** معزول في دالة مستقلة كي لا تُعاد رسم الصفحات مع كل تحديث للعداد. */
 @Composable
 private fun ReaderTimer(id: String) {
-    ReadingTimeBadge(AppController.readMsOf(id), Palette.Navy, 12)
+    ReadingTimeBadge(AppController.readMsOf(id), Palette.NavyText, 12)
 }
 
 @Composable
@@ -2298,14 +2298,14 @@ private fun TextBoxBar(s: DocSession) {
                                 ) {
                                     Box(
                                         Modifier.size(26.dp).clip(CircleShape).background(col).border(1.dp, Palette.Divider, CircleShape)
-                                            .then(if (col == tb.color) Modifier.border(2.dp, Palette.Navy, CircleShape) else Modifier)
+                                            .then(if (col == tb.color) Modifier.border(2.dp, Palette.NavyText, CircleShape) else Modifier)
                                     )
                                 }
                             }
                         }
                     }
                     Text(
-                        "＋ " + L("لون مخصص…", "Custom color…"), fontSize = 13.5.sp, color = Palette.Navy,
+                        "＋ " + L("لون مخصص…", "Custom color…"), fontSize = 13.5.sp, color = Palette.NavyText,
                         modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { colorPick = false; customColor = true }.padding(vertical = 8.dp, horizontal = 4.dp)
                     )
                 }
@@ -2769,7 +2769,7 @@ private fun PageView(
                                 .onSizeChanged { textHeights[tb.id] = it.height / wp }
                                 .shadow(3.dp, RoundedCornerShape(6.dp))
                                 .background(Color(0xFFFFE27A), RoundedCornerShape(6.dp))
-                                .then(if (selected) Modifier.border(1.5.dp, Palette.Navy, RoundedCornerShape(6.dp)) else Modifier),
+                                .then(if (selected) Modifier.border(1.5.dp, Palette.NavyText, RoundedCornerShape(6.dp)) else Modifier),
                             contentAlignment = Alignment.Center
                         ) { PhIcon(R.drawable.ph_sticky_note, Color(0xFF6B4E00), side * 0.6f) }
                     } else if (tb.linkDoc != null) {
@@ -2781,13 +2781,13 @@ private fun PageView(
                                 .onSizeChanged { textHeights[tb.id] = it.height / wp }
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(Palette.NavySoft)
-                                .border(if (selected) 1.5.dp else 1.dp, if (selected) Palette.Navy else Palette.Gold, RoundedCornerShape(14.dp))
+                                .border(if (selected) 1.5.dp else 1.dp, if (selected) Palette.NavyText else Palette.Gold, RoundedCornerShape(14.dp))
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            PhIcon(R.drawable.ph_link, Palette.Navy, 16.dp)
+                            PhIcon(R.drawable.ph_link, Palette.NavyText, 16.dp)
                             Spacer(Modifier.width(6.dp))
-                            Text(tb.text, fontSize = 13.sp, color = Palette.Navy, fontWeight = FontWeight.Medium, maxLines = 1)
+                            Text(tb.text, fontSize = 13.sp, color = Palette.NavyText, fontWeight = FontWeight.Medium, maxLines = 1)
                         }
                     } else if (tb.id != session.inlineEditId) {
                     // خط من المكتبة: يُنزَّل إن لم يكن على هذا الجهاز (مستند منقول من جهاز آخر)
@@ -2810,7 +2810,7 @@ private fun PageView(
                             .width(with(density) { (tb.w * wp).toDp() })
                             .onSizeChanged { textHeights[tb.id] = it.height / wp }
                             .then(
-                                if (selected) Modifier.border(1.5.dp, Palette.Navy, RoundedCornerShape(3.dp))
+                                if (selected) Modifier.border(1.5.dp, Palette.NavyText, RoundedCornerShape(3.dp))
                                 else Modifier
                             )
                     )
@@ -3699,7 +3699,7 @@ private fun PageView(
                         if (i == 0) pth.moveTo(p.x * size.width, p.y * size.width) else pth.lineTo(p.x * size.width, p.y * size.width)
                     }
                     drawPath(
-                        pth, Palette.Navy,
+                        pth, Palette.NavyText,
                         style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
                     )
                 }
@@ -3737,7 +3737,7 @@ private fun PageView(
             textDragRect?.let { r ->
                 val w = size.width
                 drawRect(
-                    Palette.Navy, Offset(r[0] * w, r[1] * w), Size((r[2] - r[0]) * w, (r[3] - r[1]) * w),
+                    Palette.NavyText, Offset(r[0] * w, r[1] * w), Size((r[2] - r[0]) * w, (r[3] - r[1]) * w),
                     style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
                 )
             }
@@ -3747,7 +3747,7 @@ private fun PageView(
                 session.lassoBounds()?.let { bb ->
                     val w = size.width
                     drawRect(
-                        Palette.Navy, Offset(bb[0] * w, bb[1] * w), Size((bb[2] - bb[0]) * w, (bb[3] - bb[1]) * w),
+                        Palette.NavyText, Offset(bb[0] * w, bb[1] * w), Size((bb[2] - bb[0]) * w, (bb[3] - bb[1]) * w),
                         style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f)))
                     )
                     drawCircle(Palette.Navy, 10.dp.toPx(), Offset(bb[2] * w, bb[3] * w))
@@ -3866,7 +3866,7 @@ private fun PageView(
                     .size(with(density) { (insT.area.width * wpf).toDp() }, with(density) { (insT.area.height * wpf).toDp() })
                     .drawWithContent {
                         drawRect(
-                            Palette.Navy.copy(alpha = 0.7f),
+                            Palette.NavyText.copy(alpha = 0.7f),
                             style = androidx.compose.ui.graphics.drawscope.Stroke(
                                 2.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(14f, 9f))
                             )
@@ -3933,7 +3933,7 @@ private fun LinkDialog(s: DocSession, cur: Int, onDismiss: () -> Unit) {
                 s.addTextBox(
                     TextBox(
                         id = java.util.UUID.randomUUID().toString(), page = cur, x = 0.06f, y = 0.06f, w = 0.42f,
-                        text = title, color = Palette.Navy, size = 0.02f, linkDoc = t.id, linkPage = p
+                        text = title, color = Palette.NavyText, size = 0.02f, linkDoc = t.id, linkPage = p
                     )
                 )
                 c.say(MsgKind.TIP, L("أُضيف الرابط: اسحبه لمكانه، وانقر عليه مرتين لفتحه", "Link added: drag it into place; tap it twice to open"))
@@ -4116,7 +4116,7 @@ fun PageScrubber(s: DocSession, pdf: PdfDoc, modifier: Modifier) {
                     Box(Modifier.fillMaxWidth().aspectRatio(pdf.ratio(dragPage)).background(Palette.Background))
                 }
                 Spacer(Modifier.height(4.dp))
-                Text("${dragPage + 1} / $n", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.Navy)
+                Text("${dragPage + 1} / $n", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
             }
         }
         // منطقة اللمس أعرض من المقبض المرئي، والحركة بطبقة رسم (بلا إعادة تركيب أو قياس)
@@ -4262,7 +4262,7 @@ private fun BoxScope.InlineTextEditor(
             .width(with(density) { (tb.w * wp).toDp() })
             .onSizeChanged { hPx = it.height; onHeight(it.height / wp) }
             .background(Color.White.copy(alpha = if (night) 0.08f else 0.5f), RoundedCornerShape(3.dp))
-            .border(1.5.dp, Palette.Navy, RoundedCornerShape(3.dp))
+            .border(1.5.dp, Palette.NavyText, RoundedCornerShape(3.dp))
             .focusRequester(focus),
         decorationBox = { inner ->
             Box {
@@ -4290,12 +4290,12 @@ private fun BoxScope.InlineTextEditor(
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        InlineChip("Aa", bold = true, fg = Palette.Navy) { fontPick = true }
+        InlineChip("Aa", bold = true, fg = Palette.NavyText) { fontPick = true }
         InlineChip("A−") { s.updateTextBox(tb.id) { it.copy(size = (it.size / 1.15f).coerceAtLeast(0.010f)) } }
         InlineChip("A+") { s.updateTextBox(tb.id) { it.copy(size = (it.size * 1.15f).coerceAtMost(0.09f)) } }
         // حذف مربع النص
         InlineChip(L("حذف", "Delete"), fg = Color(0xFFC62828)) { s.deleteInlineBox() }
-        InlineChip("✓ " + L("تم", "Done"), bold = true, fg = Color.White, bg = Palette.Navy) { s.finishInlineEdit() }
+        InlineChip("✓ " + L("تم", "Done"), bold = true, fg = Color.White, bg = Palette.NavyText) { s.finishInlineEdit() }
     }
     if (fontPick) {
         FontLibraryDialog(tb.text.ifBlank { L("HAMISH PRO", "HAMISH PRO") }, tb.font, onPick = { f ->
@@ -4320,7 +4320,7 @@ private fun BoxScope.AltWordPopup(s: DocSession, p: DocSession.AltPopup, wp: Flo
         verticalAlignment = Alignment.CenterVertically
     ) {
         p.alts.forEach { a -> InlineChip(a, bg = Palette.NavySoft) { s.applyAlt(p, a) } }
-        InlineChip("✎", fg = Palette.Navy) { s.altPopup = null; s.startInlineEdit(p.boxId) }
+        InlineChip("✎", fg = Palette.NavyText) { s.altPopup = null; s.startInlineEdit(p.boxId) }
         InlineChip("✕", fg = Palette.TextSecondary) { s.altPopup = null }
     }
 }

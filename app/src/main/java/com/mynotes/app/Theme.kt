@@ -82,7 +82,9 @@ object Palette {
     val Spine: Color get() = if (ThemeState.light) ThemeState.scheme.soft else Color(0xFF0A0A0A)
     val InkRaised: Color get() = if (ThemeState.light) ThemeState.scheme.raised else Color(0xFF1C1C1C)
     val InkLine: Color get() = if (ThemeState.light) ThemeState.scheme.line else Color(0xFF262626)
-    val NavySoft: Color get() = if (D) Color(0xFF283245) else ThemeState.scheme.soft
+    /** لون النص والأيقونات على الأسطح (يبقى مقروءًا في الداكن). أما Navy فللتعبئة التي عليها نص أبيض. */
+    val NavyText: Color get() = if (D) ThemeState.scheme.chip else ThemeState.scheme.strong
+    val NavySoft: Color get() = if (D) androidx.compose.ui.graphics.lerp(ThemeState.scheme.rail, Color.White, 0.14f) else ThemeState.scheme.soft
 
     // الذهبي
     val Gold = Color(0xFFC9A44C)

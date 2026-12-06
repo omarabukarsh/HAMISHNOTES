@@ -267,7 +267,7 @@ fun NoteBar(s: DocSession) {
                 StickyColors.forEach { col ->
                     Box(
                         Modifier.size(30.dp).clip(RoundedCornerShape(6.dp)).background(Color(col))
-                            .border(if (col == n.color) 2.dp else 1.dp, if (col == n.color) Palette.Navy else Palette.Divider, RoundedCornerShape(6.dp))
+                            .border(if (col == n.color) 2.dp else 1.dp, if (col == n.color) Palette.NavyText else Palette.Divider, RoundedCornerShape(6.dp))
                             .clickable { s.editNote(id) { it.copy(color = col) } }
                     )
                 }
@@ -275,7 +275,7 @@ fun NoteBar(s: DocSession) {
             Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 listOf(L("سادة", "Plain"), L("شريط", "Strip"), L("أسطر", "Lined"), L("مربعات", "Grid")).forEachIndexed { st, label ->
                     TextButton(onClick = { s.editNote(id) { it.copy(style = st) } }) {
-                        Text(label, color = if (n.style == st) Palette.Navy else Palette.TextSecondary, fontSize = 13.sp,
+                        Text(label, color = if (n.style == st) Palette.NavyText else Palette.TextSecondary, fontSize = 13.sp,
                             fontWeight = if (n.style == st) FontWeight.Bold else FontWeight.Normal)
                     }
                 }

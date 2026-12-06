@@ -76,7 +76,7 @@ fun ChangeFontDialog(s: DocSession, onDismiss: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(L("تغيير الخط", "Change font"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, color = Palette.Navy) },
+        title = { Text(L("تغيير الخط", "Change font"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, color = Palette.NavyText) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 when {
@@ -95,7 +95,7 @@ fun ChangeFontDialog(s: DocSession, onDismiss: () -> Unit) {
                         if (!ready) LaunchedEffect(font) { FontStore.ensure(font) }
                         Text(
                             text.ifBlank { "…" }, fontFamily = if (ready) FontStore.family(font) else null, fontSize = 24.sp,
-                            lineHeight = 32.sp, color = sel.strokes.firstOrNull()?.color ?: Palette.Navy,
+                            lineHeight = 32.sp, color = sel.strokes.firstOrNull()?.color ?: Palette.NavyText,
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.Ivory)
                                 .border(1.dp, Palette.Divider, RoundedCornerShape(12.dp)).padding(12.dp)
                         )
@@ -129,7 +129,7 @@ fun ChangeFontDialog(s: DocSession, onDismiss: () -> Unit) {
                 val box = TextBox(
                     id = UUID.randomUUID().toString(), page = sel.page,
                     x = f.x, y = f.y, w = f.w,
-                    text = text.trim(), color = sel.strokes.firstOrNull()?.color ?: Palette.Navy, size = f.size,
+                    text = text.trim(), color = sel.strokes.firstOrNull()?.color ?: Palette.NavyText, size = f.size,
                     font = font, ink = sel.strokes
                 )
                 FontStore.markUsed(font)

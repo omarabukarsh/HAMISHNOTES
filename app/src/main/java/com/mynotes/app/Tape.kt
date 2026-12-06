@@ -594,7 +594,7 @@ private fun TapeMenu(s: DocSession, page: Int) {
                     Column(
                         Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
                             .background(if (sel) Palette.NavySoft else Palette.Background)
-                            .border(1.5.dp, if (sel) Palette.Navy else Color.Transparent, RoundedCornerShape(12.dp))
+                            .border(1.5.dp, if (sel) Palette.NavyText else Color.Transparent, RoundedCornerShape(12.dp))
                             .clickable { TapeTool.changeStyle(st) }
                             .padding(vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally

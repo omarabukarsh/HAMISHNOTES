@@ -474,12 +474,12 @@ fun AiPageDialog(s: DocSession, page: Int, onDismiss: () -> Unit) {
                 )
                 Spacer(Modifier.height(10.dp))
                 when {
-                    !Ai.ready -> Text(L("نزّل نموذج الذكاء الاصطناعي أولًا من الإعدادات.", "Download the AI model first from Settings."), fontSize = 14.sp, color = Palette.Navy)
+                    !Ai.ready -> Text(L("نزّل نموذج الذكاء الاصطناعي أولًا من الإعدادات.", "Download the AI model first from Settings."), fontSize = 14.sp, color = Palette.NavyText)
                     running -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(10.dp))
-                            Text(AiPageReader.stepText.ifEmpty { Ai.engineStatus }, fontSize = 14.sp, color = Palette.Navy)
+                            Text(AiPageReader.stepText.ifEmpty { Ai.engineStatus }, fontSize = 14.sp, color = Palette.NavyText)
                         }
                         if (Ai.engineStatus.isNotEmpty()) Text(Ai.engineStatus, fontSize = 12.sp, color = Palette.TextSecondary)
                         if (AiPageReader.partial.isNotBlank()) {

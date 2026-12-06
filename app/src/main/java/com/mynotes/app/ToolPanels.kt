@@ -82,7 +82,7 @@ private fun PercentSlider(label: String, value: Float, steps: Int = 3, onChange:
     Slider(
         value = value, onValueChange = onChange, steps = steps,
         modifier = Modifier.height(26.dp),
-        colors = SliderDefaults.colors(thumbColor = Palette.Navy, activeTrackColor = Palette.Navy)
+        colors = SliderDefaults.colors(thumbColor = Palette.NavyText, activeTrackColor = Palette.NavyText)
     )
 }
 
@@ -330,7 +330,7 @@ fun LassoMenuContent(s: DocSession?, onOff: () -> Unit) {
             }
         }
         Spacer(Modifier.height(6.dp))
-        TextButton(onClick = onOff) { Text(L("إيقاف التحديد", "Turn off lasso"), color = Palette.Navy, fontWeight = FontWeight.Bold) }
+        TextButton(onClick = onOff) { Text(L("إيقاف التحديد", "Turn off lasso"), color = Palette.NavyText, fontWeight = FontWeight.Bold) }
     }
     if (s != null && changeFont) ChangeFontDialog(s) { changeFont = false }
     if (s != null && toText) InkToTextDialog(s) { toText = false }
@@ -388,7 +388,7 @@ fun ShapeBar() {
                     Row(
                         Modifier.padding(horizontal = 2.dp).height(42.dp).clip(RoundedCornerShape(12.dp))
                             .background(Palette.NavySoft.copy(alpha = 0.5f))
-                            .border(1.5.dp, Palette.Navy, RoundedCornerShape(12.dp))
+                            .border(1.5.dp, Palette.NavyText, RoundedCornerShape(12.dp))
                             .clickable { strokeMenu = true }
                             .padding(start = 10.dp, end = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -396,7 +396,7 @@ fun ShapeBar() {
                     ) {
                         LineStyleSample(PenPrefs.shapeStyle, Color(PenPrefs.shapeColor), (1.5f + PenPrefs.shapeSize * 0.6f).coerceAtMost(6f))
                         Box(Modifier.size(18.dp).clip(CircleShape).background(Color(PenPrefs.shapeColor)).border(1.dp, Palette.Divider, CircleShape))
-                        PhIcon(R.drawable.ph_caret_down, Palette.Navy, 12.dp)
+                        PhIcon(R.drawable.ph_caret_down, Palette.NavyText, 12.dp)
                     }
                     DropdownMenu(fromEdge = true,
                         expanded = strokeMenu, onDismissRequest = { strokeMenu = false },
@@ -441,7 +441,7 @@ internal fun ShapeSettingsWindow(onClose: () -> Unit, onCustom: () -> Unit) {
         Box(
             modifier.height(h).clip(cardShape)
                 .background(if (sel) Palette.NavySoft else Palette.Background)
-                .border(if (sel) 2.dp else 0.dp, if (sel) Palette.Navy else Color.Transparent, cardShape)
+                .border(if (sel) 2.dp else 0.dp, if (sel) Palette.NavyText else Color.Transparent, cardShape)
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center
         ) { content() }
@@ -481,7 +481,7 @@ internal fun ShapeSettingsWindow(onClose: () -> Unit, onCustom: () -> Unit) {
                 val sel = cl.toArgb() == PenPrefs.shapeColor
                 Box(
                     Modifier.size(32.dp).clip(CircleShape).background(cl)
-                        .border(if (sel) 2.5.dp else 1.dp, if (sel) Palette.Navy else Palette.Divider, CircleShape)
+                        .border(if (sel) 2.5.dp else 1.dp, if (sel) Palette.NavyText else Palette.Divider, CircleShape)
                         .clickable { PenPrefs.changeShapeColor(cl.toArgb()) }
                 )
             }
@@ -543,7 +543,7 @@ private fun ArrowOption(h: ArrowHead, start: Boolean, selected: Boolean, onClick
     Box(
         Modifier.fillMaxWidth().height(40.dp).clip(shape)
             .background(if (selected) Palette.NavySoft else Palette.Background)
-            .border(if (selected) 1.5.dp else 0.dp, if (selected) Palette.Navy else Color.Transparent, shape)
+            .border(if (selected) 1.5.dp else 0.dp, if (selected) Palette.NavyText else Color.Transparent, shape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {

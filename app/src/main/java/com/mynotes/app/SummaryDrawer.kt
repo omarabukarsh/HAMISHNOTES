@@ -127,12 +127,12 @@ fun SummaryDrawer(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                SummaryGlyph(Palette.Navy, Palette.Gold, filled = true)
+                SummaryGlyph(Palette.NavyText, Palette.Gold, filled = true)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         L("ملخصات", "Summaries"), fontFamily = Fonts.Display, fontSize = 22.sp, lineHeight = 28.sp,
-                        fontWeight = FontWeight.Bold, color = Palette.Navy
+                        fontWeight = FontWeight.Bold, color = Palette.NavyText
                     )
                     Text(
                         s.title, fontSize = 12.sp, color = Palette.TextSecondary, maxLines = 1
@@ -197,7 +197,7 @@ fun SummaryDrawer(
                         Row(
                             Modifier.clip(shape)
                                 .background(if (sel) Palette.Navy else Palette.Surface)
-                                .border(1.dp, if (sel) Palette.Navy else Palette.Divider, shape)
+                                .border(1.dp, if (sel) Palette.NavyText else Palette.Divider, shape)
                                 .clickable { colorFilter = if (sel) null else argb }
                                 .padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -248,7 +248,7 @@ fun SummaryDrawer(
                             selected.isEmpty() -> L("اختر النصوص بالترتيب الذي تريده في الجدول", "Choose texts in the order you want in the table")
                             else -> L("اخترت ${selected.size}. النصوص تملأ الصفوف بالترتيب حسب عدد الأعمدة", "${selected.size} selected. Texts fill the rows in order by column count")
                         },
-                        fontSize = 13.sp, color = Palette.Navy, fontWeight = FontWeight.Bold
+                        fontSize = 13.sp, color = Palette.NavyText, fontWeight = FontWeight.Bold
                     )
                     if (target == null) {
                         Row(
@@ -326,7 +326,7 @@ fun SummaryDrawer(
                                             // صنع بطاقة: العنوان كحلي، والمحتوى أخضر، وغير المختار باهت
                                             cr != null && role != null -> Modifier.clip(RoundedCornerShape(8.dp))
                                                 .background(if (role) Palette.NavySoft else CardTeal.copy(alpha = 0.08f))
-                                                .border(2.dp, if (role) Palette.Navy else CardTeal, RoundedCornerShape(8.dp))
+                                                .border(2.dp, if (role) Palette.NavyText else CardTeal, RoundedCornerShape(8.dp))
                                             cr != null -> Modifier.alpha(0.4f)
                                             selecting -> Modifier.clip(RoundedCornerShape(8.dp))
                                                 .background(if (isSel) Palette.GoldSoft else Color.Transparent)
@@ -535,7 +535,7 @@ private fun BlockView(
             when (b) {
                 is SHeading -> Text(
                     b.text, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp, lineHeight = 30.sp, color = Palette.Navy,
+                    fontSize = 20.sp, lineHeight = 30.sp, color = Palette.NavyText,
                     modifier = Modifier.padding(top = 10.dp)
                 )
                 is SPara -> Text(

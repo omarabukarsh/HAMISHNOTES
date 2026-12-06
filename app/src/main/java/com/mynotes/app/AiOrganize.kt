@@ -984,7 +984,7 @@ fun AiSummaryText(text: String) {
                     modifier = Modifier.padding(top = 6.dp)
                 )
                 l.startsWith("# ") -> Text(
-                    l.removePrefix("# "), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Palette.Navy,
+                    l.removePrefix("# "), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText,
                     modifier = Modifier.padding(top = 10.dp)
                 )
                 l.contains(" | ") -> {
@@ -1060,7 +1060,7 @@ fun AiSummaryPanel(s: DocSession, notes: String, modifier: Modifier = Modifier) 
                 Text(
                     L("لم يُنزَّل نموذج الذكاء الاصطناعي بعد. نزّله مرة واحدة من الإعدادات، ثم يعمل دون إنترنت.",
                         "The AI model isn’t downloaded yet. Download it once from Settings; then it works offline."),
-                    fontSize = 14.sp, color = Palette.Navy
+                    fontSize = 14.sp, color = Palette.NavyText
                 )
                 Spacer(Modifier.height(8.dp))
                 Button(onClick = { c.settingsOpen = true }, colors = ButtonDefaults.buttonColors(containerColor = Palette.Navy)) {
@@ -1068,7 +1068,7 @@ fun AiSummaryPanel(s: DocSession, notes: String, modifier: Modifier = Modifier) 
                 }
             }
             running -> {
-                Text(AiOrganizer.stepText.ifEmpty { Ai.engineStatus }, fontSize = 14.sp, color = Palette.Navy, fontWeight = FontWeight.Bold)
+                Text(AiOrganizer.stepText.ifEmpty { Ai.engineStatus }, fontSize = 14.sp, color = Palette.NavyText, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
                 LinearProgressIndicator(
                     progress = { AiOrganizer.stepFraction },
@@ -1134,7 +1134,7 @@ fun AiSummaryPanel(s: DocSession, notes: String, modifier: Modifier = Modifier) 
                 if (saved != null) {
                     var instr by remember { mutableStateOf("") }
                     Spacer(Modifier.height(8.dp))
-                    Text(L("✦ عدّل الملخص بالذكاء", "✦ Edit the summary with AI"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.Navy)
+                    Text(L("✦ عدّل الملخص بالذكاء", "✦ Edit the summary with AI"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
                     OutlinedTextField(
                         value = instr, onValueChange = { instr = it },
                         placeholder = { Text(L("مثال: اختصره إلى نقاط، اجعل المقارنة في جدول، أضف عنوانًا لكل مجموعة", "e.g. shorten into bullets, put the comparison in a table, add a heading per group"), fontSize = 12.sp) },
@@ -1188,7 +1188,7 @@ fun AiSummaryPanel(s: DocSession, notes: String, modifier: Modifier = Modifier) 
                         Text("«${f.old}»  ←  «${f.new}»", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary)
                         val url = f.source.substringAfter(" — http", "").let { if (it.isEmpty()) null else "http$it" }
                         Text(
-                            f.source, fontSize = 11.sp, color = Palette.Navy,
+                            f.source, fontSize = 11.sp, color = Palette.NavyText,
                             modifier = Modifier.clickable(enabled = url != null) { try { uri.openUri(url!!) } catch (t: Throwable) {} }
                         )
                     }
@@ -1256,7 +1256,7 @@ fun AiSummaryPanel(s: DocSession, notes: String, modifier: Modifier = Modifier) 
                             h.trimStart('#', ' '),
                             fontSize = if (h.startsWith("## ")) 14.sp else 15.sp,
                             fontWeight = if (h.startsWith("## ")) FontWeight.Normal else FontWeight.Bold,
-                            color = Palette.Navy,
+                            color = Palette.NavyText,
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
                                 .clickable { tablePick = false; AiOrganizer.tableFromSection(s, h) }
                                 .padding(start = if (h.startsWith("## ")) 18.dp else 4.dp, top = 10.dp, bottom = 10.dp, end = 4.dp)
@@ -1354,10 +1354,10 @@ fun AiExplainDialog(text: String, context: String = "", onDismiss: () -> Unit) {
                 }
                 if (sources.isNotEmpty()) {
                     Spacer(Modifier.height(10.dp))
-                    Text(L("المصادر", "Sources"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Palette.Navy)
+                    Text(L("المصادر", "Sources"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
                     sources.forEachIndexed { i, (title, url) ->
                         Text(
-                            "[${i + 1}] $title", fontSize = 12.sp, color = Palette.Navy,
+                            "[${i + 1}] $title", fontSize = 12.sp, color = Palette.NavyText,
                             modifier = Modifier.clickable { try { uri.openUri(url) } catch (t: Throwable) {} }.padding(vertical = 3.dp)
                         )
                     }

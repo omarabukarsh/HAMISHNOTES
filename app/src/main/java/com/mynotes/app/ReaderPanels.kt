@@ -60,7 +60,7 @@ private fun ColorSwatch(color: Color, selected: Boolean, onClick: () -> Unit) {
     ) {
         Box(
             Modifier.size(32.dp).clip(CircleShape)
-                .then(if (selected) Modifier.border(2.5.dp, Palette.Navy, CircleShape) else Modifier),
+                .then(if (selected) Modifier.border(2.5.dp, Palette.NavyText, CircleShape) else Modifier),
             contentAlignment = Alignment.Center
         ) {
             Box(
@@ -130,7 +130,7 @@ fun SizeBar(value: Int, onChange: (Int) -> Unit, modifier: Modifier = Modifier) 
             val h = size.height * (0.28f + 0.72f * frac)
             val x = i * (segW + gap)
             drawRoundRect(
-                color = if (i <= value) Palette.Navy else Palette.Divider,
+                color = if (i <= value) Palette.NavyText else Palette.Divider,
                 topLeft = Offset(x, size.height - h),
                 size = Size(segW, h),
                 cornerRadius = CornerRadius(3.dp.toPx())

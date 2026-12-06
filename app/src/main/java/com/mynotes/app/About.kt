@@ -82,7 +82,7 @@ fun LicensesDialog(onDismiss: () -> Unit) {
                     ) {
                         Text(it.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary)
                         Text(it.owner, fontSize = 12.sp, color = Palette.TextSecondary)
-                        Text(it.license, fontSize = 12.sp, color = Palette.Navy)
+                        Text(it.license, fontSize = 12.sp, color = Palette.NavyText)
                     }
                 }
             }

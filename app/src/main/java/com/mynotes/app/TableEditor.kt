@@ -109,7 +109,7 @@ fun TableEditorDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         L("تحرير الجدول", "Edit table"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp, color = Palette.Navy, modifier = Modifier.weight(1f)
+                        fontSize = 20.sp, color = Palette.NavyText, modifier = Modifier.weight(1f)
                     )
                     Text(L("الصف الأول عناوين", "First row is headers"), fontSize = 13.sp, color = Palette.TextSecondary)
                     Spacer(Modifier.width(8.dp))
@@ -211,7 +211,7 @@ private fun ToolChip(label: String, icon: Int, onClick: () -> Unit) {
             .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        PhIcon(icon, Palette.Navy, 16.dp)
+        PhIcon(icon, Palette.NavyText, 16.dp)
         Spacer(Modifier.width(6.dp))
         Text(label, fontSize = 13.sp, color = Palette.TextPrimary)
     }

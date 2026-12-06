@@ -410,7 +410,7 @@ fun BoxScope.SideTray(s: DocSession) {
                                     "stickerPhoto" -> L("صورة للملصق", "Sticker photo")
                                     else -> L("الصور", "Photos")
                                 },
-                                fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Palette.Navy,
+                                fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Palette.NavyText,
                                 modifier = Modifier.weight(1f)
                             )
                             Box(
@@ -562,7 +562,7 @@ fun BoxScope.TrayDragGhost(s: DocSession) {
                             2.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(12f, 8f))
                         )
                     )
-                } else Modifier.border(2.dp, Palette.Navy, shape)
+                } else Modifier.border(2.dp, Palette.NavyText, shape)
             ),
         contentAlignment = Alignment.Center
     ) {
@@ -601,7 +601,7 @@ private fun TrayTile(
             .background(if (!ThemeState.light) CardBg else if (photo) Color(0xFFEEF0F4) else Color.White)
             .then(
                 when {
-                    armed -> Modifier.border(2.5.dp, Palette.Navy, shape)
+                    armed -> Modifier.border(2.5.dp, Palette.NavyText, shape)
                     photo -> Modifier
                     else -> Modifier.border(1.dp, Palette.Divider, shape)
                 }
@@ -774,7 +774,7 @@ private fun PhotoTrayContent(s: DocSession, forSticker: Boolean) {
                 Text(L("السماح بعرض الصور", "Allow photos"), fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
         }
-        photos == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Palette.Navy) }
+        photos == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Palette.NavyText) }
         shown.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(L("لا توجد صور هنا", "No photos here"), fontSize = 12.sp, color = Palette.TextSecondary)
         }

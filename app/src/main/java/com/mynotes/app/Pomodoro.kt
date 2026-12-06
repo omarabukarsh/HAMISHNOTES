@@ -30,10 +30,10 @@ fun PomodoroControl(showStartLabel: Boolean = true) {
                     .padding(horizontal = 10.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                PhIcon(R.drawable.ph_timer, Palette.Navy, 20.dp, L("تشغيل مؤقت الدراسة", "Start study timer"))
+                PhIcon(R.drawable.ph_timer, Palette.NavyText, 20.dp, L("تشغيل مؤقت الدراسة", "Start study timer"))
                 if (showStartLabel) {
                     Spacer(Modifier.width(6.dp))
-                    Text(L("مؤقت ${c.studyMin} د", "Timer ${c.studyMin} min"), color = Palette.Navy, fontSize = 13.sp)
+                    Text(L("مؤقت ${c.studyMin} د", "Timer ${c.studyMin} min"), color = Palette.NavyText, fontSize = 13.sp)
                 }
             }
         } else {
@@ -43,7 +43,7 @@ fun PomodoroControl(showStartLabel: Boolean = true) {
                 (if (study) L("دراسة ", "Study ") else L("راحة ", "Break ")) + "%02d:%02d".format(left / 60, left % 60),
                 color = when {
                     c.pomoPaused -> Palette.TextSecondary
-                    study -> Palette.Navy
+                    study -> Palette.NavyText
                     else -> Palette.GoldDeep
                 },
                 fontWeight = FontWeight.Bold, fontSize = 14.sp,
@@ -54,8 +54,8 @@ fun PomodoroControl(showStartLabel: Boolean = true) {
                     .clickable { if (c.pomoPaused) c.resumePomodoro() else c.pausePomodoro() }
                     .padding(8.dp)
             ) {
-                if (c.pomoPaused) PhIcon(R.drawable.ph_play, Palette.Navy, 18.dp, L("متابعة المؤقت", "Resume timer"))
-                else PhIcon(R.drawable.ph_pause, Palette.Navy, 18.dp, L("إيقاف مؤقت", "Pause"))
+                if (c.pomoPaused) PhIcon(R.drawable.ph_play, Palette.NavyText, 18.dp, L("متابعة المؤقت", "Resume timer"))
+                else PhIcon(R.drawable.ph_pause, Palette.NavyText, 18.dp, L("إيقاف مؤقت", "Pause"))
             }
             Row(Modifier.clip(shape).clickable { c.stopPomodoro() }.padding(8.dp)) {
                 PhIcon(R.drawable.ph_stop, Palette.TextSecondary, 18.dp, L("إنهاء المؤقت", "Stop timer"))

@@ -227,7 +227,7 @@ fun PresentationConvertDialog() {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (!choosing && stage >= 1) {
                     TextButton(onClick = { picker.launch(arrayOf("application/pdf")) }) {
-                        Text(L("اختيار ملف PDF", "Choose PDF"), fontWeight = FontWeight.Bold, color = Palette.Navy)
+                        Text(L("اختيار ملف PDF", "Choose PDF"), fontWeight = FontWeight.Bold, color = Palette.NavyText)
                     }
                 }
             }

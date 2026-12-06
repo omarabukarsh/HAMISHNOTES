@@ -94,7 +94,7 @@ fun ShareExportDialog(docId: String, onDismiss: () -> Unit) {
                             docSaver.launch(entry.name + if (editable) ".pdf" else L(" - نهائي.pdf", " - final.pdf"))
                         },
                         modifier = Modifier.weight(1f)
-                    ) { Text(L("حفظ على الجهاز", "Save to device"), color = Palette.Navy) }
+                    ) { Text(L("حفظ على الجهاز", "Save to device"), color = Palette.NavyText) }
                 }
                 Text(
                     L("المشاركة تفتح قائمة التطبيقات: تلغرام، واتساب، البريد…", "Share opens the app list: Telegram, WhatsApp, email…"),
@@ -105,10 +105,10 @@ fun ShareExportDialog(docId: String, onDismiss: () -> Unit) {
                     Text(L("الملخصات", "Summaries"), fontSize = 13.sp, color = Palette.TextSecondary)
                     Row {
                         TextButton(onClick = { onDismiss(); c.shareOrSaveSummary(ctx, docId, null) }) {
-                            Text(L("مشاركة الملخصات", "Share summaries"), color = Palette.Navy)
+                            Text(L("مشاركة الملخصات", "Share summaries"), color = Palette.NavyText)
                         }
                         TextButton(onClick = { sumSaver.launch(L("ملخص ", "Summary ") + entry.name + ".pdf") }) {
-                            Text(L("حفظ الملخصات", "Save summaries"), color = Palette.Navy)
+                            Text(L("حفظ الملخصات", "Save summaries"), color = Palette.NavyText)
                         }
                     }
                 }
@@ -177,7 +177,7 @@ fun ShareManyDialog(ids: List<String>, onDismiss: () -> Unit, onStarted: () -> U
                     OutlinedButton(
                         onClick = { folderPicker.launch(null) },
                         modifier = Modifier.weight(1f)
-                    ) { Text(L("حفظ في مجلد", "Save to folder"), color = Palette.Navy) }
+                    ) { Text(L("حفظ في مجلد", "Save to folder"), color = Palette.NavyText) }
                 }
                 Text(
                     L("المشاركة ترسل كل الملفات معًا (تلغرام، واتساب، البريد…). الحفظ يضعها في مجلد تختاره.",
@@ -197,7 +197,7 @@ private fun CopyOption(title: String, desc: String, selected: Boolean, onClick: 
     Row(
         Modifier.fillMaxWidth().clip(shape)
             .background(if (selected) Palette.NavySoft else Color.Transparent)
-            .border(if (selected) 1.5.dp else 1.dp, if (selected) Palette.Navy else Palette.Divider, shape)
+            .border(if (selected) 1.5.dp else 1.dp, if (selected) Palette.NavyText else Palette.Divider, shape)
             .clickable(onClick = onClick).padding(10.dp),
         verticalAlignment = Alignment.Top
     ) {

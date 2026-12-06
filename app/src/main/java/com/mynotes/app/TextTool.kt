@@ -130,7 +130,7 @@ internal fun TextToolWindow(s: DocSession, onTurnOff: () -> Unit) {
             NavRow(L("الخط", "Font"), onClick = { fontPicker = true }) {
                 Text(
                     TextPrefs.font.ifEmpty { L("الافتراضي", "Default") },
-                    fontFamily = FontStore.family(TextPrefs.font), fontSize = 17.sp, color = Palette.Navy,
+                    fontFamily = FontStore.family(TextPrefs.font), fontSize = 17.sp, color = Palette.NavyText,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
@@ -139,7 +139,7 @@ internal fun TextToolWindow(s: DocSession, onTurnOff: () -> Unit) {
                 Text(L("الحجم", "Size"), fontSize = 16.sp, color = Palette.TextPrimary, modifier = Modifier.weight(1f))
                 RoundButton("−") { TextPrefs.changeSize(TextPrefs.sizePt - 1); apply() }
                 Text(
-                    "${TextPrefs.sizePt}", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Palette.Navy,
+                    "${TextPrefs.sizePt}", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Palette.NavyText,
                     textAlign = TextAlign.Center, modifier = Modifier.width(44.dp)
                 )
                 RoundButton("+") { TextPrefs.changeSize(TextPrefs.sizePt + 1); apply() }
@@ -152,18 +152,18 @@ internal fun TextToolWindow(s: DocSession, onTurnOff: () -> Unit) {
                     .clip(RoundedCornerShape(11.dp)).background(TrackBg).padding(2.dp)
             ) {
                 StyleToggle(TextPrefs.bold, Modifier.weight(1f), { TextPrefs.changeBold(!TextPrefs.bold); apply() }) {
-                    Text("B", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = if (TextPrefs.bold) Palette.Navy else Muted)
+                    Text("B", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = if (TextPrefs.bold) Palette.NavyText else Muted)
                 }
                 StyleToggle(TextPrefs.italic, Modifier.weight(1f), { TextPrefs.changeItalic(!TextPrefs.italic); apply() }) {
-                    Text("I", fontStyle = FontStyle.Italic, fontSize = 17.sp, color = if (TextPrefs.italic) Palette.Navy else Muted)
+                    Text("I", fontStyle = FontStyle.Italic, fontSize = 17.sp, color = if (TextPrefs.italic) Palette.NavyText else Muted)
                 }
                 StyleToggle(TextPrefs.underline, Modifier.weight(1f), { TextPrefs.changeUnderline(!TextPrefs.underline); apply() }) {
-                    Text("U", textDecoration = TextDecoration.Underline, fontSize = 17.sp, color = if (TextPrefs.underline) Palette.Navy else Muted)
+                    Text("U", textDecoration = TextDecoration.Underline, fontSize = 17.sp, color = if (TextPrefs.underline) Palette.NavyText else Muted)
                 }
                 // المحاذاة: نقرة تنتقل بين البداية والوسط والنهاية
                 StyleToggle(TextPrefs.align != 0, Modifier.weight(1f), { TextPrefs.changeAlign((TextPrefs.align + 1) % 3); apply() }) {
                     val icon = when (TextPrefs.align) { 1 -> "☰"; 2 -> if (I18n.english) "⇥" else "⇤"; else -> if (I18n.english) "⇤" else "⇥" }
-                    Text(icon, fontSize = 17.sp, color = if (TextPrefs.align != 0) Palette.Navy else Muted)
+                    Text(icon, fontSize = 17.sp, color = if (TextPrefs.align != 0) Palette.NavyText else Muted)
                 }
             }
             Text(
@@ -183,7 +183,7 @@ internal fun TextToolWindow(s: DocSession, onTurnOff: () -> Unit) {
         Spacer(Modifier.height(10.dp))
         SettingsCard {
             Text(
-                L("إيقاف أداة النص", "Turn off text tool"), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Palette.Navy,
+                L("إيقاف أداة النص", "Turn off text tool"), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Palette.NavyText,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().clickable(onClick = onTurnOff).padding(vertical = 13.dp)
             )

@@ -50,11 +50,14 @@ object Schemes {
         c(0xFF20193A), c(0xFF5E5878), c(0xFFFFFFFF), c(0xFFD9D2EE), c(0xFFC9BDF0), c(0xFF7664A8), c(0xFF4A3C78), c(0xFFC9BDF0))
     val Terracotta = ColorScheme("terracotta", "طوبي", "Terracotta",
         c(0xFFA0522D), c(0xFF6B3519), c(0xFFA0522D), c(0xFFF8EBE3), c(0xFFFBF1EB), c(0xFFEBD6C9), c(0xFFF1E0D5), c(0xFFF0E6E0),
-        c(0xFF33201A), c(0xFF7A5C4F), c(0xFFFFF8F3), c(0xFFF0D5C4), c(0xFFF2C4A6), c(0xFFBD6B45), c(0xFF85421F), c(0xFFF2C4A6))
+        c(0xFF33201A), c(0xFF7A5C4F), c(0xFFFFF8F3), c(0xFFF0D5C4), c(0xFFF2C4A6), c(0xFFB05A35), c(0xFF85421F), c(0xFFF2C4A6))
     val Charcoal = ColorScheme("charcoal", "فحمي", "Charcoal",
         c(0xFF3A3F47), c(0xFF22252A), c(0xFF3A3F47), c(0xFFE9EBEE), c(0xFFF1F2F4), c(0xFFD5D8DD), c(0xFFE0E3E7), c(0xFFE6E8EB),
         c(0xFF1C1F24), c(0xFF555B64), c(0xFFF4F5F7), c(0xFFCDD1D7), c(0xFFD5DAE0), c(0xFF565C66), c(0xFF4B515A), c(0xFFC8CED6))
-    val all = listOf(Green, Ocean, Violet, Terracotta, Charcoal)
+    val Black = ColorScheme("black", "أسود", "Black",
+        c(0xFF202020), c(0xFF000000), c(0xFF202020), c(0xFFEDEDED), c(0xFFF4F4F4), c(0xFFD9D9D9), c(0xFFE4E4E4), c(0xFFE8E8E8),
+        c(0xFF111111), c(0xFF555555), c(0xFFFFFFFF), c(0xFFCFCFCF), c(0xFFD9D9D9), c(0xFF3A3A3A), c(0xFF3A3A3A), c(0xFFC9C9C9))
+    val all = listOf(Green, Ocean, Violet, Terracotta, Charcoal, Black)
     fun byId(id: String?) = all.firstOrNull { it.id == id } ?: Green
 }
 
@@ -72,9 +75,9 @@ object Palette {
     // الكحلي
     private val D: Boolean get() = !ThemeState.light
     /** الكحلي: في الداكن أفتح قليلًا كي يُقرأ على الخلفيات الداكنة (والنص الأبيض عليه يبقى واضحًا). */
-    val Navy: Color get() = if (D) Color(0xFF4B6FA8) else ThemeState.scheme.deep
+    val Navy: Color get() = if (D) ThemeState.scheme.sel else ThemeState.scheme.deep
     /** كعب المجلد: شريط التبويبات (وفي الكحلي الشريط الجانبي أيضًا). */
-    val Ink: Color get() = if (ThemeState.light) ThemeState.scheme.deep else Color(0xFF000000)
+    val Ink: Color get() = ThemeState.scheme.deep
     /** الشريط الجانبي للمكتبة. */
     val Spine: Color get() = if (ThemeState.light) ThemeState.scheme.soft else Color(0xFF0A0A0A)
     val InkRaised: Color get() = if (ThemeState.light) ThemeState.scheme.raised else Color(0xFF1C1C1C)
@@ -99,7 +102,7 @@ object Palette {
     val ReaderBackground = Color(0xFFD9DEE5)
     val TabBar: Color get() = Ink
     /** خلفية شريط التبويبات: أغمق من الشريط الجانبي للمكتبة كي يظهر التبويب النشط متصلًا بما تحته. */
-    val TabRail: Color get() = if (ThemeState.light) ThemeState.scheme.rail else Color(0xFF000000)
+    val TabRail: Color get() = ThemeState.scheme.rail
     /** التبويبات غير النشطة: لون ثالث واضح بين الشريط والتبويب النشط. */
     val TabIdle: Color get() = if (ThemeState.light) Color(0xFFCFCBB6) else Color(0xFF1F1F1F)
 
@@ -112,18 +115,27 @@ object Palette {
     val Danger = Color(0xFFB3261E)
 
     // واجهة المحرر (التبويبات، بطاقة الأدوات، الأشرطة العائمة): فاتحة في المظهر الفاتح، وفحمية داكنة في الكحلي
-    val ChromeBg: Color get() = if (ThemeState.light) ThemeState.scheme.deep else Color(0xFF1C1C1C)
-    val ChromeFg: Color get() = if (ThemeState.light) ThemeState.scheme.onDeep else Color(0xFFECECEC)
-    val ChromeMuted: Color get() = if (ThemeState.light) ThemeState.scheme.onDeepMuted else Color(0xFFB4B4B4)
+    val ChromeBg: Color get() = ThemeState.scheme.deep
+    val ChromeFg: Color get() = ThemeState.scheme.onDeep
+    val ChromeMuted: Color get() = ThemeState.scheme.onDeepMuted
     /** الأداة المختارة: كحلي في الفاتح، وذهبي فاتح في الداكن. */
-    val ChromeAccent: Color get() = if (ThemeState.light) ThemeState.scheme.chip else Color(0xFFF0D58E)
+    val ChromeAccent: Color get() = ThemeState.scheme.chip
     /** خلفية الأداة المختارة (شريحة مينت ساطعة على الشريط الأخضر الداكن) ولون أيقونتها. */
-    val ChromeChip: Color get() = if (ThemeState.light) ThemeState.scheme.chip else Color(0xFF2E2E2E)
-    val ChromeOnChip: Color get() = if (ThemeState.light) Color(0xFF000000) else Color(0xFFF0D58E)
-    val ChromeSel: Color get() = if (ThemeState.light) ThemeState.scheme.sel else Color(0xFF2E2E2E)
-    val ChromeLine: Color get() = if (ThemeState.light) ThemeState.scheme.chromeLine else Color(0xFF333333)
+    val ChromeChip: Color get() = ThemeState.scheme.chip
+    val ChromeOnChip: Color get() = Color(0xFF000000)
+    val ChromeSel: Color get() = ThemeState.scheme.sel
+    val ChromeLine: Color get() = ThemeState.scheme.chromeLine
     /** شريط التبويبات ومكتب القراءة خلف الصفحات. */
-    val ChromeRail: Color get() = if (ThemeState.light) ThemeState.scheme.rail else Color(0xFF000000)
+    val ChromeRail: Color get() = ThemeState.scheme.rail
+    // الأشرطة العائمة فوق الصفحة (القلم، التراجع، الإدراج…): أبيض بأيقونات سوداء في الفاتح، وأسود بأيقونات بيضاء في الداكن
+    val BarBg: Color get() = if (ThemeState.light) Color(0xFFFFFFFF) else Color(0xFF1C1C1C)
+    val BarFg: Color get() = if (ThemeState.light) Color(0xFF111111) else Color(0xFFF2F2F2)
+    val BarMuted: Color get() = if (ThemeState.light) Color(0xFF3A3A3A) else Color(0xFFC8C8C8)
+    val BarLine: Color get() = if (ThemeState.light) Color(0xFFD5D8DD) else Color(0xFF333333)
+    val BarAccent: Color get() = ThemeState.scheme.sel
+    val BarOnChip: Color get() = Color(0xFF000000)
+    /** لون العلامة للأزرار الممتلئة بنص أبيض (يتبع الثيم في الوضعين). */
+    val Brand: Color get() = ThemeState.scheme.deep
     val ReaderDesk: Color get() = if (ThemeState.light) Desk else Color(0xFF121212)
 }
 

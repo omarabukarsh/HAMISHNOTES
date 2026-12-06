@@ -265,7 +265,7 @@ private fun ReaderContent(s: DocSession) {
               // حجم أشرطة الأدوات (من الإعدادات): كثافة مكبّرة/مصغّرة لهذه الأشرطة فقط
               val baseDensity = androidx.compose.ui.platform.LocalDensity.current
               // المظهر الفاتح: الشريط العلوي (تبويبات + أدوات) على لون واحد ينتهي أسفل شريط الأدوات مباشرة
-              Box(Modifier.fillMaxWidth().background(if (ThemeState.light) Palette.ChromeRail else Color.Transparent)) {
+              Box(Modifier.fillMaxWidth().background(Palette.ChromeRail)) {
               androidx.compose.runtime.CompositionLocalProvider(
                   androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
                       baseDensity.density * UiPrefs.toolbarScale, baseDensity.fontScale
@@ -488,6 +488,8 @@ internal fun tintFor(selected: Boolean): Color = if (selected) Palette.Navy else
 
 /** لون أيقونة في واجهة المحرر (تتبع المظهر الداكن). */
 internal fun chromeTint(selected: Boolean): Color = if (selected) Palette.ChromeOnChip else Palette.ChromeMuted
+/** أيقونات الأشرطة العائمة (القلم، التراجع، الإدراج…): تتبع الوضع الليلي لا لون الثيم. */
+internal fun barTint(selected: Boolean): Color = if (selected) Palette.BarOnChip else Palette.BarMuted
 
 @Composable
 internal fun TBtn(
@@ -934,17 +936,17 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
 private fun UndoRedoWindow(s: DocSession, modifier: Modifier = Modifier) {
     val canUndo = s.undoStack.isNotEmpty()
     val canRedo = s.redoStack.isNotEmpty()
-    val dim = Palette.ChromeMuted.copy(alpha = 0.35f)
+    val dim = Palette.BarMuted.copy(alpha = 0.35f)
     val shape = RoundedCornerShape(16.dp)
     Row(
         modifier.padding(start = 12.dp, top = 10.dp)
             .shadow(6.dp, shape, ambientColor = Palette.Ink, spotColor = Palette.Ink)
-            .background(Palette.ChromeBg, shape).border(1.dp, Palette.ChromeLine, shape).clip(shape).blockTouches()
+            .background(Palette.BarBg, shape).border(1.dp, Palette.BarLine, shape).clip(shape).blockTouches()
             .padding(horizontal = 2.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        TBtn(enabled = canUndo, onClick = { s.undo() }) { UndoGlyph(if (canUndo) Palette.ChromeFg else dim) }
-        TBtn(enabled = canRedo, onClick = { s.redo() }) { UndoGlyph(if (canRedo) Palette.ChromeFg else dim, redo = true) }
+        TBtn(enabled = canUndo, onClick = { s.undo() }) { UndoGlyph(if (canUndo) Palette.BarFg else dim) }
+        TBtn(enabled = canRedo, onClick = { s.redo() }) { UndoGlyph(if (canRedo) Palette.BarFg else dim, redo = true) }
     }
 }
 
@@ -971,7 +973,7 @@ private fun InsertBar(s: DocSession, count: Int) {
     Box(Modifier.fillMaxWidth().padding(start = 64.dp, end = 64.dp, top = 10.dp), contentAlignment = Alignment.Center) {
         Box(
             Modifier.shadow(6.dp, pill, ambientColor = Palette.Ink, spotColor = Palette.Ink)
-                .background(Palette.ChromeBg, pill).border(1.dp, Palette.ChromeLine, pill).clip(pill).blockTouches()
+                .background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).blockTouches()
         ) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp, vertical = 4.dp),
@@ -981,14 +983,14 @@ private fun InsertBar(s: DocSession, count: Int) {
                 // معرض صور الجهاز داخل التطبيق (و«من الملفات» داخله)
                 Box(Modifier.onGloballyPositioned { val r = it.boundsInWindow(); if (s.trayAnchors["photos"] != r) s.trayAnchors["photos"] = r }) {
                     TBtn(selected = s.trayMode == "photos", onClick = { s.trayMode = if (s.trayMode == "photos") null else "photos" }) {
-                        ImageGlyph(chromeTint(s.trayMode == "photos"))
+                        ImageGlyph(barTint(s.trayMode == "photos"))
                     }
                 }
             }
             if (v("stickers")) {
                 Box(Modifier.onGloballyPositioned { val r = it.boundsInWindow(); if (s.trayAnchors["stickers"] != r) s.trayAnchors["stickers"] = r }) {
                     TBtn(selected = s.trayMode == "stickers", onClick = { s.trayMode = if (s.trayMode == "stickers") null else "stickers" }) {
-                        PhIcon(R.drawable.ph_sticker, chromeTint(s.trayMode == "stickers"))
+                        PhIcon(R.drawable.ph_sticker, barTint(s.trayMode == "stickers"))
                     }
                 }
             }
@@ -1008,7 +1010,7 @@ private fun InsertBar(s: DocSession, count: Int) {
                             PenPrefs.textActive = true
                             c.say(MsgKind.TIP, L("انقر على الصفحة حيث تريد الكتابة، ونقرة ثانية على الزر لإعدادات النص", "Tap the page where you want to type; tap the button again for text options"))
                         }
-                    }) { TextGlyph(chromeTint(PenPrefs.textActive || s.inlineEditId != null)) }
+                    }) { TextGlyph(barTint(PenPrefs.textActive || s.inlineEditId != null)) }
                     DropdownMenu(fromEdge = true,
                         expanded = textMenu, onDismissRequest = { textMenu = false },
                         shape = RoundedCornerShape(18.dp), containerColor = SheetBg, shadowElevation = 12.dp
@@ -1034,15 +1036,15 @@ private fun InsertBar(s: DocSession, count: Int) {
                         PenPrefs.stickyActive = true
                         c.say(MsgKind.TIP, L("اختر لونًا ثم انقر على الصفحة، أو اضغط مطوّلًا على اللون واسحبه إليها", "Pick a color and tap the page, or long-press a color and drag it there"))
                     }
-                }) { PhIcon(R.drawable.ph_sticky_note, chromeTint(PenPrefs.stickyActive)) }
+                }) { PhIcon(R.drawable.ph_sticky_note, barTint(PenPrefs.stickyActive)) }
             }
             if (v("link")) {
-                TBtn(onClick = { linkDialog = true }) { PhIcon(R.drawable.ph_link, Palette.ChromeMuted) }
+                TBtn(onClick = { linkDialog = true }) { PhIcon(R.drawable.ph_link, Palette.BarMuted) }
             }
             if (v("split")) {
                 val splitOn = c.splitId != null
                 TBtn(selected = splitOn, onClick = { if (splitOn) c.closeSplit() else splitDialog = true }) {
-                    PhIcon(R.drawable.ph_split, chromeTint(splitOn))
+                    PhIcon(R.drawable.ph_split, barTint(splitOn))
                 }
             }
             if (v("record")) {
@@ -1050,19 +1052,19 @@ private fun InsertBar(s: DocSession, count: Int) {
                 TBtn(selected = recHere, onClick = { audioDialog = true }) {
                     if (recHere) {
                         Text(mmss(AudioNotes.recElapsed), color = Palette.Danger, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    } else PhIcon(R.drawable.ph_mic, Palette.ChromeMuted)
+                    } else PhIcon(R.drawable.ph_mic, Palette.BarMuted)
                 }
             }
             if (v("zoomwin")) {
                 TBtn(selected = s.zoomBox != null, onClick = {
                     s.zoomBox = if (s.zoomBox != null) null else ZoomBox(cur, if (I18n.english) 0.04f else 0.56f, 0.12f, 0.4f)
-                }) { PhIcon(R.drawable.ph_zoom_write, chromeTint(s.zoomBox != null)) }
+                }) { PhIcon(R.drawable.ph_zoom_write, barTint(s.zoomBox != null)) }
             }
-            if (v("addpage")) TBtn(onClick = { addDialog = true }) { AddPageGlyph(Palette.ChromeMuted) }
+            if (v("addpage")) TBtn(onClick = { addDialog = true }) { AddPageGlyph(Palette.BarMuted) }
             if (v("ocr")) {
                 TBtn(selected = s.ocrRunning, onClick = {
                     if (s.ocrRunning) s.stopOcr() else s.startOcr()
-                }) { OcrGlyph(chromeTint(s.ocrRunning)) }
+                }) { OcrGlyph(barTint(s.ocrRunning)) }
             }
             // ✦ الذكاء الاصطناعي: يفتح الملخصات على تبويب «ذكاء»
             if (v("ai")) {
@@ -1075,12 +1077,12 @@ private fun InsertBar(s: DocSession, count: Int) {
             if (v("search")) {
                 TBtn(selected = s.searchOpen, onClick = {
                     if (s.searchOpen) s.closeSearch() else s.searchOpen = true
-                }) { SearchGlyph(chromeTint(s.searchOpen)) }
+                }) { SearchGlyph(barTint(s.searchOpen)) }
             }
             if (v("export")) {
                 // مشاركة مباشرة أو حفظ: نسخة قابلة للتعديل أو نهائية، والملخصات
                 TBtn(enabled = c.exporting == null, onClick = { exportMenu = true }) {
-                    ExportGlyph(Palette.ChromeMuted)
+                    ExportGlyph(Palette.BarMuted)
                 }
                 if (exportMenu) ShareExportDialog(s.id) { exportMenu = false }
             }
@@ -1125,7 +1127,7 @@ private fun PenBar() {
     Box(Modifier.fillMaxWidth().padding(start = 64.dp, end = 64.dp, top = 10.dp), contentAlignment = Alignment.Center) {
         Box(
             Modifier.shadow(6.dp, pill, ambientColor = Palette.Ink, spotColor = Palette.Ink)
-                .background(Palette.ChromeBg, pill).border(1.dp, Palette.ChromeLine, pill).clip(pill).blockTouches()
+                .background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).blockTouches()
         ) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp, vertical = 4.dp),
@@ -1138,7 +1140,7 @@ private fun PenBar() {
                     val sel = pt == t
                     Box {
                         TBtn(selected = sel, onClick = { if (sel) more = true else c.selectTool(pt) }) {
-                            ToolGlyph(pt, chromeTint(sel), c.colorFor(pt), filled = sel)
+                            ToolGlyph(pt, barTint(sel), c.colorFor(pt), filled = sel)
                         }
                         DropdownMenu(fromEdge = true,
                             expanded = more && sel,
@@ -1176,7 +1178,7 @@ private fun PenBar() {
                 if (c.toolVisible("autofont")) {
                     var autoDlg by remember { mutableStateOf(false) }
                     TBtn(selected = AutoFont.on, toggle = true, onClick = { autoDlg = true }) {
-                        PhIcon(R.drawable.ph_beautify, if (AutoFont.on) Palette.GoldDeep else Palette.ChromeMuted, 20.dp, L("تجميل الخط", "Beautify handwriting"))
+                        PhIcon(R.drawable.ph_beautify, if (AutoFont.on) Palette.GoldDeep else Palette.BarMuted, 20.dp, L("تجميل الخط", "Beautify handwriting"))
                     }
                     if (autoDlg) AutoFontDialog { autoDlg = false }
                 }
@@ -1192,7 +1194,7 @@ private fun PenBar() {
                     Box(
                         Modifier.barItem().clip(RoundedCornerShape(12.dp)).clickable { allColors = true },
                         contentAlignment = Alignment.Center
-                    ) { PhIcon(R.drawable.ph_plus, Palette.ChromeMuted, 18.dp, L("كل الألوان", "All colors")) }
+                    ) { PhIcon(R.drawable.ph_plus, Palette.BarMuted, 18.dp, L("كل الألوان", "All colors")) }
                     DropdownMenu(fromEdge = true,
                         expanded = allColors,
                         onDismissRequest = { allColors = false },
@@ -1227,7 +1229,7 @@ private fun PenBar() {
                 SizeSlots(t)
                 ToolbarSep()
                 TBtn(onClick = { c.penBarOpen = false }) {
-                    PhIcon(R.drawable.ph_caret_up, Palette.ChromeMuted, 20.dp, L("إخفاء شريط الأقلام", "Hide pen bar"))
+                    PhIcon(R.drawable.ph_caret_up, Palette.BarMuted, 20.dp, L("إخفاء شريط الأقلام", "Hide pen bar"))
                 }
             }
         }

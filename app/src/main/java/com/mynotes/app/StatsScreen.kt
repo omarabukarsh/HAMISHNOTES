@@ -344,7 +344,7 @@ private fun TodayHero(todayMs: Long, goalMs: Long, streak: Int, showWeek: Boolea
     val gold = Color(0xFFF4C95D)
     Row(
         Modifier.fillMaxWidth().clip(shape)
-            .background(Brush.linearGradient(listOf(Color(0xFF1B365D), Color(0xFF2F4B7C), Color(0xFF3A5A8F))))
+            .background(Brush.linearGradient(listOf(Palette.ChromeRail, Palette.ChromeBg, Palette.ChromeSel)))
             .padding(horizontal = 24.dp, vertical = 22.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

@@ -89,8 +89,8 @@ private val MapPalette = listOf(
 
 fun mapBranchColor(i: Int): Color = MapPalette[((i % MapPalette.size) + MapPalette.size) % MapPalette.size]
 
-private val MapCenterTop = Color(0xFF2C4F80)
-private val MapCenterDeep = Color(0xFF0D1D35)
+private val MapCenterTop: Color get() = Palette.ChromeSel
+private val MapCenterDeep: Color get() = Palette.ChromeRail
 private val MapDot: Color get() = if (ThemeState.light) Color(0xFFE4DFD3) else Color(0xFF3A3F4B)
 private val GhostBg: Color get() = if (ThemeState.light) Color(0xFFFFF8E6) else Palette.GoldSoft
 private val GhostInk: Color get() = if (ThemeState.light) Color(0xFF6B5418) else Palette.GoldDeep
@@ -133,13 +133,13 @@ fun MapSelectBar(count: Int, onPlace: () -> Unit, onCancel: () -> Unit, onCard: 
 }
 
 /** لون النصوص الحرة في الخريطة (غير المرتبطة بالملخص). */
-val FreeInk = Color(0xFF6D4AC2)
+val FreeInk: Color get() = Palette.Brand
 
 /** رأس وضع «أضف نصًا»: اختيار مكان النص الحر الجديد. */
 @Composable
 private fun AddTextHeader(onCancel: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(if (ThemeState.light) Color(0xFFF1ECFF) else Color(0xFF2A2440)).padding(horizontal = 14.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().background(Palette.NavySoft).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {

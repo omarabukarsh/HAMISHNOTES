@@ -138,6 +138,12 @@ object Palette {
     val BarOnChip: Color get() = Color(0xFF000000)
     /** لون العلامة للأزرار الممتلئة بنص أبيض (يتبع الثيم في الوضعين). */
     val Brand: Color get() = ThemeState.scheme.deep
+    /** مفاتيح التبديل: مسار فاتح وإبهام داكن في الوضع الداكن كي يظهر المفعّل. */
+    val TrackOn: Color get() = if (ThemeState.light) ThemeState.scheme.deep else ThemeState.scheme.chip
+    val ThumbOn: Color get() = if (ThemeState.light) Color.White else Color(0xFF111111)
+    /** أسطح فاتحة ثابتة سابقًا (أزرار مجزّأة، شرائح): تتبع الوضع الليلي. */
+    val SoftFill: Color get() = if (ThemeState.light) Color(0xFFEEF0F4) else Color(0xFF2A2D35)
+    val CreamFill: Color get() = if (ThemeState.light) Color(0xFFFBF4E2) else Color(0xFF3A3220)
     val ReaderDesk: Color get() = if (ThemeState.light) Desk else Color(0xFF121212)
 }
 

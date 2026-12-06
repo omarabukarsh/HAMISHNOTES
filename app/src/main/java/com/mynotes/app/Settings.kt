@@ -198,7 +198,6 @@ private val TileGreen = Color(0xFF2E9D6B)
 private val TilePurple = Color(0xFF8B5CF6)
 private val TileRed = Color(0xFFB0413E)
 private val TileSlate = Color(0xFF667085)
-private val GroupLine = Color(0xFFF1EEE7)
 
 @Composable
 fun SettingsDialog(onDismiss: () -> Unit) {
@@ -603,7 +602,7 @@ private fun SettingsPane(
 @Composable
 private fun CloseButton(onClick: () -> Unit) {
     Box(
-        Modifier.size(34.dp).clip(CircleShape).background(Color(0xFFE8EBF0)).clickable(onClick = onClick),
+        Modifier.size(34.dp).clip(CircleShape).background(Palette.SoftFill).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) { PhIcon(R.drawable.ph_close, Palette.TextSecondary, 18.dp, L("إغلاق", "Close")) }
 }
@@ -634,7 +633,7 @@ private fun SettingsGroup(content: @Composable () -> Unit) {
 
 @Composable
 private fun GroupDivider() {
-    Box(Modifier.fillMaxWidth().padding(start = 60.dp).height(1.dp).background(GroupLine))
+    Box(Modifier.fillMaxWidth().padding(start = 60.dp).height(1.dp).background(Palette.Divider))
 }
 
 @Composable
@@ -682,7 +681,7 @@ private fun ValueChevron(value: String) {
 @Composable
 private fun Segmented(options: List<String>, selected: Int, sizes: List<Int>? = null, onSelect: (Int) -> Unit) {
     Row(
-        Modifier.clip(RoundedCornerShape(11.dp)).background(Color(0xFFEEF0F4)).padding(3.dp),
+        Modifier.clip(RoundedCornerShape(11.dp)).background(Palette.SoftFill).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -830,7 +829,7 @@ private fun ToolbarCustomizeDialog(onDismiss: () -> Unit) {
                             )
                         }
                         Box(
-                            Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFBF4E2)).clickable { c.resetToolbar() }
+                            Modifier.clip(RoundedCornerShape(50)).background(Palette.CreamFill).clickable { c.resetToolbar() }
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) { Text(L("↺ استعادة الافتراضي", "↺ Restore default"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.GoldDeep) }
                         Spacer(Modifier.width(10.dp))
@@ -942,7 +941,7 @@ private fun ToolGrid(tools: List<ToolInfo>, cols: Int, onInfo: (String) -> Unit,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
-                            Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(if (on) Palette.NavySoft else Color(0xFFF3F4F6)),
+                            Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(if (on) Palette.NavySoft else Palette.SoftFill),
                             contentAlignment = Alignment.Center
                         ) { PhIcon(t.icon, if (on) Palette.NavyText else Color(0xFF9AA1AD), 20.dp) }
                         Spacer(Modifier.width(11.dp))
@@ -957,7 +956,7 @@ private fun ToolGrid(tools: List<ToolInfo>, cols: Int, onInfo: (String) -> Unit,
                         if (essential) {
                             Text(
                                 L("دائمًا ظاهرة", "Always on"), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Palette.GoldDeep,
-                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFFFBF4E2)).padding(horizontal = 7.dp, vertical = 3.dp)
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Palette.CreamFill).padding(horizontal = 7.dp, vertical = 3.dp)
                             )
                         } else {
                             Box(
@@ -1101,9 +1100,9 @@ private fun NavySwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
         checked = checked,
         onCheckedChange = onChange,
         colors = SwitchDefaults.colors(
-            checkedThumbColor = Color.White,
-            checkedTrackColor = Palette.Navy,
-            checkedBorderColor = Palette.Navy
+            checkedThumbColor = Palette.ThumbOn,
+            checkedTrackColor = Palette.TrackOn,
+            checkedBorderColor = Palette.TrackOn
         )
     )
 }

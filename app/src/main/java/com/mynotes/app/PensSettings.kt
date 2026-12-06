@@ -294,7 +294,7 @@ fun PensSection() {
         ) {
             Switch(
                 checked = PenInput.showToggle, onCheckedChange = { PenInput.changeShowToggle(it) },
-                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Palette.Navy, checkedBorderColor = Palette.Navy)
+                colors = SwitchDefaults.colors(checkedThumbColor = Palette.ThumbOn, checkedTrackColor = Palette.TrackOn, checkedBorderColor = Palette.TrackOn)
             )
         }
     }

@@ -115,7 +115,7 @@ fun TableEditorDialog(
                     Spacer(Modifier.width(8.dp))
                     Switch(
                         checked = header, onCheckedChange = { header = it },
-                        colors = SwitchDefaults.colors(checkedTrackColor = Palette.Navy, checkedBorderColor = Palette.Navy)
+                        colors = SwitchDefaults.colors(checkedThumbColor = Palette.ThumbOn, checkedTrackColor = Palette.TrackOn, checkedBorderColor = Palette.TrackOn)
                     )
                 }
                 Spacer(Modifier.height(8.dp))

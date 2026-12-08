@@ -1,0 +1,27 @@
+--------- beginning of main
+12-08 12:17:44.539  2447  2468 I TestRunner: run started: 1 tests
+12-08 12:17:44.540  2447  2468 I TestRunner: started: captureEditor(com.hamishnotes.app.DesignScreenshotsTest)
+12-08 12:17:57.380  2447  2468 E TestRunner: failed: captureEditor(com.hamishnotes.app.DesignScreenshotsTest)
+12-08 12:17:57.383  2447  2468 E TestRunner: ----- begin exception -----
+12-08 12:17:57.383  2447  2468 E TestRunner: java.util.NoSuchElementException: Collection contains no element matching the predicate.
+12-08 12:17:57.383  2447  2468 E TestRunner: 	at com.hamishnotes.app.DesignScreenshotsTest.captureEditor$lambda$7(DesignScreenshotsTest.kt:200)
+12-08 12:17:57.383  2447  2468 E TestRunner: 	at com.hamishnotes.app.DesignScreenshotsTest.$r8$lambda$zrTpCiZz4syBtQ-e4L4KOVb2k6I(Unknown Source:0)
+12-08 12:17:57.383  2447  2468 E TestRunner: 	at com.hamishnotes.app.DesignScreenshotsTest$$ExternalSyntheticLambda4.invoke(D8$$SyntheticClass:0)
+12-08 12:17:57.383  2447  2468 E TestRunner: 	at androidx.compose.ui.test.AndroidSynchronization_androidKt.runOnUiThread$lambda$0(AndroidSynchronization.android.kt:37)
+12-08 12:17:57.383  2447  2468 E TestRunner: 	at androidx.compose.ui.test.AndroidSynchronization_androidKt.$r8$lambda$opyMdTZ52jorqLaIG4SKpPr_Zno(Unknown Source:0)
+12-08 12:17:57.383  2447  2468 E TestRunner: 	at androidx.compose.ui.test.AndroidSynchronization_androidKt$$ExternalSyntheticLambda0.call(D8$$SyntheticClass:0)
+12-08 12:17:57.383  2447  2468 E TestRunner: 	at java.util.concurrent.FutureTask.run(FutureTask.java:264)
+12-08 12:17:57.383  2447  2468 E TestRunner: 	at java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:487)
+12-08 12:17:57.383  2447  2468 E TestRunner: 	at java.util.concurrent.FutureTask.run(FutureTask.java:264)
+12-08 12:17:57.383  2447  2468 E TestRunner: 	at android.app.Instrumentation$SyncRunnable.run(Instrumentation.java:2420)
+12-08 12:17:57.383  2447  2468 E TestRunner: 	at android.os.Handler.handleCallback(Handler.java:958)
+12-08 12:17:57.383  2447  2468 E TestRunner: 	at android.os.Handler.dispatchMessage(Handler.java:99)
+12-08 12:17:57.383  2447  2468 E TestRunner: 	at android.os.Looper.loopOnce(Looper.java:205)
+12-08 12:17:57.383  2447  2468 E TestRunner: 	at android.os.Looper.loop(Looper.java:294)
+12-08 12:17:57.383  2447  2468 E TestRunner: 	at android.app.ActivityThread.main(ActivityThread.java:8177)
+12-08 12:17:57.383  2447  2468 E TestRunner: 	at java.lang.reflect.Method.invoke(Native Method)
+12-08 12:17:57.383  2447  2468 E TestRunner: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:552)
+12-08 12:17:57.383  2447  2468 E TestRunner: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:971)
+12-08 12:17:57.386  2447  2468 E TestRunner: ----- end exception -----
+12-08 12:17:57.389  2447  2468 I TestRunner: finished: captureEditor(com.hamishnotes.app.DesignScreenshotsTest)
+12-08 12:17:57.406  2447  2468 I TestRunner: run finished: 1 tests, 1 failed, 0 ignored

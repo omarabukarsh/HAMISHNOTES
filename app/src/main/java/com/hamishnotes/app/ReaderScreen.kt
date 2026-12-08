@@ -57,6 +57,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -1048,7 +1049,7 @@ private fun PenBar() {
                 val inkPen = if (t in InkPens) t else PenPrefs.inkPen
                 listOf(inkPen, Tool.PENCIL, Tool.HIGHLIGHTER).forEach { pt ->
                     val sel = pt == t
-                    Box {
+                    Box(Modifier.testTag("penbar-${pt.name}")) {
                         TBtn(selected = sel, onClick = { if (sel) more = true else c.selectTool(pt) }) {
                             ToolGlyph(pt, chromeTint(sel), c.colorFor(pt), filled = sel)
                         }

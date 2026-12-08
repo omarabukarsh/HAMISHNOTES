@@ -1,0 +1,8 @@
+FAILED EdgeMenuAndInkTest edgeMenu_opensThenFullyCloses
+FAILED EdgeMenuAndInkTest oldInk_getsItsImage_withoutAnyNewStroke
+FAILED FloatingBarTapTest aTapThatMovesALittleStillPressesTheButton
+FAILED TrayDragTest leavingTheTrayAtTheTopDoesNotScroll
+FAILED TrayDragTest droppingBackOnTheTrayCancels
+FAILED TrayDragTest itemFollowsTheFingerAllTheWayAndStaysUntilPlaced
+FAILED TrayDragTest nearTheBottomEdgeThePagesScroll
+commit=6b1a062 tests=92 failures=7 errors=0 skipped=0

@@ -38,6 +38,7 @@ class DesignScreenshotsTest {
         rule.waitUntil(30_000) { c.libraryLoaded }
         ui {
             c.skipLogin()
+            Premium.activateTest()
             UiPrefs.changeTips(false)
             UiPrefs.changeDone(false)
             c.setTheme(AppTheme.LIGHT)
@@ -51,7 +52,7 @@ class DesignScreenshotsTest {
         )
         ui { c.importDocuments(files.map { Uri.fromFile(it) }) }
         rule.waitUntil(60_000) { c.library.size >= 3 && c.importProgress == null }
-        val ids = ui { listOf("Biochemistry", "Anatomy", "Pharmacology").map { n -> c.library.first { it.name.startsWith(n) }.id } }
+        val ids = ui { listOf("Biochemistry", "Anatomy", "Pharmacology").map { n -> c.library.firstOrNull { it.name.contains(n) }?.id ?: error("missing $n in " + c.library.map { it.name }) } }
         ids.forEach { id ->
             ui { c.openDocument(id) }
             rule.waitUntil(60_000) { c.tabs.firstOrNull { it.id == id }?.status is SessionStatus.Ready }

@@ -83,7 +83,9 @@ object Palette {
     /** الأداة المختارة: كحلي في الفاتح، وذهبي فاتح في الداكن. */
     val ChromeAccent: Color get() = if (ThemeState.light) Color(0xFF1B365D) else Color(0xFFF0D58E)
     val ChromeSel: Color get() = if (ThemeState.light) Color(0xFFE8EDF5) else Color(0xFF2E2E2E)
-    val ChromeLine: Color get() = if (ThemeState.light) Color(0xFFE4DFD3) else Color(0xFF333333)
+    val ChromeLine: Color get() = if (ThemeState.light) Color(0xFFE2E6EC) else Color(0xFF333333)
+    /** حدّ دوائر الألوان: يظهر الحبر الأسود على الخلفية الداكنة. */
+    val SwatchLine: Color get() = if (ThemeState.light) Color(0x1F000000) else Color(0x59FFFFFF)
     /** شريط التبويبات ومكتب القراءة خلف الصفحات. */
     val ChromeRail: Color get() = if (ThemeState.light) Desk else Color(0xFF000000)
     val ReaderDesk: Color get() = if (ThemeState.light) Desk else Color(0xFF121212)

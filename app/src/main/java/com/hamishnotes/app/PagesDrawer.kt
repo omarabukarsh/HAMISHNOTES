@@ -511,7 +511,7 @@ private fun PageThumb(
                 .then(
                     when {
                         selecting && picked -> Modifier.border(3.dp, Palette.Navy, shape)
-                        !selecting && current -> Modifier.border(3.dp, Color(0xFF3B82F6), shape)
+                        !selecting && current -> Modifier.border(3.dp, Palette.ChromeAccent, shape)
                         else -> Modifier.border(1.dp, Palette.Divider, shape)
                     }
                 )

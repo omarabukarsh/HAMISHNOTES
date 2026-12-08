@@ -60,12 +60,12 @@ private fun ColorSwatch(color: Color, selected: Boolean, onClick: () -> Unit) {
     ) {
         Box(
             Modifier.size(32.dp).clip(CircleShape)
-                .then(if (selected) Modifier.border(2.5.dp, Palette.Navy, CircleShape) else Modifier),
+                .then(if (selected) Modifier.border(2.5.dp, Palette.ChromeAccent, CircleShape) else Modifier),
             contentAlignment = Alignment.Center
         ) {
             Box(
                 Modifier.size(23.dp).clip(CircleShape).background(color)
-                    .border(1.dp, Palette.Divider, CircleShape)
+                    .border(1.dp, Palette.SwatchLine, CircleShape)
             )
         }
     }
@@ -130,7 +130,7 @@ fun SizeBar(value: Int, onChange: (Int) -> Unit, modifier: Modifier = Modifier) 
             val h = size.height * (0.28f + 0.72f * frac)
             val x = i * (segW + gap)
             drawRoundRect(
-                color = if (i <= value) Palette.Navy else Palette.Divider,
+                color = if (i <= value) Palette.Navy else Palette.ChromeLine,
                 topLeft = Offset(x, size.height - h),
                 size = Size(segW, h),
                 cornerRadius = CornerRadius(3.dp.toPx())
@@ -212,7 +212,7 @@ fun ColorPickerDialog(initial: Color, onPick: (Color) -> Unit, onDismiss: () -> 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         Modifier.size(36.dp).clip(CircleShape).background(current)
-                            .border(1.dp, Palette.Divider, CircleShape)
+                            .border(1.dp, Palette.SwatchLine, CircleShape)
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(

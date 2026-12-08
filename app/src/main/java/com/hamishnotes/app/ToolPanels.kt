@@ -89,22 +89,21 @@ private fun PercentSlider(label: String, value: Float, steps: Int = 3, onChange:
 @Composable
 private fun Divider() {
     Spacer(Modifier.height(6.dp))
-    Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Divider))
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.ChromeLine))
     Spacer(Modifier.height(6.dp))
 }
 
 /** خيار في صف (بطاقة صغيرة فيها رسم وعنوان). */
 @Composable
 private fun OptionCard(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit, art: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
     Column(
-        modifier.clip(shape).background(if (selected) Palette.Navy else Palette.Background)
+        modifier.choiceCard(selected)
             .clickable(onClick = onClick).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         art()
         Spacer(Modifier.height(4.dp))
-        Text(label, fontSize = 11.sp, color = if (selected) Color.White else Palette.TextPrimary, maxLines = 1)
+        Text(label, fontSize = 11.sp, color = choiceTint(selected), maxLines = 1)
     }
 }
 
@@ -139,7 +138,7 @@ fun StrokeStyleSection(style: Int, onStyle: (Int) -> Unit, size: Int, onSize: (I
             LineStyle.DOTTED to L("منقّط", "Dotted")
         ).forEach { (st, label) ->
             OptionCard(label, style == st, Modifier.weight(1f), { onStyle(st) }) {
-                LineStyleSample(st, if (style == st) Color.White else Palette.TextPrimary)
+                LineStyleSample(st, choiceTint(style == st))
             }
         }
     }
@@ -165,8 +164,8 @@ fun SizeSlots(t: Tool) {
             var edit by remember { mutableStateOf(false) }
             Box {
                 Box(
-                    Modifier.barItem().clip(RoundedCornerShape(12.dp))
-                        .background(if (sel) Palette.NavySoft else Color.Transparent)
+                    Modifier.barItem().clip(ItemShape)
+                        .background(if (sel) Palette.ChromeSel else Color.Transparent)
                         .clickable { if (sel) edit = true else c.setSize(sz) },
                     contentAlignment = Alignment.Center
                 ) {
@@ -174,7 +173,7 @@ fun SizeSlots(t: Tool) {
                     val thick = (2 + sz * 1.3f).dp
                     Box(
                         Modifier.width(26.dp).height(thick).clip(RoundedCornerShape(50))
-                            .background(if (sel) Palette.Navy else Palette.ChromeMuted)
+                            .background(if (sel) Palette.ChromeAccent else Palette.ChromeMuted)
                     )
                 }
                 DropdownMenu(fromEdge = true,

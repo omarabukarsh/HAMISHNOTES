@@ -564,7 +564,7 @@ fun TapeBar(s: DocSession) {
                 TapeTool.palette.forEach { col ->
                     val sel = col == TapeTool.color
                     Box(
-                        Modifier.barItem().clip(RoundedCornerShape(12.dp)).clickable { TapeTool.changeColor(col) },
+                        Modifier.barItem().clip(ItemShape).clickable { TapeTool.changeColor(col) },
                         contentAlignment = Alignment.Center
                     ) {
                         Box(

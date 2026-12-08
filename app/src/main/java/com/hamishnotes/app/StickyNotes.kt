@@ -172,7 +172,7 @@ fun StickyBar() {
                     val sel = PenPrefs.stickyColor == col
                     val payload = remember(col) { TrayPayload.Sticky(col) }
                     Box(
-                        Modifier.barItem().clip(RoundedCornerShape(12.dp))
+                        Modifier.barItem().clip(ItemShape)
                             .background(if (sel) Palette.NavySoft else Color.Transparent)
                             .clickable { PenPrefs.changeStickyColor(col) }
                             // اسحب اللون لأسفل نحو الصفحة: تخرج الملاحظة تحت إصبعك

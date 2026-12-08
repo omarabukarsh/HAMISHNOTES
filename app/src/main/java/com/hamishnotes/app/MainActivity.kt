@@ -221,7 +221,8 @@ fun MyNotesApp() {
     }
 
     Box(
-        Modifier.fillMaxSize().background(systemBarColor(ThemeState.light)).systemBarsPadding().background(Palette.Background)
+        // خلف شريطي النظام لون شريط التبويبات نفسه، فيبدو أعلى الشاشة سطحًا واحدًا
+        Modifier.fillMaxSize().background(if (AppController.activeId == null) Palette.TabRail else Palette.ChromeRail).systemBarsPadding().background(Palette.Background)
             // أي لمسة تعني أن المستخدم حاضر (لعداد القراءة)، دون التأثير على اللمس نفسه
             .pointerInput(Unit) {
                 awaitPointerEventScope {
@@ -403,14 +404,16 @@ private fun TabItem(
     fixedWidth: androidx.compose.ui.unit.Dp? = null,
     modifier: Modifier = Modifier
 ) {
+    // زاوية التبويب العليا بزاوية الحاويات (18)، والمقعّرتان السفليتان تبقيان 12
     val r = 12.dp
+    val top = 18.dp
     // أثر النقر: إضاءة ناعمة داخل شكل التبويب تتلاشى (بدل التموّج المستطيل الحاد)
     val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
     val glow by androidx.compose.animation.core.animateFloatAsState(
         if (pressed) 1f else 0f, androidx.compose.animation.core.tween(if (pressed) 90 else 220), label = "tabPress"
     )
-    val shape = RoundedCornerShape(topStart = r, topEnd = r)
+    val shape = RoundedCornerShape(topStart = top, topEnd = top)
     val bg = if (active) activeBg else Color.Transparent
     // لون النص حسب خلفية التبويب (داكنة أو فاتحة)
     val under = if (active) activeBg else (if (AppController.activeId == null) Palette.TabRail else Palette.ChromeRail)

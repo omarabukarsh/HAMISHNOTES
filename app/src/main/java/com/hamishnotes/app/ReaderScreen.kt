@@ -450,6 +450,8 @@ internal fun TBtn(
     locked: Boolean = false,
     /** خاصية تعمل أو تتوقف (مثل تجميل الخط) لا أداة: المفعّل بنقطة ذهبية بلا خلفية، فلا يلتصق بأداة مختارة بجانبه. */
     toggle: Boolean = false,
+    /** 42 في شريط الأدوات، و44 في الشريط العائم. */
+    size: androidx.compose.ui.unit.Dp = 42.dp,
     onClick: () -> Unit,
     content: @Composable () -> Unit
 ) {
@@ -459,7 +461,7 @@ internal fun TBtn(
     )
     // مسافة صغيرة بين كل زرين: الخلفيات المختارة لا تلتصق أبدًا
     Box(
-        Modifier.padding(horizontal = 2.dp).size(42.dp).pressScale().clip(RoundedCornerShape(12.dp))
+        Modifier.padding(horizontal = 2.dp).size(size).pressScale().clip(ItemShape)
             .background(bg)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
@@ -489,7 +491,13 @@ internal fun TBtn(
 }
 
 /** شكل بطاقات الواجهة (شريط الأدوات واللوحتان الجانبيتان). */
-internal val ChromeShape = RoundedCornerShape(22.dp)
+internal val ChromeShape = RoundedCornerShape(18.dp)
+
+/** عنصر داخل حاوية: زاوية الحاوية (18) ناقص الفراغ (4). */
+internal val ItemShape = RoundedCornerShape(14.dp)
+
+/** بطاقة خيار داخل لوحة. */
+internal val ChipShape = RoundedCornerShape(12.dp)
 
 /** زر على طرف بطاقة الأدوات (درج الصفحات، الملخصات): مربع بحواف ناعمة بدل الدائرة العائمة. */
 @Composable
@@ -538,16 +546,16 @@ internal fun Modifier.scrollFade(state: androidx.compose.foundation.ScrollState)
 }
 
 /** شكل الأشرطة العائمة فوق الصفحة (القلم، الأشكال، الملاحظات، الشريط اللاصق): مستطيل بحواف ناعمة. */
-internal val BarShape = RoundedCornerShape(16.dp)
+internal val BarShape = RoundedCornerShape(18.dp)
 
 /** شريط الأدوات: زاوية زر الطرف (14) + الفراغ 4، فتتوازى الخلفية المختارة مع حافة الشريط. */
 internal val ToolbarShape = RoundedCornerShape(18.dp)
 
 /**
- * مقاس موحّد لكل عنصر في الأشرطة: 42×42 مع 2 على كل جانب، فتكون المسافة بين أي عنصرين 4،
+ * مقاس موحّد لكل عنصر في الأشرطة العائمة: 44×44 مع 2 على كل جانب، فتكون المسافة بين أي عنصرين 4،
  * وبين العنصر وطرف الشريط 4 (الشريط نفسه حشوته 2 على الجانبين و4 فوق وتحت).
  */
-internal fun Modifier.barItem(): Modifier = this.padding(horizontal = 2.dp).size(42.dp)
+internal fun Modifier.barItem(): Modifier = this.padding(horizontal = 2.dp).size(44.dp)
 
 /**
  * الشريط العائم يأخذ لمساته فلا تصل إلى الصفحة تحته: وجود مستقبل لمس هنا يكفي، لأن اللمسة
@@ -877,6 +885,8 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                         if (s.ocrRunning) s.stopOcr() else if (Premium.require(PremiumFeature.OCR)) s.startOcr()
                     }) { OcrGlyph(chromeTint(s.ocrRunning)) }
                 }
+                // مجموعة البحث والمشاركة منفصلة عن أدوات الإدراج
+                if ((v("search") || v("export")) && listOf("image", "stickers", "text", "sticky", "link", "split", "record", "zoomwin", "addpage", "ocr").any(v)) ToolbarSep()
                 if (v("search")) {
                     TBtn(selected = s.searchOpen, onClick = {
                         if (s.searchOpen) s.closeSearch() else s.searchOpen = true
@@ -903,7 +913,8 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                     }
                 }
 
-                ToolbarSep()
+                // الفاصل يظهر فقط إن كانت مجموعة التكبير ظاهرة (وإلا يتلاصق فاصلان قبل «⋮»)
+                if (listOf("zoom", "fit", "night", "focus").any(v)) ToolbarSep()
 
                 // التكبير
                 if (v("zoom")) {
@@ -1050,7 +1061,7 @@ private fun PenBar() {
                 listOf(inkPen, Tool.PENCIL, Tool.HIGHLIGHTER).forEach { pt ->
                     val sel = pt == t
                     Box(Modifier.testTag("penbar-${pt.name}")) {
-                        TBtn(selected = sel, onClick = { if (sel) more = true else c.selectTool(pt) }) {
+                        TBtn(selected = sel, size = 44.dp, onClick = { if (sel) more = true else c.selectTool(pt) }) {
                             ToolGlyph(pt, chromeTint(sel), c.colorFor(pt), filled = sel)
                         }
                         DropdownMenu(fromEdge = true,
@@ -1070,8 +1081,8 @@ private fun PenBar() {
                     val col = Color(p.color)
                     val active = c.tool == p.tool && c.colorFor(p.tool) == col && c.sizeFor(p.tool) == p.size
                     Box(
-                        Modifier.barItem().clip(RoundedCornerShape(12.dp))
-                            .background(if (active) Palette.NavySoft else Color.Transparent)
+                        Modifier.barItem().clip(ItemShape)
+                            .background(if (active) Palette.ChromeSel else Color.Transparent)
                             .combinedClickable(onClick = { c.applyPreset(p) }, onLongClick = { c.removePreset(p) }),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1082,13 +1093,13 @@ private fun PenBar() {
                         )
                     }
                 }
-                TBtn(onClick = { c.addPreset() }) {
+                TBtn(size = 44.dp, onClick = { c.addPreset() }) {
                     PhIcon(R.drawable.ph_star_plus, Palette.GoldDeep, 20.dp, L("حفظ كقلم مفضل", "Save as favorite pen"))
                 }
                 // تجميل الخط: خاصية للكتابة بالقلم (تعمل أو تتوقف)، والنقر يفتح إعداداتها
                 if (c.toolVisible("autofont")) {
                     var autoDlg by remember { mutableStateOf(false) }
-                    TBtn(selected = AutoFont.on, toggle = true, locked = !Premium.active, onClick = { if (Premium.require(PremiumFeature.TO_TEXT)) autoDlg = true }) {
+                    TBtn(selected = AutoFont.on, toggle = true, size = 44.dp, locked = !Premium.active, onClick = { if (Premium.require(PremiumFeature.TO_TEXT)) autoDlg = true }) {
                         PhIcon(R.drawable.ph_beautify, if (AutoFont.on) Palette.GoldDeep else Palette.ChromeMuted, 20.dp, L("تجميل الخط", "Beautify handwriting"))
                     }
                     if (autoDlg) AutoFontDialog { autoDlg = false }
@@ -1103,7 +1114,7 @@ private fun PenBar() {
                 }
                 Box {
                     Box(
-                        Modifier.barItem().clip(RoundedCornerShape(12.dp)).clickable { allColors = true },
+                        Modifier.barItem().clip(ItemShape).clickable { allColors = true },
                         contentAlignment = Alignment.Center
                     ) { PhIcon(R.drawable.ph_plus, Palette.ChromeMuted, 18.dp, L("كل الألوان", "All colors")) }
                     DropdownMenu(fromEdge = true,
@@ -1139,7 +1150,7 @@ private fun PenBar() {
                 ToolbarSep()
                 SizeSlots(t)
                 ToolbarSep()
-                TBtn(onClick = { c.penBarOpen = false }) {
+                TBtn(size = 44.dp, onClick = { c.penBarOpen = false }) {
                     PhIcon(R.drawable.ph_caret_up, Palette.ChromeMuted, 20.dp, L("إخفاء شريط الأقلام", "Hide pen bar"))
                 }
             }
@@ -1158,18 +1169,25 @@ private fun PenBar() {
     }
 }
 
+/** لغة التحديد الموحّدة في اللوحات: خلفية هادئة وإطار بلون التمييز، لا كتلة كحلية مصمتة. */
+internal fun Modifier.choiceCard(selected: Boolean): Modifier = this.clip(ChipShape)
+    .background(if (selected) Palette.ChromeSel else Palette.Background)
+    .border(1.5.dp, if (selected) Palette.ChromeAccent else Color.Transparent, ChipShape)
+
+internal fun choiceTint(selected: Boolean): Color = if (selected) Palette.ChromeAccent else Palette.TextPrimary
+
 /** دائرة لون في شريط القلم: قطر 24، والمختار بحلقة رفيعة كحلية تفصلها عنه مسافة بيضاء. */
 @Composable
 private fun ColorSwatch(col: Color, selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.size(32.dp).clip(CircleShape)
-            .then(if (selected) Modifier.border(2.dp, Palette.Navy, CircleShape) else Modifier)
+            .then(if (selected) Modifier.border(2.dp, Palette.ChromeAccent, CircleShape) else Modifier)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Box(
             Modifier.size(24.dp).clip(CircleShape).background(col)
-                .border(1.dp, Color.Black.copy(alpha = 0.12f), CircleShape)
+                .border(1.dp, Palette.SwatchLine, CircleShape)
         )
     }
 }
@@ -1267,16 +1285,14 @@ private fun ToolSettingsPanel(onCustomColor: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 penTypes.forEach { pt ->
                     val sel = pt == t
-                    val shape = RoundedCornerShape(10.dp)
                     Column(
-                        Modifier.weight(1f).clip(shape)
-                            .background(if (sel) Palette.Navy else Palette.Background)
+                        Modifier.weight(1f).choiceCard(sel)
                             .clickable { c.selectTool(pt) }
                             .padding(vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        PhIcon(toolIcon(pt, sel), if (sel) Color.White else Palette.TextPrimary, 18.dp)
-                        Text(penShortName(pt), fontSize = 11.sp, maxLines = 1, softWrap = false, color = if (sel) Color.White else Palette.TextPrimary)
+                        PhIcon(toolIcon(pt, sel), choiceTint(sel), 18.dp)
+                        Text(penShortName(pt), fontSize = 11.sp, maxLines = 1, softWrap = false, color = choiceTint(sel))
                     }
                 }
             }
@@ -1328,16 +1344,14 @@ private fun ToolSettingsPanel(onCustomColor: () -> Unit) {
                     LaserMode.LINE to L("خط مستمر", "Trail")
                 ).forEach { (m, label) ->
                     val sel = c.laserMode == m
-                    val shape = RoundedCornerShape(10.dp)
                     Column(
-                        Modifier.weight(1f).clip(shape)
-                            .background(if (sel) Palette.Navy else Palette.Background)
+                        Modifier.weight(1f).choiceCard(sel)
                             .clickable { c.updateLaserMode(m) }
                             .padding(vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        LaserModeSample(m, if (sel) Color.White else c.colorFor(Tool.LASER))
-                        Text(label, fontSize = 11.sp, color = if (sel) Color.White else Palette.TextPrimary)
+                        LaserModeSample(m, c.colorFor(Tool.LASER))
+                        Text(label, fontSize = 11.sp, color = choiceTint(sel))
                     }
                 }
             }
@@ -1350,16 +1364,14 @@ private fun ToolSettingsPanel(onCustomColor: () -> Unit) {
                     EraserMode.AREA to L("الجزء الملموس", "Touched part")
                 ).forEach { (m, label) ->
                     val sel = c.eraserMode == m
-                    val shape = RoundedCornerShape(10.dp)
                     Column(
-                        Modifier.weight(1f).clip(shape)
-                            .background(if (sel) Palette.Navy else Palette.Background)
+                        Modifier.weight(1f).choiceCard(sel)
                             .clickable { c.updateEraserMode(m) }
                             .padding(vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        EraserModeSample(m, if (sel) Color.White else Palette.Navy)
-                        Text(label, fontSize = 11.sp, color = if (sel) Color.White else Palette.TextPrimary)
+                        EraserModeSample(m, choiceTint(sel))
+                        Text(label, fontSize = 11.sp, color = choiceTint(sel))
                     }
                 }
             }
@@ -1966,7 +1978,7 @@ private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
         }
 
         // شريط التمرير بالصفحات على الحافة
-        if (!s.summaryOpen) PageScrubber(s, pdf, Modifier.align(Alignment.TopEnd).padding(vertical = 10.dp))
+        if (!s.summaryOpen && !s.pageMenuOpen) PageScrubber(s, pdf, Modifier.align(Alignment.TopEnd).padding(vertical = 10.dp))
 
         // عداد وقت القراءة لهذا المستند
         if (!s.drawerOpen && AppController.toolVisible("readtimer")) {

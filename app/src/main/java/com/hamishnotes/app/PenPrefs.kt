@@ -171,7 +171,7 @@ object PenPrefs {
     private val slotState = androidx.compose.runtime.mutableStateMapOf<Tool, List<Int>>()
 
     fun slots(t: Tool): List<Int> = slotState[t] ?: run {
-        val def = if (t == Tool.HIGHLIGHTER) listOf(2, 4, 7) else listOf(1, 3, 6)
+        val def = if (t == Tool.HIGHLIGHTER) listOf(2, 4, 7) else listOf(2, 3, 6)
         val saved = if (::sp.isInitialized) sp.getString("slots_" + t.name, null) else null
         val l = saved?.split(",")?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 3 } ?: def
         slotState[t] = l

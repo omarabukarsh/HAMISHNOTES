@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -112,7 +113,7 @@ fun PagePanel(s: DocSession, pdf: PdfDoc, modifier: Modifier = Modifier) {
                     enabled = blank
                 ) { changeTpl = true }
                 PanelDivider()
-                PanelRow(L("نقل الصفحة", "Move page"), R.drawable.ph_caret_down, trailing = if (moveOpen) "▴" else "▾") { moveOpen = !moveOpen }
+                PanelRow(L("نقل الصفحة", "Move page"), R.drawable.ph_pages, trailing = if (moveOpen) "▴" else "▾") { moveOpen = !moveOpen }
                 if (moveOpen) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 10.dp),
@@ -125,7 +126,7 @@ fun PagePanel(s: DocSession, pdf: PdfDoc, modifier: Modifier = Modifier) {
                     }
                 }
                 PanelDivider()
-                PanelRow(L("الانتقال إلى صفحة", "Go to page"), R.drawable.ph_list, trailing = "${page + 1} / $n") { jump = true }
+                PanelRow(L("الانتقال إلى صفحة", "Go to page"), R.drawable.ph_search, trailing = "${page + 1} / $n") { jump = true }
             }
 
             SectionLabel(L("مسح أو حذف", "Clear or delete"))
@@ -247,7 +248,7 @@ private fun Group(content: @Composable () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(top = 12.dp)
-            .clip(shape).background(Palette.Surface).border(1.dp, Palette.Divider, shape)
+            .clip(shape).background(Palette.Surface).border(1.dp, Palette.ChromeLine, shape)
     ) { content() }
 }
 
@@ -255,13 +256,13 @@ private fun Group(content: @Composable () -> Unit) {
 private fun SectionLabel(text: String) {
     Text(
         text, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Palette.Navy,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp)
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp)
     )
 }
 
 @Composable
 private fun PanelDivider() {
-    Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(1.dp).background(Palette.Divider))
+    Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(1.dp).background(Palette.ChromeLine))
 }
 
 @Composable
@@ -278,7 +279,7 @@ private fun PanelRow(
     val a = if (enabled) 1f else 0.4f
     Row(
         Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 13.dp),
+            .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         PhIcon(icon, tint.copy(alpha = a), 22.dp)

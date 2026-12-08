@@ -1,14 +1,2 @@
-commit: 384319689faabe82a0b98c640cfdf04b64b89508
-run: 48058333159
-unit tests: failure
-FAILED com.hamishnotes.app.FloatingBarTapTest aTapThatMovesALittleStillPressesTheButton
-FAILED com.hamishnotes.app.TrayDragTest leavingTheTrayAtTheTopDoesNotScroll
-FAILED com.hamishnotes.app.TrayDragTest droppingBackOnTheTrayCancels
-FAILED com.hamishnotes.app.TrayDragTest itemFollowsTheFingerAllTheWayAndStaysUntilPlaced
-FAILED com.hamishnotes.app.TrayDragTest nearTheBottomEdgeThePagesScroll
-FAILED com.hamishnotes.app.EdgeMenuAndInkTest edgeMenu_opensThenFullyCloses
-FAILED com.hamishnotes.app.EdgeMenuAndInkTest oldInk_getsItsImage_withoutAnyNewStroke
-tests=92 failures=7 errors=0 skipped=0
-* What went wrong:
-Execution failed for task ':app:testDebugUnitTest'.
-> There were failing tests. See the report at: file:///home/runner/work/HAMISHNOTES/HAMISHNOTES/app/build/reports/tests/testDebugUnitTest/index.html
+commit: 814f599157e54b67935a07b06e59c286c4b1471b
+run: 48061814839

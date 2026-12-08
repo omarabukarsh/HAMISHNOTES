@@ -52,7 +52,12 @@ class DesignScreenshotsTest {
         )
         ui { c.importDocuments(files.map { Uri.fromFile(it) }) }
         rule.waitUntil(60_000) { c.library.size >= 3 && c.importProgress == null }
-        val ids = ui { listOf("Biochemistry", "Anatomy", "Pharmacology").map { n -> c.library.firstOrNull { it.name.contains(n) }?.id ?: error("missing $n in " + c.library.map { it.name }) } }
+        // ملف file:// يُستورد باسم عام، فنسمّيه؛ آخر مستورد في أول المكتبة
+        val ids = ui {
+            val got = c.library.take(3).reversed().map { it.id }
+            got.zip(files).forEach { (id, f) -> c.rename(id, f.nameWithoutExtension) }
+            got
+        }
         ids.forEach { id ->
             ui { c.openDocument(id) }
             rule.waitUntil(60_000) { c.tabs.firstOrNull { it.id == id }?.status is SessionStatus.Ready }

@@ -1,5 +1,5 @@
-commit: fb012631c8df44cab54e763b22b97e25c431c49d
-run: 48055296546
+commit: 384319689faabe82a0b98c640cfdf04b64b89508
+run: 48058333159
 unit tests: failure
 FAILED com.hamishnotes.app.FloatingBarTapTest aTapThatMovesALittleStillPressesTheButton
 FAILED com.hamishnotes.app.TrayDragTest leavingTheTrayAtTheTopDoesNotScroll

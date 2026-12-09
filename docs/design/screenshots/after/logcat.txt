@@ -1,5 +1,5 @@
 --------- beginning of main
-12-08 19:27:19.361  2456  2477 I TestRunner: run started: 1 tests
-12-08 19:27:19.363  2456  2477 I TestRunner: started: captureEditor(com.hamishnotes.app.DesignScreenshotsTest)
-12-08 19:28:27.411  2456  2477 I TestRunner: finished: captureEditor(com.hamishnotes.app.DesignScreenshotsTest)
-12-08 19:28:27.442  2456  2477 I TestRunner: run finished: 1 tests, 0 failed, 0 ignored
+12-09 00:34:38.713  2488  2510 I TestRunner: run started: 1 tests
+12-09 00:34:38.715  2488  2510 I TestRunner: started: captureEditor(com.hamishnotes.app.DesignScreenshotsTest)
+12-09 00:35:52.708  2488  2510 I TestRunner: finished: captureEditor(com.hamishnotes.app.DesignScreenshotsTest)
+12-09 00:35:52.772  2488  2510 I TestRunner: run finished: 1 tests, 0 failed, 0 ignored

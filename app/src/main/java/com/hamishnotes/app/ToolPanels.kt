@@ -67,7 +67,8 @@ private fun PanelSwitch(label: String, checked: Boolean, icon: Int? = null, onCh
             checked = checked, onCheckedChange = onChange,
             modifier = Modifier.scale(0.72f),
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White, checkedTrackColor = Palette.Navy, checkedBorderColor = Palette.Navy
+                checkedThumbColor = Color.White, checkedTrackColor = Palette.Navy, checkedBorderColor = Palette.Navy,
+                uncheckedThumbColor = Palette.ChromeMuted, uncheckedTrackColor = Palette.ChromeLine, uncheckedBorderColor = Palette.ChromeLine
             )
         )
     }
@@ -82,7 +83,7 @@ private fun PercentSlider(label: String, value: Float, steps: Int = 3, onChange:
     Slider(
         value = value, onValueChange = onChange, steps = steps,
         modifier = Modifier.height(26.dp),
-        colors = SliderDefaults.colors(thumbColor = Palette.Navy, activeTrackColor = Palette.Navy)
+        colors = SliderDefaults.colors(thumbColor = Palette.Navy, activeTrackColor = Palette.Navy, inactiveTrackColor = Palette.ChromeLine)
     )
 }
 

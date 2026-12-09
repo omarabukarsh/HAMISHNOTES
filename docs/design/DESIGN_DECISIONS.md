@@ -19,3 +19,7 @@ Moving undo/redo (changes layout distribution); a heavy navy pill instead of the
 
 ## Open
 Toolbar buttons stay 42dp (below Material's 48dp) to keep all tools visible.
+
+## Visual QA round 1 (independent reviewer)
+Fixed: Move page and Go to page got their own icons (`ph_move_page`, `ph_go_to_page`); switch-off and slider tracks use ChromeLine instead of cream.
+Left as is (pre-existing): active tab title truncates; some popover and drawer borders stay warm (`Palette.Divider`); Arabic UI keeps an LTR layout; inactive tab text about 4.27:1.

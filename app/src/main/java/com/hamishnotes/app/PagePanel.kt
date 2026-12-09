@@ -113,7 +113,7 @@ fun PagePanel(s: DocSession, pdf: PdfDoc, modifier: Modifier = Modifier) {
                     enabled = blank
                 ) { changeTpl = true }
                 PanelDivider()
-                PanelRow(L("نقل الصفحة", "Move page"), R.drawable.ph_pages, trailing = if (moveOpen) "▴" else "▾") { moveOpen = !moveOpen }
+                PanelRow(L("نقل الصفحة", "Move page"), R.drawable.ph_move_page, trailing = if (moveOpen) "▴" else "▾") { moveOpen = !moveOpen }
                 if (moveOpen) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 10.dp),
@@ -126,7 +126,7 @@ fun PagePanel(s: DocSession, pdf: PdfDoc, modifier: Modifier = Modifier) {
                     }
                 }
                 PanelDivider()
-                PanelRow(L("الانتقال إلى صفحة", "Go to page"), R.drawable.ph_search, trailing = "${page + 1} / $n") { jump = true }
+                PanelRow(L("الانتقال إلى صفحة", "Go to page"), R.drawable.ph_go_to_page, trailing = "${page + 1} / $n") { jump = true }
             }
 
             SectionLabel(L("مسح أو حذف", "Clear or delete"))

@@ -284,3 +284,8 @@ dependencies {
     androidTestImplementation(platform("androidx.compose:compose-bom:2024.09.00"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
 }
+
+// مكوّن Kotlin Multiplatform يضبط ملف المانيفست على src/androidMain؛ نعيده إلى مكانه الأصلي
+afterEvaluate {
+    android.sourceSets.getByName("main").manifest.srcFile("src/main/AndroidManifest.xml")
+}

@@ -5,4 +5,4 @@ FAILED TrayDragTest leavingTheTrayAtTheTopDoesNotScroll
 FAILED TrayDragTest droppingBackOnTheTrayCancels
 FAILED TrayDragTest itemFollowsTheFingerAllTheWayAndStaysUntilPlaced
 FAILED TrayDragTest nearTheBottomEdgeThePagesScroll
-commit=6b1a062 tests=92 failures=7 errors=0 skipped=0
+commit=a43b30f tests=92 failures=7 errors=0 skipped=0

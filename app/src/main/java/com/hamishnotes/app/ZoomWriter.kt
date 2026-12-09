@@ -138,7 +138,10 @@ fun ZoomPanel(s: DocSession, pdf: PdfDoc) {
                                     val ch = e.changes.firstOrNull { it.id == down.id } ?: break
                                     if (!ch.pressed) break
                                     val pr = pressureAt(ch)
-                                    for (h in ch.historical) add(h.position, pr)
+                                    // النقاط التاريخية: تدرّج الضغط من آخر نقطة إلى الحالي
+                                    val hist = ch.historical
+                                    val p0 = live.lastOrNull()?.p ?: pr
+                                    for ((k, h) in hist.withIndex()) add(h.position, p0 + (pr - p0) * (k + 1) / (hist.size + 1))
                                     add(ch.position, pr)
                                     ch.consume()
                                     c.lastInkAt = System.currentTimeMillis()

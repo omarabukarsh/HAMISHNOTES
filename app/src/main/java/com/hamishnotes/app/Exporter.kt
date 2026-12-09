@@ -518,20 +518,10 @@ object Exporter {
         val styled = s.style != LineStyle.SOLID || s.shape
         when (if (styled && (s.tool == Tool.FOUNTAIN || s.tool == Tool.BRUSH)) Tool.BALLPOINT else s.tool) {
             Tool.FOUNTAIN, Tool.BRUSH -> {
+                // نفس شكل الشاشة: شكل واحد مملوء (InkOutline.kt)
                 p.color = s.color.toArgb()
-                val base = if (s.tool == Tool.BRUSH) 0.15f else 0.4f
-                val gain = if (s.tool == Tool.BRUSH) 1.5f else 1f
-                if (pts.size == 1) {
-                    p.style = Paint.Style.FILL
-                    c.drawCircle(pts[0].x * w, pts[0].y * w, s.width * w / 2f, p)
-                    return
-                }
-                for (j in 1 until pts.size) {
-                    val a = pts[j - 1]
-                    val b = pts[j]
-                    p.strokeWidth = s.width * w * (base + gain * b.p)
-                    c.drawLine(a.x * w, a.y * w, b.x * w, b.y * w, p)
-                }
+                p.style = Paint.Style.FILL
+                c.drawPath(PenOutline.path(pts, null, s.width, w, s.tool), p)
                 return
             }
             Tool.HIGHLIGHTER -> {

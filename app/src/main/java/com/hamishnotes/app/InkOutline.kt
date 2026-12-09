@@ -109,7 +109,6 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
             return
         }
         val d = len2(x - xs[n - 1], y - ys[n - 1])
-        // نقاط متلاصقة: ضجيج لا يضيف شكلاً
         if (d < MIN_STEP) return
         val prev = rs[n - 1]
         // تنعيم بالمسافة لا بعدد النقاط: بعض الأقلام ترسل الضغط على قفزات متباعدة، ونقاط القلم متقاربة
@@ -118,7 +117,26 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
         var r = prev + (rawR - prev) * a
         val lim = MAX_SLOPE * d
         r = r.coerceIn(prev - lim, prev + lim)
+        // نقطة أقرب من نصف سماكة الخط: اهتزاز القلم (خاصة حين يتباطأ في آخر الخط) يقلب اتجاه المسار
+        // بين نقطتين متلاصقتين فينقسم الخط وتظهر عُقد. لا تُعتمد، وتبقى «معلّقة» حتى تُرسم نهاية الخط في مكانها.
+        if (d < MIN_STEP_R * prev) {
+            hasPend = true; pendX = x; pendY = y; pendR = max(r, MIN_R)
+            return
+        }
+        hasPend = false
         push(x, y, max(r, MIN_R))
+    }
+
+    // آخر نقطة لم تُعتمد (قريبة جدًا من سابقتها): تُضاف مؤقتًا في الذيل فقط فلا يقصر الخط
+    private var hasPend = false
+    private var pendX = 0f
+    private var pendY = 0f
+    private var pendR = 0f
+
+    private inline fun <T> withPending(block: () -> T): T {
+        if (!hasPend) return block()
+        push(pendX, pendY, pendR)
+        try { return block() } finally { n-- }
     }
 
     private fun push(x: Float, y: Float, r: Float) {
@@ -143,8 +161,8 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
     }
 
     /** الجزء الأخير (يتغير مع النقطة التالية): لا يغيّر الحالة. */
-    fun tail(sink: OutlineSink) {
-        if (n == 0) return
+    fun tail(sink: OutlineSink) = withPending {
+        if (n == 0) return@withPending
         tmp.count = 0
         if (smp.count > 0) tmp.copyFrom(smp, pieceFrom, smp.count - pieceFrom)
         if (n == 1) {
@@ -169,8 +187,10 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
         }
         val out = Samples()
         out.copyFrom(smp, 0, smp.count)
-        if (n == 1) out.add(xs[0], ys[0], rs[0], 1f, 0f)
-        else for (j in segDone..n - 2) sample(j, out, start = out.count == 0)
+        withPending {
+            if (n == 1) out.add(xs[0], ys[0], rs[0], 1f, 0f)
+            else for (j in segDone..n - 2) sample(j, out, start = out.count == 0)
+        }
         return out.buf.copyOf(out.count * STRIDE)
     }
 
@@ -301,14 +321,16 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
 
     companion object {
         const val STRIDE = 5
-        /** أقل مسافة بين نقطتين بالبكسل. */
+        /** أقل مسافة بين نقطتين بالبكسل... */
         const val MIN_STEP = 0.5f
+        /** ...وبنسبة إلى نصف سماكة الخط. */
+        const val MIN_STEP_R = 0.5f
         /** مسافة تنعيم السماكة: بعدد مرات سماكة القلم... */
-        const val SMOOTH_WIDTHS = 3f
+        const val SMOOTH_WIDTHS = 1f
         /** ...وبحد أدنى نسبةً إلى عرض الصفحة. */
-        const val SMOOTH_PAGE = 0.015f
+        const val SMOOTH_PAGE = 0.01f
         /** أقصى تغيّر لنصف السماكة لكل بكسل حركة. */
-        const val MAX_SLOPE = 0.12f
+        const val MAX_SLOPE = 0.2f
         const val MIN_R = 0.35f
 
         /** مسار الخط كاملاً (extra نقطة تنبؤية اختيارية في آخره). */

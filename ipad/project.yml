@@ -46,7 +46,7 @@ targets:
         ENABLE_BITCODE: NO
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         FRAMEWORK_SEARCH_PATHS: $(inherited) $(SRCROOT)/../app/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
-        OTHER_LDFLAGS: $(inherited) -framework HamishShared -lsqlite3
+        OTHER_LDFLAGS: $(inherited) -framework HamishShared -lsqlite3 -lc++ -framework Vision -framework PDFKit -framework AVFoundation -framework LocalAuthentication -framework UserNotifications -framework UniformTypeIdentifiers -framework Metal -framework CoreText -framework Security -framework ImageIO
         LD_RUNPATH_SEARCH_PATHS: $(inherited) @executable_path/Frameworks
         CODE_SIGN_STYLE: Manual
         CODE_SIGNING_ALLOWED: NO

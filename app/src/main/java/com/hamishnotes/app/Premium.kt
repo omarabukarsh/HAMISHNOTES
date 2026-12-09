@@ -398,12 +398,12 @@ object Premium {
     }
 }
 
-private val PwGold = Color(0xFFF4C95D)
-private val PwGoldDeep = Color(0xFFB8860B)
+private val PwGold = Color(0xFF4D8EF5)
+private val PwGoldDeep = Color(0xFF0E52B4)
 private val PwInk = Color(0xFF1E2A44)
 private val PwMuted = Color(0xFF6B7280)
-private val PwLine = Color(0xFFEFE7D4)
-private val PwGoldButton = Brush.horizontalGradient(listOf(Color(0xFFF4C95D), Color(0xFFE9B73E)))
+private val PwLine = Color(0xFFDCE6F5)
+private val PwGoldButton = Brush.horizontalGradient(listOf(Color(0xFF3B86F5), Color(0xFF1265DB)))
 
 /** نوافذ Premium كلها، تُعرض من جذر التطبيق. */
 @Composable
@@ -429,7 +429,7 @@ fun PremiumBadge(modifier: Modifier = Modifier, size: Dp = 14.dp) {
     Box(
         modifier.size(size).clip(CircleShape).background(PwGold),
         contentAlignment = Alignment.Center
-    ) { PhIcon(R.drawable.ph_lock, PwInk, size * 0.62f) }
+    ) { PhIcon(R.drawable.ph_lock, Color.White, size * 0.62f) }
 }
 
 @Composable
@@ -728,21 +728,21 @@ fun PremiumTeaser(title: String, desc: String, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(20.dp)
     Row(
         modifier.fillMaxWidth().clip(shape)
-            .background(Brush.linearGradient(listOf(Color(0xFFFFF8E4), Color(0xFFFCEBC2))))
-            .border(1.dp, Color(0xFFF1DFAE), shape)
+            .background(Brush.linearGradient(if (ThemeState.light) listOf(Color(0xFFEAF2FE), Color(0xFFDCE8FB)) else listOf(Color(0xFF0F1D36), Color(0xFF12264A))))
+            .border(1.dp, if (ThemeState.light) Color(0xFFBFD4F6) else Color(0xFF1F3B6B), shape)
             .clickable { Premium.paywallOpen = true }.padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         PremiumBadge(size = 34.dp)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = PwInk)
-            Text(desc, fontSize = 12.sp, color = PwMuted)
+            Text(title, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Lib.text)
+            Text(desc, fontSize = 12.sp, color = Lib.muted)
         }
         Spacer(Modifier.width(10.dp))
         Text(
-            L("اشترك", "Upgrade"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = PwInk,
-            modifier = Modifier.clip(RoundedCornerShape(50)).background(PwGold).padding(horizontal = 14.dp, vertical = 7.dp)
+            L("اشترك", "Upgrade"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White,
+            modifier = Modifier.clip(RoundedCornerShape(50)).background(Lib.accent).padding(horizontal = 14.dp, vertical = 7.dp)
         )
     }
 }

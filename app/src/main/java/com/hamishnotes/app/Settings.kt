@@ -405,7 +405,7 @@ private fun SettingsPane(
                                 onClick = { Premium.paywallOpen = true }
                             ) {
                                 Text(
-                                    L("اشترك", "Upgrade"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1E2A44),
+                                    L("اشترك", "Upgrade"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White,
                                     modifier = Modifier.clip(RoundedCornerShape(50)).background(Lib.accent).padding(horizontal = 14.dp, vertical = 7.dp)
                                 )
                             }
@@ -1196,7 +1196,7 @@ private fun AccountAvatar(name: String, size: androidx.compose.ui.unit.Dp) {
     Box(
         Modifier.size(size).clip(CircleShape).background(Lib.accent).padding(2.dp)
             .clip(CircleShape).background(Palette.Surface).padding(3.dp)
-            .clip(CircleShape).background(Color(0xFF1E2A44)),
+            .clip(CircleShape).background(Color(0xFF0B3C83)),
         contentAlignment = Alignment.Center
     ) {
         Text(

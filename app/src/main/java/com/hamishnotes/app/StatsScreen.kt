@@ -309,7 +309,7 @@ private val KpiBlue = Color(0xFF2F6FDB)
 private val KpiGreen = Color(0xFF2E9D6B)
 private val KpiPurple = Color(0xFF8B5CF6)
 private val KpiRed = Color(0xFFD9534F)
-private val SubjectColors = listOf(Color(0xFFF4C95D), Color(0xFF2F4B7C), Color(0xFF2E9D6B), Color(0xFF8B5CF6), Color(0xFFD9534F), Color(0xFF6B7A90))
+private val SubjectColors = listOf(Color(0xFF4D8EF5), Color(0xFF2F4B7C), Color(0xFF2E9D6B), Color(0xFF8B5CF6), Color(0xFFD9534F), Color(0xFF6B7A90))
 
 @Composable
 private fun KpiTile(k: Kpi, modifier: Modifier) {
@@ -350,7 +350,7 @@ private fun MonthSwitcher(label: String, canNext: Boolean, onPrev: () -> Unit, o
 @Composable
 private fun TodayHero(todayMs: Long, goalMs: Long, streak: Int, showWeek: Boolean, locale: Locale, onChangeGoal: () -> Unit) {
     val shape = RoundedCornerShape(24.dp)
-    val gold = Color(0xFFF4C95D)
+    val gold = Color(0xFF4D8EF5)
     Row(
         Modifier.fillMaxWidth().clip(shape)
             .background(Brush.linearGradient(listOf(Palette.ChromeRail, Palette.ChromeBg, Palette.ChromeSel)))
@@ -426,7 +426,7 @@ private fun TodayHero(todayMs: Long, goalMs: Long, streak: Int, showWeek: Boolea
                                 .then(if (back == 0) Modifier.border(2.dp, Color.White, circle) else Modifier),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (ms >= goalMs) PhIcon(R.drawable.ph_check, Color(0xFF1E2A44), 14.dp)
+                            if (ms >= goalMs) PhIcon(R.drawable.ph_check, Color.White, 14.dp)
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(

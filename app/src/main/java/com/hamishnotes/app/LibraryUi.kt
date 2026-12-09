@@ -42,6 +42,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
@@ -121,13 +122,13 @@ fun NotebookCover(entry: DocEntry, modifier: Modifier = Modifier, compact: Boole
                     Modifier.align(Alignment.BottomEnd).padding(8.dp)
                         .clip(RoundedCornerShape(6.dp)).background(Lib.accent)
                         .padding(horizontal = 6.dp, vertical = 1.dp)
-                ) { Text(L("ملاحظة", "Note"), color = Color(0xFF1E2A44), fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                ) { Text(L("ملاحظة", "Note"), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
             }
         }
     }
 }
 
-/** مجلد مادة: رسم مجلد أصفر، والاسم وعدد المستندات تحته. */
+/** مجلد مادة: رسم مجلد أزرق، والاسم وعدد المستندات تحته. */
 @Composable
 fun FolderTile(name: String, count: Int, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(
@@ -137,39 +138,32 @@ fun FolderTile(name: String, count: Int, selected: Boolean, modifier: Modifier =
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Canvas(Modifier.fillMaxWidth().aspectRatio(1.3f)) {
-            val w = size.width
-            val h = size.height
-            val line = Color(0xFFC59A3C)
-            val back = Color(0xFFF1CE79)
-            val front = Color(0xFFF9DF94)
-            val sw = 2.2.dp.toPx()
-            // الظهر مع اللسان، بحد رفيع
-            val tab = Path().apply {
-                moveTo(w * 0.04f, h * 0.14f)
-                lineTo(w * 0.36f, h * 0.14f)
-                lineTo(w * 0.44f, h * 0.26f)
-                lineTo(w * 0.96f, h * 0.26f)
-                lineTo(w * 0.96f, h * 0.96f)
-                lineTo(w * 0.04f, h * 0.96f)
+            // مجلد مسطّح بلونين: ظهر أغمق مع لسان، ووجه أزرق، وخط أبيض صغير
+            val sx = size.width / 130f
+            val sy = size.height / 100f
+            val back = Path().apply {
+                moveTo(8f * sx, 14f * sy)
+                quadraticBezierTo(8f * sx, 8f * sy, 14f * sx, 8f * sy)
+                lineTo(44f * sx, 8f * sy)
+                quadraticBezierTo(48f * sx, 8f * sy, 50f * sx, 11f * sy)
+                lineTo(55f * sx, 18f * sy)
+                lineTo(116f * sx, 18f * sy)
+                quadraticBezierTo(122f * sx, 18f * sy, 122f * sx, 24f * sy)
+                lineTo(122f * sx, 86f * sy)
+                quadraticBezierTo(122f * sx, 92f * sy, 116f * sx, 92f * sy)
+                lineTo(14f * sx, 92f * sy)
+                quadraticBezierTo(8f * sx, 92f * sy, 8f * sx, 86f * sy)
                 close()
             }
-            drawPath(tab, back)
-            drawPath(tab, line, style = Stroke(sw, join = StrokeJoin.Round))
-            // ورقة بيضاء تطل
-            drawRoundRect(Color.White, Offset(w * 0.14f, h * 0.2f), Size(w * 0.72f, h * 0.5f), CornerRadius(8f))
-            drawRoundRect(line.copy(alpha = 0.55f), Offset(w * 0.14f, h * 0.2f), Size(w * 0.72f, h * 0.5f), CornerRadius(8f), style = Stroke(sw * 0.7f))
-            // الوجه الأمامي
-            drawRoundRect(front, Offset(w * 0.04f, h * 0.36f), Size(w * 0.92f, h * 0.6f), CornerRadius(14f))
-            drawRoundRect(line, Offset(w * 0.04f, h * 0.36f), Size(w * 0.92f, h * 0.6f), CornerRadius(14f), style = Stroke(sw))
-            // مقبض صغير
-            drawRoundRect(Color.White, Offset(w * 0.36f, h * 0.56f), Size(w * 0.28f, h * 0.14f), CornerRadius(h * 0.07f))
-            drawRoundRect(line, Offset(w * 0.36f, h * 0.56f), Size(w * 0.28f, h * 0.14f), CornerRadius(h * 0.07f), style = Stroke(sw * 0.8f))
+            drawPath(back, Color(0xFF0E52B4))
+            drawRoundRect(Color(0xFF1265DB), Offset(8f * sx, 24f * sy), Size(114f * sx, 68f * sy), CornerRadius(6f * sx))
+            drawRoundRect(Color.White.copy(alpha = 0.85f), Offset(20f * sx, 72f * sy), Size(34f * sx, 6f * sy), CornerRadius(3f * sy))
         }
         Spacer(Modifier.height(6.dp))
         Text(name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
             when (count) {
-                0 -> L("فارغة، أضف PDF", "empty, add a PDF")
+                0 -> L("فارغة، أضف ملفًا", "empty, add a PDF")
                 1 -> L("مستند واحد", "1 document")
                 2 -> L("مستندان", "2 documents")
                 else -> L("$count مستندات", "$count documents")
@@ -219,11 +213,11 @@ fun NewMenuButton(onNewNote: () -> Unit, onImport: () -> Unit, onNewMap: () -> U
                 .clickable { open = true }.padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PhIcon(R.drawable.ph_plus, Color(0xFF1E2A44), 18.dp)
+            PhIcon(R.drawable.ph_plus, Color.White, 18.dp)
             Spacer(Modifier.width(6.dp))
-            Text(L("جديد", "New"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1E2A44))
+            Text(L("جديد", "New"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
             Spacer(Modifier.width(4.dp))
-            PhIcon(R.drawable.ph_caret_down, Color(0xFF1E2A44), 14.dp, modifier = Modifier.rotate(caret))
+            PhIcon(R.drawable.ph_caret_down, Color.White, 14.dp, modifier = Modifier.rotate(caret))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = Lib.card) {
             DropdownMenuItem(

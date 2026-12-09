@@ -103,9 +103,9 @@ object Palette {
     val NavySoft: Color get() = if (D) androidx.compose.ui.graphics.lerp(ThemeState.scheme.rail, Color.White, 0.14f) else ThemeState.scheme.soft
 
     // الذهبي
-    val Gold = Color(0xFFC9A44C)
-    val GoldDeep: Color get() = if (D) Color(0xFFE0B84A) else Color(0xFF8C6A1F)
-    val GoldSoft: Color get() = if (D) Color(0xFF3A3220) else Color(0xFFF4E9CB)
+    val Gold: Color get() = if (D) Color(0xFF4D8EF5) else Color(0xFF1265DB)
+    val GoldDeep: Color get() = if (D) Color(0xFF7FB0FF) else Color(0xFF0E52B4)
+    val GoldSoft: Color get() = if (D) Color(0xFF12264A) else Color(0xFFE3EDFC)
 
     // الورق والأسطح
     val Background: Color get() = if (ThemeState.light) Color(0xFFF5F7F8) else Color(0xFF15171C)
@@ -174,10 +174,10 @@ object Lib {
     val text: Color get() = if (L) ThemeState.scheme.textPri else Color(0xFFF2F2F2)
     val muted: Color get() = if (L) ThemeState.scheme.textSec else Color(0xFF9A9A9A)
     val line: Color get() = if (L) ThemeState.scheme.line else Color(0xFF262626)
-    val accent = Color(0xFFF4C95D)
-    val accentDeep: Color get() = if (L) ThemeState.scheme.strong else Color(0xFFB8860B)
-    val accentSoft: Color get() = if (L) ThemeState.scheme.soft else Color(0xFF2B2410)
-    val resume: Color get() = if (L) ThemeState.scheme.raised else Color(0xFF17140A)
+    val accent: Color get() = if (L) Color(0xFF1265DB) else Color(0xFF4D8EF5)
+    val accentDeep: Color get() = if (L) ThemeState.scheme.strong else Color(0xFF7FB0FF)
+    val accentSoft: Color get() = if (L) ThemeState.scheme.soft else Color(0xFF12264A)
+    val resume: Color get() = if (L) ThemeState.scheme.raised else Color(0xFF0C1626)
     /** الزر الرئيسي الداكن (في الوضع الداكن يصبح فاتحًا). */
     val strong: Color get() = if (L) ThemeState.scheme.strong else Color(0xFFF2F2F2)
     val onStrong: Color get() = if (L) Color.White else Color(0xFF000000)

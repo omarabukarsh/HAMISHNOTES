@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -419,7 +420,29 @@ private fun Spine() {
         SpineItem(L("الإعدادات", "Settings"), R.drawable.ph_sliders, null, false) { c.settingsOpen = true }
 
         // المواد
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        // قائمة المواد تتمرر وحدها؛ حين يبقى تحتها مواد يتلاشى أسفلها تدريجيًا ليعرف المستخدم أن هناك المزيد
+        val subjectsScroll = rememberScrollState()
+        val fadeMore = subjectsScroll.canScrollForward
+        val sideColor = Lib.side
+        Column(
+            Modifier.weight(1f).fillMaxWidth()
+                .drawWithContent {
+                    drawContent()
+                    if (fadeMore) {
+                        val fadeH = 80.dp.toPx().coerceAtMost(size.height * 0.6f)
+                        drawRect(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                0f to sideColor.copy(alpha = 0f), 0.55f to sideColor.copy(alpha = 0.6f), 1f to sideColor.copy(alpha = 0.95f),
+                                startY = size.height - fadeH, endY = size.height
+                            ),
+                            topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - fadeH),
+                            size = androidx.compose.ui.geometry.Size(size.width, fadeH)
+                        )
+                    }
+                }
+                .verticalScroll(subjectsScroll)
+                .padding(bottom = 12.dp)
+        ) {
             FolderSection()
         }
 
@@ -1090,6 +1113,23 @@ private fun SortMenu(sort: SortMode, onSelect: (SortMode) -> Unit) {
 @Composable
 private fun ResumeRow(resume: DocEntry?, wide: Boolean) {
     val c = AppController
+    // بدون «تابع من حيث توقفت» (كل المستندات): كل المواد بحجم صغير، وتلتف على أسطر
+    if (resume == null) {
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            c.folders.toList().forEach { f ->
+                FolderTile(f, c.library.count { it.folder == f }, c.libraryFolder == f, Modifier.width(if (wide) 150.dp else 120.dp)) {
+                    c.libraryFolder = f
+                    c.libraryFilter = LibraryFilter.ALL
+                }
+            }
+        }
+        return
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
         if (resume != null) {
             ResumeCard(resume, wide, Modifier.weight(if (wide && c.folders.isNotEmpty()) 1.25f else 1f)) { c.openDocument(resume.id) }

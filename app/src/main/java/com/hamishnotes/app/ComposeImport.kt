@@ -403,7 +403,7 @@ private fun pdfInfo(ctx: Context, uri: Uri): ItemInfo {
 private val LabelGold: Color get() = if (ThemeState.light) Lib.accentDeep else Lib.accent
 
 /** النص على الأصفر (كزر «جديد»). */
-private val OnAccent = Color(0xFF1E2A44)
+private val OnAccent = Color.White
 
 @Composable
 private fun ReviewLabel(text: String) {

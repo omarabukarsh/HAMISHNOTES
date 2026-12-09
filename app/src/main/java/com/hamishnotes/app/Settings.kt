@@ -273,7 +273,7 @@ private fun SettingsSidebar(selected: SettingsPage?, modifier: Modifier, onClose
         val mini = RoundedCornerShape(14.dp)
         Row(
             Modifier.fillMaxWidth().clip(mini)
-                .background(Brush.linearGradient(listOf(Color(0xFFFFFDF7), Color(0xFFFCEBC2))))
+                .background(accountGlow())
                 .clickable { onSelect(SettingsPage.ACCOUNT) }.padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -933,32 +933,68 @@ private fun DialogTab(label: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** شريط مصغّر يعرض الأدوات الظاهرة الآن ويتغيّر فورًا مع الاختيار. */
+/**
+ * شريط مصغّر يطابق شريط القارئ الحقيقي (أزرق بأيقونات بيضاء والأداة المختارة على شريحة بيضاء)
+ * ويتغيّر فورًا مع الاختيار. في نمط «شريط القلم» يظهر تحته شريط الأقلام والألوان والأحجام كما في القارئ.
+ */
 @Composable
 private fun ToolbarLivePreview() {
     val c = AppController
+    val penBar = c.toolbarStyle == ToolbarStyle.PEN_BAR
     val shown = ToolCatalog.essentials + ToolCatalog.optional.filter { c.toolVisible(it.id) }
+    // في نمط شريط القلم يدخل الهايلايتر في الشريط الثاني ولا يظهر زرًا مستقلًا
+    val onBar = if (penBar) shown.filter { it.id != "highlighter" } else shown
+    val essentialsOnBar = onBar.count { it.essential }
     val shape = RoundedCornerShape(20.dp)
+    val stage = if (ThemeState.light) listOf(Color(0xFFE9EDF3), Color(0xFFDDE3EC)) else listOf(Color(0xFF15171C), Color(0xFF101114))
     Column(
-        Modifier.fillMaxWidth().clip(shape)
-            .background(Brush.verticalGradient(listOf(Color(0xFFE9EDF3), Color(0xFFDDE3EC))))
+        Modifier.fillMaxWidth().clip(shape).background(Brush.verticalGradient(stage))
+            .border(1.dp, Palette.Divider, shape)
             .padding(vertical = 20.dp, horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        val bar = RoundedCornerShape(16.dp)
         Row(
-            Modifier.shadow(6.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp)).background(Palette.Surface)
+            Modifier.shadow(6.dp, bar).clip(bar).background(Palette.ChromeBg)
                 .horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            shown.forEachIndexed { i, t ->
-                if (i == ToolCatalog.essentials.size) {
-                    Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(24.dp).background(Color(0xFFE3E6EC)))
+            onBar.forEachIndexed { i, t ->
+                if (i == essentialsOnBar) {
+                    Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(24.dp).background(Palette.ChromeLine))
                 }
                 Box(
-                    Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(if (i == 0) Palette.Navy else Color.Transparent),
+                    Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(if (i == 0) Palette.ChromeChip else Color.Transparent),
                     contentAlignment = Alignment.Center
-                ) { PhIcon(t.icon, if (i == 0) Color.White else Palette.NavyText, 20.dp) }
+                ) { PhIcon(t.icon, if (i == 0) Palette.ChromeOnChip else Palette.ChromeFg, 20.dp) }
+            }
+        }
+        if (penBar) {
+            Spacer(Modifier.height(8.dp))
+            val sub = RoundedCornerShape(14.dp)
+            Row(
+                Modifier.shadow(4.dp, sub).clip(sub).background(Palette.BarBg).border(1.dp, Palette.BarLine, sub)
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf(R.drawable.ph_pen_nib, R.drawable.ph_pencil, R.drawable.ph_highlighter).forEachIndexed { i, ic ->
+                    Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                        PhIcon(ic, if (i == 0) Palette.BarAccent else Palette.BarFg, 18.dp)
+                    }
+                }
+                Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(20.dp).background(Palette.BarLine))
+                listOf(Color(0xFF111111), Color(0xFF1565C0), Color(0xFFC62828), Color(0xFF2E7D32), Color(0xFF6A1B9A)).forEachIndexed { i, col ->
+                    Box(
+                        Modifier.size(26.dp).let { if (i == 0) it.border(2.dp, Palette.BarFg, CircleShape) else it }.padding(3.dp)
+                            .clip(CircleShape).background(col)
+                    )
+                }
+                Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(20.dp).background(Palette.BarLine))
+                listOf(2.dp, 4.dp, 7.dp).forEach { h ->
+                    Box(Modifier.width(26.dp).height(h).clip(RoundedCornerShape(4.dp)).background(Palette.BarFg))
+                }
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -1143,7 +1179,7 @@ private fun AccountRow() {
         Modifier.fillMaxWidth().shadow(3.dp, shape).clip(shape).background(Palette.Surface).border(1.dp, Palette.Divider, shape)
     ) {
         Row(
-            Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFFFFFDF7), Color(0xFFFCEBC2))))
+            Modifier.fillMaxWidth().background(accountGlow())
                 .padding(horizontal = 20.dp, vertical = 18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1165,13 +1201,13 @@ private fun AccountRow() {
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFF0EADB)))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(if (ThemeState.light) Color(0xFFF0EADB) else Palette.Divider))
         Row(
             Modifier.fillMaxWidth().clickable { confirmOut = true }.padding(horizontal = 20.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFF8E7E6)),
+                Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(dangerTile()),
                 contentAlignment = Alignment.Center
             ) { PhIcon(R.drawable.ph_sign_out, Lib.exam, 18.dp) }
             Spacer(Modifier.width(14.dp))
@@ -1189,6 +1225,15 @@ private fun AccountRow() {
         }
     }
 }
+
+/** خلفية بطاقة الحساب: كريمي دافئ في الفاتح، وكحلي فحمي بلمسة ذهبية في الداكن كي يبقى الاسم مقروءًا. */
+private fun accountGlow(): Brush = Brush.linearGradient(
+    if (ThemeState.light) listOf(Color(0xFFFFFDF7), Color(0xFFFCEBC2))
+    else listOf(Color(0xFF242A36), Color(0xFF3A3324))
+)
+
+/** مربع أيقونة الإجراءات الخطرة (تسجيل الخروج، حذف الحساب): وردي فاتح، أو أحمر داكن هادئ في الداكن. */
+internal fun dangerTile(): Color = if (ThemeState.light) Color(0xFFF8E7E6) else Color(0xFF3A2226)
 
 /** دائرة بأول حرف من الاسم وإطار ذهبي. */
 @Composable
@@ -1239,7 +1284,7 @@ private fun SignOutDialog(name: String, email: String, onDismiss: () -> Unit, on
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val pill = RoundedCornerShape(50)
                 Box(
-                    Modifier.weight(1f).height(46.dp).clip(pill).background(Color(0xFFF3F4F8)).clickable(onClick = onDismiss),
+                    Modifier.weight(1f).height(46.dp).clip(pill).background(Palette.SoftFill).clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center
                 ) { Text(L("إلغاء", "Cancel"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary) }
                 Box(

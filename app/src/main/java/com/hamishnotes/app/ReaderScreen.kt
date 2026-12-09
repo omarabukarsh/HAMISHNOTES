@@ -405,7 +405,7 @@ private fun FocusOverlay(modifier: Modifier) {
     val c = AppController
     val pill = RoundedCornerShape(24.dp)
     Row(
-        modifier.shadow(6.dp, pill).background(Color.White, pill).border(1.dp, Palette.Divider, pill)
+        modifier.shadow(6.dp, pill).background(Palette.Surface, pill).border(1.dp, Palette.Divider, pill)
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

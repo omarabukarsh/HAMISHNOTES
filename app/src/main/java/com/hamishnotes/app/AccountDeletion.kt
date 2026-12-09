@@ -87,7 +87,7 @@ fun DeleteAccountRow() {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFF8E7E6)),
+            Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(dangerTile()),
             contentAlignment = Alignment.Center
         ) { PhIcon(R.drawable.ph_trash, Lib.exam, 18.dp) }
         Spacer(Modifier.width(14.dp))
@@ -116,13 +116,13 @@ private fun DeleteAccountDialog(onDismiss: () -> Unit) {
 
     Dialog(onDismissRequest = { if (!busy) onDismiss() }) {
         Column(
-            Modifier.widthIn(max = 470.dp).clip(RoundedCornerShape(26.dp)).background(Color.White)
+            Modifier.widthIn(max = 470.dp).clip(RoundedCornerShape(26.dp)).background(Palette.Surface)
                 .verticalScroll(rememberScrollState())
                 .padding(start = 26.dp, end = 26.dp, top = 26.dp, bottom = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
-                Modifier.size(62.dp).clip(CircleShape).background(Color(0xFFF8E7E6)),
+                Modifier.size(62.dp).clip(CircleShape).background(dangerTile()),
                 contentAlignment = Alignment.Center
             ) { PhIcon(R.drawable.ph_trash, red, 30.dp) }
             Spacer(Modifier.height(14.dp))
@@ -141,11 +141,11 @@ private fun DeleteAccountDialog(onDismiss: () -> Unit) {
             )
             Spacer(Modifier.height(14.dp))
             val listShape = RoundedCornerShape(14.dp)
-            Column(Modifier.fillMaxWidth().clip(listShape).border(1.dp, Color(0xFFEFE9DC), listShape)) {
+            Column(Modifier.fillMaxWidth().clip(listShape).border(1.dp, Palette.Divider, listShape)) {
                 DeletionLine(false, L("حسابك في Special notes (البريد والاسم)", "Your Special notes account (email and name)"))
-                Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFF3EEE3)))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Divider))
                 DeletionLine(false, L("سجل اشتراكك وبيانات التحقق في خوادم Special notes", "Your subscription record and verification data on Special notes servers"))
-                Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFF3EEE3)))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Divider))
                 DeletionLine(true, L("مستنداتك وملاحظاتك تبقى على هذا الجهاز", "Your documents and notes stay on this device"))
             }
             // للمشترك فقط: نلغي التجديد في Google Play تلقائيًا قبل الحذف
@@ -162,9 +162,9 @@ private fun DeleteAccountDialog(onDismiss: () -> Unit) {
                             )
                         )
                     },
-                    fontSize = 12.5.sp, lineHeight = 19.sp, color = Color(0xFF5B4A1A),
-                    modifier = Modifier.fillMaxWidth().clip(warnShape).background(Color(0xFFFFF8E4))
-                        .border(1.dp, Color(0xFFF1DFAE), warnShape).padding(horizontal = 14.dp, vertical = 11.dp)
+                    fontSize = 12.5.sp, lineHeight = 19.sp, color = if (ThemeState.light) Color(0xFF5B4A1A) else Color(0xFFE9D9A8),
+                    modifier = Modifier.fillMaxWidth().clip(warnShape).background(Palette.CreamFill)
+                        .border(1.dp, if (ThemeState.light) Color(0xFFF1DFAE) else Color(0xFF5A4C2C), warnShape).padding(horizontal = 14.dp, vertical = 11.dp)
                 )
             }
             Spacer(Modifier.height(14.dp))
@@ -175,8 +175,8 @@ private fun DeleteAccountDialog(onDismiss: () -> Unit) {
             ) {
                 Box(
                     Modifier.size(20.dp).clip(RoundedCornerShape(6.dp))
-                        .background(if (understood) red else Color.White)
-                        .border(1.5.dp, if (understood) red else Color(0xFFC9CDD6), RoundedCornerShape(6.dp)),
+                        .background(if (understood) red else Palette.Surface)
+                        .border(1.5.dp, if (understood) red else Palette.TextSecondary, RoundedCornerShape(6.dp)),
                     contentAlignment = Alignment.Center
                 ) { if (understood) PhIcon(R.drawable.ph_check, Color.White, 13.dp) }
                 Spacer(Modifier.width(9.dp))
@@ -190,7 +190,7 @@ private fun DeleteAccountDialog(onDismiss: () -> Unit) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val pill = RoundedCornerShape(50)
                 Box(
-                    Modifier.weight(1f).height(46.dp).clip(pill).background(Color(0xFFF3F4F8)).clickable(enabled = !busy, onClick = onDismiss),
+                    Modifier.weight(1f).height(46.dp).clip(pill).background(Palette.SoftFill).clickable(enabled = !busy, onClick = onDismiss),
                     contentAlignment = Alignment.Center
                 ) { Text(L("إلغاء", "Cancel"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary) }
                 val ready = understood && !busy
@@ -224,7 +224,7 @@ private fun DeleteAccountDialog(onDismiss: () -> Unit) {
 private fun DeletionLine(kept: Boolean, text: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.size(20.dp).clip(CircleShape).background(if (kept) Color(0xFFE3F3EB) else Color(0xFFF8E7E6)),
+            Modifier.size(20.dp).clip(CircleShape).background(if (kept) (if (ThemeState.light) Color(0xFFE3F3EB) else Color(0xFF1C3328)) else dangerTile()),
             contentAlignment = Alignment.Center
         ) {
             if (kept) PhIcon(R.drawable.ph_check, Color(0xFF2E9D6B), 12.dp)

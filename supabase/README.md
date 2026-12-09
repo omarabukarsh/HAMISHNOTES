@@ -33,6 +33,9 @@ Google Play ──(تجديد / إلغاء / استرداد)──▶ Pub/Sub �
 | `ANDROID_PACKAGE` | `com.hamishnotes.app` |
 | `PREMIUM_PRODUCT` | `hamish_premium` |
 | `RTDN_SECRET` | سلسلة عشوائية طويلة تضعها أيضًا في رابط Pub/Sub |
+| `REVENUECAT_SECRET_KEY` | مفتاح RevenueCat السري (يبدأ بـ `sk_`). بوجوده تسأل `license` RevenueCat بدل Google |
+| `REVENUECAT_WEBHOOK_AUTH` | سلسلة عشوائية طويلة؛ نفسها في RevenueCat ← Webhooks ← Authorization header |
+| `REVENUECAT_ENTITLEMENT` | اختياري: معرّف الاستحقاق (الافتراضي `premium`) |
 | `DEVICE_INTEGRITY` | اختياري: `device` (الافتراضي)، أو `basic` (أكثر تساهلًا)، أو `strong` |
 | `GRANT_DAYS` | اختياري: أيام العمل دون إنترنت (الافتراضي 7) |
 
@@ -93,6 +96,18 @@ supabase functions deploy play-rtdn --no-verify-jwt
 ```bash
 supabase functions deploy delete-account --no-verify-jwt
 ```
+```bash
+supabase functions deploy revenuecat-webhook --no-verify-jwt
+```
+
+### RevenueCat
+- مع `REVENUECAT_SECRET_KEY`: RevenueCat هو مصدر حالة الاشتراك؛ `license` تفحص Play Integrity ثم تسأل RevenueCat
+  (`GET /v1/subscribers/{uid}`) وتصدر القسيمة. صف المستخدم في `subscriptions` مفتاحه `rc:<uid>`.
+- **إشعارات Google Play (RTDN) تذهب إلى موضوع RevenueCat** لا إلى `play-rtdn` (Google يقبل موضوعًا واحدًا). `play-rtdn` يبقى للعمل دون RevenueCat فقط.
+- `revenuecat-webhook` يحدّث صف `rc:<uid>` عند كل حدث.
+- `delete-account` يلغي التجديد في Google Play برموز الشراء المحفوظة (RevenueCat لا يلغي اشتراكات Google)، ثم يحذف العميل من RevenueCat.
+- في لوحة RevenueCat ← Project settings ← **Transfer behavior / Restore behavior**: اختر إبقاء الشراء مع الحساب الأصلي
+  (لا نقله إلى حساب جديد)، حتى لا يُشارك اشتراك واحد بين حسابات.
 
 ### 6. بناء نسخة المتجر
 متغيرات البيئة عند البناء:

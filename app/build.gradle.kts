@@ -60,6 +60,8 @@ android {
         // رقم مشروع Google Cloud لـ Play Integrity: مشروع حساب studio.hamish@gmail.com المربوط في Play Console.
         // لا قيمة افتراضية (القيمة القديمة كانت لمشروع الحساب السابق). نسخة المتجر تفشل دونه (انظر أدناه).
         buildConfigField("long", "CLOUD_PROJECT_NUMBER", setting("CLOUD_PROJECT_NUMBER").ifEmpty { "0" } + "L")
+        // RevenueCat: المفتاح العام لتطبيق Google Play (يبدأ بـ goog_)؛ عام وليس سرًا. المفتاح السري (sk_) في Supabase فقط.
+        buildConfigField("String", "REVENUECAT_API_KEY", "\"${setting("REVENUECAT_API_KEY")}\"")
         buildConfigField("String", "PREMIUM_PRODUCT", "\"${setting("PREMIUM_PRODUCT").ifEmpty { "hamish_premium" }}\"")
         // وضع Premium التجريبي موجود فقط في نسخ التجربة؛ يُحذف من نسخة المتجر عند البناء
         buildConfigField("boolean", "TEST_PREMIUM", (!storeBuild).toString())
@@ -96,10 +98,11 @@ android {
     // نسخة المتجر مربوطة بحساب المطوّر الجديد (studio.hamish@gmail.com): لا تُبنى دون قيم مشروعه في Google Cloud،
     // حتى لا تخرج نسخة بلا تسجيل دخول أو بفحص Play Integrity مربوط بمشروع آخر.
     if (storeBuild) {
-        val missing = listOf("GOOGLE_WEB_CLIENT_ID", "CLOUD_PROJECT_NUMBER").filter { setting(it).isEmpty() }
+        val missing = listOf("GOOGLE_WEB_CLIENT_ID", "CLOUD_PROJECT_NUMBER", "REVENUECAT_API_KEY").filter { setting(it).isEmpty() }
         if (missing.isNotEmpty()) throw GradleException(
-            "نسخة المتجر تحتاج: ${missing.joinToString()} (من مشروع Google Cloud لحساب studio.hamish@gmail.com). انظر supabase/README.md."
+            "نسخة المتجر تحتاج: ${missing.joinToString()} (من مشروع Google Cloud و RevenueCat لحساب studio.hamish@gmail.com). انظر CHECKLIST.md."
         )
+        if (!setting("REVENUECAT_API_KEY").startsWith("goog_")) throw GradleException("REVENUECAT_API_KEY يجب أن يكون المفتاح العام لتطبيق Google Play في RevenueCat (يبدأ بـ goog_)، لا المفتاح السري")
         if (setting("CLOUD_PROJECT_NUMBER").toLongOrNull() == null) throw GradleException("CLOUD_PROJECT_NUMBER يجب أن يكون رقم المشروع (Project number) لا اسمه")
     }
     if (storeBuild && playSigners.isEmpty()) logger.warn("ALLOW_UNVERIFIED_SIGNER: فحص التوقيع وقت التشغيل معطّل في هذا البناء (للتجربة فقط)")
@@ -159,6 +162,9 @@ dependencies {
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     // الاشتراك عبر Google Play، والتحقق من أن النسخة أصلية من المتجر
     implementation("com.android.billingclient:billing:8.3.0")
+    // RevenueCat: الشراء والاستعادة وحالة الاشتراك. 10.30.x مبنية بـ Kotlin 2.0 و Billing 8.3 (نفس إصدارات المشروع)؛
+    // الإصدار 11 يحتاج Kotlin 2.2 و Billing 9.
+    implementation("com.revenuecat.purchases:purchases:10.30.5")
     implementation("com.google.android.play:integrity:1.6.0")
     // فتح المستندات المقفلة بالبصمة
     implementation("androidx.biometric:biometric:1.1.0")

@@ -102,8 +102,8 @@ enum class PremiumFeature(val icon: Int) {
 /**
  * حالة الاشتراك.
  *
- * نسخة المتجر: Premium مفتوح فقط بقسيمة موقّعة من الخادم (Lic)، يصدرها بعد أن يتحقق من الشراء
- * عند Google ومن أن التطبيق نسخة أصلية من Google Play (Play Integrity). القسيمة تعمل دون إنترنت
+ * نسخة المتجر: Premium مفتوح فقط بقسيمة موقّعة من الخادم (Lic)، يصدرها بعد أن يتحقق من الاشتراك
+ * عند RevenueCat ومن أن التطبيق نسخة أصلية من Google Play (Play Integrity). القسيمة تعمل دون إنترنت
  * 7 أيام ثم تتجدد بصمت.
  *
  * النسخة التجريبية (موقّعة بمفتاح التجربة، BuildConfig.TEST_PREMIUM): زر الاشتراك يفعّل وضعًا تجريبيًا
@@ -240,6 +240,8 @@ object Premium {
         val g = Lic.parse(sp?.getString("grant", null))
         if (uid != null && g != null && g.sub != uid) sp?.edit()?.remove("grant")?.apply()
         evaluate()
+        // RevenueCat يتبع الحساب نفسه (معرّف Supabase)، أو مستخدمًا مجهولًا بعد الخروج
+        if (!BuildConfig.TEST_PREMIUM) AppController.scope.launch { PlayBilling.syncUser(uid) }
     }
 
     /** true إن كانت الخاصية متاحة؛ وإلا تظهر نافذة الخاصية المقفلة. */
@@ -278,9 +280,19 @@ object Premium {
                 return@launch
             }
             val uid = Cloud.userId ?: signInForPurchase(a) ?: return@launch
-            if (!PlayBilling.buy(a, uid)) {
+            when (val r = PlayBilling.buy(a, uid)) {
+                is PlayBilling.BuyResult.Bought -> {
+                    val o = call(if (r.token != null) "verify" else "refresh", r.token)
+                    report(o, success = L("مرحبًا بك في Special notebook Premium", "Welcome to Special notebook Premium"))
+                    if (o == Outcome.OK) paywallOpen = false
+                }
+                PlayBilling.BuyResult.Cancelled -> Unit
+                PlayBilling.BuyResult.OtherAccount -> report(Outcome.OTHER_ACCOUNT, success = null)
                 // أجهزة بلا خدمات Google (مثل هواوي الحديثة): المجاني يبقى كما هو، والاشتراك يحتاج Google Play
-                AppController.say(MsgKind.ERROR, L("الاشتراك يحتاج Google Play على هذا الجهاز", "Subscribing needs Google Play on this device"))
+                PlayBilling.BuyResult.Unavailable ->
+                    AppController.say(MsgKind.ERROR, L("الاشتراك يحتاج Google Play على هذا الجهاز", "Subscribing needs Google Play on this device"))
+                PlayBilling.BuyResult.Failed ->
+                    AppController.say(MsgKind.ERROR, L("تعذّر إتمام الشراء، حاول مرة أخرى", "Purchase couldn’t be completed, please try again"))
             }
             onDone()
         }
@@ -295,16 +307,6 @@ object Premium {
         return Cloud.userId
     }
 
-    /** رمز شراء جديد من Google Play: يُرسل إلى الخادم ليتحقق منه ويصدر القسيمة. */
-    internal fun submitPurchase(purchaseToken: String, done: () -> Unit = {}) {
-        AppController.scope.launch {
-            val o = call("verify", purchaseToken)
-            report(o, success = L("مرحبًا بك في Special notebook Premium", "Welcome to Special notebook Premium"))
-            if (o == Outcome.OK) paywallOpen = false
-            done()
-        }
-    }
-
     /** «استعادة الشراء»، وأيضًا تلقائيًا بعد إعادة التثبيت أو على جهاز جديد. */
     fun restore(quiet: Boolean) {
         if (BuildConfig.TEST_PREMIUM) {
@@ -316,8 +318,12 @@ object Premium {
                 if (!quiet) AppController.say(MsgKind.ERROR, L("سجّل الدخول بحساب Google الذي اشتركت به", "Sign in with the Google account you subscribed with"))
                 return@launch
             }
-            val owned = PlayBilling.owned().firstOrNull()
-            val o = if (owned != null) call("verify", owned.purchaseToken) else call("refresh", null)
+            if (PlayBilling.restore(Cloud.userId!!) == PlayBilling.RestoreResult.OTHER_ACCOUNT) {
+                report(Outcome.OTHER_ACCOUNT, success = null)
+                return@launch
+            }
+            val owned = PlayBilling.ownedToken()
+            val o = if (owned != null) call("verify", owned) else call("refresh", null)
             if (!quiet || o == Outcome.OK) report(o, success = L("استُعيد اشتراكك", "Your subscription is restored"))
         }
     }
@@ -329,7 +335,7 @@ object Premium {
         if (g != null) {
             if (grant == null || now - g.iat > DAY || g.until - now < 2 * DAY) report(call("refresh", null), success = null)
         } else if (Cloud.userId != null) {
-            PlayBilling.owned().firstOrNull()?.let { report(call("verify", it.purchaseToken), success = null) }
+            PlayBilling.ownedToken()?.let { report(call("verify", it), success = null) }
         }
         PlayBilling.load()
     }

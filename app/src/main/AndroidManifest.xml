@@ -11,6 +11,9 @@
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" tools:node="remove" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" tools:node="remove" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" tools:node="remove" />
+    <!-- لا إعلانات ولا معرّف إعلانات: مكتبة RevenueCat تضيف إذن AD_ID عبر play-services-ads-identifier، فنزيله
+         (جواب «Advertising ID = No» في Play Console يجب أن يطابق الـ manifest النهائي). -->
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
 
     <!-- لرؤية تطبيقات تحويل الباوربوينت المثبتة (مثل Export as PDF و WPS) -->
     <queries>

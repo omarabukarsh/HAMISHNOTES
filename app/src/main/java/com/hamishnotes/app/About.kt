@@ -135,6 +135,7 @@ fun privacyText(): String = L(
 4. الخدمات والجهات الأخرى
 • Supabase: الخادم وقاعدة البيانات، في فرانكفورت، ألمانيا (الاتحاد الأوروبي).
 • Google: تسجيل الدخول بحساب Google، والدفع عبر Google Play، وPlay Integrity، وفق سياسة خصوصية Google: https://policies.google.com/privacy
+• RevenueCat (الولايات المتحدة): يدير الاشتراك نيابة عنا. يصله معرّف حسابك (نفس المعرّف العشوائي في خادمنا، لا بريدك)، وسجلات شرائك من Google Play، ومعلومات تقنية عن الجهاز والتطبيق (مثل طراز الجهاز وإصدار النظام والتطبيق والبلد ومعرّف التثبيت)، للتحقق من الاشتراك ومتابعته. سياسة خصوصيته: https://www.revenuecat.com/privacy
 • Google ML Kit: قراءة النص والترجمة وتحويل الكتابة إلى نص تعمل على جهازك، ولا يُرسل محتوى ملفاتك. تُنزَّل حزم اللغات من Google مرة واحدة، وترسل المكتبة إلى Google بيانات تشخيصية تقنية لا تتضمن اسمك ولا محتواك (https://developers.google.com/ml-kit/android-data-disclosure).
 • مكتبة الخطوط: عند تنزيل خط يجلبه التطبيق من مكتبة Google Fonts العامة عبر GitHub (raw.githubusercontent.com) أو jsDelivr (cdn.jsdelivr.net). يصلهما عنوان IP ووقت الطلب كأي تنزيل، ولا نرسل شيئًا آخر.
 • تطبيقات تختارها: عند مشاركة ملف أو تصديره أو تحويل ملف باوربوينت، يذهب الملف إلى التطبيق الذي تختاره، وفق سياسته.
@@ -148,16 +149,16 @@ fun privacyText(): String = L(
 • الإنترنت: فقط للحساب والاشتراك وحزم اللغات والخطوط.
 
 6. مدة الحفظ والحذف
-• بيانات الحساب والاشتراك: حتى تحذف حسابك.
+• بيانات الحساب والاشتراك (في خادمنا ولدى RevenueCat): حتى تحذف حسابك.
 • نتائج فحص السلامة الفاشلة: 90 يومًا، ثم تُحذف تلقائيًا.
 • السجلات التقنية: مدة قصيرة يحددها مزوّد الخادم.
 • فواتير الشراء: تحتفظ بها Google وفق سياستها.
 • احذف حسابك من التطبيق (الإعدادات ← الحساب ← حذف حسابي) فيُحذف فورًا، أو اطلب الحذف بالبريد من عنوان حسابك فننفّذه خلال 7 أيام. صفحة الحذف: https://omarabukarsh.github.io/hamishnotes-site/delete/
-• حذف الحساب يحذف حسابك وبيانات اشتراكك وسجلات الفحص من خادمنا، ويلغي تجديد اشتراكك في Google Play.
+• حذف الحساب يحذف حسابك وبيانات اشتراكك وسجلات الفحص من خادمنا، ويحذف سجلك لدى RevenueCat، ويلغي تجديد اشتراكك في Google Play.
 • حذف التطبيق يحذف ملفاته من جهازك، إلا ما في نسختك الاحتياطية إن كانت مفعّلة.
 
 7. أين تُعالج البيانات
-تُخزَّن بياناتك في الاتحاد الأوروبي (ألمانيا). يديرها المطوّر من خارج الاتحاد الأوروبي، وقد تعالج Google بعض البيانات في دول أخرى وفق ضماناتها.
+تُخزَّن بياناتك في الاتحاد الأوروبي (ألمانيا)، ويعالج RevenueCat بيانات الاشتراك أيضًا في الولايات المتحدة. يدير المطوّر البيانات من خارج الاتحاد الأوروبي، وتعالج Google و RevenueCat البيانات وفق ضماناتهما (مثل البنود التعاقدية القياسية).
 
 8. الأمان
 اتصال مشفّر (HTTPS)، ووصول مقيّد لقاعدة البيانات فلا يصل كل مستخدم إلا إلى بياناته، وتفعيل Premium موقّع رقميًا.
@@ -202,6 +203,7 @@ Performing what you ask for (your account and subscription), our legitimate inte
 4. Services and other recipients
 • Supabase: server and database, in Frankfurt, Germany (EU).
 • Google: Google sign-in, Google Play billing and Play Integrity, under the Google Privacy Policy: https://policies.google.com/privacy
+• RevenueCat (United States): manages the subscription for us. It receives your account identifier (the same random ID as on our server, not your email), your Google Play purchase records, and technical device and app information (such as device model, OS and app version, country and an install identifier), to verify and track the subscription. Privacy policy: https://www.revenuecat.com/privacy
 • Google ML Kit: page text reading, translation and handwriting-to-text run on your device; the content of your files is not sent. Language packs are downloaded from Google once, and the library sends Google technical diagnostics that do not include your name or content (https://developers.google.com/ml-kit/android-data-disclosure).
 • Font library: when you download a font, the app fetches it from the public Google Fonts library through GitHub (raw.githubusercontent.com) or jsDelivr (cdn.jsdelivr.net). They receive your IP address and the request time like any download; we send nothing else.
 • Apps you choose: when you share, export or convert a PowerPoint file, the file goes to the app you pick, under that app's policy.
@@ -215,16 +217,16 @@ These providers process data only to provide their service. We do not sell your 
 • Internet: only for your account, subscription, language packs and fonts.
 
 6. Retention and deletion
-• Account and subscription data: until you delete your account.
+• Account and subscription data (on our server and at RevenueCat): until you delete your account.
 • Failed integrity-check results: 90 days, then deleted automatically.
 • Technical logs: a short period set by the hosting provider.
 • Purchase receipts: kept by Google under its own policy.
 • Delete your account in the app (Settings → Account → Delete my account), which takes effect immediately, or by email request from the account's address, which we complete within 7 days. Web page: https://omarabukarsh.github.io/hamishnotes-site/delete/
-• Deleting your account deletes your account, subscription data and integrity records from our server and cancels your Google Play renewal.
+• Deleting your account deletes your account, subscription data and integrity records from our server, deletes your record at RevenueCat, and cancels your Google Play renewal.
 • Uninstalling the app deletes its files from your device, except anything in your own backup if it is turned on.
 
 7. Where data is processed
-Your data is stored in the European Union (Germany). The developer manages it from outside the EU, and Google may process some data in other countries under its own safeguards.
+Your data is stored in the European Union (Germany). Subscription data is also processed by RevenueCat in the United States. The developer manages the data from outside the EU, and Google and RevenueCat process data under their own safeguards (such as standard contractual clauses).
 
 8. Security
 Encrypted connections (HTTPS), database access restricted so each user can reach only their own data, and digitally signed Premium activation.

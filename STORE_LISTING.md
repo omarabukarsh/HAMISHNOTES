@@ -50,7 +50,7 @@ Terms of use URL (optional, for the listing/website): https://omarabukarsh.githu
 Account deletion URL: https://omarabukarsh.github.io/hamishnotes-site/delete/
 (Source: `site/`, published from the public repo omarabukarsh/hamishnotes-site via GitHub Pages.)
 
-**Does the app collect or share user data? Yes (collects). Shared with third parties: No** (Supabase and Google act as service providers, which Play does not count as sharing).
+**Does the app collect or share user data? Yes (collects). Shared with third parties: No** (Supabase, Google and RevenueCat act as service providers, which Play does not count as sharing).
 **Encrypted in transit: Yes. Users can request deletion: Yes** (in the app, and via the deletion URL).
 
 | Play category › type | Collected | Optional? | Purposes | Source in code |
@@ -59,8 +59,8 @@ Account deletion URL: https://omarabukarsh.github.io/hamishnotes-site/delete/
 | Personal info › Name | Yes | Optional | App functionality, Account management | Google sign-in → Supabase Auth |
 | Personal info › User IDs | Yes | Optional | App functionality, Account management | Google / Supabase user ID |
 | Personal info › Other info | Yes | Optional | App functionality, Account management | Google profile picture link (stored by Supabase Auth from the sign-in token) |
-| Financial info › Purchase history | Yes | Optional | App functionality, Account management, Fraud prevention | `subscriptions` table (purchase token, plan, status, expiry, trial) |
-| Device or other IDs | Yes | Required for Premium; ML Kit collects automatically | App functionality, Fraud prevention/security; Analytics (ML Kit) | Hashed device ID in the grant and `integrity_failures`; ML Kit installation ID |
+| Financial info › Purchase history | Yes | Optional | App functionality, Account management, Fraud prevention | `subscriptions` table (purchase token, plan, status, expiry, trial); RevenueCat (purchase records) |
+| Device or other IDs | Yes | Required for Premium; ML Kit collects automatically | App functionality, Fraud prevention/security; Analytics (ML Kit) | Hashed device ID in the grant and `integrity_failures`; ML Kit installation ID; RevenueCat install identifier (no advertising ID: AD_ID is removed from the manifest) |
 | App info and performance › Diagnostics | Yes | Collected automatically | Analytics | Google ML Kit diagnostics |
 | App info and performance › Other app performance data | Yes | Collected automatically | Fraud prevention/security | Play Integrity verdict stored only when a check fails |
 

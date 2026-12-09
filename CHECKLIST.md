@@ -20,7 +20,7 @@
 - [ ] انشر الدوال: `license` و `play-rtdn` و `delete-account` (الأوامر في `supabase/README.md`).
 
 ## 3. GitHub
-- [ ] Settings ← Secrets ← Actions: حدّث `GOOGLE_WEB_CLIENT_ID`، وأضف `CLOUD_PROJECT_NUMBER`.
+- [ ] Settings ← Secrets ← Actions: حدّث `GOOGLE_WEB_CLIENT_ID`، وأضف `CLOUD_PROJECT_NUMBER` و `REVENUECAT_API_KEY` (القسم 7) ومفاتيح الرفع (القسم 5).
 - [x] الموقع العام (`hamishnotes-site`) محدّث: الخصوصية، والشروط، وحذف الحساب. تأكد أن الروابط تفتح:
   - https://omarabukarsh.github.io/hamishnotes-site/privacy/
   - https://omarabukarsh.github.io/hamishnotes-site/terms/
@@ -66,31 +66,34 @@ Google Play لا يقبل APK للتطبيقات الجديدة؛ المطلوب
 - [ ] قبل الإطلاق التجاري: بحث عن العلامة التجارية «Special notebook» و «Hamish Studio»، ومراجعة محامٍ للسياسة والشروط (تذكر أن الشروط تجعل القانون الليبي هو الحاكم).
 
 ## 7. RevenueCat (إدارة الاشتراك)
-> لم يُدمج في الكود بعد. عند دمجه يحل محل جزء من الخادم الحالي (`license` و `play-rtdn`)، لأن Google Play يقبل **موضوع إشعارات واحدًا فقط**.
-
-**قرار أولًا:** RevenueCat يصبح مصدر الحقيقة للاشتراك؛ نبقي Play Integrity والقسيمة الموقّعة في دالة `license` لمكافحة القرصنة، لكنها تسأل RevenueCat بدل Google مباشرة.
+> **الكود مدمج** (`PlayBilling.kt`، و `supabase/functions/_shared/revenuecat.ts`، و `revenuecat-webhook`).
+> بدون المفاتيح يبقى الخادم على التحقق المباشر من Google، ولا تُبنى نسخة المتجر.
+> سياسة الخصوصية وصفحة الحذف ونموذج Data safety تذكر RevenueCat الآن.
 
 **في لوحة RevenueCat:**
 - [ ] أنشئ حسابًا بـ studio.hamish@gmail.com، ثم مشروعًا باسم Special notebook.
 - [ ] أضف تطبيق **Google Play** باسم الحزمة `com.hamishnotes.app`.
-- [ ] ارفع **JSON حساب الخدمة** (القسم 1)، وتأكد أن صلاحياته في Play Console مفعّلة (قد تستغرق حتى 36 ساعة لتعمل).
-- [ ] Google developer notifications: انسخ موضوع Pub/Sub الذي يعطيك RevenueCat وضعه في Play Console ← Real-time developer notifications.
-- [ ] Products: استورد `hamish_premium:yearly`.
-- [ ] Entitlements: أنشئ `premium` واربطه بالمنتج.
-- [ ] Offerings: `default` فيها حزمة سنوية `$rc_annual`.
-- [ ] انسخ **Public SDK key** لأندرويد (يبدأ بـ `goog_`؛ عام ويُوضع في التطبيق) و **Secret API key** (يبدأ بـ `sk_`؛ سري، في أسرار Supabase فقط).
-- [ ] Integrations ← Webhooks: رابط دالة في Supabase مع ترويسة Authorization سرية، لتحديث جدول `subscriptions` عند التجديد والإلغاء والاسترداد.
+- [ ] ارفع **JSON حساب الخدمة** (القسم 1)، وتأكد أن صلاحياته في Play Console مفعّلة: *View app information*، و *View financial data*، و *Manage orders and subscriptions* (قد تستغرق حتى 36 ساعة لتعمل).
+- [ ] Google developer notifications: انسخ موضوع Pub/Sub الذي يعطيك RevenueCat وضعه في Play Console ← Real-time developer notifications (بدل موضوع `play-rtdn`).
+- [ ] Products: استورد `hamish_premium` (الخطة `yearly`).
+- [ ] Entitlements: أنشئ **`premium`** (بهذا الاسم بالضبط) واربطه بالمنتج.
+- [ ] Offerings: اجعل `default` هو **Current**، وفيه حزمة **Annual** (`$rc_annual`) للمنتج.
+- [ ] Project settings ← Transfer/Restore behavior: اختر **إبقاء الشراء مع الحساب الأصلي** (لا ينتقل إلى حساب آخر).
+- [ ] Integrations ← Webhooks: الرابط `https://<project>.supabase.co/functions/v1/revenuecat-webhook`، و Authorization header = قيمة السر `REVENUECAT_WEBHOOK_AUTH`.
+- [ ] وقّع اتفاقية معالجة البيانات (DPA) من إعدادات الحساب.
 
-**في الكود (أستطيع تنفيذه لك عندما تجهز المفاتيح):**
-- [ ] إضافة مكتبة `com.revenuecat.purchases:purchases` وإزالة `billingclient` المباشرة (RevenueCat يحملها بنفسه).
-- [ ] `Purchases.configure(...)` بالمفتاح العام، و `appUserID` = معرّف المستخدم في Supabase (حتى يبقى الاشتراك مربوطًا بالحساب).
-- [ ] شاشة Premium: الشراء والاستعادة عبر Offerings، مع إبقاء رسائل الخطأ الحالية.
-- [ ] دالة `license`: تتحقق من `premium` عبر RevenueCat REST API بالمفتاح السري، ثم Play Integrity، ثم تصدر القسيمة.
-- [ ] دالة webhook جديدة بدل `play-rtdn`.
-- [ ] حذف الحساب: حذف العميل من RevenueCat أيضًا (`DELETE /subscribers/{id}`).
-- [ ] متغيرات بناء جديدة: `REVENUECAT_API_KEY` (عام). سر جديد في Supabase: `REVENUECAT_SECRET_KEY` و `REVENUECAT_WEBHOOK_AUTH`.
+**المفاتيح:**
+- [ ] API keys ← **Public app-specific key** لتطبيق Google Play (يبدأ بـ `goog_`) ← سر GitHub `REVENUECAT_API_KEY` (وفي بيئتك إن بنيت محليًا).
+- [ ] API keys ← **Secret key v1** (يبدأ بـ `sk_`) ← سر Supabase `REVENUECAT_SECRET_KEY`. لا يوضع في التطبيق أو GitHub أبدًا.
+- [ ] سر Supabase `REVENUECAT_WEBHOOK_AUTH`: سلسلة عشوائية طويلة (مثل `openssl rand -hex 32`).
+- [ ] انشر الدوال من جديد: `license` و `delete-account` و `revenuecat-webhook` (`--no-verify-jwt`).
 
-**القانون والمتجر بعد دمجه:**
-- [ ] أضف RevenueCat (الولايات المتحدة) إلى «الخدمات والجهات الأخرى» في سياسة الخصوصية (معرّف المستخدم، وسجل الشراء، ومعلومات الجهاز التقنية)، ثم انشر الموقع وارفع `PolicyNotice.VERSION`.
-- [ ] حدّث نموذج Data safety: RevenueCat مزوّد خدمة (ليس مشاركة)، وراجع خانة Device or other IDs.
-- [ ] وقّع اتفاقية معالجة البيانات (DPA) من إعدادات RevenueCat.
+**اختبار (Internal testing، بحساب License tester):**
+- [ ] اشترِ: تظهر التجربة المجانية والسعر، ويُفعّل Premium، ويظهر العميل في RevenueCat ← Customers بمعرّف Supabase.
+- [ ] احذف التطبيق وثبّته، وسجّل الدخول، ثم «استعادة الشراء»: يعود Premium.
+- [ ] سجّل الدخول بحساب Google آخر على نفس الجهاز، ثم «استعادة»: تظهر رسالة «هذا الاشتراك مربوط بحساب آخر».
+- [ ] ألغِ من Google Play ← الاشتراكات: يصل حدث CANCELLATION إلى الـ webhook (حتى ساعتين)، ويبقى Premium حتى نهاية المدة.
+- [ ] احذف الحساب من التطبيق: يُلغى التجديد في Google Play، ويختفي العميل من RevenueCat.
+
+**لاحقًا:**
+- [ ] Google سيشترط Billing Library 9 (عادةً بعد سنة من صدورها): رقِّ RevenueCat إلى 11.x مع Kotlin 2.2 قبل الموعد الذي يعلنه Play Console.

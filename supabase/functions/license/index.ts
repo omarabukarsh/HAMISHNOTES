@@ -9,12 +9,15 @@
 // لا قسيمة إلا إذا:
 //   1. حكم Play Integrity يقول: نسختنا الأصلية (PLAY_RECOGNIZED)، مثبّتة من Google Play (LICENSED)،
 //      على جهاز سليم، وحكم مربوط بهذا الطلب نفسه (requestHash) وحديث.
-//   2. Google Play تؤكد اشتراكًا فعّالًا مربوطًا بحساب هذا المستخدم.
+//   2. RevenueCat يؤكد استحقاق «premium» فعّالًا لهذا المستخدم (app_user_id = معرّف Supabase).
+//      دون REVENUECAT_SECRET_KEY: Google Play تؤكد اشتراكًا فعّالًا مربوطًا بحسابه (الطريقة السابقة).
+//   رمز الشراء (purchaseToken) يُحفظ مع RevenueCat أيضًا: تحتاجه delete-account لإلغاء التجديد في Google Play.
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { decodeIntegrity, type IntegrityVerdict } from "../_shared/google.ts";
 import { sha256Hex, signGrant } from "../_shared/grant.ts";
 import { entitled, OwnershipError, PKG, type Row, syncFromGoogle } from "../_shared/subscriptions.ts";
+import { revenueCatEnabled, syncFromRevenueCat } from "../_shared/revenuecat.ts";
 
 const GRANT_DAYS = Number(Deno.env.get("GRANT_DAYS") ?? "7");
 const DAY = 24 * 60 * 60 * 1000;
@@ -102,7 +105,18 @@ Deno.serve(async (req) => {
   // 2) الاشتراك
   try {
     let row: Row | null = null;
-    if (action === "verify") {
+    if (revenueCatEnabled) {
+      if (purchaseToken) {
+        try {
+          await syncFromGoogle(db, purchaseToken, user.id, { skipOwnerCheck: true });
+        } catch (e) {
+          if (e instanceof OwnershipError) throw e;
+          // حفظ الرمز للإلغاء لاحقًا فقط؛ فشله لا يمنع القسيمة
+          console.error(e);
+        }
+      }
+      row = await syncFromRevenueCat(db, user.id);
+    } else if (action === "verify") {
       row = await syncFromGoogle(db, purchaseToken, user.id);
     } else {
       const { data } = await db.from("subscriptions").select("*").eq("user_id", user.id).eq("revoked", false)

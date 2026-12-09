@@ -41,9 +41,10 @@ android {
         // شرط Google Play للتطبيقات الجديدة والتحديثات منذ أغسطس 2026
         targetSdk = 36
         // رقم يزيد مع كل بناء على GitHub Actions، فيُثبَّت كل APK جديد كتحديث فوق القديم
+        // نسخة المتجر: VERSION_CODE (يجب أن يزيد مع كل رفع إلى Google Play) و VERSION_NAME الظاهر للمستخدم.
         val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionCode = 100 + run
-        versionName = "1.0.$run"
+        versionCode = setting("VERSION_CODE").toIntOrNull() ?: (100 + run)
+        versionName = setting("VERSION_NAME").ifEmpty { "1.0.$run" }
         // معرّف عميل Google (من نوع Web) لتسجيل الدخول، من مشروع Google Cloud الخاص بحساب المطوّر studio.hamish@gmail.com.
         // من gradle.properties أو متغير البيئة GOOGLE_WEB_CLIENT_ID. السر (client secret) لا يوضع في التطبيق أبدًا:
         // مكانه Supabase ← Authentication ← Providers ← Google فقط.

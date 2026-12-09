@@ -9,8 +9,8 @@
 - [ ] Google Auth Platform ← Branding: الاسم `Special notebook`، بريد الدعم `studio.hamish@gmail.com`، رابط الخصوصية والشروط، النطاقات `openid` و `email` و `profile` فقط، ثم **Publish app**.
 - [ ] Clients ← Web application: انسخ **Client ID** و **Client secret**.
 - [ ] Clients ← Android (اسم الحزمة `com.hamishnotes.app`): عميل لكل بصمة SHA-1 (مفتاح الرفع، مفتاح Google من App signing، مفتاح التجربة).
-- [ ] IAM ← Service Accounts: أنشئ حساب خدمة ومفتاح JSON (يستخدمه الخادم، و RevenueCat في القسم 6).
-- [ ] Pub/Sub: موضوع `play-rtdn`، وامنح `google-play-developer-notifications@system.gserviceaccount.com` دور Pub/Sub Publisher. (إن استخدمت RevenueCat فاستخدم موضوعه بدلًا من هذا، انظر القسم 6.)
+- [ ] IAM ← Service Accounts: أنشئ حساب خدمة ومفتاح JSON (يستخدمه الخادم، و RevenueCat في القسم 7).
+- [ ] Pub/Sub: موضوع `play-rtdn`، وامنح `google-play-developer-notifications@system.gserviceaccount.com` دور Pub/Sub Publisher. (إن استخدمت RevenueCat فاستخدم موضوعه بدلًا من هذا، انظر القسم 7.)
 
 ## 2. Supabase
 - [ ] Authentication ← Providers ← Google: ضع **Client ID الجديد** و **Client secret الجديد**، واحذف القديم بعد التأكد أن الدخول يعمل.
@@ -37,16 +37,35 @@
 - [ ] Monetization setup ← Real-time developer notifications: اسم موضوع Pub/Sub (موضوعك أو موضوع RevenueCat، **واحد فقط**).
 - [ ] Settings ← License testing: أضف بريدك وبريد المختبرين.
 
-## 5. البناء والرفع
-- [ ] أنشئ **مفتاح رفع** جديد خارج المستودع، واحفظ نسختين احتياطيتين، وفعّل Play App Signing.
-- [ ] ابنِ `.aab` محليًا بالمتغيرات: `HAMISH_KEYSTORE_B64` و `HAMISH_KEYSTORE_PASSWORD` و `HAMISH_KEY_ALIAS` و `HAMISH_KEY_PASSWORD` و `PLAY_SIGNING_SHA256` و `GOOGLE_WEB_CLIENT_ID` و `CLOUD_PROJECT_NUMBER` (والبناء يرفض العمل دون الأخيرين).
-- [ ] ارفع إلى **Internal testing**، وجرّب على جهاز حقيقي: تسجيل الدخول، والشراء بحساب مختبر، والاستعادة، وحذف الحساب، واختيار الصور.
+## 5. صيغة التقديم: Android App Bundle (`.aab`)
+Google Play لا يقبل APK للتطبيقات الجديدة؛ المطلوب ملف **`.aab` موقّع بمفتاح الرفع**، ثم يوقّع Google النسخ النهائية بمفتاحه (Play App Signing).
+ما يحقّقه المشروع الآن من شروط الصيغة:
+- [x] `targetSdk 36` (الشرط منذ أغسطس 2026: 35 أو أحدث) و `minSdk 26`.
+- [x] دعم صفحات الذاكرة 16 KB (AGP 8.13، و ML Kit حبر 19.0.0).
+- [x] R8 (تصغير وتعتيم) مفعّل، وملف `mapping.txt` يخرج مع كل بناء.
+- [x] لا أذونات حساسة (لا صور، لا موقع، لا SMS)، ولا معرّف إعلانات.
+- [x] سير عمل جاهز: GitHub ← Actions ← **Play Store bundle (AAB)** ← Run workflow.
+- [x] الحجم: نسخة التجربة الشاملة ~68MB؛ الـ AAB يقسّمها Google حسب الجهاز (الحد 200MB للتحميل الأساسي).
+
+ما عليك:
+- [ ] أنشئ **مفتاح رفع** جديدًا (لا تستخدم `keystore/mynotes.jks`؛ هو للتجربة فقط):
+  `keytool -genkeypair -v -keystore upload.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000`
+  واحفظه مع كلمة المرور في مكانين آمنين. فقدانه يعني طلب إعادة تعيين من Google.
+- [ ] حوّله إلى base64 (`base64 -w0 upload.jks`) وضعه مع كلمات المرور في أسرار GitHub:
+  `HAMISH_KEYSTORE_B64` و `HAMISH_KEYSTORE_PASSWORD` و `HAMISH_KEY_ALIAS` (= `upload`) و `HAMISH_KEY_PASSWORD`.
+- [ ] **أول رفع:** شغّل سير العمل بـ `version_code` = 1000 و `first_upload` = ✓ (بصمة مفتاح Google لا تُعرف قبل أول رفع).
+- [ ] ارفع `app-release.aab` إلى **Internal testing**، ووافق على Play App Signing، وارفع `mapping.txt` لنفس الإصدار.
+- [ ] من Play Console ← Test and release ← App integrity ← App signing: انسخ **SHA-256** لمفتاح Google ← سر `PLAY_SIGNING_SHA256`، و **SHA-1** للمفتاحين (Google والرفع) ← عملاء Android في Google Cloud (القسم 1).
+- [ ] **كل رفع بعده:** `first_upload` = ✗، و `version_code` أكبر من السابق (1001، 1002...)، و `version_name` الجديد (1.0.1...).
+- [ ] جرّب نسخة Internal testing على جهاز حقيقي من المتجر: تسجيل الدخول، والشراء بحساب مختبر، والاستعادة، وحذف الحساب، واختيار الصور، وتسجيل المحاضرة.
+
+## 6. المراجعة والنشر
 - [ ] **App content**: سياسة الخصوصية، App access (الدخول اختياري)، Ads = No، Content rating، Target audience 13+، Data safety (الجدول في `STORE_LISTING.md`)، Advertising ID = No، Government/Financial/Health = No.
-- [ ] Store listing: النصوص من `STORE_LISTING.md`، أيقونة 512×512، صورة 1024×500، لقطات من التطبيق فقط.
+- [ ] Store listing: النصوص من `STORE_LISTING.md`، أيقونة 512×512 PNG، صورة 1024×500، لقطتان على الأقل من التطبيق فقط (هاتف، ويُفضَّل جهاز لوحي 7 و 10 بوصات لأن التطبيق للكتابة بالقلم).
 - [ ] الحسابات الشخصية الجديدة: **اختبار مغلق** مع مختبرين للمدة التي يطلبها Play Console قبل طلب الإنتاج.
 - [ ] قبل الإطلاق التجاري: بحث عن العلامة التجارية «Special notebook» و «Hamish Studio»، ومراجعة محامٍ للسياسة والشروط (تذكر أن الشروط تجعل القانون الليبي هو الحاكم).
 
-## 6. RevenueCat (إدارة الاشتراك)
+## 7. RevenueCat (إدارة الاشتراك)
 > لم يُدمج في الكود بعد. عند دمجه يحل محل جزء من الخادم الحالي (`license` و `play-rtdn`)، لأن Google Play يقبل **موضوع إشعارات واحدًا فقط**.
 
 **قرار أولًا:** RevenueCat يصبح مصدر الحقيقة للاشتراك؛ نبقي Play Integrity والقسيمة الموقّعة في دالة `license` لمكافحة القرصنة، لكنها تسأل RevenueCat بدل Google مباشرة.

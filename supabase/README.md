@@ -123,5 +123,5 @@ GITHUB_RUN_NUMBER=<الرقم> gradle bundleRelease
 
 ## تحذيرات
 - **اسم الحزمة:** نسخة المتجر `com.hamishnotes.app` (ونسخ التجربة بنفس الاسم). أول رفع يثبّته للأبد، وترتبط به Play Integrity و Automatic protection والمنتج `hamish_premium`.
-- **البناء:** نسخة المتجر تُبنى محليًا فقط، لأنها تحتاج مفتاح الرفع. ملف GitHub Actions (`build.yml`) يبني نسخ التجربة كما هو، وقيمتا Supabase العامتان لهما قيم افتراضية في `app/build.gradle.kts`.
+- **البناء:** نسخة المتجر ملف `.aab` (لا APK). تُبنى محليًا (`gradle bundleRelease`) أو من GitHub Actions ← «Play Store bundle (AAB)» بعد وضع مفتاح الرفع في أسرار المستودع. ملف GitHub Actions (`build.yml`) يبني نسخ التجربة كما هو، وقيمتا Supabase العامتان لهما قيم افتراضية في `app/build.gradle.kts`.
 - **الأجهزة بلا خدمات Google:** لا يعمل فيها Play Integrity ولا الشراء. المجاني يعمل فيها دون رسائل خطأ، والرسالة تظهر فقط إذا ضغط المستخدم زر الاشتراك.

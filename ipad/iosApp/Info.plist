@@ -33,11 +33,11 @@
 	<!-- خطوط تطبيق أندرويد نفسها: Almarai لكل الواجهة، وCaveat للعبارات اليدوية -->
 	<key>UIAppFonts</key>
 	<array>
-		<string>res/font/almarai_light.ttf</string>
-		<string>res/font/almarai_regular.ttf</string>
-		<string>res/font/almarai_bold.ttf</string>
-		<string>res/font/almarai_extrabold.ttf</string>
-		<string>res/font/caveat_medium.ttf</string>
+		<string>font/almarai_light.ttf</string>
+		<string>font/almarai_regular.ttf</string>
+		<string>font/almarai_bold.ttf</string>
+		<string>font/almarai_extrabold.ttf</string>
+		<string>font/caveat_medium.ttf</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>

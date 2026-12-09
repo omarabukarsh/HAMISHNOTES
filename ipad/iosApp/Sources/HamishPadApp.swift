@@ -26,6 +26,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func applicationDidEnterBackground(_ application: UIApplication) {
         IosEntryKt.appBackgrounded()
     }
+
+    func applicationWillEnterForeground(_ application: UIApplication) {
+        IosEntryKt.appForegrounded()
+    }
 }
 
 struct ComposeRoot: UIViewControllerRepresentable {

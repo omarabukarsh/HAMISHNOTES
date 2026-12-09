@@ -4,6 +4,11 @@ class Resources private constructor() {
     val displayMetrics = android.util.DisplayMetrics()
     val configuration = Configuration()
     fun getString(id: Int) = ""
+    fun getFont(id: Int): android.graphics.Typeface {
+        val name = com.hamishnotes.app.R.nameOf(id) ?: throw NotFoundException("font $id")
+        return android.graphics.Typeface.createFromFile(java.io.File(com.hamishnotes.app.IosPlatform.resDir, "font/$name.ttf"))
+    }
+    class NotFoundException(msg: String) : RuntimeException(msg)
     companion object { val instance = Resources() }
 }
 

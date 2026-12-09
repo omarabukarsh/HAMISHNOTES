@@ -281,6 +281,7 @@ class BlurMaskFilter(val radius: Float, val style: Blur) : MaskFilter() { enum c
 // ---------------------------------------------------------------- Typeface
 
 class Typeface internal constructor(internal val sk: org.jetbrains.skia.Typeface?, val style: Int = NORMAL) {
+    fun skTypeface(): org.jetbrains.skia.Typeface? = sk
     val isBold: Boolean get() = style and BOLD != 0
     val isItalic: Boolean get() = style and ITALIC != 0
     companion object {
@@ -483,6 +484,8 @@ open class Paint(flags: Int = 0) {
 open class Path internal constructor(internal val sk: org.jetbrains.skia.Path) {
     constructor() : this(org.jetbrains.skia.Path())
     constructor(src: Path) : this(org.jetbrains.skia.Path().apply { addPath(src.sk, false) ; fillMode = src.sk.fillMode })
+
+    companion object { fun wrapSkia(p: org.jetbrains.skia.Path) = Path(p) }
 
     enum class Direction(internal val sk: PathDirection) { CW(PathDirection.CLOCKWISE), CCW(PathDirection.COUNTER_CLOCKWISE) }
     enum class FillType(internal val sk: PathFillMode) {
@@ -754,7 +757,7 @@ fun Canvas(bitmap: Bitmap): Canvas {
 }
 
 /** Canvas للرسم المؤجل (نُعيد تسجيل الحجم). */
-internal fun registerCanvasSize(c: Canvas, w: Int, h: Int) = com.hamishnotes.app.synchronized(canvasSizes) { canvasSizes[keyOf(c)] = w to h }
+fun registerCanvasSizePublic(c: Canvas, w: Int, h: Int) { com.hamishnotes.app.synchronized(canvasSizes) { canvasSizes[keyOf(c)] = w to h } }
 
 val Canvas.width: Int get() = com.hamishnotes.app.synchronized(canvasSizes) { canvasSizes[keyOf(this)]?.first } ?: deviceClipBounds.width
 val Canvas.height: Int get() = com.hamishnotes.app.synchronized(canvasSizes) { canvasSizes[keyOf(this)]?.second } ?: deviceClipBounds.height

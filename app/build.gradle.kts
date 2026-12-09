@@ -139,8 +139,55 @@ android {
 // ملفات خاصة بأندرويد وحده، لها بديل في src/iosMain/kotlin
 val androidOnlySources = listOf(
     "MainActivity.kt", "StartActivity.kt", "PlayBilling.kt", "GoogleAuth.kt", "Integrity.kt",
-    "StudyWidget.kt", "Reminders.kt",
+    "StudyWidget.kt", "Reminders.kt", "EditablePdf.kt", "PdfTextLayer.kt",
 )
+
+// صنف R لنسخة iPad: نفس أسماء موارد أندرويد (drawable و font) بأرقام ثابتة، مع جدول الأسماء
+val generateIosR by tasks.registering {
+    val resDir = layout.projectDirectory.dir("src/main/res")
+    val outDir = layout.buildDirectory.dir("generated/iosR/kotlin")
+    inputs.dir(resDir)
+    outputs.dir(outDir)
+    doLast {
+        fun names(dirs: List<String>) = dirs.flatMap { d -> resDir.dir(d).asFile.listFiles()?.toList().orEmpty() }
+            .filter { it.isFile }.map { it.nameWithoutExtension }.distinct().sorted()
+        val drawables = names(listOf("drawable", "drawable-nodpi"))
+        val fonts = names(listOf("font"))
+        val sb = StringBuilder()
+        sb.append("// مولَّد تلقائيًا من src/main/res (generateIosR). لا تعدّله يدويًا.\n")
+        sb.append("package com.hamishnotes.app\n\nobject R {\n")
+        sb.append("    object drawable {\n")
+        drawables.forEachIndexed { i, n -> sb.append("        const val $n = ${0x7f010000 + i}\n") }
+        sb.append("    }\n    object font {\n")
+        fonts.forEachIndexed { i, n -> sb.append("        const val $n = ${0x7f020000 + i}\n") }
+        sb.append("    }\n    object id { const val widget_root = 0x7f030000 }\n    object layout { const val widget_study = 0x7f040000 }\n")
+        sb.append("    object string { const val app_name = 0x7f050000 }\n")
+        sb.append("    val drawableNames: Array<String> = arrayOf(${drawables.joinToString(", ") { "\"$it\"" }})\n")
+        sb.append("    val fontNames: Array<String> = arrayOf(${fonts.joinToString(", ") { "\"$it\"" }})\n")
+        sb.append("    fun nameOf(id: Int): String? = when (id shr 16) { 0x7f01 -> drawableNames.getOrNull(id and 0xffff); 0x7f02 -> fontNames.getOrNull(id and 0xffff); else -> null }\n")
+        sb.append("}\n")
+        val f = outDir.get().file("com/hamishnotes/app/R.kt").asFile
+        f.parentFile.mkdirs()
+        f.writeText(sb.toString())
+    }
+}
+
+// صور أندرويد (XML المتجهية و PNG) كموارد Compose لنسخة iPad
+val syncIosComposeResources by tasks.registering(Sync::class) {
+    from("src/main/res/drawable") { into("drawable") }
+    from("src/main/res/drawable-nodpi") { into("drawable") }
+    into(layout.buildDirectory.dir("generated/iosComposeRes"))
+}
+
+compose.resources {
+    publicResClass = true
+    packageOfResClass = "com.hamishnotes.app.res"
+    generateResClass = always
+    customDirectory(
+        sourceSetName = "iosMain",
+        directoryProvider = syncIosComposeResources.map { layout.buildDirectory.dir("generated/iosComposeRes").get() }
+    )
+}
 
 kotlin {
     androidTarget {
@@ -172,6 +219,7 @@ kotlin {
         }
         iosMain {
             kotlin.srcDir("src/main/java")
+            kotlin.srcDir(generateIosR.map { it.outputs.files.singleFile })
             kotlin.exclude(androidOnlySources.map { "**/$it" })
         }
         getByName("androidUnitTest").kotlin.srcDirs("src/test/java", "src/sharedTest/java")

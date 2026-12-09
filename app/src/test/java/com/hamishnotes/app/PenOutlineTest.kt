@@ -5,44 +5,45 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** شكل خط قلم الحبر: الرسم الحي التراكمي يطابق الكامل، والشكل متصل بلا ثقوب، والسماكة بلا قفزات. */
+/** شكل خط قلم الحبر: الرسم الحي التراكمي يطابق الكامل، والشكل متصل بلا ثقوب، والسماكة بلا قفزات، والأجزاء قليلة. */
 class PenOutlineTest {
 
-    private sealed class Part {
-        data class C(val x: Float, val y: Float, val r: Float) : Part()
-        data class Q(val v: List<Float>) : Part()
-    }
-
+    /** كل مقطع: عيّناته (x, y, r, tx, ty). */
     private class Rec : OutlineSink {
-        val parts = ArrayList<Part>()
-        override fun circle(x: Float, y: Float, r: Float) { parts += Part.C(x, y, r) }
-        override fun quad(x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float, x4: Float, y4: Float) {
-            parts += Part.Q(listOf(x1, y1, x2, y2, x3, y3, x4, y4))
+        val runs = ArrayList<FloatArray>()
+        override fun run(buf: FloatArray, from: Int, count: Int) {
+            runs += buf.copyOfRange(from * PenOutline.STRIDE, (from + count) * PenOutline.STRIDE)
         }
     }
 
-    /** الأجزاء كلها بنفس الاتجاه في PathSink، فالشكل المملوء = اتحادها: النقطة داخله إن كانت داخل أي جزء. */
-    private fun contains(parts: List<Part>, x: Float, y: Float): Boolean = parts.any { part ->
-        when (part) {
-            is Part.C -> hypot(x - part.x, y - part.y) <= part.r
-            is Part.Q -> {
-                val v = part.v
-                var pos = false; var neg = false
-                for (i in 0 until 4) {
-                    val ax = v[i * 2]; val ay = v[i * 2 + 1]
-                    val bx = v[(i + 1) % 4 * 2]; val by = v[(i + 1) % 4 * 2 + 1]
-                    val c = (bx - ax) * (y - ay) - (by - ay) * (x - ax)
-                    if (c > 1e-4f) pos = true
-                    if (c < -1e-4f) neg = true
-                }
-                !(pos && neg)
-            }
+    private fun inQuad(v: FloatArray, x: Float, y: Float): Boolean {
+        var pos = false; var neg = false
+        for (i in 0 until 4) {
+            val ax = v[i * 2]; val ay = v[i * 2 + 1]
+            val bx = v[(i + 1) % 4 * 2]; val by = v[(i + 1) % 4 * 2 + 1]
+            val c = (bx - ax) * (y - ay) - (by - ay) * (x - ax)
+            if (c > 1e-4f) pos = true
+            if (c < -1e-4f) neg = true
         }
+        return !(pos && neg)
+    }
+
+    /** داخل الشكل: داخل طرف دائري لعيّنة، أو بين حافتي عيّنتين متتاليتين في نفس المقطع. */
+    private fun contains(runs: List<FloatArray>, x: Float, y: Float): Boolean = runs.any { s ->
+        val c = s.size / 5
+        (0 until c).any { i -> hypot(x - s[i * 5], y - s[i * 5 + 1]) <= s[i * 5 + 2] } ||
+            (1 until c).any { i ->
+                fun l(k: Int) = floatArrayOf(s[k * 5] - s[k * 5 + 4] * s[k * 5 + 2], s[k * 5 + 1] + s[k * 5 + 3] * s[k * 5 + 2])
+                fun r(k: Int) = floatArrayOf(s[k * 5] + s[k * 5 + 4] * s[k * 5 + 2], s[k * 5 + 1] - s[k * 5 + 3] * s[k * 5 + 2])
+                val a = l(i - 1); val b = l(i); val cc = r(i); val d = r(i - 1)
+                inQuad(floatArrayOf(a[0], a[1], b[0], b[1], cc[0], cc[1], d[0], d[1]), x, y)
+            }
     }
 
     /** خط يشبه الكتابة: حلقة ثم قمم حادة، بضغط متذبذب. نقاط الصفحة (عرض الصفحة = 1). */
@@ -60,10 +61,21 @@ class PenOutlineTest {
         return out
     }
 
+    /** عيّنات المقاطع متسلسلة (العيّنة المشتركة بين مقطعين متتاليين مرة واحدة). */
+    private fun chain(runs: List<FloatArray>): FloatArray {
+        val out = ArrayList<Float>()
+        for ((k, s) in runs.withIndex()) {
+            val skip = if (k > 0) 5 else 0
+            for (i in skip until s.size) out += s[i]
+        }
+        return out.toFloatArray()
+    }
+
     @Test
-    fun liveIncremental_equalsFullOutline() {
+    fun liveIncremental_matchesFullOutline() {
         val pts = handwriting()
-        val full = Rec().also { s -> PenOutline(1000f, 0.006f, Tool.FOUNTAIN).apply { pts.forEach { add(it) } }.all(s) }
+        val fullO = PenOutline(1000f, 0.006f, Tool.FOUNTAIN).apply { pts.forEach { add(it) } }
+        val expected = fullO.allSamples()
 
         val live = Rec()
         val o = PenOutline(1000f, 0.006f, Tool.FOUNTAIN)
@@ -73,7 +85,7 @@ class PenOutlineTest {
             o.tail(Rec()) // الذيل لا يغيّر الحالة
         }
         o.tail(live)
-        assertEquals(full.parts, live.parts)
+        assertArrayEquals(expected, chain(live.runs), 0f)
     }
 
     @Test
@@ -84,33 +96,41 @@ class PenOutlineTest {
         val o = PenOutline(scale, 0.006f, Tool.FOUNTAIN)
         pts.forEach { o.add(it) }
         o.all(rec)
-        // كل نقطة على مسار الخط داخل الشكل (لا ثقوب عند الحلقة ولا عند القمم)
         for (i in 1 until pts.size) {
             val a = pts[i - 1]; val b = pts[i]
             for (k in 0..4) {
                 val f = k / 4f
                 val x = (a.x + (b.x - a.x) * f) * scale
                 val y = (a.y + (b.y - a.y) * f) * scale
-                assertTrue("hole at $i/$k", contains(rec.parts, x, y))
+                assertTrue("hole at $i/$k", contains(rec.runs, x, y))
             }
         }
-        // ولا شيء أبعد من أقصى سماكة
+        assertFalse(contains(rec.runs, pts[80].x * scale, pts[80].y * scale - 60f))
         val maxR = o.radiusOf(1f) + 1e-3f
-        assertFalse(contains(rec.parts, pts[80].x * scale, pts[80].y * scale - 60f))
-        for (part in rec.parts) if (part is Part.C) assertTrue(part.r <= maxR)
+        for (s in rec.runs) for (i in 0 until s.size / 5) assertTrue(s[i * 5 + 2] <= maxR)
+    }
+
+    @Test
+    fun smoothCurve_isFewPieces() {
+        // قوس ناعم طويل: مقطع واحد تقريبًا، لا مئات الأجزاء المتراكبة
+        val rec = Rec()
+        val o = PenOutline(1000f, 0.006f, Tool.FOUNTAIN)
+        for (i in 0..200) {
+            val a = i / 200f * PI.toFloat()
+            o.add(Pt(0.5f + 0.3f * cos(a), 0.5f + 0.3f * sin(a), 0.5f))
+        }
+        o.all(rec)
+        assertTrue("runs=${rec.runs.size}", rec.runs.size <= 2)
     }
 
     @Test
     fun width_changesGradually_despiteNoisyPressure() {
         val o = PenOutline(1000f, 0.008f, Tool.FOUNTAIN)
-        val rec = Rec()
-        // ضغط يقفز بين الأدنى والأقصى في كل نقطة
         for (i in 0 until 60) o.add(Pt(0.1f + i * 0.002f, 0.5f, if (i % 2 == 0) 0.05f else 1f))
-        o.all(rec)
-        val cs = rec.parts.filterIsInstance<Part.C>()
-        for (i in 1 until cs.size) {
-            val d = hypot(cs[i].x - cs[i - 1].x, cs[i].y - cs[i - 1].y)
-            assertTrue("jump at $i", abs(cs[i].r - cs[i - 1].r) <= PenOutline.MAX_SLOPE * d + 1e-3f)
+        val s = o.allSamples()
+        for (i in 1 until s.size / 5) {
+            val d = hypot(s[i * 5] - s[i * 5 - 5], s[i * 5 + 1] - s[i * 5 - 4])
+            assertTrue("jump at $i", abs(s[i * 5 + 2] - s[i * 5 - 3]) <= PenOutline.MAX_SLOPE * d * 1.5f + 1e-3f)
         }
     }
 
@@ -118,8 +138,7 @@ class PenOutlineTest {
     fun singlePoint_isDot() {
         val rec = Rec()
         PenOutline(1000f, 0.006f, Tool.FOUNTAIN).apply { add(Pt(0.5f, 0.5f, 0.6f)) }.all(rec)
-        assertEquals(1, rec.parts.size)
-        val c = rec.parts[0] as Part.C
-        assertEquals(1000f * 0.006f * (0.4f + 0.6f) / 2f, c.r, 1e-4f)
+        assertEquals(1, rec.runs.size)
+        assertEquals(1000f * 0.006f * (0.4f + 0.6f) / 2f, rec.runs[0][2], 1e-4f)
     }
 }

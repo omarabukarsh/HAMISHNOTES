@@ -2,54 +2,75 @@ package com.hamishnotes.app
 
 import android.graphics.Path as APath
 import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
-/** يستقبل أجزاء شكل الخط: دوائر وأشكال رباعية محدبة، كلها بنفس الاتجاه (مع عقارب الساعة على الشاشة). */
+/**
+ * يستقبل أجزاء شكل الخط. كل جزء «مقطع متصل»: count عيّنة متتالية من buf بدءًا من العيّنة from،
+ * كل عيّنة STRIDE قيم: x, y, نصف السماكة r، واتجاه المسار (tx, ty) كمتجه وحدة.
+ */
 internal interface OutlineSink {
-    fun circle(x: Float, y: Float, r: Float)
-    fun quad(x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float, x4: Float, y4: Float)
+    fun run(buf: FloatArray, from: Int, count: Int)
 }
 
-/** يضيف الأجزاء إلى مسار Android واحد يُملأ مرة واحدة بقاعدة nonzero (فيصير اتحادها شكلاً واحدًا). */
+/**
+ * يحوّل كل مقطع إلى محيط واحد: الحافة اليسرى ذهابًا، طرف دائري، الحافة اليمنى إيابًا، طرف دائري.
+ * كل المحيطات بنفس الاتجاه، فالمسار المملوء بقاعدة nonzero = اتحادها.
+ */
 internal class PathSink(val path: APath = APath()) : OutlineSink {
-    override fun circle(x: Float, y: Float, r: Float) {
-        // أربعة أقواس بالترتيب: يمين ← أسفل ← يسار ← أعلى (مع عقارب الساعة على الشاشة)
-        val k = r * 0.5522848f
-        path.moveTo(x + r, y)
-        path.cubicTo(x + r, y + k, x + k, y + r, x, y + r)
-        path.cubicTo(x - k, y + r, x - r, y + k, x - r, y)
-        path.cubicTo(x - r, y - k, x - k, y - r, x, y - r)
-        path.cubicTo(x + k, y - r, x + r, y - k, x + r, y)
-        path.close()
-    }
-
-    override fun quad(x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float, x4: Float, y4: Float) {
-        // الاتجاه نفسه للجميع: وإلا ألغت قاعدة nonzero التداخل فظهرت ثقوب
-        val area = (x1 * y2 - x2 * y1) + (x2 * y3 - x3 * y2) + (x3 * y4 - x4 * y3) + (x4 * y1 - x1 * y4)
-        path.moveTo(x1, y1)
-        if (area >= 0f) {
-            path.lineTo(x2, y2); path.lineTo(x3, y3); path.lineTo(x4, y4)
-        } else {
-            path.lineTo(x4, y4); path.lineTo(x3, y3); path.lineTo(x2, y2)
+    override fun run(buf: FloatArray, from: Int, count: Int) {
+        val k = 0.5522848f
+        val p = path
+        // الحافة اليسرى (n = t مدار 90°)
+        for (i in 0 until count) {
+            val b = (from + i) * PenOutline.STRIDE
+            val x = buf[b]; val y = buf[b + 1]; val r = buf[b + 2]
+            val nx = -buf[b + 4]; val ny = buf[b + 3]
+            if (i == 0) p.moveTo(x + nx * r, y + ny * r) else p.lineTo(x + nx * r, y + ny * r)
         }
-        path.close()
+        // طرف النهاية: نصف دائرة من n إلى t إلى -n
+        run {
+            val b = (from + count - 1) * PenOutline.STRIDE
+            val x = buf[b]; val y = buf[b + 1]; val r = buf[b + 2]
+            val tx = buf[b + 3]; val ty = buf[b + 4]
+            val nx = -ty; val ny = tx
+            p.cubicTo(x + r * (nx + k * tx), y + r * (ny + k * ty), x + r * (tx + k * nx), y + r * (ty + k * ny), x + r * tx, y + r * ty)
+            p.cubicTo(x + r * (tx - k * nx), y + r * (ty - k * ny), x + r * (-nx + k * tx), y + r * (-ny + k * ty), x - r * nx, y - r * ny)
+        }
+        // الحافة اليمنى إيابًا
+        for (i in count - 2 downTo 0) {
+            val b = (from + i) * PenOutline.STRIDE
+            val x = buf[b]; val y = buf[b + 1]; val r = buf[b + 2]
+            val nx = -buf[b + 4]; val ny = buf[b + 3]
+            p.lineTo(x - nx * r, y - ny * r)
+        }
+        // طرف البداية: نصف دائرة من -n إلى -t إلى n
+        run {
+            val b = from * PenOutline.STRIDE
+            val x = buf[b]; val y = buf[b + 1]; val r = buf[b + 2]
+            val tx = buf[b + 3]; val ty = buf[b + 4]
+            val nx = -ty; val ny = tx
+            p.cubicTo(x + r * (-nx - k * tx), y + r * (-ny - k * ty), x + r * (-tx - k * nx), y + r * (-ty - k * ny), x - r * tx, y - r * ty)
+            p.cubicTo(x + r * (-tx + k * nx), y + r * (-ty + k * ny), x + r * (nx - k * tx), y + r * (ny - k * ty), x + r * nx, y + r * ny)
+        }
+        p.close()
     }
 }
 
 /**
- * شكل خط قلم الحبر والفرشاة: شكل واحد مملوء بدل مقاطع منفصلة.
+ * شكل خط قلم الحبر والفرشاة: شكل مملوء بحافة متصلة بدل مقاطع منفصلة.
  *
  * - السماكة تُنعَّم وتُحدّ سرعة تغيّرها بالمسافة (لا قفزات ولا تموّج من اهتزاز الضغط).
- * - المسار منحنى Catmull-Rom (مركزي) عبر النقاط، مقسوم إلى خطوات قصيرة.
- * - كل خطوة = دائرة عند النقطة + الشكل المماس بين الدائرتين، والاتحاد يُملأ مرة واحدة،
- *   فالحافة متصلة ناعمة، والزوايا والحلقات تبقى كاملة بلا ثقوب.
+ * - المسار منحنى Catmull-Rom (مركزي) عبر النقاط، تؤخذ منه عيّنات متقاربة مع اتجاهه الدقيق.
+ * - العيّنات تُرسم كمحيط واحد (حافتان وطرفان دائريان)، ويُقسم المقطع فقط حيث تنطوي الحافة
+ *   الداخلية على نفسها (منعطف حاد أو حلقة ضيقة)، فلا ثقوب ولا أجزاء متراكبة كثيرة تثقل الرسم.
  *
- * تراكمي: add() ثم flush() يُخرج الأجزاء التي لن تتغير بعد ذلك (للرسم الحي في صورة)،
- * و tail() يُخرج الجزء الأخير المؤقت. الرسم الكامل = flush ثم tail، فيطابق الحي المحفوظ تمامًا.
+ * تراكمي: add() ثم flush() يُخرج ما لن يتغير بعد ذلك (للرسم الحي في صورة)، و tail() الجزء الأخير
+ * المؤقت. الأجزاء المتتالية تشترك في عيّنة وطرفاها الدائريان متراكبان، فلا يظهر خط فاصل بينها.
  *
  * الإحداثيات بالبكسل: نقطة الصفحة × scale.
  */
@@ -57,13 +78,19 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
     private val base = if (tool == Tool.BRUSH) 0.15f else 0.4f
     private val gain = if (tool == Tool.BRUSH) 1.5f else 1f
 
+    // نقاط القلم المقبولة (بالبكسل) ونصف سماكتها بعد التنعيم
     private var xs = FloatArray(64)
     private var ys = FloatArray(64)
     private var rs = FloatArray(64)
     private var n = 0
-    /** عدد المقاطع التي أُخرجت نهائيًا. */
-    private var emitted = 0
-    private var startDone = false
+
+    /** العيّنات النهائية. */
+    private val smp = Samples()
+    /** عدد مقاطع المنحنى التي أُخذت عيّناتها نهائيًا. */
+    private var segDone = 0
+    /** أول عيّنة لم تُخرج بعد (الجزء التالي يبدأ منها). */
+    private var pieceFrom = 0
+    private val tmp = Samples()
 
     val size: Int get() = n
 
@@ -97,26 +124,28 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
 
     /** يُخرج الأجزاء النهائية الجديدة فقط. يُرجع true إن أخرج شيئًا. */
     fun flush(sink: OutlineSink): Boolean {
-        var any = false
-        if (!startDone && n >= 1) {
-            sink.circle(xs[0], ys[0], rs[0])
-            startDone = true
-            any = true
-        }
         // المقطع j نهائي حين توجد النقطة j+2 (يحتاجها المنحنى)
-        while (emitted <= n - 3) {
-            segment(emitted, sink)
-            emitted++
-            any = true
+        while (segDone <= n - 3) {
+            sample(segDone, smp, start = smp.count == 0)
+            segDone++
         }
-        return any
+        if (smp.count - pieceFrom < 2) return false
+        emit(smp, pieceFrom, smp.count - 1, sink)
+        pieceFrom = smp.count - 1
+        return true
     }
 
     /** الجزء الأخير (يتغير مع النقطة التالية): لا يغيّر الحالة. */
     fun tail(sink: OutlineSink) {
         if (n == 0) return
-        if (!startDone) sink.circle(xs[0], ys[0], rs[0])
-        for (j in emitted..n - 2) segment(j, sink)
+        tmp.count = 0
+        if (smp.count > 0) tmp.copyFrom(smp, pieceFrom, smp.count - pieceFrom)
+        if (n == 1) {
+            tmp.add(xs[0], ys[0], rs[0], 1f, 0f)
+        } else {
+            for (j in segDone..n - 2) sample(j, tmp, start = tmp.count == 0)
+        }
+        if (tmp.count > 0) emit(tmp, 0, tmp.count - 1, sink)
     }
 
     /** الشكل كاملاً دفعة واحدة. */
@@ -125,7 +154,55 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
         tail(sink)
     }
 
-    private fun segment(j: Int, sink: OutlineSink) {
+    /** كل العيّنات النهائية ثم المؤقتة (للاختبار). */
+    internal fun allSamples(): FloatArray {
+        while (segDone <= n - 3) {
+            sample(segDone, smp, start = smp.count == 0)
+            segDone++
+        }
+        val out = Samples()
+        out.copyFrom(smp, 0, smp.count)
+        if (n == 1) out.add(xs[0], ys[0], rs[0], 1f, 0f)
+        else for (j in segDone..n - 2) sample(j, out, start = out.count == 0)
+        return out.buf.copyOf(out.count * STRIDE)
+    }
+
+    /** يُخرج العيّنات from..to، مقسومة حيث تنطوي إحدى الحافتين. */
+    private fun emit(s: Samples, from: Int, to: Int, sink: OutlineSink) {
+        var start = from
+        for (k in from + 1..to) {
+            if (folds(s.buf, k - 1, k)) {
+                sink.run(s.buf, start, k - start + 1)
+                start = k
+            }
+        }
+        sink.run(s.buf, start, to - start + 1)
+    }
+
+    /** هل تنطوي حافة المحيط بين العيّنتين a و b (منعطف حاد، أو حافة داخلية ترجع للخلف)؟ */
+    private fun folds(b: FloatArray, a: Int, c: Int): Boolean {
+        val i = a * STRIDE; val j = c * STRIDE
+        val tax = b[i + 3]; val tay = b[i + 4]
+        val tbx = b[j + 3]; val tby = b[j + 4]
+        if (tax * tbx + tay * tby < 0.75f) return true
+        var mx = tax + tbx; var my = tay + tby
+        val ml = hypot(mx, my)
+        if (ml < 1e-4f) return true
+        mx /= ml; my /= ml
+        val dx = b[j] - b[i]; val dy = b[j + 1] - b[i + 1]
+        val ds = hypot(dx, dy)
+        val ra = b[i + 2]; val rb = b[j + 2]
+        if (abs(rb - ra) > 0.9f * ds) return true
+        // تقدّم كل حافة على اتجاه المسار
+        val nax = -tay; val nay = tax
+        val nbx = -tby; val nby = tbx
+        val left = (dx + nbx * rb - nax * ra) * mx + (dy + nby * rb - nay * ra) * my
+        val right = (dx - nbx * rb + nax * ra) * mx + (dy - nby * rb + nay * ra) * my
+        return left < 0.1f * ds || right < 0.1f * ds
+    }
+
+    /** يأخذ عيّنات المقطع j (من النقطة j إلى j+1) إلى out؛ start: أضف نقطة البداية أيضًا. */
+    private fun sample(j: Int, out: Samples, start: Boolean) {
         val i0 = max(j - 1, 0)
         val i3 = min(j + 2, n - 1)
         val p0x = xs[i0]; val p0y = ys[i0]
@@ -159,45 +236,63 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
             b2y = (l3 * p1y - l2 * p3y + c * p2y) / den
         }
 
+        // عدد العيّنات: بحسب الطول والانعطاف (حافة ناعمة حتى عند التكبير)
         val len = hypot(b1x - p1x, b1y - p1y) + hypot(b2x - b1x, b2y - b1y) + hypot(p2x - b2x, p2y - b2y)
-        val step = (min(r1, r2) * 0.5f).coerceIn(0.75f, 3f)
-        val m = ceil(len / step).toInt().coerceIn(1, 32)
+        val step = (min(r1, r2) * 0.6f).coerceIn(1f, 4f)
+        val turn = turnAngle(b1x - p1x, b1y - p1y, p2x - b2x, p2y - b2y)
+        val m = max(ceil(len / step).toInt(), ceil(turn / 0.2f).toInt()).coerceIn(1, 64)
 
-        var ax = p1x; var ay = p1y; var ar = r1
-        for (k in 1..m) {
+        // اتجاه احتياطي إن انعدمت المشتقة
+        var fx = p2x - p1x; var fy = p2y - p1y
+        val fl = hypot(fx, fy)
+        if (fl > 1e-6f) { fx /= fl; fy /= fl } else { fx = 1f; fy = 0f }
+
+        for (k in (if (start) 0 else 1)..m) {
             val t = k / m.toFloat()
             val u = 1f - t
             val w0 = u * u * u; val w1 = 3f * u * u * t; val w2 = 3f * u * t * t; val w3 = t * t * t
-            val bx = w0 * p1x + w1 * b1x + w2 * b2x + w3 * p2x
-            val by = w0 * p1y + w1 * b1y + w2 * b2y + w3 * p2y
-            val br = r1 + (r2 - r1) * t
-            hull(ax, ay, ar, bx, by, br, sink)
-            sink.circle(bx, by, br)
-            ax = bx; ay = by; ar = br
+            val x = w0 * p1x + w1 * b1x + w2 * b2x + w3 * p2x
+            val y = w0 * p1y + w1 * b1y + w2 * b2y + w3 * p2y
+            var tx = 3f * u * u * (b1x - p1x) + 6f * u * t * (b2x - b1x) + 3f * t * t * (p2x - b2x)
+            var ty = 3f * u * u * (b1y - p1y) + 6f * u * t * (b2y - b1y) + 3f * t * t * (p2y - b2y)
+            val tl = hypot(tx, ty)
+            if (tl > 1e-5f) { tx /= tl; ty /= tl } else { tx = fx; ty = fy }
+            out.add(x, y, r1 + (r2 - r1) * t, tx, ty)
         }
     }
 
-    /** الشكل المماس الخارجي بين دائرتين (يصل حافتيهما بخطين مستقيمين). */
-    private fun hull(ax: Float, ay: Float, ar: Float, bx: Float, by: Float, br: Float, sink: OutlineSink) {
-        val dx = bx - ax; val dy = by - ay
-        val d = hypot(dx, dy)
-        // إحدى الدائرتين داخل الأخرى: الدائرتان تكفيان
-        if (d <= abs(ar - br) + 1e-3f) return
-        val ux = dx / d; val uy = dy / d
-        val nx = -uy; val ny = ux
-        val s = (ar - br) / d
-        val c = sqrt(max(0f, 1f - s * s))
-        val lx = ux * s + nx * c; val ly = uy * s + ny * c
-        val rx = ux * s - nx * c; val ry = uy * s - ny * c
-        sink.quad(
-            ax + lx * ar, ay + ly * ar,
-            bx + lx * br, by + ly * br,
-            bx + rx * br, by + ry * br,
-            ax + rx * ar, ay + ry * ar
-        )
+    private fun turnAngle(ax: Float, ay: Float, bx: Float, by: Float): Float {
+        val la = hypot(ax, ay); val lb = hypot(bx, by)
+        if (la < 1e-6f || lb < 1e-6f) return 0f
+        return acos(((ax * bx + ay * by) / (la * lb)).coerceIn(-1f, 1f))
+    }
+
+    /** مصفوفة عيّنات قابلة للنمو. */
+    internal class Samples {
+        var buf = FloatArray(STRIDE * 128)
+        var count = 0
+
+        fun add(x: Float, y: Float, r: Float, tx: Float, ty: Float) {
+            ensure(count + 1)
+            val b = count * STRIDE
+            buf[b] = x; buf[b + 1] = y; buf[b + 2] = r; buf[b + 3] = tx; buf[b + 4] = ty
+            count++
+        }
+
+        fun copyFrom(o: Samples, from: Int, cnt: Int) {
+            if (cnt <= 0) return
+            ensure(count + cnt)
+            System.arraycopy(o.buf, from * STRIDE, buf, count * STRIDE, cnt * STRIDE)
+            count += cnt
+        }
+
+        private fun ensure(c: Int) {
+            if (c * STRIDE > buf.size) buf = buf.copyOf(max(c * STRIDE, buf.size * 2))
+        }
     }
 
     companion object {
+        const val STRIDE = 5
         /** أقل مسافة بين نقطتين بالبكسل. */
         const val MIN_STEP = 0.5f
         /** تنعيم السماكة (نسبة الاقتراب من الضغط الجديد في كل نقطة). */

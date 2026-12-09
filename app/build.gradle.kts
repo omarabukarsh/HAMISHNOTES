@@ -32,11 +32,29 @@ fun certSha256(file: File, password: String, alias: String): String {
 
 android {
     namespace = "com.hamishnotes.app"
-    testOptions { unitTests { isIncludeAndroidResources = true } }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            // لقطات التصميم: تعمل فقط مع -PdesignShots، وتُحفظ في app/build/design-shots-jvm
+            all {
+                // مستودع بديل لتنزيل Robolectric لنسخة Android (اختياري، عند تعذّر Maven Central)
+                (project.findProperty("robolectricRepoUrl") as String?)?.let { url ->
+                    it.systemProperty("robolectric.dependency.repo.url", url)
+                }
+                // اللقطات تحتاج محرك الرسم الأصلي: لا تدخل في الاختبارات المعتادة
+                if (!project.hasProperty("designShots")) it.exclude("**/DesignShotsJvmTest*")
+                if (project.hasProperty("designShots")) {
+                    it.systemProperty("designShots", "true")
+                    it.systemProperty("designShotsDir", layout.buildDirectory.dir("design-shots-jvm").get().asFile.absolutePath)
+                    it.maxHeapSize = "3g"
+                }
+            }
+        }
+    }
     compileSdk = 36
     defaultConfig {
         // اسم التطبيق في المتجر (لا يتغير بعد أول رفع)، وهو نفسه لنسخ التجربة
-        applicationId = "com.hamishnotes.app"
+        applicationId = "com.hamishnotes.hamish2"
         minSdk = 26
         // شرط Google Play للتطبيقات الجديدة والتحديثات منذ أغسطس 2026
         targetSdk = 36
@@ -159,6 +177,9 @@ dependencies {
         // مكتبة الرسم الأصلية (≈160MB) غير لازمة: الاختبارات تقيس المواضع لا البكسلات
         exclude(group = "org.robolectric", module = "nativeruntime-dist-compat")
     }
+    // لقطات التصميم على الحاسوب (gradle testDebugUnitTest -PdesignShots): رسم حقيقي بمحرك Android الأصلي.
+    // المكتبة الأصلية كبيرة، فلا تُنزَّل إلا مع هذا الخيار.
+    if (project.hasProperty("designShots")) testImplementation("org.robolectric:nativeruntime-dist-compat:1.0.16")
     testImplementation(platform("androidx.compose:compose-bom:2024.09.00"))
     testImplementation("androidx.compose.ui:ui-test-junit4")
     // نشاط فارغ لاختبارات الواجهة: في نسخة debug فقط (النسخة التي تُثبَّت هي release)

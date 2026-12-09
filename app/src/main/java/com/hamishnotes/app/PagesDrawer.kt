@@ -337,7 +337,7 @@ fun PagesDrawer(s: DocSession, pdf: PdfDoc, modifier: Modifier = Modifier) {
                     Row(
                         Modifier.align(Alignment.BottomCenter).padding(12.dp)
                             .shadow(6.dp, RoundedCornerShape(16.dp))
-                            .background(Palette.Navy, RoundedCornerShape(16.dp))
+                            .background(Palette.NavyFill, RoundedCornerShape(16.dp))
                             .padding(horizontal = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {

@@ -731,7 +731,7 @@ private fun PhotoTrayContent(s: DocSession, forSticker: Boolean) {
 
     Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(Palette.Navy)
+            Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(Palette.NavyFill)
                 .clickable { filePicker.launch(arrayOf("image/*")) }
                 .padding(vertical = 8.dp),
             contentAlignment = Alignment.Center
@@ -767,7 +767,7 @@ private fun PhotoTrayContent(s: DocSession, forSticker: Boolean) {
     when {
         access == 0 -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Text(
-                L("اسمح لـ Special notes بعرض صورك لتسحبها مباشرة.", "Allow Special notes to show your photos so you can drag them in."),
+                L("اسمح لـ HAMISH 2 بعرض صورك لتسحبها مباشرة.", "Allow HAMISH 2 to show your photos so you can drag them in."),
                 fontSize = 12.sp, color = Palette.TextSecondary, textAlign = TextAlign.Center
             )
             TextButton(onClick = { permLauncher.launch(PhotoLibrary.permissions()) }) {

@@ -234,7 +234,7 @@ fun MyNotesApp() {
             }
     ) {
         Column(Modifier.fillMaxSize()) {
-            if (c.tabs.isNotEmpty() && !(c.focusMode && c.activeId != null)) TabBar()
+            if (c.tabs.isNotEmpty() && !(c.focusMode && c.activeId != null)) UiDirection { TabBar() }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 // انتقال ناعم بين المكتبة والمستندات (وبين التبويبات)
                 // التنقل بين التبويبات: القديم يختفي بسرعة ثم يظهر الجديد، فلا يتداخل نصّا المستندين
@@ -248,7 +248,7 @@ fun MyNotesApp() {
                 ) { id ->
                     val active = c.tabs.firstOrNull { it.id == id }
                     if (active == null) {
-                        LibraryScreen()
+                        UiDirection { LibraryScreen() }
                     } else {
                         val second = c.tabs.firstOrNull { it.id == c.splitId && it.id != active.id }
                         if (second == null || c.focusMode) {
@@ -262,7 +262,7 @@ fun MyNotesApp() {
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
     }
-    if (c.settingsOpen) SettingsDialog(onDismiss = { c.settingsOpen = false })
+    if (c.settingsOpen) UiDirection { SettingsDialog(onDismiss = { c.settingsOpen = false }) }
     PremiumHost()
     ImportProgressDialog()
     // عرض باوربوينت فُتح من تطبيق آخر: تحويله إلى PDF
@@ -386,7 +386,7 @@ private fun Modifier.scrollFadeH(state: androidx.compose.foundation.ScrollState,
 /** فاصل رفيع بين تبويبين غير نشطين. */
 @Composable
 private fun TabSeparator() {
-    Box(Modifier.padding(bottom = 10.dp).width(1.dp).height(16.dp).background(Palette.TextSecondary.copy(alpha = 0.25f)))
+    Box(Modifier.padding(bottom = 12.dp).width(Strokes.hairline).height(16.dp).background(Tone.lineStrong))
 }
 
 /**
@@ -406,7 +406,7 @@ private fun TabItem(
 ) {
     // زاوية التبويب العليا بزاوية الحاويات (18)، والمقعّرتان السفليتان تبقيان 12
     val r = 12.dp
-    val top = 18.dp
+    val top = 14.dp
     // أثر النقر: إضاءة ناعمة داخل شكل التبويب تتلاشى (بدل التموّج المستطيل الحاد)
     val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
@@ -416,10 +416,13 @@ private fun TabItem(
     val shape = RoundedCornerShape(topStart = top, topEnd = top)
     val bg = if (active) activeBg else Color.Transparent
     // لون النص حسب خلفية التبويب (داكنة أو فاتحة)
-    val under = if (active) activeBg else (if (AppController.activeId == null) Palette.TabRail else Palette.ChromeRail)
-    val darkBg = under.luminance() < 0.4f
-    val fg = if (darkBg) Color(0xFFEDE6D4) else Palette.Navy
-    val fgMuted = if (darkBg) Color(0xFFB4BFD0) else Palette.TextSecondary
+    val fg = Tone.text
+    val fgMuted = Tone.textMuted
+    // خط الهامش أعلى التبويب النشط: يظهر بالعرض الكامل مع الانتقال
+    val rule by androidx.compose.animation.core.animateFloatAsState(
+        if (active) 1f else 0f, androidx.compose.animation.core.tween(Durations.standard, easing = Durations.move), label = "tabRule"
+    )
+    val ruleColor = Tone.margin
     Column(if (fixedWidth != null) modifier.width(fixedWidth) else modifier.width(IntrinsicSize.Max)) {
         Row(
             Modifier.height(40.dp)
@@ -452,6 +455,16 @@ private fun TabItem(
                         )
                     }
                 }
+                .drawBehind {
+                    if (rule <= 0f) return@drawBehind
+                    val inset = top.toPx()
+                    val w = (size.width - inset * 2) * rule
+                    drawRoundRect(
+                        ruleColor, topLeft = Offset((size.width - w) / 2f, 0f),
+                        size = androidx.compose.ui.geometry.Size(w, Strokes.margin.toPx()),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(Strokes.margin.toPx())
+                    )
+                }
                 .clickable(interactionSource = press, indication = null, onClick = onClick)
                 .padding(start = 14.dp, end = if (onClose == null) 16.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -459,13 +472,9 @@ private fun TabItem(
             if (home) {
                 PhIcon(
                     if (active) R.drawable.ph_books_fill else R.drawable.ph_books,
-                    if (active) Palette.Gold else fgMuted, 18.dp
+                    if (active) Tone.ink else fgMuted, 18.dp
                 )
-                Spacer(Modifier.width(7.dp))
-            } else if (active) {
-                // نقطة ذهبية تميّز المستند المفتوح حاليًا
-                Box(Modifier.size(6.dp).clip(CircleShape).background(Palette.Gold))
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(Space.sm))
             }
             Text(
                 title,
@@ -489,8 +498,19 @@ private fun TabItem(
     }
 }
 
+/**
+ * اتجاه الواجهة حسب لغة التطبيق (لا لغة الجهاز): العربية من اليمين إلى اليسار.
+ * يُطبّق على المكتبة والتبويبات والإعدادات. المحرر يبقى بالاتجاه الحالي حتى يُتحقق من
+ * مواضع العناصر على الصفحة (الملصقات والصور والحبر) في الاتجاه المعكوس على جهاز حقيقي.
+ */
+@Composable
+fun UiDirection(content: @Composable () -> Unit) {
+    val dir = if (I18n.english) LayoutDirection.Ltr else LayoutDirection.Rtl
+    androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides dir, content = content)
+}
+
 /** لون شريطي النظام (يُرسم خلفهما): بلون شريط التبويبات، كحلي أو رمادي فاتح. */
-fun systemBarColor(light: Boolean): Color = if (light) Color(0xFFE4E9F0) else Color(0xFF13233B)
+fun systemBarColor(@Suppress("UNUSED_PARAMETER") light: Boolean): Color = Tone.canvas
 
 
 /** نافذة إضافة ملف: الاسم والنسبة والمرحلة وزر الإلغاء؛ التطبيق يبقى يستجيب أثناءها. */
@@ -504,10 +524,10 @@ private fun ImportProgressDialog() {
     ) {
         val frac by androidx.compose.animation.core.animateFloatAsState(p.fraction, label = "importFrac")
         Column(
-            Modifier.width(360.dp).clip(RoundedCornerShape(22.dp)).background(Palette.Surface).padding(22.dp),
+            Modifier.width(360.dp).clip(Radius.dialog).background(Palette.Surface).padding(Space.xl),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            androidx.compose.material3.CircularProgressIndicator(Modifier.size(40.dp), color = Palette.Navy, strokeWidth = 3.5.dp)
+            androidx.compose.material3.CircularProgressIndicator(Modifier.size(40.dp), color = Palette.Navy, trackColor = Tone.inkSoft, strokeWidth = 3.dp)
             Spacer(Modifier.height(12.dp))
             Text(
                 p.title ?: if (p.count > 1) L("جارٍ إضافة الملفات (${p.index + 1} من ${p.count})…", "Adding files (${p.index + 1} of ${p.count})…")
@@ -519,7 +539,7 @@ private fun ImportProgressDialog() {
             Spacer(Modifier.height(14.dp))
             androidx.compose.material3.LinearProgressIndicator(
                 progress = { frac },
-                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
                 color = Palette.Navy, trackColor = Palette.NavySoft
             )
             Spacer(Modifier.height(8.dp))

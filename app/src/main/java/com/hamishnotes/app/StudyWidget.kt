@@ -73,7 +73,7 @@ class StudyWidget : AppWidgetProvider() {
             } catch (t: Throwable) {
                 null
             }
-            v.setTextViewText(R.id.w_open, if (last != null) L("متابعة: ", "Continue: ") + last.name else L("فتح Special notes", "Open Special notes"))
+            v.setTextViewText(R.id.w_open, if (last != null) L("متابعة: ", "Continue: ") + last.name else L("فتح HAMISH 2", "Open HAMISH 2"))
 
             val open = PendingIntent.getActivity(
                 context, 9,

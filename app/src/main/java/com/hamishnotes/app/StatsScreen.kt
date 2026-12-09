@@ -304,12 +304,14 @@ private fun GoalDialog(current: Int, onSave: (Int) -> Unit, onDismiss: () -> Uni
 
 private class Kpi(val icon: Int, val color: Color, val value: String, val label: String)
 
-private val KpiGold = Color(0xFFD9A21B)
-private val KpiBlue = Color(0xFF2F6FDB)
-private val KpiGreen = Color(0xFF2E9D6B)
-private val KpiPurple = Color(0xFF8B5CF6)
-private val KpiRed = Color(0xFFD9534F)
-private val SubjectColors = listOf(Color(0xFFF4C95D), Color(0xFF2F4B7C), Color(0xFF2E9D6B), Color(0xFF8B5CF6), Color(0xFFD9534F), Color(0xFF6B7A90))
+// مؤشرات الإحصاءات بالحبر والهامش فقط (لا قوس قزح)
+private val KpiGold: Color get() = Tone.margin
+private val KpiBlue: Color get() = Tone.ink
+private val KpiGreen: Color get() = Tone.success
+private val KpiPurple: Color get() = Tone.ink
+private val KpiRed: Color get() = Tone.danger
+/** ألوان المواد في الرسوم: فئوية متمايزة ومتناسقة مع الحبر والهامش، مقروءة في الوضعين. */
+private val SubjectColors = listOf(Color(0xFF2A7A6D), Color(0xFFC8572F), Color(0xFF4F6D8F), Color(0xFFB08A2E), Color(0xFF7A5C93), Color(0xFF6E7378))
 
 @Composable
 private fun KpiTile(k: Kpi, modifier: Modifier) {
@@ -349,11 +351,11 @@ private fun MonthSwitcher(label: String, canNext: Boolean, onPrev: () -> Unit, o
 /** البطاقة الكحلية: تقدم اليوم والهدف والسلسلة وآخر سبعة أيام. */
 @Composable
 private fun TodayHero(todayMs: Long, goalMs: Long, streak: Int, showWeek: Boolean, locale: Locale, onChangeGoal: () -> Unit) {
-    val shape = RoundedCornerShape(24.dp)
-    val gold = Color(0xFFF4C95D)
+    val shape = Radius.container
+    val gold = Color(0xFFF7C6B0)
     Row(
         Modifier.fillMaxWidth().clip(shape)
-            .background(Brush.linearGradient(listOf(Color(0xFF1B365D), Color(0xFF2F4B7C), Color(0xFF3A5A8F))))
+            .background(Color(0xFF123A34))
             .padding(horizontal = 24.dp, vertical = 22.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -401,7 +403,7 @@ private fun TodayHero(todayMs: Long, goalMs: Long, streak: Int, showWeek: Boolea
                         "سلسلة دراسة: $streak ${if (streak == 1) "يوم" else "أيام"} متتالية",
                         "$streak-day study streak"
                     ) else L("ابدأ سلسلة دراسة اليوم", "Start a study streak today"),
-                    fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFFE7A3)
+                    fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF7C6B0)
                 )
             }
         }
@@ -529,7 +531,7 @@ private fun MonthBars(values: List<Long>, goalMs: Long, todayIndex: Int?) {
                         val top = size.height - h
                         if (v >= goalMs) {
                             drawRoundRect(
-                                Brush.verticalGradient(listOf(Color(0xFFF4C95D), Color(0xFFE9B73E)), startY = top, endY = size.height),
+                                androidx.compose.ui.graphics.SolidColor(Lib.accent),
                                 Offset(x, top), Size(bw, h), radius
                             )
                         } else {

@@ -21,7 +21,7 @@ object DeviceFiles {
 
     fun fixtureWords() = testAssets.open(PdfFixture.WORDS_ASSET).use { PdfFixture.parse(it) }
 
-    /** /sdcard/Android/data/com.hamishnotes.app/files/test-reports (يسحبه CI بعد الاختبارات). */
+    /** /sdcard/Android/data/com.hamishnotes.hamish2/files/test-reports (يسحبه CI بعد الاختبارات). */
     fun reportDir(): File = File(target.getExternalFilesDir(null), "test-reports").apply { mkdirs() }
 
     fun writeReport(name: String, text: String) {

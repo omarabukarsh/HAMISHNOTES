@@ -3,6 +3,7 @@ package com.hamishnotes.app
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -121,7 +122,7 @@ fun NotebookCover(entry: DocEntry, modifier: Modifier = Modifier, compact: Boole
                     Modifier.align(Alignment.BottomEnd).padding(8.dp)
                         .clip(RoundedCornerShape(6.dp)).background(Lib.accent)
                         .padding(horizontal = 6.dp, vertical = 1.dp)
-                ) { Text(L("ملاحظة", "Note"), color = Color(0xFF1E2A44), fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                ) { Text(L("ملاحظة", "Note"), color = Lib.onAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
             }
         }
     }
@@ -130,69 +131,41 @@ fun NotebookCover(entry: DocEntry, modifier: Modifier = Modifier, compact: Boole
 /** مجلد مادة: رسم مجلد أصفر، والاسم وعدد المستندات تحته. */
 @Composable
 fun FolderTile(name: String, count: Int, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(
-        modifier.pressScale(0.95f).clip(RoundedCornerShape(14.dp))
-            .background(if (selected) Lib.accentSoft else Color.Transparent)
-            .clickable(onClick = onClick).padding(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    // بطاقة مادة مضغوطة: أيقونة بالحبر، الاسم والعدد. المختارة بخلفية الحبر الناعمة.
+    val shape = Radius.item
+    Row(
+        modifier.heightIn(min = 60.dp).pressScale(0.98f).clip(shape)
+            .background(if (selected) Lib.accentSoft else Lib.card)
+            .border(Strokes.hairline, if (selected) Tone.ink.copy(alpha = 0.35f) else Lib.line, shape)
+            .clickable(onClick = onClick).padding(horizontal = Space.md, vertical = Space.sm),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Canvas(Modifier.fillMaxWidth().aspectRatio(1.3f)) {
-            val w = size.width
-            val h = size.height
-            val line = Color(0xFFC59A3C)
-            val back = Color(0xFFF1CE79)
-            val front = Color(0xFFF9DF94)
-            val sw = 2.2.dp.toPx()
-            // الظهر مع اللسان، بحد رفيع
-            val tab = Path().apply {
-                moveTo(w * 0.04f, h * 0.14f)
-                lineTo(w * 0.36f, h * 0.14f)
-                lineTo(w * 0.44f, h * 0.26f)
-                lineTo(w * 0.96f, h * 0.26f)
-                lineTo(w * 0.96f, h * 0.96f)
-                lineTo(w * 0.04f, h * 0.96f)
-                close()
-            }
-            drawPath(tab, back)
-            drawPath(tab, line, style = Stroke(sw, join = StrokeJoin.Round))
-            // ورقة بيضاء تطل
-            drawRoundRect(Color.White, Offset(w * 0.14f, h * 0.2f), Size(w * 0.72f, h * 0.5f), CornerRadius(8f))
-            drawRoundRect(line.copy(alpha = 0.55f), Offset(w * 0.14f, h * 0.2f), Size(w * 0.72f, h * 0.5f), CornerRadius(8f), style = Stroke(sw * 0.7f))
-            // الوجه الأمامي
-            drawRoundRect(front, Offset(w * 0.04f, h * 0.36f), Size(w * 0.92f, h * 0.6f), CornerRadius(14f))
-            drawRoundRect(line, Offset(w * 0.04f, h * 0.36f), Size(w * 0.92f, h * 0.6f), CornerRadius(14f), style = Stroke(sw))
-            // مقبض صغير
-            drawRoundRect(Color.White, Offset(w * 0.36f, h * 0.56f), Size(w * 0.28f, h * 0.14f), CornerRadius(h * 0.07f))
-            drawRoundRect(line, Offset(w * 0.36f, h * 0.56f), Size(w * 0.28f, h * 0.14f), CornerRadius(h * 0.07f), style = Stroke(sw * 0.8f))
+        Box(Modifier.size(36.dp).clip(Radius.chip).background(Tone.inkSoft), contentAlignment = Alignment.Center) {
+            PhIcon(R.drawable.ph_folder, Tone.ink, 19.dp)
         }
-        Spacer(Modifier.height(6.dp))
-        Text(name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(
-            when (count) {
-                0 -> L("فارغة، أضف PDF", "empty, add a PDF")
-                1 -> L("مستند واحد", "1 document")
-                2 -> L("مستندان", "2 documents")
-                else -> L("$count مستندات", "$count documents")
-            },
-            fontSize = 12.sp, color = Lib.muted, maxLines = 1
-        )
+        Spacer(Modifier.width(Space.md))
+        Column(Modifier.weight(1f)) {
+            Text(name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                when (count) {
+                    0 -> L("فارغة، أضف PDF", "Empty, add a PDF")
+                    1 -> L("مستند واحد", "1 document")
+                    2 -> L("مستندان", "2 documents")
+                    else -> L("$count مستندات", "$count documents")
+                },
+                fontSize = 12.sp, color = Lib.muted, maxLines = 1
+            )
+        }
+        PhIcon(R.drawable.ph_caret_down, Lib.muted, 14.dp, modifier = Modifier.rotate(if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) 90f else -90f))
     }
 }
 
-/** عنوان كبير بخط أصفر منحنٍ تحته. */
+/** عنوان الصفحة: نظيف بلا زخرفة، والتسلسل البصري من الحجم والوزن فقط. */
 @Composable
 fun UnderlinedTitle(text: String, size: Int = 40) {
     Text(
-        text, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = size.sp, lineHeight = (size + 6).sp,
-        color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.drawBehind {
-            val y = size.toFloat() * 0f + this.size.height - 4f
-            val p = Path().apply {
-                moveTo(0f, y)
-                quadraticBezierTo(this@drawBehind.size.width * 0.5f, y + 8f, this@drawBehind.size.width, y - 3f)
-            }
-            drawPath(p, Lib.accent, style = Stroke(width = 7f, cap = StrokeCap.Round))
-        }
+        text, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = size.sp, lineHeight = (size + 8).sp,
+        color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis
     )
 }
 
@@ -200,9 +173,9 @@ fun UnderlinedTitle(text: String, size: Int = 40) {
 @Composable
 fun IconCircleButton(icon: Int, description: String, selected: Boolean = false, onClick: () -> Unit) {
     Box(
-        Modifier.size(46.dp).pressScale().clip(CircleShape)
+        Modifier.size(Touch.toolbar).pressScale().clip(Radius.item)
             .background(if (selected) Lib.accentSoft else Lib.card)
-            .border(1.dp, Lib.line, CircleShape)
+            .border(Strokes.hairline, Lib.line, Radius.item)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) { PhIcon(icon, Lib.text, 20.dp, description) }
@@ -215,15 +188,15 @@ fun NewMenuButton(onNewNote: () -> Unit, onImport: () -> Unit, onNewMap: () -> U
     val caret by animateFloatAsState(if (open) 180f else 0f, Motion.grow(), label = "newCaret")
     Box {
         Row(
-            Modifier.height(46.dp).pressScale(0.95f).clip(RoundedCornerShape(23.dp)).background(Lib.accent)
-                .clickable { open = true }.padding(horizontal = 18.dp),
+            Modifier.height(Touch.toolbar).pressScale(0.96f).clip(Radius.item).background(Lib.accent)
+                .clickable { open = true }.padding(horizontal = Space.lg),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PhIcon(R.drawable.ph_plus, Color(0xFF1E2A44), 18.dp)
+            PhIcon(R.drawable.ph_plus, Lib.onAccent, 18.dp)
             Spacer(Modifier.width(6.dp))
-            Text(L("جديد", "New"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1E2A44))
+            Text(L("جديد", "New"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Lib.onAccent)
             Spacer(Modifier.width(4.dp))
-            PhIcon(R.drawable.ph_caret_down, Color(0xFF1E2A44), 14.dp, modifier = Modifier.rotate(caret))
+            PhIcon(R.drawable.ph_caret_down, Lib.onAccent, 14.dp, modifier = Modifier.rotate(caret))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = Lib.card) {
             DropdownMenuItem(

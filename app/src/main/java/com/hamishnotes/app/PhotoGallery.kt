@@ -194,7 +194,7 @@ fun PhotoGalleryDialog(multi: Boolean, title: String, onPicked: (List<Uri>) -> U
                         Text(
                             L("إضافة ${picked.size}", "Add ${picked.size}"), fontSize = 14.sp, fontWeight = FontWeight.Bold,
                             color = Color.White.copy(alpha = if (picked.isEmpty()) 0.6f else 1f),
-                            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Palette.Navy.copy(alpha = if (picked.isEmpty()) 0.4f else 1f))
+                            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Palette.NavyFill.copy(alpha = if (picked.isEmpty()) 0.4f else 1f))
                                 .clickable(enabled = picked.isNotEmpty()) { onPicked(picked); close() }
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         )
@@ -231,7 +231,7 @@ fun PhotoGalleryDialog(multi: Boolean, title: String, onPicked: (List<Uri>) -> U
                 when {
                     access == 0 -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         Text(
-                            L("اسمح لـ Special notes بعرض صورك لتختار منها مباشرة.", "Allow Special notes to show your photos so you can pick them directly."),
+                            L("اسمح لـ HAMISH 2 بعرض صورك لتختار منها مباشرة.", "Allow HAMISH 2 to show your photos so you can pick them directly."),
                             fontSize = 15.sp, color = Palette.TextSecondary
                         )
                         Spacer(Modifier.height(10.dp))

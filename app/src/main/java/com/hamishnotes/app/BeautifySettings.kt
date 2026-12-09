@@ -113,7 +113,7 @@ internal fun SwitchRow(title: String, subtitle: String? = null, checked: Boolean
         Switch(
             checked = checked, onCheckedChange = onChange, enabled = enabled,
             colors = SwitchDefaults.colors(
-                checkedTrackColor = Palette.Navy, checkedThumbColor = Color.White,
+                checkedTrackColor = Palette.NavyFill, checkedThumbColor = Color.White,
                 uncheckedTrackColor = if (ThemeState.light) Color(0xFFE3E6EB) else Palette.Divider, uncheckedThumbColor = Color.White, uncheckedBorderColor = Color.Transparent
             )
         )

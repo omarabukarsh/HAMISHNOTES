@@ -111,7 +111,7 @@ fun MapSelectBar(count: Int, onPlace: () -> Unit, onCancel: () -> Unit, onCard: 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 "◎ " + L("ضعها في الخريطة", "Place on the map"), fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                color = BarDark.copy(alpha = if (count > 0) 1f else 0.4f), textAlign = TextAlign.Center,
+                color = Palette.OnGold.copy(alpha = if (count > 0) 1f else 0.4f), textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Palette.Gold.copy(alpha = if (count > 0) 1f else 0.5f))
                     .clickable(enabled = count > 0, onClick = onPlace).padding(vertical = 11.dp)
             )
@@ -205,7 +205,7 @@ fun CardRoleBar(titles: Int, contents: Int, onBack: () -> Unit, onNext: () -> Un
             )
             Text(
                 L("التالي", "Next"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Palette.Navy)
+                modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Palette.NavyFill)
                     .border(1.dp, Color(0xFF4B6A95), RoundedCornerShape(12.dp))
                     .clickable(onClick = onNext).padding(vertical = 11.dp)
             )
@@ -719,7 +719,7 @@ private fun ConfirmBar(what: String, modifier: Modifier, onUndo: () -> Unit, onC
             modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onUndo).padding(horizontal = 8.dp, vertical = 10.dp)
         )
         Text(
-            L("ضعه هنا ✓", "Place here ✓"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = BarDark,
+            L("ضعه هنا ✓", "Place here ✓"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.OnGold,
             modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Palette.Gold).clickable(onClick = onConfirm).padding(horizontal = 16.dp, vertical = 10.dp)
         )
     }
@@ -1053,7 +1053,7 @@ private fun BranchNode(n: MapNode, col: Color, right: Boolean, ghost: Boolean, s
         )
         if (n.collapsed && n.children.isNotEmpty()) {
             Box(
-                Modifier.align(if (right) Alignment.TopEnd else Alignment.TopStart).size(22.dp).clip(CircleShape).background(Palette.Navy),
+                Modifier.align(if (right) Alignment.TopEnd else Alignment.TopStart).size(22.dp).clip(CircleShape).background(Palette.NavyFill),
                 contentAlignment = Alignment.Center
             ) { Text("${n.count()}", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold) }
         }
@@ -1120,7 +1120,7 @@ private suspend fun framed(src: Bitmap): Bitmap = withContext(Dispatchers.Defaul
         color = Palette.GoldDeep.toArgb()
         textSize = (sw.width / 90f).coerceIn(18f, 44f)
     }
-    val tag = L("Special notes", "Special notes")
+    val tag = L("HAMISH 2", "HAMISH 2")
     cv.drawText(tag, sw.width - p.measureText(tag) - p.textSize, sw.height - p.textSize, p)
     out
 }

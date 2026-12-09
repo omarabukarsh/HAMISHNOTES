@@ -67,7 +67,7 @@ private fun PanelSwitch(label: String, checked: Boolean, icon: Int? = null, onCh
             checked = checked, onCheckedChange = onChange,
             modifier = Modifier.scale(0.72f),
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White, checkedTrackColor = Palette.Navy, checkedBorderColor = Palette.Navy,
+                checkedThumbColor = Color.White, checkedTrackColor = Palette.NavyFill, checkedBorderColor = Palette.NavyFill,
                 uncheckedThumbColor = Palette.ChromeMuted, uncheckedTrackColor = Palette.ChromeLine, uncheckedBorderColor = Palette.ChromeLine
             )
         )

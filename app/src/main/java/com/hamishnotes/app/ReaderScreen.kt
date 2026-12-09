@@ -450,14 +450,14 @@ internal fun TBtn(
     locked: Boolean = false,
     /** خاصية تعمل أو تتوقف (مثل تجميل الخط) لا أداة: المفعّل بنقطة ذهبية بلا خلفية، فلا يلتصق بأداة مختارة بجانبه. */
     toggle: Boolean = false,
-    /** 42 في شريط الأدوات، و44 في الشريط العائم. */
-    size: androidx.compose.ui.unit.Dp = 42.dp,
+    /** 44 في شريط الأدوات وفي الشريط العائم (Touch.toolbar). */
+    size: androidx.compose.ui.unit.Dp = Touch.toolbar,
     onClick: () -> Unit,
     content: @Composable () -> Unit
 ) {
     // انتقال لوني ناعم عند الاختيار، وانضغاط خفيف عند اللمس
     val bg by androidx.compose.animation.animateColorAsState(
-        if (selected && !toggle) Palette.ChromeSel else Color.Transparent, tween(Motion.ENTER), label = "tbtn"
+        if (selected && !toggle) Palette.ChromeSel else Color.Transparent, tween(Durations.quick), label = "tbtn"
     )
     // مسافة صغيرة بين كل زرين: الخلفيات المختارة لا تلتصق أبدًا
     Box(
@@ -478,12 +478,13 @@ internal fun TBtn(
         androidx.compose.animation.AnimatedVisibility(
             visible = selected && !toggle,
             modifier = Modifier.align(Alignment.BottomCenter),
-            enter = fadeIn(tween(Motion.ENTER)) + androidx.compose.animation.scaleIn(Motion.grow(), initialScale = 0.3f),
-            exit = fadeOut(tween(Motion.EXIT))
+            enter = fadeIn(tween(Durations.quick)) + androidx.compose.animation.expandHorizontally(tween(Durations.standard, easing = Durations.enter), expandFrom = Alignment.CenterHorizontally),
+            exit = fadeOut(tween(Durations.instant))
         ) {
+            // خط الهامش: علامة الأداة المختارة
             Box(
                 Modifier.padding(bottom = 3.dp)
-                    .width(14.dp).height(3.dp).clip(RoundedCornerShape(2.dp))
+                    .width(16.dp).height(Strokes.margin).clip(RoundedCornerShape(2.dp))
                     .background(Palette.Gold)
             )
         }
@@ -491,13 +492,13 @@ internal fun TBtn(
 }
 
 /** شكل بطاقات الواجهة (شريط الأدوات واللوحتان الجانبيتان). */
-internal val ChromeShape = RoundedCornerShape(18.dp)
+internal val ChromeShape = Radius.container
 
-/** عنصر داخل حاوية: زاوية الحاوية (18) ناقص الفراغ (4). */
-internal val ItemShape = RoundedCornerShape(14.dp)
+/** عنصر داخل حاوية: زاوية الحاوية (16) ناقص الفراغ (4). */
+internal val ItemShape = Radius.item
 
 /** بطاقة خيار داخل لوحة. */
-internal val ChipShape = RoundedCornerShape(12.dp)
+internal val ChipShape = Radius.chip
 
 /** زر على طرف بطاقة الأدوات (درج الصفحات، الملخصات): مربع بحواف ناعمة بدل الدائرة العائمة. */
 @Composable
@@ -506,7 +507,7 @@ private fun ChromeBtn(selected: Boolean, selectedBg: Color, onClick: () -> Unit,
         if (selected) selectedBg else Color.Transparent, tween(Motion.ENTER), label = "chromeBtn"
     )
     Box(
-        Modifier.padding(horizontal = 2.dp).size(48.dp).pressScale().clip(RoundedCornerShape(14.dp)).background(bg).clickable(onClick = onClick),
+        Modifier.padding(horizontal = 2.dp).size(Touch.min).pressScale().clip(ItemShape).background(bg).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
         content = content
     )
@@ -546,10 +547,10 @@ internal fun Modifier.scrollFade(state: androidx.compose.foundation.ScrollState)
 }
 
 /** شكل الأشرطة العائمة فوق الصفحة (القلم، الأشكال، الملاحظات، الشريط اللاصق): مستطيل بحواف ناعمة. */
-internal val BarShape = RoundedCornerShape(18.dp)
+internal val BarShape = Radius.container
 
 /** شريط الأدوات: زاوية زر الطرف (14) + الفراغ 4، فتتوازى الخلفية المختارة مع حافة الشريط. */
-internal val ToolbarShape = RoundedCornerShape(18.dp)
+internal val ToolbarShape = Radius.container
 
 /**
  * مقاس موحّد لكل عنصر في الأشرطة العائمة: 44×44 مع 2 على كل جانب، فتكون المسافة بين أي عنصرين 4،
@@ -4200,7 +4201,7 @@ private fun BoxScope.InlineTextEditor(
         InlineChip("✓ " + L("تم", "Done"), bold = true, fg = Color.White, bg = Palette.Navy) { s.finishInlineEdit() }
     }
     if (fontPick) {
-        FontLibraryDialog(tb.text.ifBlank { L("Special notes", "Special notes") }, tb.font, onPick = { f ->
+        FontLibraryDialog(tb.text.ifBlank { L("HAMISH 2", "HAMISH 2") }, tb.font, onPick = { f ->
             s.updateTextBox(tb.id) { it.copy(font = f) }
         }, onDismiss = { fontPick = false })
     }

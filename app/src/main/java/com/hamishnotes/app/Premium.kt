@@ -54,7 +54,7 @@ import java.io.IOException
 import java.lang.ref.WeakReference
 import kotlin.random.Random
 
-/** الخصائص المدفوعة في Special notes Premium. */
+/** الخصائص المدفوعة في HAMISH 2 Premium. */
 enum class PremiumFeature(val icon: Int) {
     DOCS(R.drawable.ph_books),
     SUMMARIES(R.drawable.ph_summary),
@@ -299,7 +299,7 @@ object Premium {
     internal fun submitPurchase(purchaseToken: String, done: () -> Unit = {}) {
         AppController.scope.launch {
             val o = call("verify", purchaseToken)
-            report(o, success = L("مرحبًا بك في Special notes Premium", "Welcome to Special notes Premium"))
+            report(o, success = L("مرحبًا بك في HAMISH 2 Premium", "Welcome to HAMISH 2 Premium"))
             if (o == Outcome.OK) paywallOpen = false
             done()
         }
@@ -383,14 +383,14 @@ object Premium {
             Outcome.OK -> success?.let { AppController.say(MsgKind.DONE, it) }
             Outcome.NONE -> if (success != null) AppController.say(MsgKind.ERROR, L("لا يوجد اشتراك فعّال في هذا الحساب", "No active subscription on this account"))
             Outcome.UNLICENSED -> {
-                AppController.say(MsgKind.ERROR, L("Premium يعمل مع نسخة Special notes من Google Play فقط", "Premium works only with Special notes from Google Play"))
+                AppController.say(MsgKind.ERROR, L("Premium يعمل مع نسخة HAMISH 2 من Google Play فقط", "Premium works only with HAMISH 2 from Google Play"))
                 if (a != null) Integrity.showGetLicensed(a)
             }
             Outcome.DEVICE -> {
                 AppController.say(MsgKind.ERROR, L("تعذّر التحقق من سلامة هذا الجهاز", "This device couldn’t be verified"))
                 if (a != null) Integrity.showGetIntegrity(a)
             }
-            Outcome.OTHER_ACCOUNT -> AppController.say(MsgKind.ERROR, L("هذا الاشتراك مربوط بحساب Special notes آخر", "This subscription is linked to another Special notes account"))
+            Outcome.OTHER_ACCOUNT -> AppController.say(MsgKind.ERROR, L("هذا الاشتراك مربوط بحساب HAMISH 2 آخر", "This subscription is linked to another HAMISH 2 account"))
             Outcome.OFFLINE -> if (success != null) AppController.say(MsgKind.ERROR, L("تحقق من اتصالك بالإنترنت", "Check your internet connection"))
             Outcome.SIGN_IN -> if (success != null) AppController.say(MsgKind.ERROR, L("سجّل الدخول بحساب Google أولًا", "Sign in with Google first"))
             Outcome.FAILED -> if (success != null) AppController.say(MsgKind.ERROR, L("تعذّر التحقق من الاشتراك، حاول لاحقًا", "Couldn’t verify the subscription, try later"))
@@ -398,12 +398,17 @@ object Premium {
     }
 }
 
-private val PwGold = Color(0xFFF4C95D)
-private val PwGoldDeep = Color(0xFFB8860B)
-private val PwInk = Color(0xFF1E2A44)
-private val PwMuted = Color(0xFF6B7280)
-private val PwLine = Color(0xFFEFE7D4)
-private val PwGoldButton = Brush.horizontalGradient(listOf(Color(0xFFF4C95D), Color(0xFFE9B73E)))
+// الاشتراك بهوية «الهامش»: زر الشراء بخط الهامش (اللون القوي الوحيد في الشاشة)، ولوحة المزايا بحبر داكن ثابت.
+private val PwGold: Color get() = Tone.margin
+private val PwOnGold: Color get() = Tone.onMargin
+private val PwGoldDeep: Color get() = Tone.margin
+private val PwInk: Color get() = Tone.text
+private val PwMuted: Color get() = Tone.textMuted
+private val PwLine: Color get() = Tone.line
+private val PwGoldButton: Brush get() = androidx.compose.ui.graphics.SolidColor(Tone.margin)
+/** لوحة المزايا داكنة في الوضعين، والتمييز عليها بلون هامش فاتح. */
+private val PwPanel = Color(0xFF123A34)
+private val PwOnPanelAccent = Color(0xFFF7C6B0)
 
 /** نوافذ Premium كلها، تُعرض من جذر التطبيق. */
 @Composable
@@ -429,7 +434,7 @@ fun PremiumBadge(modifier: Modifier = Modifier, size: Dp = 14.dp) {
     Box(
         modifier.size(size).clip(CircleShape).background(PwGold),
         contentAlignment = Alignment.Center
-    ) { PhIcon(R.drawable.ph_lock, PwInk, size * 0.62f) }
+    ) { PhIcon(R.drawable.ph_lock, PwOnGold, size * 0.62f) }
 }
 
 @Composable
@@ -471,7 +476,7 @@ private fun LimitSheet(onDismiss: () -> Unit, onUpgrade: () -> Unit) {
             )
             Spacer(Modifier.height(18.dp))
             val used = AppController.library.size.coerceAtMost(Premium.FREE_DOCS)
-            Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xFFF2EDE1))) {
+            Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)).background(Tone.line)) {
                 Box(
                     Modifier.fillMaxWidth(used.toFloat() / Premium.FREE_DOCS).height(10.dp)
                         .clip(RoundedCornerShape(5.dp)).background(PwGoldButton)
@@ -514,10 +519,9 @@ private fun FeatureIcon(icon: Int) {
 @Composable
 private fun GoldButton(label: String, onClick: () -> Unit) {
     Box(
-        Modifier.fillMaxWidth().height(52.dp).shadow(6.dp, RoundedCornerShape(26.dp), spotColor = PwGoldDeep)
-            .clip(RoundedCornerShape(26.dp)).background(PwGoldButton).clickable(onClick = onClick),
+        Modifier.fillMaxWidth().height(52.dp).clip(Radius.item).background(PwGoldButton).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
-    ) { Text(label, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = PwInk) }
+    ) { Text(label, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = PwOnGold) }
 }
 
 @Composable
@@ -537,8 +541,8 @@ fun PaywallDialog(onDismiss: () -> Unit) {
     OriginDialog(onDismiss = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) { close ->
         Surface(
             Modifier.fillMaxWidth(0.94f).widthIn(max = 900.dp).fillMaxHeight(0.92f),
-            shape = RoundedCornerShape(28.dp),
-            color = Color(0xFFFFFDF7)
+            shape = Radius.dialog,
+            color = Tone.surface
         ) {
             BoxWithConstraints {
                 val wide = maxWidth >= 640.dp
@@ -566,7 +570,7 @@ fun PaywallDialog(onDismiss: () -> Unit) {
 @Composable
 private fun BenefitsSide(modifier: Modifier) {
     Column(
-        modifier.background(Brush.linearGradient(listOf(Color(0xFF16294A), Color(0xFF1B365D), Color(0xFF2F4B7C))))
+        modifier.background(PwPanel)
             .padding(horizontal = 30.dp, vertical = 28.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -576,16 +580,16 @@ private fun BenefitsSide(modifier: Modifier) {
             )
             Spacer(Modifier.width(12.dp))
             Column {
-                Text(L("Special notes", "Special notes"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Color.White)
+                Text(L("HAMISH 2", "HAMISH 2"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Color.White)
                 Text(
-                    "PREMIUM", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PwInk, letterSpacing = 1.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(7.dp)).background(PwGold).padding(horizontal = 8.dp, vertical = 2.dp)
+                    "PREMIUM", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PwPanel, letterSpacing = 1.sp,
+                    modifier = Modifier.clip(Radius.badge).background(PwOnPanelAccent).padding(horizontal = 8.dp, vertical = 2.dp)
                 )
             }
         }
         Spacer(Modifier.height(22.dp))
         Text(L("ذاكر بذكاء مع", "Study smarter with"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 28.sp, color = Color.White, lineHeight = 32.sp)
-        Text(L("Special notes Premium", "Special notes Premium"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 28.sp, color = PwGold, lineHeight = 32.sp)
+        Text(L("HAMISH 2 Premium", "HAMISH 2 Premium"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 28.sp, color = PwOnPanelAccent, lineHeight = 32.sp)
         Spacer(Modifier.height(8.dp))
         Text(
             L("كل ما تحتاجه للمحاضرات والملاحظات والامتحانات.", "Everything you need for lectures, notes and exams."),
@@ -600,7 +604,7 @@ private fun BenefitsSide(modifier: Modifier) {
                 Box(
                     Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(Color.White.copy(alpha = 0.12f)),
                     contentAlignment = Alignment.Center
-                ) { PhIcon(f.icon, PwGold, 16.dp) }
+                ) { PhIcon(f.icon, PwOnPanelAccent, 16.dp) }
                 Spacer(Modifier.width(12.dp))
                 Text(f.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
             }
@@ -651,7 +655,7 @@ private fun PlanSide(modifier: Modifier, close: () -> Unit, onTerms: () -> Unit,
                 }
                 Text(
                     L("${Premium.TRIAL_DAYS} أيام مجانًا", "${Premium.TRIAL_DAYS} DAYS FREE"), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White,
-                    modifier = Modifier.padding(start = 18.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Navy)
+                    modifier = Modifier.padding(start = 18.dp).clip(RoundedCornerShape(8.dp)).background(Palette.NavyFill)
                         .padding(horizontal = 9.dp, vertical = 3.dp)
                 )
             }
@@ -685,7 +689,7 @@ private fun PlanSide(modifier: Modifier, close: () -> Unit, onTerms: () -> Unit,
             }
         }
         Box(
-            Modifier.align(Alignment.TopEnd).padding(16.dp).size(36.dp).clip(CircleShape).background(Color(0xFFF1EDE3))
+            Modifier.align(Alignment.TopEnd).padding(16.dp).size(36.dp).clip(CircleShape).background(Tone.raised)
                 .clickable(onClick = close),
             contentAlignment = Alignment.Center
         ) { PhIcon(R.drawable.ph_close, PwMuted, 18.dp, L("إغلاق", "Close")) }
@@ -705,11 +709,11 @@ private fun CompareTable() {
             }
         }
         row("", L("مجاني", "Free"), "Premium", head = true)
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFF3EEE2)))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Tone.line))
         row(L("المستندات", "Documents"), "${Premium.FREE_DOCS}", L("بلا حد", "Unlimited"))
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFF3EEE2)))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Tone.line))
         row(L("الأقلام والهايلايتر والممحاة", "Pens, highlighter, eraser"), "✓", "✓")
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFF3EEE2)))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Tone.line))
         row(L("الملخصات وقراءة النص والترجمة", "Summaries, OCR, translation"), "—", "✓")
     }
 }
@@ -728,8 +732,8 @@ fun PremiumTeaser(title: String, desc: String, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(20.dp)
     Row(
         modifier.fillMaxWidth().clip(shape)
-            .background(Brush.linearGradient(listOf(Color(0xFFFFF8E4), Color(0xFFFCEBC2))))
-            .border(1.dp, Color(0xFFF1DFAE), shape)
+            .background(Tone.marginSoft)
+            .border(1.dp, Tone.margin.copy(alpha = 0.3f), shape)
             .clickable { Premium.paywallOpen = true }.padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -741,7 +745,7 @@ fun PremiumTeaser(title: String, desc: String, modifier: Modifier = Modifier) {
         }
         Spacer(Modifier.width(10.dp))
         Text(
-            L("اشترك", "Upgrade"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = PwInk,
+            L("اشترك", "Upgrade"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = PwOnGold,
             modifier = Modifier.clip(RoundedCornerShape(50)).background(PwGold).padding(horizontal = 14.dp, vertical = 7.dp)
         )
     }

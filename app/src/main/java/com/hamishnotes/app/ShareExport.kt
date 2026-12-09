@@ -67,8 +67,8 @@ fun ShareExportDialog(docId: String, onDismiss: () -> Unit) {
                 Spacer(Modifier.height(6.dp))
                 CopyOption(
                     L("قابلة للتعديل", "Editable"),
-                    L("تظهر كتابتك في أي تطبيق، وعند فتحها في Special notes تعود الكتابة والتمييز والملاحظات قابلة للتعديل.",
-                        "Your writing shows in any app, and when opened in Special notes the writing, highlights and notes become editable again."),
+                    L("تظهر كتابتك في أي تطبيق، وعند فتحها في HAMISH 2 تعود الكتابة والتمييز والملاحظات قابلة للتعديل.",
+                        "Your writing shows in any app, and when opened in HAMISH 2 the writing, highlights and notes become editable again."),
                     editable
                 ) { editable = true }
                 Spacer(Modifier.height(8.dp))
@@ -83,7 +83,7 @@ fun ShareExportDialog(docId: String, onDismiss: () -> Unit) {
                     Button(
                         onClick = { onDismiss(); c.shareOrSaveDoc(ctx, docId, editable, null) },
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = Palette.Navy)
+                        colors = ButtonDefaults.buttonColors(containerColor = Palette.NavyFill)
                     ) {
                         PhIcon(R.drawable.ph_export, Color.White, 18.dp)
                         Spacer(Modifier.width(6.dp))
@@ -154,7 +154,7 @@ fun ShareManyDialog(ids: List<String>, onDismiss: () -> Unit, onStarted: () -> U
                 Spacer(Modifier.height(6.dp))
                 CopyOption(
                     L("قابلة للتعديل", "Editable"),
-                    L("تظهر كتابتك في أي تطبيق، وعند فتحها في Special notes تعود قابلة للتعديل.", "Your writing shows in any app, and becomes editable again in Special notes."),
+                    L("تظهر كتابتك في أي تطبيق، وعند فتحها في HAMISH 2 تعود قابلة للتعديل.", "Your writing shows in any app, and becomes editable again in HAMISH 2."),
                     editable
                 ) { editable = true }
                 Spacer(Modifier.height(8.dp))
@@ -168,7 +168,7 @@ fun ShareManyDialog(ids: List<String>, onDismiss: () -> Unit, onStarted: () -> U
                     Button(
                         onClick = { c.shareOrSaveDocs(ctx, ids, editable, null); onStarted() },
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = Palette.Navy)
+                        colors = ButtonDefaults.buttonColors(containerColor = Palette.NavyFill)
                     ) {
                         PhIcon(R.drawable.ph_export, Color.White, 18.dp)
                         Spacer(Modifier.width(6.dp))

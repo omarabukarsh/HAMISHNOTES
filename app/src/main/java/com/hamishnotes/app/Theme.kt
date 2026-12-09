@@ -30,91 +30,80 @@ object ThemeState {
 }
 
 /**
- * هوية MyNotes: مجلد دراسة فاخر. كحلي داكن مثل جلد الكعب، ذهبي كختم رقيق، وورق عاجي.
- * الذهبي للخطوط الرفيعة والتحديد فقط، لا للمساحات الكبيرة.
+ * أسماء الألوان القديمة في الشيفرة، موجّهة الآن إلى هوية «الهامش» في Tone (DesignTokens.kt).
+ * الأسماء باقية كي لا تتغير مئات المواضع، لكن معناها صار دلاليًا:
+ * Navy = الحبر، Gold = خط الهامش، Ivory = سطح مرفوع، Divider = خط.
  */
 object Palette {
-    // الكحلي
-    private val D: Boolean get() = !ThemeState.light
-    /** الكحلي: في الداكن أفتح قليلًا كي يُقرأ على الخلفيات الداكنة (والنص الأبيض عليه يبقى واضحًا). */
-    val Navy: Color get() = if (D) Color(0xFF4B6FA8) else Color(0xFF1B365D)
-    /** كعب المجلد: شريط التبويبات (وفي الكحلي الشريط الجانبي أيضًا). */
-    val Ink: Color get() = if (ThemeState.light) Color(0xFFE4E9F0) else Color(0xFF000000)
-    /** الشريط الجانبي للمكتبة. */
-    val Spine: Color get() = if (ThemeState.light) Color.White else Color(0xFF0A0A0A)
-    val InkRaised: Color get() = if (ThemeState.light) Color(0xFFE8EDF5) else Color(0xFF1C1C1C)
-    val InkLine: Color get() = if (ThemeState.light) Color(0xFFE2E6EC) else Color(0xFF262626)
-    val NavySoft: Color get() = if (D) Color(0xFF283245) else Color(0xFFE8EDF5)
+    /** الحبر للمحتوى (نص، أيقونات، حدود). */
+    val Navy: Color get() = Tone.ink
+    /** الحبر للتعبئة: خلفية عليها نص أبيض. */
+    val NavyFill: Color get() = Tone.inkFill
+    val Ink: Color get() = Tone.sidebar
+    val Spine: Color get() = Tone.sidebar
+    val InkRaised: Color get() = Tone.raised
+    val InkLine: Color get() = Tone.line
+    val NavySoft: Color get() = Tone.inkSoft
 
-    // الذهبي
-    val Gold = Color(0xFFC9A44C)
-    val GoldDeep: Color get() = if (D) Color(0xFFE0B84A) else Color(0xFF8C6A1F)
-    val GoldSoft: Color get() = if (D) Color(0xFF3A3220) else Color(0xFFF4E9CB)
+    /** خط الهامش: العلامة الوحيدة للعنصر النشط والمختار. */
+    val Gold: Color get() = Tone.margin
+    val GoldDeep: Color get() = Tone.margin
+    val GoldSoft: Color get() = Tone.marginSoft
+    val OnGold: Color get() = Tone.onMargin
 
-    // الورق والأسطح
-    val Background: Color get() = if (ThemeState.light) Color(0xFFF3F5F8) else Color(0xFF15171C)
-    /** سطح النوافذ والبطاقات (الإعدادات، الأدراج، القوائم المنسدلة): أبيض في الفاتح، فحمي في الداكن. */
-    val Surface: Color get() = if (D) Color(0xFF1E2128) else Color.White
-    val Ivory: Color get() = if (D) Color(0xFF1A1D23) else Color(0xFFFFFBF2)
-    val DrawerBg: Color get() = if (D) Color(0xFF17191E) else Color(0xFFF9F6EF)
-    val Divider: Color get() = if (D) Color(0xFF30343D) else Color(0xFFE4DFD3)
+    val Background: Color get() = Tone.canvas
+    val Surface: Color get() = Tone.surface
+    val Ivory: Color get() = Tone.raised
+    val DrawerBg: Color get() = Tone.raised
+    val Divider: Color get() = Tone.line
 
-    /** مكتب القراءة: رمادي أزرق هادئ يُظهر بياض الصفحات. */
-    val Desk: Color get() = if (ThemeState.light) Color(0xFFEBEEF2) else Color(0xFFDCE1E8)
-    val ReaderBackground = Color(0xFFD9DEE5)
-    val TabBar: Color get() = Ink
-    /** خلفية شريط التبويبات: أغمق من الشريط الجانبي للمكتبة كي يظهر التبويب النشط متصلًا بما تحته. */
-    val TabRail: Color get() = if (ThemeState.light) Color(0xFFD3DAE4) else Color(0xFF000000)
-    /** التبويبات غير النشطة: لون ثالث واضح بين الشريط والتبويب النشط. */
-    val TabIdle: Color get() = if (ThemeState.light) Color(0xFFB9C4D3) else Color(0xFF1F1F1F)
+    val Desk: Color get() = Tone.desk
+    val ReaderBackground: Color get() = Tone.desk
+    val TabBar: Color get() = Tone.sidebar
+    /** شريط التبويبات: بلون الشريط الجانبي، والتبويب النشط بلون ما تحته فيتصل به. */
+    val TabRail: Color get() = Tone.canvas
+    val TabIdle: Color get() = Tone.raised
 
-    // النص
-    val TextPrimary: Color get() = if (D) Color(0xFFE8EAEF) else Color(0xFF1A2230)
-    val TextSecondary: Color get() = if (D) Color(0xFF9AA3B2) else Color(0xFF667085)
-    val OnInk: Color get() = if (ThemeState.light) Color(0xFF1A2230) else Color(0xFFF2F2F2)
-    val OnInkMuted: Color get() = if (ThemeState.light) Color(0xFF667085) else Color(0xFF9A9A9A)
+    val TextPrimary: Color get() = Tone.text
+    val TextSecondary: Color get() = Tone.textMuted
+    val OnInk: Color get() = Tone.text
+    val OnInkMuted: Color get() = Tone.textMuted
 
-    val Danger = Color(0xFFB3261E)
+    val Danger: Color get() = Tone.danger
 
-    // واجهة المحرر (التبويبات، بطاقة الأدوات، الأشرطة العائمة): فاتحة في المظهر الفاتح، وفحمية داكنة في الكحلي
-    val ChromeBg: Color get() = if (ThemeState.light) Color.White else Color(0xFF1C1C1C)
-    val ChromeFg: Color get() = if (ThemeState.light) Color(0xFF1A2230) else Color(0xFFECECEC)
-    val ChromeMuted: Color get() = if (ThemeState.light) Color(0xFF667085) else Color(0xFFB4B4B4)
-    /** الأداة المختارة: كحلي في الفاتح، وذهبي فاتح في الداكن. */
-    val ChromeAccent: Color get() = if (ThemeState.light) Color(0xFF1B365D) else Color(0xFFF0D58E)
-    val ChromeSel: Color get() = if (ThemeState.light) Color(0xFFE8EDF5) else Color(0xFF2E2E2E)
-    val ChromeLine: Color get() = if (ThemeState.light) Color(0xFFE2E6EC) else Color(0xFF333333)
-    /** حدّ دوائر الألوان: يظهر الحبر الأسود على الخلفية الداكنة. */
-    val SwatchLine: Color get() = if (ThemeState.light) Color(0x1F000000) else Color(0x59FFFFFF)
-    /** شريط التبويبات ومكتب القراءة خلف الصفحات. */
-    val ChromeRail: Color get() = if (ThemeState.light) Desk else Color(0xFF000000)
-    val ReaderDesk: Color get() = if (ThemeState.light) Desk else Color(0xFF121212)
+    // واجهة المحرر
+    val ChromeBg: Color get() = Tone.surface
+    val ChromeFg: Color get() = Tone.text
+    val ChromeMuted: Color get() = Tone.textMuted
+    val ChromeAccent: Color get() = Tone.ink
+    val ChromeSel: Color get() = Tone.inkSoft
+    val ChromeLine: Color get() = Tone.line
+    val SwatchLine: Color get() = Tone.swatchRing
+    val ChromeRail: Color get() = Tone.desk
+    val ReaderDesk: Color get() = Tone.desk
 }
 
-/**
- * ألوان المكتبة: فاتح كريمي دافئ، أو داكن أسود تمامًا (يوفّر البطارية في شاشات OLED).
- */
+/** ألوان المكتبة: نفس الهوية، لا لوحة منفصلة. */
 object Lib {
-    private val L get() = ThemeState.light
-    val bg: Color get() = if (L) Color(0xFFFAF4E6) else Color(0xFF000000)
-    val side: Color get() = if (L) Color(0xFFFFFEFB) else Color(0xFF0A0A0A)
-    val card: Color get() = if (L) Color.White else Color(0xFF141414)
-    val text: Color get() = if (L) Color(0xFF1E2A44) else Color(0xFFF2F2F2)
-    val muted: Color get() = if (L) Color(0xFF6B7280) else Color(0xFF9A9A9A)
-    val line: Color get() = if (L) Color(0xFFEADFC8) else Color(0xFF262626)
-    val accent = Color(0xFFF4C95D)
-    val accentDeep = Color(0xFFB8860B)
-    val accentSoft: Color get() = if (L) Color(0xFFFCEBC2) else Color(0xFF2B2410)
-    val resume: Color get() = if (L) Color(0xFFFCEBBE) else Color(0xFF17140A)
-    /** الزر الرئيسي الداكن (في الوضع الداكن يصبح فاتحًا). */
-    val strong: Color get() = if (L) Color(0xFF1E2A44) else Color(0xFFF2F2F2)
-    val onStrong: Color get() = if (L) Color.White else Color(0xFF000000)
-    val exam = Color(0xFFB0413E)
-    /** أيقونات القائمة الجانبية الملوّنة (الكتب والنجمة). */
-    val iconBlue: Color get() = if (L) Color(0xFF2F4B7C) else Color(0xFF8FA8D6)
-    val study: Color get() = if (L) Color(0xFFEEF2F9) else Color(0xFF10141C)
-    /** لون غلاف الدفتر الافتراضي. */
-    val cover = Color(0xFF2F4B7C)
+    val bg: Color get() = Tone.canvas
+    val side: Color get() = Tone.sidebar
+    val card: Color get() = Tone.surface
+    val text: Color get() = Tone.text
+    val muted: Color get() = Tone.textMuted
+    val line: Color get() = Tone.line
+    /** لون التمييز للتعبئة (زر «جديد»، المؤشرات، التحديد)؛ المحتوى فوقه onAccent. */
+    val accent: Color get() = Tone.inkFill
+    val onAccent: Color get() = Tone.onInk
+    val accentDeep: Color get() = Tone.ink
+    val accentSoft: Color get() = Tone.inkSoft
+    val resume: Color get() = Tone.raised
+    val strong: Color get() = Tone.text
+    val onStrong: Color get() = Tone.surface
+    val exam: Color get() = Tone.margin
+    val iconBlue: Color get() = Tone.ink
+    val study: Color get() = Tone.inkSoft
+    /** غلاف الدفتر الافتراضي: الحبر الداكن نفسه في الوضعين. */
+    val cover = Color(0xFF1D5C53)
 }
 
 /**
@@ -137,27 +126,31 @@ object Fonts {
 }
 
 private fun appColors() = (if (ThemeState.light) lightColorScheme() else androidx.compose.material3.darkColorScheme()).copy(
-    primary = Palette.Navy,
-    onPrimary = Color.White,
-    primaryContainer = Palette.NavySoft,
-    onPrimaryContainer = Palette.Navy,
-    secondary = Palette.GoldDeep,
-    onSecondary = Color.White,
-    secondaryContainer = Palette.GoldSoft,
-    onSecondaryContainer = Palette.GoldDeep,
-    background = Palette.Background,
-    onBackground = Palette.TextPrimary,
-    surface = Palette.Surface,
-    onSurface = Palette.TextPrimary,
-    surfaceVariant = Palette.NavySoft,
-    onSurfaceVariant = Palette.TextSecondary,
-    surfaceContainer = Palette.Ivory,
-    surfaceContainerHigh = Palette.Ivory,
-    surfaceContainerHighest = Palette.Ivory,
-    surfaceContainerLow = Palette.Ivory,
-    outline = Palette.Divider,
-    outlineVariant = Palette.Divider,
-    error = Palette.Danger
+    primary = Tone.inkFill,
+    onPrimary = Tone.onInk,
+    primaryContainer = Tone.inkSoft,
+    onPrimaryContainer = Tone.ink,
+    secondary = Tone.margin,
+    onSecondary = Tone.onMargin,
+    secondaryContainer = Tone.marginSoft,
+    onSecondaryContainer = Tone.margin,
+    tertiary = Tone.ink,
+    background = Tone.canvas,
+    onBackground = Tone.text,
+    surface = Tone.surface,
+    onSurface = Tone.text,
+    surfaceVariant = Tone.raised,
+    onSurfaceVariant = Tone.textMuted,
+    surfaceContainerLowest = Tone.surface,
+    surfaceContainerLow = Tone.surface,
+    surfaceContainer = Tone.surface,
+    surfaceContainerHigh = Tone.surface,
+    surfaceContainerHighest = Tone.raised,
+    surfaceTint = Color.Transparent,
+    outline = Tone.lineStrong,
+    outlineVariant = Tone.line,
+    error = Tone.danger,
+    scrim = Tone.scrim
 )
 
 private fun sans(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) =
@@ -186,11 +179,11 @@ private val AppType = Typography(
 )
 
 private val AppShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(24.dp)
+    extraSmall = Radius.badge,
+    small = Radius.chip,
+    medium = Radius.item,
+    large = Radius.container,
+    extraLarge = Radius.dialog
 )
 
 @Composable

@@ -120,46 +120,34 @@ fun StarGlyph(filled: Boolean, tint: Color, modifier: Modifier = Modifier.size(1
 /** رسم الحالة الفارغة: أوراق مكدسة مع شريط علامة ذهبي. */
 @Composable
 fun EmptyShelfArt(modifier: Modifier = Modifier.size(width = 150.dp, height = 120.dp)) {
+    // صفحة دفتر مسطّرة بخط هامشها القرمزي: شعار «هامش» نفسه، بألوان المظهر الحالي
+    val paper = Tone.surface
+    val under = Tone.raised
+    val edge = Tone.line
+    val rule = Tone.lineStrong
+    val margin = Tone.margin
     Canvas(modifier) {
         val w = size.width
         val h = size.height
-        val pw = w * 0.52f
+        val pw = w * 0.5f
         val ph = h * 0.86f
         val x0 = (w - pw) / 2f
         val y0 = h * 0.06f
-        val r = CornerRadius(w * 0.02f)
-        val line = Color(0xFFE4DFD3)
-        // ورقتان خلفيتان مائلتان قليلًا
-        rotate(-8f, Offset(x0 + pw / 2f, y0 + ph)) {
-            drawRoundRect(Color(0xFFF1ECE1), Offset(x0, y0), Size(pw, ph), r)
-        }
-        rotate(5f, Offset(x0 + pw / 2f, y0 + ph)) {
-            drawRoundRect(Color(0xFFF7F2E8), Offset(x0, y0), Size(pw, ph), r)
-            drawRoundRect(line, Offset(x0, y0), Size(pw, ph), r, style = Stroke(width = w * 0.006f))
-        }
-        // الورقة الأمامية
-        drawRoundRect(Color(0xFFFFFBF2), Offset(x0, y0), Size(pw, ph), r)
-        drawRoundRect(line, Offset(x0, y0), Size(pw, ph), r, style = Stroke(width = w * 0.006f))
-        var ly = y0 + ph * 0.22f
+        val r = CornerRadius(w * 0.025f)
+        val sw = w * 0.007f
+        // ورقة خلفية مزاحة قليلًا (بلا ميلان)
+        drawRoundRect(under, Offset(x0 + w * 0.05f, y0 + h * 0.05f), Size(pw, ph), r)
+        drawRoundRect(edge, Offset(x0 + w * 0.05f, y0 + h * 0.05f), Size(pw, ph), r, style = Stroke(width = sw))
+        drawRoundRect(paper, Offset(x0, y0), Size(pw, ph), r)
+        drawRoundRect(edge, Offset(x0, y0), Size(pw, ph), r, style = Stroke(width = sw))
+        val mx = x0 + pw * 0.22f
+        var ly = y0 + ph * 0.24f
         repeat(5) { i ->
-            val lw = if (i == 4) pw * 0.45f else pw * 0.72f
-            drawLine(
-                Color(0xFFD6DCE6), Offset(x0 + pw * 0.14f, ly), Offset(x0 + pw * 0.14f + lw, ly),
-                strokeWidth = w * 0.012f, cap = StrokeCap.Round
-            )
+            val lw = if (i == 4) pw * 0.36f else pw * 0.62f
+            drawLine(rule, Offset(mx + pw * 0.08f, ly), Offset(mx + pw * 0.08f + lw, ly), strokeWidth = w * 0.01f, cap = StrokeCap.Round)
             ly += ph * 0.13f
         }
-        // شريط علامة ذهبي
-        val bx = x0 + pw * 0.74f
-        val bw = pw * 0.12f
-        val ribbon = Path().apply {
-            moveTo(bx, y0 - h * 0.03f)
-            lineTo(bx + bw, y0 - h * 0.03f)
-            lineTo(bx + bw, y0 + ph * 0.36f)
-            lineTo(bx + bw / 2f, y0 + ph * 0.30f)
-            lineTo(bx, y0 + ph * 0.36f)
-            close()
-        }
-        drawPath(ribbon, Color(0xFFC9A44C))
+        // خط الهامش
+        drawLine(margin, Offset(mx, y0 + sw), Offset(mx, y0 + ph - sw), strokeWidth = w * 0.012f)
     }
 }

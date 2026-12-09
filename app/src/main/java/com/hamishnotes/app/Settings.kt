@@ -159,12 +159,12 @@ private fun SettingsPage.title(): String = when (this) {
 }
 
 private fun SettingsPage.lead(): String = when (this) {
-    SettingsPage.ACCOUNT -> L("حساب Google المرتبط بـ Special notes.", "Your Google account linked to Special notes.")
+    SettingsPage.ACCOUNT -> L("حساب Google المرتبط بـ HAMISH 2.", "Your Google account linked to HAMISH 2.")
     SettingsPage.GENERAL -> L("اللغة والمستندات وطريقة فتح التطبيق.", "Language, documents and how the app opens.")
     SettingsPage.PEN -> L("قلمك، والكتابة بالقلم أو الإصبع، وشريط الأدوات.", "Your pen, pen or finger writing, and the toolbar.")
     SettingsPage.HIGHLIGHTS -> L("كيف يعمل الهايلايتر والملخصات.", "How the highlighter and summaries work.")
     SettingsPage.STUDY -> L("مؤقت الدراسة والتذكير اليومي.", "Study timer and your daily reminder.")
-    SettingsPage.APPEARANCE -> L("اجعل Special notes يبدو كما تحب.", "Make Special notes look and feel the way you like.")
+    SettingsPage.APPEARANCE -> L("اجعل HAMISH 2 يبدو كما تحب.", "Make HAMISH 2 look and feel the way you like.")
     SettingsPage.PRIVACY -> L("قفل المستندات وما يحفظه التطبيق.", "Document lock and what the app stores.")
     SettingsPage.ABOUT -> L("الإصدار والتراخيص والشروط.", "Version, licenses and terms.")
 }
@@ -191,14 +191,15 @@ private fun SettingsPage.color(): Color = when (this) {
     SettingsPage.ABOUT -> TileSlate
 }
 
-private val TileGray = Color(0xFF6B7A90)
-private val TileBlue = Color(0xFF2F6FDB)
-private val TileGold = Color(0xFFD9A21B)
-private val TileGreen = Color(0xFF2E9D6B)
-private val TilePurple = Color(0xFF8B5CF6)
-private val TileRed = Color(0xFFB0413E)
-private val TileSlate = Color(0xFF667085)
-private val GroupLine = Color(0xFFF1EEE7)
+// أيقونات الأقسام بلون واحد (الحبر) بدل ألوان قوس قزح؛ الأحمر للإجراءات الخطرة فقط
+private val TileGray: Color get() = Tone.ink
+private val TileBlue: Color get() = Tone.ink
+private val TileGold: Color get() = Tone.ink
+private val TileGreen: Color get() = Tone.ink
+private val TilePurple: Color get() = Tone.ink
+private val TileRed: Color get() = Tone.danger
+private val TileSlate: Color get() = Tone.ink
+private val GroupLine: Color get() = Tone.line
 
 @Composable
 fun SettingsDialog(onDismiss: () -> Unit) {
@@ -212,8 +213,8 @@ fun SettingsDialog(onDismiss: () -> Unit) {
 
     OriginDialog(onDismiss = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) { close ->
         Surface(
-            Modifier.fillMaxWidth(0.94f).widthIn(max = 880.dp).fillMaxHeight(0.92f),
-            shape = RoundedCornerShape(24.dp),
+            Modifier.fillMaxWidth(0.94f).widthIn(max = 920.dp).fillMaxHeight(0.92f),
+            shape = Radius.dialog,
             color = Palette.Background
         ) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -266,7 +267,7 @@ private fun SettingsSidebar(selected: SettingsPage?, modifier: Modifier, onClose
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 L("الإعدادات", "Settings"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
-                fontSize = 22.sp, color = Palette.Navy, modifier = Modifier.weight(1f)
+                fontSize = 22.sp, color = Tone.text, modifier = Modifier.weight(1f)
             )
             if (onClose != null) CloseButton(onClose)
         }
@@ -274,7 +275,7 @@ private fun SettingsSidebar(selected: SettingsPage?, modifier: Modifier, onClose
         val mini = RoundedCornerShape(14.dp)
         Row(
             Modifier.fillMaxWidth().clip(mini)
-                .background(Brush.linearGradient(listOf(Color(0xFFFFFDF7), Color(0xFFFCEBC2))))
+                .background(Brush.linearGradient(listOf(Tone.raised, Tone.raised)))
                 .clickable { onSelect(SettingsPage.ACCOUNT) }.padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -318,7 +319,7 @@ private fun SettingsSidebar(selected: SettingsPage?, modifier: Modifier, onClose
             }
         }
         Text(
-            L("Special notes", "Special notes") + " " + BuildConfig.VERSION_NAME,
+            L("HAMISH 2", "HAMISH 2") + " " + BuildConfig.VERSION_NAME,
             fontSize = 11.sp, color = Palette.TextSecondary, modifier = Modifier.padding(start = 10.dp, top = 8.dp)
         )
     }
@@ -367,7 +368,7 @@ private fun SettingsPane(
                         if (Premium.active && Premium.testMode) {
                             GroupRow(
                                 R.drawable.ph_star_fill, TileGold,
-                                L("Special notes Premium", "Special notes Premium"),
+                                L("HAMISH 2 Premium", "HAMISH 2 Premium"),
                                 L("وضع تجريبي · كل المزايا مفتوحة", "Test mode · every feature unlocked")
                             ) {
                                 Text(
@@ -381,7 +382,7 @@ private fun SettingsPane(
                             val end = g?.let { java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale(if (I18n.english) "en" else "ar")).format(java.util.Date(it.exp)) }
                             GroupRow(
                                 R.drawable.ph_star_fill, TileGold,
-                                L("Special notes Premium", "Special notes Premium"),
+                                L("HAMISH 2 Premium", "HAMISH 2 Premium"),
                                 when {
                                     end == null -> L("كل المزايا مفتوحة", "Every feature unlocked")
                                     g?.trial == true -> L("فترة تجربة · تنتهي $end", "Free trial · ends $end")
@@ -406,7 +407,7 @@ private fun SettingsPane(
                                 onClick = { Premium.paywallOpen = true }
                             ) {
                                 Text(
-                                    L("اشترك", "Upgrade"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1E2A44),
+                                    L("اشترك", "Upgrade"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Lib.onAccent,
                                     modifier = Modifier.clip(RoundedCornerShape(50)).background(Lib.accent).padding(horizontal = 14.dp, vertical = 7.dp)
                                 )
                             }
@@ -642,7 +643,7 @@ private fun SettingsPane(
                             Image(painterResource(R.drawable.logo_app), null, Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)))
                             Spacer(Modifier.width(14.dp))
                             Column {
-                                Text(L("Special notes", "Special notes"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Palette.TextPrimary)
+                                Text(L("HAMISH 2", "HAMISH 2"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Palette.TextPrimary)
                                 Text(L("الإصدار", "Version") + " " + BuildConfig.VERSION_NAME, fontSize = 13.sp, color = Palette.TextSecondary)
                             }
                         }
@@ -672,24 +673,25 @@ private fun SettingsPane(
 @Composable
 private fun CloseButton(onClick: () -> Unit) {
     Box(
-        Modifier.size(34.dp).clip(CircleShape).background(Color(0xFFE8EBF0)).clickable(onClick = onClick),
+        Modifier.size(34.dp).clip(CircleShape).background(Tone.raised).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) { PhIcon(R.drawable.ph_close, Palette.TextSecondary, 18.dp, L("إغلاق", "Close")) }
 }
 
-/** مربع ملوّن بأيقونة بيضاء، كأيقونات إعدادات الأنظمة الحديثة. */
+/** مربع ناعم بأيقونة بلون القسم (الحبر، أو الأحمر للإجراءات الخطرة): هادئ لا يزاحم المحتوى. */
 @Composable
 private fun IconTile(icon: Int, color: Color, size: androidx.compose.ui.unit.Dp = 32.dp) {
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(color),
+        Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(color.copy(alpha = if (ThemeState.light) 0.10f else 0.16f)),
         contentAlignment = Alignment.Center
-    ) { PhIcon(icon, Color.White, size * 0.58f) }
+    ) { PhIcon(icon, color, size * 0.58f) }
 }
 
 @Composable
 private fun GroupLabel(text: String) {
     Text(
-        text.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Palette.GoldDeep,
+        if (I18n.english) text.uppercase() else text, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Tone.textMuted,
+        letterSpacing = if (I18n.english) 0.8.sp else 0.sp,
         modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 6.dp)
     )
 }
@@ -735,7 +737,7 @@ private fun SwitchRow(icon: Int, color: Color, title: String, desc: String, chec
 
 @Composable
 private fun Chevron() {
-    Text(if (I18n.english) "›" else "‹", fontSize = 20.sp, color = Color(0xFFB0B5BF))
+    Text(if (I18n.english) "›" else "‹", fontSize = 20.sp, color = Tone.textFaint)
 }
 
 @Composable
@@ -751,7 +753,7 @@ private fun ValueChevron(value: String) {
 @Composable
 private fun Segmented(options: List<String>, selected: Int, sizes: List<Int>? = null, onSelect: (Int) -> Unit) {
     Row(
-        Modifier.clip(RoundedCornerShape(11.dp)).background(Color(0xFFEEF0F4)).padding(3.dp),
+        Modifier.clip(RoundedCornerShape(11.dp)).background(Tone.raised).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -795,11 +797,11 @@ private fun ThemeCard(label: String, selected: Boolean, theme: AppTheme?, modifi
 private fun ThemePreview(theme: AppTheme) {
     val navy = theme == AppTheme.NAVY
     run {
-        Row(Modifier.fillMaxWidth().height(80.dp).clip(RoundedCornerShape(9.dp)).background(if (navy) Color(0xFFF3F5F8) else Color(0xFFFFFDF7))) {
-            Box(Modifier.fillMaxHeight().weight(0.28f).background(if (navy) Palette.Navy else Color.White))
+        Row(Modifier.fillMaxWidth().height(80.dp).clip(RoundedCornerShape(9.dp)).background(if (navy) Color(0xFF0E0F11) else Color(0xFFF3F2EF))) {
+            Box(Modifier.fillMaxHeight().weight(0.28f).background(if (navy) Color(0xFF18191C) else Color.White))
             Column(Modifier.weight(0.72f).padding(10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                val line = if (navy) Color(0xFFC9D2E0) else Color(0xFFE6E1D4)
-                Box(Modifier.fillMaxWidth(0.7f).height(6.dp).clip(CircleShape).background(if (navy) Palette.Navy else Color(0xFF1E2A44)))
+                val line = if (navy) Color(0xFF3B3E43) else Color(0xFFCFCBC3)
+                Box(Modifier.fillMaxWidth(0.7f).height(6.dp).clip(CircleShape).background(if (navy) Color(0xFF6CC0AF) else Color(0xFF1D5C53)))
                 Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(line))
                 Box(Modifier.fillMaxWidth(0.8f).height(6.dp).clip(CircleShape).background(line))
                 Box(Modifier.fillMaxWidth(0.45f).height(6.dp).clip(CircleShape).background(Lib.accent))
@@ -875,7 +877,7 @@ private fun ToolbarCustomizeDialog(onDismiss: () -> Unit) {
                             )
                         }
                         Box(
-                            Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFBF4E2)).clickable { c.resetToolbar() }
+                            Modifier.clip(RoundedCornerShape(50)).background(Tone.raised).clickable { c.resetToolbar() }
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) { Text(L("↺ استعادة الافتراضي", "↺ Restore default"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.GoldDeep) }
                         Spacer(Modifier.width(10.dp))
@@ -942,7 +944,7 @@ private fun ToolbarLivePreview() {
     val shape = RoundedCornerShape(20.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape)
-            .background(Brush.verticalGradient(listOf(Color(0xFFE9EDF3), Color(0xFFDDE3EC))))
+            .background(Brush.verticalGradient(listOf(Tone.desk, Tone.desk)))
             .padding(vertical = 20.dp, horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -954,7 +956,7 @@ private fun ToolbarLivePreview() {
         ) {
             shown.forEachIndexed { i, t ->
                 if (i == ToolCatalog.essentials.size) {
-                    Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(24.dp).background(Color(0xFFE3E6EC)))
+                    Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(24.dp).background(Tone.line))
                 }
                 Box(
                     Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(if (i == 0) Palette.Navy else Color.Transparent),
@@ -987,9 +989,9 @@ private fun ToolGrid(tools: List<ToolInfo>, cols: Int, onInfo: (String) -> Unit,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
-                            Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(if (on) Palette.NavySoft else Color(0xFFF3F4F6)),
+                            Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(if (on) Palette.NavySoft else Tone.raised),
                             contentAlignment = Alignment.Center
-                        ) { PhIcon(t.icon, if (on) Palette.Navy else Color(0xFF9AA1AD), 20.dp) }
+                        ) { PhIcon(t.icon, if (on) Palette.Navy else Tone.textFaint, 20.dp) }
                         Spacer(Modifier.width(11.dp))
                         Column(Modifier.weight(1f)) {
                             Text(t.name, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary, lineHeight = 17.sp, maxLines = 2)
@@ -1002,12 +1004,12 @@ private fun ToolGrid(tools: List<ToolInfo>, cols: Int, onInfo: (String) -> Unit,
                         if (essential) {
                             Text(
                                 L("دائمًا ظاهرة", "Always on"), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Palette.GoldDeep,
-                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFFFBF4E2)).padding(horizontal = 7.dp, vertical = 3.dp)
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Tone.marginSoft).padding(horizontal = 7.dp, vertical = 3.dp)
                             )
                         } else {
                             Box(
                                 Modifier.size(24.dp).clip(CircleShape)
-                                    .then(if (on) Modifier.background(Palette.Navy) else Modifier.border(2.dp, Color(0xFFCDD2DA), CircleShape)),
+                                    .then(if (on) Modifier.background(Palette.NavyFill) else Modifier.border(2.dp, Tone.lineStrong, CircleShape)),
                                 contentAlignment = Alignment.Center
                             ) { if (on) PhIcon(R.drawable.ph_check, Color.White, 14.dp) }
                         }
@@ -1084,8 +1086,8 @@ private fun ToolExplainer(index: Int, modifier: Modifier, onSelect: (Int) -> Uni
                 Text(
                     if (inBar) L("في شريطك", "In your toolbar") else L("غير ظاهرة", "Hidden"),
                     fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    color = if (inBar) Color(0xFF1F7A50) else Palette.TextSecondary,
-                    modifier = Modifier.clip(RoundedCornerShape(9.dp)).background(if (inBar) Color(0xFFE5F4EC) else Color(0xFFF1F2F5))
+                    color = if (inBar) Tone.success else Palette.TextSecondary,
+                    modifier = Modifier.clip(RoundedCornerShape(9.dp)).background(if (inBar) Tone.success.copy(alpha = 0.12f) else Tone.raised)
                         .padding(horizontal = 9.dp, vertical = 4.dp)
                 )
             }
@@ -1144,7 +1146,7 @@ private fun AccountRow() {
         Modifier.fillMaxWidth().shadow(3.dp, shape).clip(shape).background(Palette.Surface).border(1.dp, Palette.Divider, shape)
     ) {
         Row(
-            Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFFFFFDF7), Color(0xFFFCEBC2))))
+            Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Tone.raised, Tone.raised)))
                 .padding(horizontal = 20.dp, vertical = 18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1166,13 +1168,13 @@ private fun AccountRow() {
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFF0EADB)))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Tone.line))
         Row(
             Modifier.fillMaxWidth().clickable { confirmOut = true }.padding(horizontal = 20.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFF8E7E6)),
+                Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(Tone.danger.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center
             ) { PhIcon(R.drawable.ph_sign_out, Lib.exam, 18.dp) }
             Spacer(Modifier.width(14.dp))
@@ -1197,7 +1199,7 @@ private fun AccountAvatar(name: String, size: androidx.compose.ui.unit.Dp) {
     Box(
         Modifier.size(size).clip(CircleShape).background(Lib.accent).padding(2.dp)
             .clip(CircleShape).background(Palette.Surface).padding(3.dp)
-            .clip(CircleShape).background(Color(0xFF1E2A44)),
+            .clip(CircleShape).background(Palette.NavyFill),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -1219,7 +1221,7 @@ private fun SignOutDialog(name: String, email: String, onDismiss: () -> Unit, on
             AccountAvatar(name, 52.dp)
             Spacer(Modifier.height(14.dp))
             Text(
-                L("تسجيل الخروج من Special notes؟", "Sign out of Special notes?"),
+                L("تسجيل الخروج من HAMISH 2؟", "Sign out of HAMISH 2?"),
                 fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary, textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(10.dp))
@@ -1240,7 +1242,7 @@ private fun SignOutDialog(name: String, email: String, onDismiss: () -> Unit, on
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val pill = RoundedCornerShape(50)
                 Box(
-                    Modifier.weight(1f).height(46.dp).clip(pill).background(Color(0xFFF3F4F8)).clickable(onClick = onDismiss),
+                    Modifier.weight(1f).height(46.dp).clip(pill).background(Tone.raised).clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center
                 ) { Text(L("إلغاء", "Cancel"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary) }
                 Box(
@@ -1286,7 +1288,7 @@ private fun NavySwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
         onCheckedChange = onChange,
         colors = SwitchDefaults.colors(
             checkedThumbColor = Color.White,
-            checkedTrackColor = Palette.Navy,
+            checkedTrackColor = Palette.NavyFill,
             checkedBorderColor = Palette.Navy
         )
     )

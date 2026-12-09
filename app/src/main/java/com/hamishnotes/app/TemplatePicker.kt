@@ -282,7 +282,7 @@ fun TemplatePickerDialog(
                             if (makeDefault || mode == PickerMode.DEFAULT) Templates.saveDefault(choice)
                             onConfirm(choice, name, atEnd)
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Palette.Navy)
+                        colors = ButtonDefaults.buttonColors(containerColor = Palette.NavyFill)
                     ) {
                         Text(
                             when (mode) {

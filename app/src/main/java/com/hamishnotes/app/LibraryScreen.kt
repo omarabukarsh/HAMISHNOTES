@@ -12,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -147,7 +149,14 @@ fun LibraryScreen() {
         val wide = maxWidth >= 840.dp
         Row(Modifier.fillMaxSize()) {
             if (wide) Spine()
-            Column(Modifier.weight(1f).fillMaxHeight()) {
+            // خط الهامش: خط قرمزي رفيع على طرف بداية المحتوى، كهامش دفتر الورق (هوية «هامش»)
+            val marginColor = Tone.margin.copy(alpha = 0.28f)
+            val rtlLayout = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+            Column(Modifier.weight(1f).fillMaxHeight().drawBehind {
+                val x = (if (wide) 14.dp else 8.dp).toPx()
+                val xx = if (rtlLayout) size.width - x else x
+                drawLine(marginColor, androidx.compose.ui.geometry.Offset(xx, 0f), androidx.compose.ui.geometry.Offset(xx, size.height), Strokes.hairline.toPx())
+            }) {
                 androidx.compose.animation.AnimatedContent(
                     targetState = selecting,
                     transitionSpec = {
@@ -191,7 +200,7 @@ fun LibraryScreen() {
                     SubjectCardsButton(f)
                 }
                 if (c.importing) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = Lib.accent)
+                    LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = Tone.ink, trackColor = Tone.inkSoft)
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when {
@@ -207,9 +216,9 @@ fun LibraryScreen() {
                         )
                         else -> LazyVerticalGrid(
                             columns = GridCells.Adaptive(if (wide) 164.dp else 140.dp),
-                            contentPadding = PaddingValues(start = 28.dp, end = 28.dp, top = 8.dp, bottom = 32.dp),
-                            horizontalArrangement = Arrangement.spacedBy(24.dp),
-                            verticalArrangement = Arrangement.spacedBy(26.dp),
+                            contentPadding = PaddingValues(start = if (wide) Space.gutter else 20.dp, end = if (wide) Space.gutter else 20.dp, top = Space.xs, bottom = Space.xxl),
+                            horizontalArrangement = Arrangement.spacedBy(Space.xl),
+                            verticalArrangement = Arrangement.spacedBy(Space.xl),
                             modifier = Modifier.fillMaxSize()
                         ) {
                             if (resume != null || (wide && c.libraryFolder == null && c.folders.isNotEmpty() && query.isEmpty())) {
@@ -221,7 +230,7 @@ fun LibraryScreen() {
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
                                     Text(
                                         L("المستندات", "Documents"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
-                                        fontSize = 22.sp, color = Lib.text, modifier = Modifier.weight(1f)
+                                        fontSize = 18.sp, color = Lib.text, modifier = Modifier.weight(1f)
                                     )
                                     if (c.libraryFilter != LibraryFilter.RECENT) SortMenu(c.librarySort) { c.librarySort = it }
                                 }
@@ -384,18 +393,23 @@ private fun Spine() {
     val c = AppController
     val favCount = c.library.count { it.favorite }
     Column(
-        Modifier.width(248.dp).fillMaxHeight().background(Lib.side)
-            .padding(horizontal = 16.dp, vertical = 22.dp)
+        Modifier.width(256.dp).fillMaxHeight().background(Lib.side)
+            .drawBehind {
+                val rtlSide = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
+                val x = if (rtlSide) 0f else size.width - 1f
+                drawLine(Tone.line, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, size.height), Strokes.hairline.toPx())
+            }
+            .padding(horizontal = Space.md, vertical = Space.xl)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp)) {
             androidx.compose.foundation.Image(
-                androidx.compose.ui.res.painterResource(R.drawable.ic_logo), null, Modifier.size(42.dp)
+                androidx.compose.ui.res.painterResource(R.drawable.ic_logo), null, Modifier.size(36.dp).clip(Radius.chip)
             )
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(Space.md))
             Column {
                 Text(
-                    L("Special notes", "Special notes"), color = Lib.text, fontFamily = Fonts.Display,
-                    fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 28.sp
+                    L("HAMISH 2", "HAMISH 2"), color = Lib.text, fontFamily = Fonts.Display,
+                    fontWeight = FontWeight.Bold, fontSize = 19.sp, lineHeight = 24.sp
                 )
                 Text(L("مكتبة الدراسة", "Study library"), color = Lib.muted, fontSize = 12.sp, lineHeight = 16.sp)
             }
@@ -424,7 +438,7 @@ private fun Spine() {
         }
 
         if (!Premium.active) {
-            PremiumTeaser(L("Special notes Premium", "Special notes Premium"), L("${Premium.TRIAL_DAYS} أيام مجانًا", "${Premium.TRIAL_DAYS} days free"))
+            PremiumTeaser(L("HAMISH 2 Premium", "HAMISH 2 Premium"), L("${Premium.TRIAL_DAYS} أيام مجانًا", "${Premium.TRIAL_DAYS} days free"))
             Spacer(Modifier.height(10.dp))
         }
         // إحصاءات الدراسة في أسفل الشريط الجانبي (المظهر انتقل إلى الإعدادات)
@@ -446,31 +460,44 @@ private fun SpineItem(
     folderIcon: Boolean = false,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = Radius.item
     val bg by androidx.compose.animation.animateColorAsState(
-        if (selected) Lib.accentSoft else Color.Transparent, androidx.compose.animation.core.tween(Motion.ENTER), label = "spine"
+        if (selected) Lib.accentSoft else Color.Transparent, androidx.compose.animation.core.tween(Durations.quick), label = "spine"
     )
+    // خط الهامش يمتد من منتصف العنصر المختار
+    val rule by androidx.compose.animation.core.animateFloatAsState(
+        if (selected) 1f else 0f, androidx.compose.animation.core.tween(Durations.standard, easing = Durations.move), label = "spineRule"
+    )
+    val ruleColor = Tone.margin
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 2.dp).heightIn(min = 46.dp).pressScale(0.97f).clip(shape)
+        Modifier.fillMaxWidth().padding(vertical = 1.dp).heightIn(min = Touch.min).pressScale(0.98f).clip(shape)
             .background(bg)
+            .drawBehind {
+                if (rule <= 0f) return@drawBehind
+                val h = size.height * 0.5f * rule
+                val w = Strokes.margin.toPx()
+                val x = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) size.width - w else 0f
+                drawRect(ruleColor, androidx.compose.ui.geometry.Offset(x, (size.height - h) / 2f), androidx.compose.ui.geometry.Size(w, h))
+            }
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = Space.md, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        val iconTint = if (selected) Tone.ink else if (tint == Lib.text) Lib.muted else tint
         if (folderIcon) {
-            Image(androidx.compose.ui.res.painterResource(R.drawable.ic_folder_yellow), null, Modifier.size(22.dp))
+            PhIcon(if (selected) filledOf(R.drawable.ph_folder) else R.drawable.ph_folder, iconTint, 20.dp)
         } else {
-            PhIcon(if (filled) filledOf(icon) else icon, tint, 20.dp)
+            PhIcon(if (filled && selected) filledOf(icon) else icon, iconTint, 20.dp)
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(Space.md))
         Column(Modifier.weight(1f)) {
             Text(
                 label, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, color = Lib.text
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, color = if (selected) Tone.ink else Lib.text
             )
             if (sub != null) Text(sub, fontSize = 11.sp, color = Lib.exam, fontWeight = FontWeight.Bold)
         }
-        if (count != null) Text("$count", fontSize = 13.sp, color = Lib.muted)
+        if (count != null) Text("$count", fontSize = 13.sp, color = if (selected) Tone.ink else Lib.muted)
     }
 }
 
@@ -478,10 +505,10 @@ private fun SpineItem(
 @Composable
 private fun TextSearchButton() {
     var open by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(24.dp)
+    val shape = Radius.item
     Row(
-        Modifier.height(48.dp).pressScale(0.96f).clip(shape).background(Lib.card).border(1.dp, Lib.line, shape)
-            .clickable { open = true }.padding(horizontal = 16.dp),
+        Modifier.height(Touch.toolbar).pressScale(0.97f).clip(shape).background(Lib.card).border(Strokes.hairline, Lib.line, shape)
+            .clickable { open = true }.padding(horizontal = Space.md),
         verticalAlignment = Alignment.CenterVertically
     ) {
         PhIcon(R.drawable.ph_search_all, Lib.text, 19.dp)
@@ -532,7 +559,7 @@ private fun LibrarySearchDialog(onDismiss: () -> Unit) {
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(Modifier.width(8.dp))
-                    Button(onClick = { run() }, colors = ButtonDefaults.buttonColors(containerColor = Palette.Navy)) { Text(L("بحث", "Search")) }
+                    Button(onClick = { run() }, colors = ButtonDefaults.buttonColors(containerColor = Palette.NavyFill)) { Text(L("بحث", "Search")) }
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -591,7 +618,7 @@ private fun FolderSection() {
     }
     Spacer(Modifier.height(16.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(L("المواد", "SUBJECTS"), color = Lib.muted, fontSize = 12.sp, letterSpacing = 1.5.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
+        Text(L("المواد", "SUBJECTS"), color = Lib.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = if (I18n.english) 1.2.sp else 0.sp, modifier = Modifier.weight(1f).padding(start = Space.md))
         Text(
             L("+ مادة", "+ Subject"), color = Lib.accentDeep, fontSize = 13.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { adding = true }
@@ -836,16 +863,16 @@ private fun StudyCard() {
     var open by remember { mutableStateOf(false) }
     val c = AppController
     val today = c.stats[c.todayKey()] ?: 0L
-    val shape = RoundedCornerShape(18.dp)
+    val shape = Radius.container
     Row(
-        Modifier.fillMaxWidth().pressScale(0.97f).clip(shape).background(Lib.study).border(1.dp, Lib.line, shape)
+        Modifier.fillMaxWidth().pressScale(0.98f).clip(shape).background(Lib.card).border(Strokes.hairline, Lib.line, shape)
             .clickable { open = true }.padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         GoalRing(40.dp, 4.dp, Lib.line, flame = true)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(L("اليوم ${formatReading(today)}", "Today ${formatReading(today)}"), color = Lib.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(L("اليوم ${formatReading(today)}", "Today ${formatReading(today)}"), color = Lib.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val streak = studyStreak()
             Text(
                 if (streak > 0) L(
@@ -894,12 +921,19 @@ private fun LibraryHeader(
     val c = AppController
     val title = c.libraryFolder ?: filterTitle(c.libraryFilter)
     Column(
-        Modifier.fillMaxWidth().padding(start = if (wide) 28.dp else 20.dp, end = if (wide) 28.dp else 20.dp, top = if (wide) 24.dp else 16.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        Modifier.fillMaxWidth().padding(start = if (wide) Space.gutter else 20.dp, end = if (wide) Space.gutter else 20.dp, top = if (wide) 28.dp else 16.dp, bottom = Space.lg),
+        verticalArrangement = Arrangement.spacedBy(Space.md)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
-                UnderlinedTitle(title, if (wide) 40 else 30)
+        // اللوحي: صف واحد (العنوان ثم البحث والإجراءات)؛ الشاشة الضيقة: صفّان
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            Column(Modifier.weight(1f)) {
+                Text(docsCount(shown), fontSize = 13.sp, color = Lib.muted, maxLines = 1)
+                UnderlinedTitle(title, if (wide) 32 else 26)
+            }
+            if (wide) {
+                SearchField(c.libraryQuery, { c.libraryQuery = it }, Modifier.widthIn(min = 200.dp, max = 300.dp).weight(0.9f, fill = false))
+                TextSearchButton()
+                Spacer(Modifier.width(Space.xs))
             }
             PomodoroControl(showStartLabel = false)
             if (!wide) {
@@ -908,7 +942,7 @@ private fun LibraryHeader(
             IconCircleButton(R.drawable.ph_check, L("تحديد", "Select"), onClick = onSelect)
             NewMenuButton(onNewNote, onImport, onNewMap, onNewCard)
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (!wide) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             SearchField(c.libraryQuery, { c.libraryQuery = it }, Modifier.weight(1f))
             TextSearchButton()
         }
@@ -945,7 +979,7 @@ private fun SelectionBar(
 ) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)
-            .clip(RoundedCornerShape(18.dp)).background(Palette.Navy)
+            .clip(Radius.container).background(Palette.NavyFill)
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -971,14 +1005,14 @@ private fun BarAction(label: String, enabled: Boolean, onClick: () -> Unit, dang
     val shape = RoundedCornerShape(14.dp)
     Box(
         Modifier.clip(shape)
-            .background(if (gold) Palette.Gold else Color.White.copy(alpha = if (enabled) 0.12f else 0.05f))
+            .background(if (gold) Tone.surface else Color.White.copy(alpha = if (enabled) 0.12f else 0.05f))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
         Text(
             label, fontSize = 14.sp, fontWeight = FontWeight.Medium,
             color = when {
-                gold -> Palette.Navy
+                gold -> Tone.ink
                 !enabled -> Color.White.copy(alpha = 0.4f)
                 danger -> Color(0xFFFF8A80)
                 else -> Color.White
@@ -992,7 +1026,7 @@ private fun ImportButton(onClick: () -> Unit) {
     Button(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Palette.Navy),
+        colors = ButtonDefaults.buttonColors(containerColor = Palette.NavyFill),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
     ) {
         PhIcon(R.drawable.ph_plus, Color.White, 18.dp)
@@ -1018,20 +1052,20 @@ private fun NewNoteButton(onClick: () -> Unit) {
 
 @Composable
 private fun SearchField(value: String, onChange: (String) -> Unit, modifier: Modifier) {
-    val shape = RoundedCornerShape(24.dp)
+    val shape = Radius.item
     Row(
-        modifier.height(48.dp)
+        modifier.height(Touch.toolbar)
             .clip(shape)
             .background(Lib.card)
-            .border(1.dp, Lib.line, shape)
-            .padding(horizontal = 16.dp),
+            .border(Strokes.hairline, Lib.line, shape)
+            .padding(horizontal = Space.md),
         verticalAlignment = Alignment.CenterVertically
     ) {
         PhIcon(R.drawable.ph_search, Lib.muted, 19.dp)
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (value.isEmpty()) {
-                Text(L("ابحث باسم المستند", "Search by document name"), color = Lib.muted, fontSize = 15.sp, maxLines = 1)
+                Text(L("ابحث في المستندات", "Search documents"), color = Lib.muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             BasicTextField(
                 value = value,
@@ -1090,27 +1124,29 @@ private fun SortMenu(sort: SortMode, onSelect: (SortMode) -> Unit) {
 @Composable
 private fun ResumeRow(resume: DocEntry?, wide: Boolean) {
     val c = AppController
-    Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (resume != null) {
-            ResumeCard(resume, wide, Modifier.weight(if (wide && c.folders.isNotEmpty()) 1.25f else 1f)) { c.openDocument(resume.id) }
-        }
-        if (wide && c.folders.isNotEmpty()) {
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                c.folders.toList().take(3).forEach { f ->
-                    FolderTile(f, c.library.count { it.folder == f }, c.libraryFolder == f, Modifier.weight(1f)) {
-                        c.libraryFolder = f
-                        c.libraryFilter = LibraryFilter.ALL
-                    }
+    val folders = c.folders.toList().take(3)
+    val pick: (String) -> Unit = { f -> c.libraryFolder = f; c.libraryFilter = LibraryFilter.ALL }
+    if (resume != null) {
+        // المتابعة واسعة، والمواد قائمة مختصرة بجانبها
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.lg), verticalAlignment = Alignment.Top, modifier = Modifier.height(IntrinsicSize.Min)) {
+            ResumeCard(resume, wide, Modifier.weight(if (wide && folders.isNotEmpty()) 1.8f else 1f).fillMaxHeight()) { c.openDocument(resume.id) }
+            if (wide && folders.isNotEmpty()) {
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    folders.forEach { f -> FolderTile(f, c.library.count { it.folder == f }, c.libraryFolder == f, Modifier.fillMaxWidth()) { pick(f) } }
                 }
-                repeat((3 - c.folders.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
             }
+        }
+    } else if (wide && folders.isNotEmpty()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+            folders.forEach { f -> FolderTile(f, c.library.count { it.folder == f }, c.libraryFolder == f, Modifier.weight(1f)) { pick(f) } }
+            repeat(3 - folders.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }
 
 @Composable
 private fun ResumeCard(entry: DocEntry, wide: Boolean, modifier: Modifier, onOpen: () -> Unit) {
-    val shape = RoundedCornerShape(26.dp)
+    val shape = Radius.container
     val total = maxOf(1, entry.pageCount)
     val page = (entry.lastPage + 1).coerceIn(1, total)
     val readMin = entry.readMs / 60_000L
@@ -1118,43 +1154,43 @@ private fun ResumeCard(entry: DocEntry, wide: Boolean, modifier: Modifier, onOpe
         modifier.padding(bottom = 4.dp)
             .pressScale(0.98f)
             .clip(shape)
-            .background(Lib.resume)
-            .border(1.dp, Lib.accent.copy(alpha = 0.45f), shape)
+            .background(Lib.card)
+            .border(Strokes.hairline, Lib.line, shape)
             .clickable(onClick = onOpen)
-            .padding(horizontal = 22.dp, vertical = 18.dp),
+            .padding(horizontal = Space.xl, vertical = Space.lg),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ResumeIllustration(Modifier.size(if (wide) 124.dp else 84.dp))
-        Spacer(Modifier.width(22.dp))
+        // الغلاف الحقيقي للمستند بدل الرسم الزخرفي
+        NotebookCover(entry, Modifier.width(if (wide) 84.dp else 60.dp), compact = true)
+        Spacer(Modifier.width(Space.xl))
         Column(Modifier.weight(1f)) {
-            ScriptLabel(L("تابع من حيث توقفت", "continue where you left off"), Lib.accentDeep, 15)
+            Text(
+                L("تابع من حيث توقفت", "Continue where you left off"), color = Tone.margin, fontSize = 13.sp,
+                fontWeight = FontWeight.Bold, maxLines = 1
+            )
             Text(
                 entry.name, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
-                fontSize = if (wide) 30.sp else 22.sp, lineHeight = if (wide) 38.sp else 28.sp,
-                color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis
+                fontSize = if (wide) 24.sp else 20.sp, lineHeight = if (wide) 32.sp else 28.sp,
+                color = Lib.text, maxLines = 2, overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(10.dp))
             // شريط التقدم مع مقبض دائري
             val frac = page.toFloat() / total
-            Box(Modifier.fillMaxWidth().height(14.dp), contentAlignment = Alignment.CenterStart) {
-                Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Lib.accent.copy(alpha = 0.35f)))
-                Box(Modifier.fillMaxWidth(frac).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Lib.strong))
-                Box(Modifier.fillMaxWidth(frac), contentAlignment = Alignment.CenterEnd) {
-                    Box(Modifier.size(14.dp).clip(CircleShape).background(Lib.strong).border(2.dp, Lib.resume, CircleShape))
-                }
+            Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Tone.line)) {
+                Box(Modifier.fillMaxWidth(frac).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(Tone.ink))
             }
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     L("الصفحة $page من $total", "Page $page of $total") +
                         (if (readMin >= 1) " · " + L("$readMin د قراءة", "$readMin min read") else ""),
-                    fontSize = 13.sp, color = Lib.muted, modifier = Modifier.weight(1f)
+                    fontSize = 13.sp, color = Lib.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = Space.md)
                 )
                 if (wide) {
                     Box(
-                        Modifier.pressScale(0.95f).clip(RoundedCornerShape(22.dp)).background(Lib.strong)
-                            .clickable(onClick = onOpen).padding(horizontal = 22.dp, vertical = 12.dp)
-                    ) { Text(L("متابعة القراءة", "Continue reading"), color = Lib.onStrong, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                        Modifier.pressScale(0.96f).clip(Radius.item).background(Lib.accent)
+                            .clickable(onClick = onOpen).padding(horizontal = Space.lg, vertical = Space.md)
+                    ) { Text(L("متابعة القراءة", "Continue reading"), color = Lib.onAccent, fontWeight = FontWeight.Bold, fontSize = 14.sp) }
                 }
             }
         }
@@ -1187,7 +1223,7 @@ private fun DocCard(
     )
     // في وضع التحديد: النقر يحدد، والضغط المطول يبدأ التحديد
     Column(
-        modifier.clip(RoundedCornerShape(12.dp))
+        modifier.clip(Radius.item)
             .background(bg)
             .combinedClickable(onClick = { if (selecting) onToggleSelect() else onOpen() }, onLongClick = onToggleSelect)
     ) {
@@ -1218,7 +1254,7 @@ private fun DocCard(
                         .clip(CircleShape).background(Color.Black.copy(alpha = 0.35f))
                         .clickable(onClick = onFavorite),
                     contentAlignment = Alignment.Center
-                ) { StarGlyph(filled = true, tint = Lib.accent, modifier = Modifier.size(15.dp)) }
+                ) { StarGlyph(filled = true, tint = Color.White, modifier = Modifier.size(15.dp)) }
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -1290,7 +1326,7 @@ private fun DocCard(
 private fun Thumbnail(entry: DocEntry) {
     // المستند المقفل لا تظهر صفحته الأولى في المكتبة
     if (entry.locked && entry.id !in AppController.unlocked) {
-        Box(Modifier.fillMaxSize().background(Palette.Navy), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(Palette.NavyFill), contentAlignment = Alignment.Center) {
             PhIcon(R.drawable.ph_lock, Palette.Gold, 40.dp)
         }
         return

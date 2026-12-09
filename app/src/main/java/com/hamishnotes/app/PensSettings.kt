@@ -294,7 +294,7 @@ fun PensSection() {
         ) {
             Switch(
                 checked = PenInput.showToggle, onCheckedChange = { PenInput.changeShowToggle(it) },
-                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Palette.Navy, checkedBorderColor = Palette.Navy)
+                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Palette.NavyFill, checkedBorderColor = Palette.NavyFill)
             )
         }
     }
@@ -573,7 +573,7 @@ private fun Meter(modifier: Modifier, label: String, value: String, frac: Float)
 private fun ModeOption(modifier: Modifier, icon: Int, label: String, on: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(11.dp)
     Row(
-        modifier.clip(shape).let { if (on) it.background(Palette.Navy) else it }
+        modifier.clip(shape).let { if (on) it.background(Palette.NavyFill) else it }
             .clickable(onClick = onClick).padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically

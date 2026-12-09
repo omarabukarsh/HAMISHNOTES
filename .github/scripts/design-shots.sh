@@ -17,6 +17,6 @@ adb shell wm density
   -Pandroid.testInstrumentationRunnerArguments.designShots=true \
   -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
 status=$?
-adb pull /sdcard/Android/data/com.hamishnotes.app/files/test-reports/design/. "$OUT/" || true
+adb pull /sdcard/Android/data/com.hamishnotes.hamish2/files/test-reports/design/. "$OUT/" || true
 adb logcat -d -s AndroidRuntime:E TestRunner:V > "$OUT/logcat.txt" || true
 exit $status

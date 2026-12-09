@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun ToolWindowHeader(icon: Int, title: String) {
     Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(Palette.Navy), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(Palette.NavyFill), contentAlignment = Alignment.Center) {
             PhIcon(icon, Color.White, 18.dp)
         }
         Spacer(Modifier.width(10.dp))

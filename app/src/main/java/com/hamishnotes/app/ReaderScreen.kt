@@ -3249,8 +3249,11 @@ private fun PageView(
                                         eraserCursor[0] = ch.position
                                         tick++
                                     } else {
-                                        for (h in ch.historical) {
-                                            addLive(h.position.x, h.position.y, pr)
+                                        // النقاط التاريخية بلا ضغط خاص بها: تدرّج من ضغط آخر نقطة إلى الحالي (لا قفزات في السماكة)
+                                        val hist = ch.historical
+                                        val p0 = livePts.lastOrNull()?.p ?: pr
+                                        for ((k, h) in hist.withIndex()) {
+                                            addLive(h.position.x, h.position.y, p0 + (pr - p0) * (k + 1) / (hist.size + 1))
                                             tA = tB
                                             xA = xB
                                             yA = yB

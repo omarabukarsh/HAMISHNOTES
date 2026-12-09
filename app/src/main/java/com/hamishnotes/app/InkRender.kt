@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 
@@ -143,28 +144,8 @@ internal fun DrawScope.drawInk(
         return
     }
     when (tool) {
-        Tool.FOUNTAIN, Tool.BRUSH -> {
-            fun pt(i: Int): Pt = if (i < pts.size) pts[i] else extra!!
-            // الفرشاة أكثر تأثرًا بالضغط من قلم الحبر
-            val base = if (tool == Tool.BRUSH) 0.15f else 0.4f
-            val gain = if (tool == Tool.BRUSH) 1.5f else 1f
-            if (n == 1) {
-                val a = pt(0)
-                drawCircle(color, width * w * (base + gain * a.p) / 2f, Offset(a.x * w, a.y * w))
-                return
-            }
-            for (j in 1 until n) {
-                val a = pt(j - 1)
-                val c = pt(j)
-                drawLine(
-                    color,
-                    Offset(a.x * w, a.y * w),
-                    Offset(c.x * w, c.y * w),
-                    strokeWidth = width * w * (base + gain * c.p),
-                    cap = StrokeCap.Round
-                )
-            }
-        }
+        // شكل واحد مملوء (InkOutline.kt): حافة متصلة بلا عُقد بين المقاطع
+        Tool.FOUNTAIN, Tool.BRUSH -> drawPath(PenOutline.path(pts, extra, width, w, tool).asComposePath(), color)
         Tool.HIGHLIGHTER -> drawPath(
             buildPath(pts, w, extra),
             color.copy(alpha = 0.35f),

@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -26,8 +27,9 @@ import kotlin.math.floor
 /**
  * الخط الحي أثناء الكتابة، مرسوم تراكميًا: كل مقطع يُرسم مرة واحدة في صورة بحجم الجزء الظاهر
  * من الصفحة (بدقة الشاشة)، وفي كل إطار تُرسم المقاطع الجديدة فقط، فلا يثقل الرسم مع طول الخط.
- * الشكل مطابق لـ drawInk: نفس المنحنيات عبر منتصفات النقاط ونفس السماكة، والأقلام الشفافة
- * تُرسم بلون كامل في الصورة وتُطبَّق شفافيتها على الصورة كلها (فلا تتداخل المقاطع داكنةً).
+ * الشكل مطابق لـ drawInk: نفس المنحنيات عبر منتصفات النقاط ونفس السماكة، وقلم الحبر والفرشاة
+ * بنفس الشكل المملوء (PenOutline: أجزاؤه النهائية في الصورة والذيل فقط في كل إطار).
+ * كل الأقلام تُرسم بلون كامل في الصورة وتُطبَّق شفافيتها على الصورة كلها (فلا تتداخل المقاطع داكنةً).
  */
 internal class LiveInkRaster {
     private var bmp: Bitmap? = null
@@ -39,6 +41,8 @@ internal class LiveInkRaster {
     private var gen = -1
     /** عدد النقاط التي رُسمت مقاطعها النهائية في الصورة. */
     private var done = 0
+    /** قلم الحبر والفرشاة: شكل الخط التراكمي، وعدد النقاط التي أُدخلت فيه. */
+    private var outline: PenOutline? = null
 
     /** يُرسم تراكميًا فقط الخط المتصل العادي (غير المتقطع، وغير الشكل). */
     fun handles(style: Int, sharp: Boolean): Boolean = style == LineStyle.SOLID && !sharp
@@ -47,6 +51,7 @@ internal class LiveInkRaster {
         bmp?.recycle()
         bmp = null
         img = null
+        outline = null
     }
 
     /**
@@ -69,9 +74,11 @@ internal class LiveInkRaster {
             bmp = cur
             img = cur.asImageBitmap()
             done = 0
+            outline = null
         } else if (l != left || t != top || w != scaleW || gen != this.gen || n < done) {
             cur.eraseColor(0)
             done = 0
+            outline = null
         }
         left = l
         top = t
@@ -79,39 +86,46 @@ internal class LiveInkRaster {
         this.gen = gen
 
         val pen = tool == Tool.FOUNTAIN || tool == Tool.BRUSH
-        // الأقلام الشفافة: لون كامل في الصورة والشفافية على الطبقة كلها
+        // لون كامل في الصورة، والشفافية (الأقلام الشفافة ولون المستخدم) على الطبقة كلها
         val layerAlpha = when (tool) {
             Tool.HIGHLIGHTER -> 0.35f
             Tool.PENCIL -> 0.78f
-            Tool.FOUNTAIN, Tool.BRUSH -> 1f
             else -> color.alpha
         }
-        val c = if (pen) color else color.copy(alpha = 1f)
+        val c = color.copy(alpha = 1f)
         val strokePx = width * w * (if (tool == Tool.PENCIL) 0.85f else 1f)
-        val base = if (tool == Tool.BRUSH) 0.15f else 0.4f
-        val gain = if (tool == Tool.BRUSH) 1.5f else 1f
         fun at(i: Int) = Offset(pts[i].x * w, pts[i].y * w)
         fun mid(i: Int) = Offset((pts[i].x + pts[i + 1].x) / 2f * w, (pts[i].y + pts[i + 1].y) / 2f * w)
         /** بداية القطعة k في buildPath: النقطة الأولى أو منتصف (k-1, k). */
         fun start(k: Int) = if (k == 1) at(0) else mid(k - 1)
 
+        // قلم الحبر والفرشاة: الأجزاء النهائية الجديدة من الشكل المملوء فقط (InkOutline.kt)
+        val o: PenOutline? = if (pen) outline ?: PenOutline(w, width, tool).also { outline = it; done = 0 } else null
+        if (o != null) {
+            for (i in done until n) o.add(pts[i])
+            done = n
+            val sink = PathSink()
+            if (o.flush(sink)) {
+                val path = sink.path.asComposePath()
+                scope.draw(Density(1f), LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(img!!), Size(cur.width.toFloat(), cur.height.toFloat())) {
+                    translate(-l.toFloat(), -t.toFloat()) { drawPath(path, c) }
+                }
+            }
+        }
+
         // المقاطع النهائية الجديدة فقط
-        val upTo = if (pen) n - 1 else n - 2
-        if (upTo >= maxOf(1, done)) {
+        val upTo = n - 2
+        if (!pen && upTo >= maxOf(1, done)) {
             val from = maxOf(1, done)
             scope.draw(Density(1f), LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(img!!), Size(cur.width.toFloat(), cur.height.toFloat())) {
                 translate(-l.toFloat(), -t.toFloat()) {
                     for (i in from..upTo) {
-                        if (pen) {
-                            drawLine(c, at(i - 1), at(i), strokeWidth = width * w * (base + gain * pts[i].p), cap = StrokeCap.Round)
-                        } else {
-                            val p = Path()
-                            val s = start(i)
-                            val e = mid(i)
-                            p.moveTo(s.x, s.y)
-                            p.quadraticBezierTo(at(i).x, at(i).y, e.x, e.y)
-                            drawPath(p, c, style = Stroke(strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                        }
+                        val p = Path()
+                        val s = start(i)
+                        val e = mid(i)
+                        p.moveTo(s.x, s.y)
+                        p.quadraticBezierTo(at(i).x, at(i).y, e.x, e.y)
+                        drawPath(p, c, style = Stroke(strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round))
                     }
                 }
             }
@@ -120,8 +134,10 @@ internal class LiveInkRaster {
 
         // عرض الصورة + الذيل الحي (آخر قطعة تتغير مع النقطة التالية)
         fun drawTail(d: DrawScope) {
-            if (pen) {
-                if (n == 1) d.drawCircle(c, width * w * (base + gain * pts[0].p) / 2f, at(0))
+            if (o != null) {
+                val sink = PathSink()
+                o.tail(sink)
+                d.drawPath(sink.path.asComposePath(), c)
                 return
             }
             val p = Path()

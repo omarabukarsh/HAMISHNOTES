@@ -6,7 +6,7 @@
 - `privacy/`: سياسة الخصوصية. رابطها يوضع في Play Console ← App content ← Privacy policy.
 - `terms/`: شروط الاستخدام (تُربط من صفحة المتجر وشاشة موافقة OAuth).
 
-المطوّر: Hamish Studio · للتواصل: studiohamish@gmail.com. نص السياسة والشروط هنا مطابق لما في التطبيق (`About.kt`) و `PRIVACY_POLICY.md` و `TERMS.md`؛ عدّلها معًا.
+المطوّر: Hamish Studio · للتواصل: studio.hamish@gmail.com. نص السياسة والشروط هنا مطابق لما في التطبيق (`About.kt`) و `PRIVACY_POLICY.md` و `TERMS.md`؛ عدّلها معًا.
 
 الروابط:
 - https://omarabukarsh.github.io/hamishnotes-site/privacy/

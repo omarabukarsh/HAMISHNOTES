@@ -1,7 +1,7 @@
 # Privacy Policy — Special notebook
 
 Last updated: December 9, 2026  
-App: Special notebook (com.hamishnotes.app) · Developer: Hamish Studio · Contact: studiohamish@gmail.com  
+App: Special notebook (com.hamishnotes.app) · Developer: Hamish Studio · Contact: studio.hamish@gmail.com  
 
 ## Summary
 
@@ -66,7 +66,7 @@ Encrypted connections (HTTPS), database access restricted so each user can reach
 
 ## 9. Your rights
 
-You can access, correct, delete or export your data, and object to or restrict its processing. Email studiohamish@gmail.com and we will reply within 30 days. If you are in the EU/EEA, the UK or a similar jurisdiction, you can also complain to your data protection authority.
+You can access, correct, delete or export your data, and object to or restrict its processing. Email studio.hamish@gmail.com and we will reply within 30 days. If you are in the EU/EEA, the UK or a similar jurisdiction, you can also complain to your data protection authority.
 
 ## 10. Children
 
@@ -78,7 +78,7 @@ We update the "Last updated" date whenever this policy changes, and tell you in 
 
 ## 12. Contact
 
-Hamish Studio · studiohamish@gmail.com
+Hamish Studio · studio.hamish@gmail.com
 
 Web version: https://omarabukarsh.github.io/hamishnotes-site/privacy/
 
@@ -87,7 +87,7 @@ Web version: https://omarabukarsh.github.io/hamishnotes-site/privacy/
 # سياسة الخصوصية — Special notebook
 
 آخر تحديث: 9 ديسمبر 2026  
-التطبيق: Special notebook (com.hamishnotes.app) · المطوّر: Hamish Studio · للتواصل: studiohamish@gmail.com  
+التطبيق: Special notebook (com.hamishnotes.app) · المطوّر: Hamish Studio · للتواصل: studio.hamish@gmail.com  
 
 ## الخلاصة
 
@@ -152,7 +152,7 @@ Web version: https://omarabukarsh.github.io/hamishnotes-site/privacy/
 
 ## 9. حقوقك
 
-يمكنك الاطلاع على بياناتك أو تصحيحها أو حذفها أو تصديرها، والاعتراض على معالجتها أو تقييدها. راسلنا على studiohamish@gmail.com ونرد خلال 30 يومًا. إن كنت في الاتحاد الأوروبي أو المملكة المتحدة أو ما يماثلهما فيمكنك أيضًا تقديم شكوى إلى هيئة حماية البيانات لديك.
+يمكنك الاطلاع على بياناتك أو تصحيحها أو حذفها أو تصديرها، والاعتراض على معالجتها أو تقييدها. راسلنا على studio.hamish@gmail.com ونرد خلال 30 يومًا. إن كنت في الاتحاد الأوروبي أو المملكة المتحدة أو ما يماثلهما فيمكنك أيضًا تقديم شكوى إلى هيئة حماية البيانات لديك.
 
 ## 10. الأطفال
 
@@ -164,6 +164,6 @@ Special notebook أداة دراسة عامة، غير موجّهة للأطفا
 
 ## 12. التواصل
 
-Hamish Studio · studiohamish@gmail.com
+Hamish Studio · studio.hamish@gmail.com
 
 النسخة على الويب: https://omarabukarsh.github.io/hamishnotes-site/privacy/

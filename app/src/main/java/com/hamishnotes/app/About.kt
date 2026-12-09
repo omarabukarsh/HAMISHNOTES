@@ -109,7 +109,7 @@ fun privacyText(): String = L(
     """سياسة الخصوصية — Special notebook
 
 آخر تحديث: 9 ديسمبر 2026
-التطبيق: Special notebook (com.hamishnotes.app) · المطوّر: Hamish Studio · للتواصل: studiohamish@gmail.com
+التطبيق: Special notebook (com.hamishnotes.app) · المطوّر: Hamish Studio · للتواصل: studio.hamish@gmail.com
 
 الخلاصة
 • ملفاتك وملاحظاتك على جهازك فقط، ولا نرفعها ولا نطّلع عليها.
@@ -163,7 +163,7 @@ fun privacyText(): String = L(
 اتصال مشفّر (HTTPS)، ووصول مقيّد لقاعدة البيانات فلا يصل كل مستخدم إلا إلى بياناته، وتفعيل Premium موقّع رقميًا.
 
 9. حقوقك
-يمكنك الاطلاع على بياناتك أو تصحيحها أو حذفها أو تصديرها، والاعتراض على معالجتها أو تقييدها. راسلنا على studiohamish@gmail.com ونرد خلال 30 يومًا. إن كنت في الاتحاد الأوروبي أو المملكة المتحدة أو ما يماثلهما فيمكنك أيضًا تقديم شكوى إلى هيئة حماية البيانات لديك.
+يمكنك الاطلاع على بياناتك أو تصحيحها أو حذفها أو تصديرها، والاعتراض على معالجتها أو تقييدها. راسلنا على studio.hamish@gmail.com ونرد خلال 30 يومًا. إن كنت في الاتحاد الأوروبي أو المملكة المتحدة أو ما يماثلهما فيمكنك أيضًا تقديم شكوى إلى هيئة حماية البيانات لديك.
 
 10. الأطفال
 Special notebook أداة دراسة عامة، غير موجّهة للأطفال دون 13 عامًا. لا نجمع عن علم بيانات أطفال دون 13 عامًا؛ إن علمت أن طفلًا أنشأ حسابًا فراسلنا لنحذفه.
@@ -172,11 +172,11 @@ Special notebook أداة دراسة عامة، غير موجّهة للأطفا
 نغيّر تاريخ «آخر تحديث» كلما تغيّرت هذه السياسة، ونخبرك داخل التطبيق بالتغييرات المهمة.
 
 12. التواصل
-Hamish Studio · studiohamish@gmail.com""",
+Hamish Studio · studio.hamish@gmail.com""",
     """Privacy Policy — Special notebook
 
 Last updated: December 9, 2026
-App: Special notebook (com.hamishnotes.app) · Developer: Hamish Studio · Contact: studiohamish@gmail.com
+App: Special notebook (com.hamishnotes.app) · Developer: Hamish Studio · Contact: studio.hamish@gmail.com
 
 Summary
 • Your files and notes stay on your device. We never upload or see them.
@@ -230,7 +230,7 @@ Your data is stored in the European Union (Germany). The developer manages it fr
 Encrypted connections (HTTPS), database access restricted so each user can reach only their own data, and digitally signed Premium activation.
 
 9. Your rights
-You can access, correct, delete or export your data, and object to or restrict its processing. Email studiohamish@gmail.com and we will reply within 30 days. If you are in the EU/EEA, the UK or a similar jurisdiction, you can also complain to your data protection authority.
+You can access, correct, delete or export your data, and object to or restrict its processing. Email studio.hamish@gmail.com and we will reply within 30 days. If you are in the EU/EEA, the UK or a similar jurisdiction, you can also complain to your data protection authority.
 
 10. Children
 Special notebook is a general study tool and is not directed at children under 13. We do not knowingly collect data from children under 13; if you believe a child has created an account, contact us and we will delete it.
@@ -239,7 +239,7 @@ Special notebook is a general study tool and is not directed at children under 1
 We update the "Last updated" date whenever this policy changes, and tell you in the app about important changes.
 
 12. Contact
-Hamish Studio · studiohamish@gmail.com"""
+Hamish Studio · studio.hamish@gmail.com"""
 )
 
 @Composable
@@ -260,7 +260,7 @@ fun termsText(): String = L(
     """شروط الاستخدام — Special notebook
 
 آخر تحديث: 9 ديسمبر 2026
-التطبيق: Special notebook (com.hamishnotes.app) · المطوّر: Hamish Studio · للتواصل: studiohamish@gmail.com
+التطبيق: Special notebook (com.hamishnotes.app) · المطوّر: Hamish Studio · للتواصل: studio.hamish@gmail.com
 
 1. القبول
 بتثبيت التطبيق أو استخدامه فأنت توافق على هذه الشروط وعلى سياسة الخصوصية. إن لم توافق فلا تستخدم التطبيق.
@@ -311,11 +311,11 @@ fun termsText(): String = L(
 قد نحدّث هذه الشروط، ونخبرك داخل التطبيق بالتغييرات المهمة قبل سريانها؛ واستمرارك في الاستخدام بعدها يعني قبولك لها.
 
 15. التواصل
-Hamish Studio · studiohamish@gmail.com""",
+Hamish Studio · studio.hamish@gmail.com""",
     """Terms of Use — Special notebook
 
 Last updated: December 9, 2026
-App: Special notebook (com.hamishnotes.app) · Developer: Hamish Studio · Contact: studiohamish@gmail.com
+App: Special notebook (com.hamishnotes.app) · Developer: Hamish Studio · Contact: studio.hamish@gmail.com
 
 1. Acceptance
 By installing or using the app you agree to these terms and to the Privacy Policy. If you do not agree, do not use the app.
@@ -366,7 +366,7 @@ These terms are governed by the laws of Libya, without depriving you of the mand
 We may update these terms. We will tell you in the app about important changes before they take effect; continuing to use the app afterwards means you accept them.
 
 15. Contact
-Hamish Studio · studiohamish@gmail.com"""
+Hamish Studio · studio.hamish@gmail.com"""
 )
 
 @Composable

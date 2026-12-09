@@ -1,8 +1,8 @@
 # Special notebook — store listing and publishing checklist
 
 - App name on the store: **Special notebook** (same in Arabic; it must match the name the app shows, `app_name`). Max 30 characters.
-- Developer account: **studiohamish@gmail.com** · Developer name: **Hamish Studio** · Package: `com.hamishnotes.app`.
-- Contact email on the listing, the privacy policy, the terms and in the app: **studiohamish@gmail.com**.
+- Developer account: **studio.hamish@gmail.com** · Developer name: **Hamish Studio** · Package: `com.hamishnotes.app`.
+- Contact email on the listing, the privacy policy, the terms and in the app: **studio.hamish@gmail.com** (written with the dot everywhere; Gmail ignores dots, so it is the same account as studiohamish@gmail.com).
 - Do not mention any other app or brand (title, description, keywords, screenshots). No "best", "#1", "free" or emoji in the title.
 
 ## Short description (max 80 characters)
@@ -85,12 +85,12 @@ ML Kit disclosure reference: https://developers.google.com/ml-kit/android-data-d
 
 1. Create a Google Play developer account (one-time USD 25 fee) and verify your identity. Libya supports developer and merchant registration (default currency USD) — check the official list again before you start: https://support.google.com/googleplay/android-developer/answer/9306917
 2. If you will sell the app or add in-app purchases: create a payments profile (merchant account). Payouts require a bank account that can receive international transfers in USD.
-3. Copy the updated `site/` (privacy/, terms/, delete/) to the public repo omarabukarsh/hamishnotes-site so the live pages show **Special notebook**, **Hamish Studio** and **studiohamish@gmail.com** — the pages must match the listing before you submit.
+3. Copy the updated `site/` (privacy/, terms/, delete/) to the public repo omarabukarsh/hamishnotes-site so the live pages show **Special notebook**, **Hamish Studio** and **studio.hamish@gmail.com** — the pages must match the listing before you submit.
 4. Create a new **upload key** (keystore) outside the repository, keep two backups, and enroll in **Play App Signing**. Do not commit it. (The current committed keystore is for test builds only.)
 5. Build an Android App Bundle (.aab) with the upload key and upload it to the Internal testing track first.
 6. Fill in: store listing (texts above), screenshots of your own app only, app icon 512×512, feature graphic 1024×500, content rating, target audience, data safety, privacy policy URL, ads = no.
 7. New personal developer accounts must run a closed test with testers for a period before production access — follow the Play Console instructions.
 8. App content in Play Console (all required before review): Privacy policy, App access (sign-in is optional: say "All functionality is available without special access", or give a test Google account if a reviewer needs Premium — use a license tester), Ads = No, Content rating, Target audience 13+, Data safety (table above), Government apps = No, Financial features = No, Health = No, Advertising ID = No.
 9. Monetize → Subscriptions: product `hamish_premium` with the yearly base plan and the 7-day free trial offer, then add the reviewer/testers as **License testers** (Settings → License testing).
-10. Trader status (EU Digital Services Act): selling a subscription makes you a trader. Play Console shows your name, address, phone and email (studiohamish@gmail.com) to EU users, so prepare a business address and phone first.
+10. Trader status (EU Digital Services Act): selling a subscription makes you a trader. Play Console shows your name, address, phone and email (studio.hamish@gmail.com) to EU users, so prepare a business address and phone first.
 11. Before going commercial: trademark search for "Special notebook" (and the developer name "Hamish Studio") (WIPO Global Brand Database + Libyan trademark office), and a lawyer review of name, listing, privacy policy and terms.

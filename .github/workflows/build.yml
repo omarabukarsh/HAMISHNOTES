@@ -17,7 +17,7 @@ jobs:
       - name: Build
         shell: bash
         env:
-          # من مشروع Google Cloud لحساب studiohamish@gmail.com (GitHub ← Settings ← Secrets ← Actions)
+          # من مشروع Google Cloud لحساب studio.hamish@gmail.com (GitHub ← Settings ← Secrets ← Actions)
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
           CLOUD_PROJECT_NUMBER: ${{ secrets.CLOUD_PROJECT_NUMBER }}
         run: |

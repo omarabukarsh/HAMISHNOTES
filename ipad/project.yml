@@ -33,6 +33,8 @@ targets:
       - name: Build Kotlin framework
         basedOnDependencyAnalysis: false
         script: |
+          # في GitHub يُبنى الإطار في خطوة سابقة ويُنسخ جاهزًا (HAMISH_PREBUILT_FRAMEWORK=YES)
+          if [ "${HAMISH_PREBUILT_FRAMEWORK:-NO}" = "YES" ]; then exit 0; fi
           cd "$SRCROOT/.."
           ./gradlew :app:embedAndSignAppleFrameworkForXcode --console=plain
     settings:

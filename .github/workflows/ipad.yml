@@ -34,6 +34,11 @@ jobs:
           mkdir -p ~/.gradle
           printf 'org.gradle.jvmargs=-Xmx5g -XX:+UseParallelGC -Dfile.encoding=UTF-8\nkotlin.daemon.jvmargs=-Xmx1g\n' >> ~/.gradle/gradle.properties
           ./gradlew :app:linkReleaseFrameworkIosArm64 --console=plain 2>&1 | tee kotlin.log
+          # نضعه حيث يبحث عنه Xcode، فلا يعيد Xcode بناءه
+          mkdir -p app/build/xcode-frameworks/Release/iphoneos
+          rm -rf app/build/xcode-frameworks/Release/iphoneos/HamishShared.framework
+          cp -R app/build/bin/iosArm64/releaseFramework/HamishShared.framework app/build/xcode-frameworks/Release/iphoneos/
+          grep -c "_kt __attribute__" app/build/xcode-frameworks/Release/iphoneos/HamishShared.framework/Headers/HamishShared.h || true
       - name: Report Kotlin errors
         if: failure()
         shell: bash
@@ -52,7 +57,7 @@ jobs:
           xcodebuild -project HamishPad.xcodeproj -scheme HamishPad -configuration Release -sdk iphoneos \
             -destination 'generic/platform=iOS' SYMROOT="$PWD/build" \
             MARKETING_VERSION="1.0.${{ github.run_number }}" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" HAMISH_PREBUILT_FRAMEWORK=YES \
             build 2>&1 | tee xcode.log | grep -E 'error:|BUILD' || true
           grep -q "BUILD SUCCEEDED" xcode.log
       - name: Report Xcode errors

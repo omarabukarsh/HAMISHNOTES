@@ -285,3 +285,20 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
 }
 
+
+// ترويسة إطار iOS (HamishShared.h) تحوي كل واجهات الكود؛ أسماء ثوابت بحروف كبيرة مثل SIZE_MAX و NULL
+// تتعارض مع ماكروهات C فيفشل Swift في قراءتها. Swift لا يستعمل غير دوال IosEntryKt، فنضيف لاحقة
+// لهذه الأسماء في الترويسة فقط (اسمها في Swift يبقى كما هو داخل swift_name).
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinNativeLink>().configureEach {
+    doLast {
+        val prop = Regex("""^(@property \([^)]*\) [^;]*?[ *])([A-Z][A-Z0-9_]*)( __attribute__\(\(swift_name\("[^"]*"\)\)\);)$""")
+        outputs.files.forEach { out ->
+            out.walkTopDown().filter { it.isFile && it.name.endsWith(".h") && it.parentFile.name == "Headers" }.forEach { h ->
+                val fixed = h.readLines().joinToString("\n") { line ->
+                    prop.matchEntire(line)?.let { m -> m.groupValues[1] + m.groupValues[2] + "_kt" + m.groupValues[3] } ?: line
+                } + "\n"
+                h.writeText(fixed)
+            }
+        }
+    }
+}

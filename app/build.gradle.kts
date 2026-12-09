@@ -285,7 +285,3 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
 }
 
-// مكوّن Kotlin Multiplatform يضبط ملف المانيفست على src/androidMain؛ نعيده إلى مكانه الأصلي
-afterEvaluate {
-    android.sourceSets.getByName("main").manifest.srcFile("src/main/AndroidManifest.xml")
-}

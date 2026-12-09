@@ -34,7 +34,8 @@ jobs:
       - name: Report Kotlin errors
         if: failure()
         shell: bash
-        run: grep -E '^e: |What went wrong' -A2 kotlin.log | head -60 | sed 's/^/::error::/' || true
+        run: |
+          grep -E '^e: |What went wrong' -A2 kotlin.log | head -60 | sed 's/^/::error::/' || true
       - name: Generate Xcode project
         working-directory: ipad
         run: |
@@ -54,7 +55,8 @@ jobs:
       - name: Report Xcode errors
         if: failure()
         shell: bash
-        run: grep -E 'error:|^e: ' -A3 ipad/xcode.log | head -80 | sed 's/^/::error::/' || true
+        run: |
+          grep -E 'error:|^e: ' -A3 ipad/xcode.log | head -80 | sed 's/^/::error::/' || true
       - name: Package IPA
         shell: bash
         run: |

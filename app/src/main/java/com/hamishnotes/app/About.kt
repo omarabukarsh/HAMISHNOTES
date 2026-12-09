@@ -64,8 +64,8 @@ fun LicensesDialog(onDismiss: () -> Unit) {
         text = {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
                 Text(
-                    L("يستخدم «Special notes» المكوّنات التالية وفق تراخيصها. انقر على أي منها لقراءة نص الترخيص.",
-                        "Special notes uses the following components under their licenses. Tap one to read its license text."),
+                    L("يستخدم «Special notebook» المكوّنات التالية وفق تراخيصها. انقر على أي منها لقراءة نص الترخيص.",
+                        "Special notebook uses the following components under their licenses. Tap one to read its license text."),
                     fontSize = 13.sp, color = Palette.TextSecondary
                 )
                 Spacer(Modifier.height(10.dp))
@@ -104,72 +104,122 @@ fun LicensesDialog(onDismiss: () -> Unit) {
     }
 }
 
-/** نص سياسة الخصوصية (نفس محتوى PRIVACY_POLICY.md في المستودع). */
+/** نص سياسة الخصوصية (يُولَّد من نفس مصدر PRIVACY_POLICY.md و site/privacy). */
 fun privacyText(): String = L(
-    """سياسة الخصوصية — Special notes
+    """سياسة الخصوصية — Special notebook
 
-آخر تحديث: 1 نوفمبر 2026
-المطوّر: Hamish Notes · للتواصل: noteshamish@gmail.com
+آخر تحديث: 9 ديسمبر 2026
+التطبيق: Special notebook (com.hamishnotes.app) · المطوّر: Hamish Studio · للتواصل: studiohamish@gmail.com
 
-الخلاصة: ملفاتك وملاحظاتك على جهازك فقط ولا نطّلع عليها. نحفظ على خادمنا الحد الأدنى اللازم لحسابك واشتراكك فقط. لا إعلانات، ولا بيع للبيانات، ولا أدوات تتبّع أو تحليلات.
+الخلاصة
+• ملفاتك وملاحظاتك على جهازك فقط، ولا نرفعها ولا نطّلع عليها.
+• نحفظ على خادمنا الحد الأدنى اللازم لحسابك واشتراكك فقط.
+• لا إعلانات، ولا بيع للبيانات، ولا أدوات تتبّع أو تحليلات.
+• يمكنك حذف حسابك وبياناته في أي وقت، من التطبيق أو من موقعنا.
 
-• على جهازك فقط: ملفات PDF، والكتابة، والتمييز، والملخصات، والبطاقات، والتسجيلات الصوتية، وإحصاءات الدراسة، والإعدادات. لا تُرسل إلينا.
+1. ما يبقى على جهازك فقط
+ملفات PDF، والكتابة، والتمييز، والملخصات، والبطاقات، والخرائط الذهنية، والتسجيلات الصوتية، والصور والملصقات التي تضيفها، وإحصاءات الدراسة، والإعدادات: كلها داخل التطبيق على جهازك ولا تُرسل إلينا.
+إن فعّلت النسخ الاحتياطي في Android فقد ينسخ النظام بيانات التطبيق إلى حسابك في Google. هذا النسخ تتحكم فيه أنت وGoogle، ولا نصل إليه.
 
-• حساب Google (اختياري، ولازم للاشتراك): البريد الإلكتروني والاسم ومعرّف حسابك في Google، لإنشاء حسابك وربط اشتراكك به.
+2. البيانات التي نجمعها ولماذا
+• حساب Google (اختياري، ولازم فقط للاشتراك أو استعادته): البريد الإلكتروني والاسم ومعرّف حسابك في Google، لإنشاء حسابك وربط اشتراكك به.
+• الاشتراك: رمز الشراء، والمنتج، والخطة، وحالتها، وتاريخ انتهائها، وفترة التجربة، للتحقق من اشتراكك وتفعيل Premium. لا نحصل على بيانات بطاقتك أبدًا، فالدفع تديره Google.
+• معرّف الجهاز: رمز مشتق ومشفّر لا يكشف هويتك، لربط Premium بجهازك ومنع نسخه.
+• فحص سلامة التطبيق (Google Play Integrity): يؤكد أن التطبيق نسخة أصلية من Google Play وأن الجهاز سليم. لا نحفظ نتيجته مع معرّف الجهاز المشفّر إلا إذا فشل، لمنع النسخ المعدّلة والاحتيال.
+• سجلات تقنية: يحفظ مزوّد الخادم سجلات قصيرة المدة (مثل وقت الطلب وعنوان IP) للأمان وتشخيص الأعطال، ولا نستخدمها لتحديد موقعك أو تكوين ملف عنك.
+نعالج هذه البيانات لتقديم الخدمة التي تطلبها (حسابك واشتراكك)، ولمصلحتنا المشروعة في منع الاحتيال.
 
-• الاشتراك: رمز الشراء، ونوع الخطة، وحالتها، وتاريخ انتهائها، وفترة التجربة، للتحقق من اشتراكك. لا نحصل على بيانات بطاقتك أبدًا، فالدفع تديره Google.
+3. الخدمات التي نستخدمها
+• Supabase: الخادم وقاعدة البيانات، في فرانكفورت، ألمانيا (الاتحاد الأوروبي).
+• Google: تسجيل الدخول بحساب Google، والدفع عبر Google Play، وPlay Integrity، وفق سياسة خصوصية Google: https://policies.google.com/privacy
+• Google ML Kit: قراءة النص والترجمة وتحويل الكتابة إلى نص تعمل على جهازك، ولا يُرسل محتوى ملفاتك. تُنزَّل حزم اللغات من Google مرة واحدة، وترسل المكتبة إلى Google بيانات تشخيصية تقنية لا تحدد هويتك (https://developers.google.com/ml-kit/android-data-disclosure).
+يعالج هؤلاء المزوّدون البيانات نيابة عنا فقط. لا نبيع بياناتك ولا نشاركها مع المعلنين أو غيرهم، إلا إذا ألزمنا القانون بذلك.
 
-• معرّف الجهاز: رمز مشتق ومشفّر لا يكشف هويتك، لربط Premium بجهازك.
+4. الأذونات
+• الميكروفون: فقط عند تسجيل المحاضرة، والتسجيل يبقى على جهازك.
+• الإشعارات: فقط لتذكير المذاكرة اليومي الاختياري.
+• الصور: في Android 13 فأحدث تختار الصور بمنتقي الصور من النظام، ولا يقرأ التطبيق إلا الصور التي تختارها. في Android 12 فأقدم يطلب التطبيق إذن التخزين ليعرض صورك داخله. الصور لا تُرفع أبدًا.
+• البصمة أو قفل الجهاز: يتحقق منها نظام Android عند فتح مستند مقفل، ولا نحصل على بصمتك. الرمز السري محفوظ مشفّرًا على جهازك.
+• الإنترنت: فقط للحساب والاشتراك وتنزيل حزم اللغات.
 
-• فحص سلامة التطبيق (Google Play Integrity): يؤكد أن التطبيق أصلي وأن الجهاز سليم. إن فشل نحفظ نتيجته لمنع النسخ المعدّلة والاحتيال.
+5. مدة الحفظ والحذف
+• نحفظ بيانات الحساب والاشتراك وفحص السلامة حتى تحذف حسابك.
+• احذف حسابك من التطبيق (الإعدادات ← الحساب ← حذف حسابي) فيُحذف فورًا، أو اطلب الحذف بالبريد من عنوان حسابك فننفّذه خلال 7 أيام. صفحة الحذف: https://omarabukarsh.github.io/hamishnotes-site/delete/
+• حذف الحساب يحذف حسابك وبيانات اشتراكك وسجلات الفحص من خادمنا، ويلغي تجديد اشتراكك في Google Play. تحتفظ Google بفواتير الشراء وفق سياستها.
+• سجلات الخادم يحذفها المزوّد تلقائيًا بعد مدة قصيرة.
+• حذف التطبيق يحذف الملفات والملاحظات المحفوظة فيه على جهازك.
 
-• سجلات تقنية: يحفظ مزوّد الخادم سجلات قصيرة المدة (مثل وقت الطلب وعنوان IP) للأمان وتشخيص الأعطال.
+6. الأمان
+اتصال مشفّر (HTTPS)، ووصول مقيّد لقاعدة البيانات فلا يصل كل مستخدم إلا إلى بياناته، وتفعيل Premium موقّع رقميًا.
 
-• الخدمات: Supabase (الخادم، في فرانكفورت، ألمانيا)، وGoogle (تسجيل الدخول والدفع وPlay Integrity) وفق سياسة خصوصية Google: https://policies.google.com/privacy
+7. حقوقك
+يمكنك طلب الاطلاع على بياناتك أو تصحيحها أو تصديرها أو حذفها، أو الاعتراض على استخدامها، بمراسلتنا على studiohamish@gmail.com. نرد خلال 30 يومًا. إن كنت في الاتحاد الأوروبي أو المملكة المتحدة فيمكنك أيضًا تقديم شكوى إلى هيئة حماية البيانات لديك.
 
-• Google ML Kit: قراءة النص والترجمة وتحويل الكتابة إلى نص تعمل على جهازك، ولا يُرسل محتوى ملفاتك. تنزّل حزم اللغات من Google مرة واحدة، وترسل المكتبة بيانات تشخيصية تقنية لا تحدد هويتك.
+8. الأطفال
+Special notebook أداة دراسة عامة، غير موجّهة للأطفال دون 13 عامًا. لا نجمع عن علم بيانات أطفال دون 13 عامًا؛ إن علمت أن طفلًا أنشأ حسابًا فراسلنا لنحذفه.
 
-• الأذونات: الميكروفون فقط لتسجيل المحاضرة (يبقى على جهازك)، والبصمة يتحقق منها نظام Android ولا نحصل عليها، والإنترنت للحساب والاشتراك وحزم اللغات.
+9. التغييرات
+قد نحدّث هذه السياسة عند تغيّر التطبيق، ونغيّر تاريخ «آخر تحديث» أعلاها. وفي التغييرات المهمة نخبرك داخل التطبيق أيضًا.
 
-• الحذف: احذف حسابك من الإعدادات ← الحساب ← حذف حسابي، أو اطلبه بالبريد. نحذف حسابك وبيانات اشتراكك وسجلات الفحص، ونلغي تجديد اشتراكك في Google Play. حذف التطبيق يحذف ملفاتك من جهازك.
+10. التواصل
+Hamish Studio · studiohamish@gmail.com""",
+    """Privacy Policy — Special notebook
 
-• الأمان: اتصال مشفّر (HTTPS)، ووصول مقيّد لقاعدة البيانات، وتفعيل Premium موقّع رقميًا.
+Last updated: December 9, 2026
+App: Special notebook (com.hamishnotes.app) · Developer: Hamish Studio · Contact: studiohamish@gmail.com
 
-• الأطفال: التطبيق أداة دراسة عامة، غير موجّهة للأطفال دون 13 عامًا.
+Summary
+• Your files and notes stay on your device. We never upload or see them.
+• Our server keeps only the minimum needed for your account and subscription.
+• No ads, no selling of data, no tracking or analytics tools.
+• You can delete your account and its data at any time, in the app or on our website.
 
-للتواصل أو طلب بياناتك أو حذفها: noteshamish@gmail.com""",
-    """Privacy Policy — Special notes
+1. What stays on your device only
+PDFs, handwriting, highlights, summaries, cards, mind maps, audio recordings, photos and stickers you add, study stats and settings are stored inside the app on your device and are never sent to us.
+If you turned on Android device backup, Android may copy app data to your own Google account. That backup is controlled by you and Google; we have no access to it.
 
-Last updated: November 1, 2026
-Developer: Hamish Notes · Contact: noteshamish@gmail.com
+2. Data we collect and why
+• Google account (optional, needed only to subscribe or restore a subscription): email address, name and Google account identifier, to create your account and link your subscription to it.
+• Subscription: purchase token, product, plan, status, expiry date and free-trial state, to verify your subscription and unlock Premium. We never receive your card details; Google handles payment.
+• Device identifier: a hashed code that does not reveal who you are, to bind Premium to your device and prevent copying.
+• App integrity check (Google Play Integrity): confirms the app is the genuine copy from Google Play and the device is not compromised. Only if the check fails do we store its result with the hashed device identifier, to prevent modified copies and fraud.
+• Technical logs: our hosting provider keeps short-lived logs (such as request time and IP address) for security and troubleshooting. We do not use them to locate or profile you.
+We process this data to provide the service you ask for (your account and subscription) and for our legitimate interest in preventing fraud.
 
-Summary: your files and notes stay on your device and we never see them. Our server keeps only the minimum needed for your account and subscription. No ads, no selling of data, no tracking or analytics tools.
+3. Services we use
+• Supabase: server and database, in Frankfurt, Germany (EU).
+• Google: Google sign-in, Google Play billing and Play Integrity, under the Google Privacy Policy: https://policies.google.com/privacy
+• Google ML Kit: page text reading, translation and handwriting-to-text run on your device; the content of your files is not sent. Language packs are downloaded from Google once, and the library sends Google technical diagnostics that do not identify you (https://developers.google.com/ml-kit/android-data-disclosure).
+These providers process data only on our behalf. We do not sell your data or share it with advertisers or anyone else, except where the law requires it.
 
-• On your device only: PDFs, handwriting, highlights, summaries, cards, audio recordings, study stats and settings. Never sent to us.
+4. Permissions
+• Microphone: only when you use lecture recording; recordings stay on your device.
+• Notifications: only for the optional daily study reminder.
+• Photos: on Android 13 and newer you choose photos with the system photo picker, and the app can read only the photos you pick. On Android 12 and older the app asks for storage access to show your photos inside the app. Photos are never uploaded.
+• Fingerprint or device lock: Android verifies you when you open a locked document; the app never receives your fingerprint. The PIN is stored hashed on your device.
+• Internet: only for your account, subscription and language-pack downloads.
 
-• Google account (optional, required to subscribe): email address, name and Google account identifier, to create your account and link your subscription to it.
+5. Retention and deletion
+• Account, subscription and integrity-check data are kept until you delete your account.
+• Delete your account in the app (Settings → Account → Delete my account), which takes effect immediately, or by email request from the account's address, which we complete within 7 days. Web page: https://omarabukarsh.github.io/hamishnotes-site/delete/
+• Deleting your account deletes your account, subscription data and integrity records from our server and cancels your Google Play renewal. Google keeps purchase receipts under its own policy.
+• Hosting logs are deleted automatically by the provider after a short period.
+• Uninstalling the app deletes the files and notes stored in it on your device.
 
-• Subscription: purchase token, plan, status, expiry date and free-trial state, to verify your subscription. We never receive your card details; Google handles payment.
+6. Security
+Encrypted connections (HTTPS), database access restricted so each user can reach only their own data, and digitally signed Premium activation.
 
-• Device identifier: a hashed code that does not reveal who you are, to bind Premium to your device.
+7. Your rights
+You can ask to access, correct, export or delete your data, or object to how we use it, by emailing studiohamish@gmail.com. We answer within 30 days. If you are in the EU/EEA or the UK you can also complain to your data protection authority.
 
-• App integrity check (Google Play Integrity): confirms the app is genuine and the device is not compromised. If it fails we store the result to prevent modified copies and fraud.
+8. Children
+Special notebook is a general study tool and is not directed at children under 13. We do not knowingly collect data from children under 13; if you believe a child has created an account, contact us and we will delete it.
 
-• Technical logs: our hosting provider keeps short-lived logs (such as request time and IP address) for security and troubleshooting.
+9. Changes
+We may update this policy when the app changes, and will update the "Last updated" date above. For significant changes we will also tell you in the app.
 
-• Services: Supabase (server, in Frankfurt, Germany) and Google (sign-in, billing and Play Integrity) under the Google Privacy Policy: https://policies.google.com/privacy
-
-• Google ML Kit: text reading, translation and handwriting-to-text run on your device; your files' content is not sent. Language packs are downloaded from Google once, and the library sends technical diagnostics that do not identify you.
-
-• Permissions: microphone only for lecture recording (stays on your device); fingerprint is verified by Android and never reaches us; internet for your account, subscription and language packs.
-
-• Deletion: delete your account in Settings → Account → Delete my account, or request it by email. We delete your account, subscription data and integrity records, and cancel your Google Play renewal. Uninstalling the app deletes your files from your device.
-
-• Security: encrypted connections (HTTPS), restricted database access, and digitally signed Premium activation.
-
-• Children: the app is a general study tool, not directed at children under 13.
-
-To contact us, or to access or delete your data: noteshamish@gmail.com"""
+10. Contact
+Hamish Studio · studiohamish@gmail.com"""
 )
 
 @Composable
@@ -185,68 +235,100 @@ fun PrivacyDialog(onDismiss: () -> Unit) {
 }
 
 
-/** نص شروط الاستخدام (نفس محتوى TERMS.md في المستودع). */
+/** نص شروط الاستخدام (يُولَّد من نفس مصدر TERMS.md و site/terms). */
 fun termsText(): String = L(
-    """شروط الاستخدام — Special notes
+    """شروط الاستخدام — Special notebook
 
-آخر تحديث: 1 نوفمبر 2026
-المطوّر: Hamish Notes · للتواصل: noteshamish@gmail.com
+آخر تحديث: 9 ديسمبر 2026
+التطبيق: Special notebook (com.hamishnotes.app) · المطوّر: Hamish Studio · للتواصل: studiohamish@gmail.com
 
-1. التطبيق أداة لقراءة ملفات PDF والكتابة عليها وتنظيم المذاكرة، ويُقدَّم «كما هو» دون أي ضمان صريح أو ضمني.
+1. القبول
+بتثبيت التطبيق أو استخدامه فأنت توافق على هذه الشروط وعلى سياسة الخصوصية. إن لم توافق فلا تستخدم التطبيق.
 
-2. أنت مسؤول عن الملفات التي تفتحها في التطبيق وعن حقك في استخدامها (مثل المحاضرات والكتب). لا يملك المطوّر أي حقوق على ملفاتك ولا يطّلع عليها.
+2. التطبيق
+التطبيق أداة لقراءة ملفات PDF والكتابة عليها وتنظيم المذاكرة، ويُقدَّم «كما هو» دون أي ضمان صريح أو ضمني.
 
-3. الترجمة، وقراءة النص من الصفحات، وتحويل الكتابة اليدوية إلى نص، والملخصات تُنتج تلقائيًا وقد تحتوي أخطاء. لا تعتمد عليها وحدها في معلومات مهمة؛ راجع دائمًا المصدر الأصلي.
+3. ملفاتك
+أنت مسؤول عن الملفات التي تفتحها في التطبيق وعن حقك في استخدامها (مثل المحاضرات والكتب). لا يملك المطوّر أي حقوق على ملفاتك ولا يطّلع عليها.
 
-4. ملفاتك وملاحظاتك محفوظة على جهازك فقط. أنت مسؤول عن عمل نسخ احتياطية منها؛ قد تضيع عند حذف التطبيق أو تعطل الجهاز.
+4. الميزات التلقائية
+الترجمة، وقراءة النص من الصفحات، وتحويل الكتابة اليدوية إلى نص، والملخصات تُنتج تلقائيًا وقد تحتوي أخطاء. لا تعتمد عليها وحدها في معلومات مهمة، وهي ليست استشارة مهنية أو طبية أو قانونية؛ راجع دائمًا المصدر الأصلي.
 
-5. Special notes Premium اشتراك سنوي اختياري عبر Google Play:
-   • يظهر السعر بعملتك قبل الشراء، ويُخصم من حسابك في Google Play.
-   • للمشتركين الجدد تجربة مجانية 7 أيام. ألغِ قبل انتهائها حتى لا يُخصم أي مبلغ.
-   • يتجدد الاشتراك تلقائيًا كل سنة ما لم تلغِه. يمكنك الإلغاء في أي وقت من Google Play ← الاشتراكات، وتبقى المزايا حتى نهاية المدة المدفوعة.
-   • طلبات الاسترداد تخضع لسياسة الاسترداد في Google Play.
-   • Premium مرتبط بحسابك، ويحتاج اتصالًا بالإنترنت من حين لآخر للتحقق منه. قد نوقف Premium عند استخدام نسخة معدّلة من التطبيق أو أي تحايل على الاشتراك.
-   • قد نضيف مزايا أو نعدّلها مع تطوير التطبيق.
+5. الحفظ والنسخ الاحتياطي
+ملفاتك وملاحظاتك محفوظة على جهازك فقط. أنت مسؤول عن عمل نسخ احتياطية منها؛ قد تضيع عند حذف التطبيق أو تعطل الجهاز.
 
-6. يمكنك حذف حسابك في أي وقت من الإعدادات ← الحساب ← حذف حسابي. حذف الحساب يلغي تجديد اشتراكك.
+6. Special notebook Premium
+• Premium اشتراك سنوي اختياري يُباع عبر Google Play. المزايا المجانية تبقى مجانية.
+• يظهر السعر ومدة الفوترة وأي تجربة مجانية بعملتك في Google Play قبل أن تؤكد، ويُخصم المبلغ من حسابك في Google Play.
+• للمشتركين الجدد تجربة مجانية 7 أيام، مرة واحدة لكل حساب. ألغِ قبل انتهائها حتى لا يُخصم أي مبلغ.
+• يتجدد الاشتراك تلقائيًا كل سنة ما لم تلغِه. يمكنك الإلغاء في أي وقت من Google Play ← الدفعات والاشتراكات ← الاشتراكات، وتبقى المزايا حتى نهاية المدة المدفوعة. حذف التطبيق لا يلغي الاشتراك.
+• طلبات الاسترداد تخضع لسياسة الاسترداد في Google Play.
+• Premium مرتبط بحسابك، ويحتاج اتصالًا بالإنترنت من حين لآخر للتحقق منه.
+• قد نضيف مزايا أو نعدّلها مع تطوير التطبيق. إن تغيّر السعر يخبرك Google Play مسبقًا وفق قواعده.
 
-7. يستخدم التطبيق مكوّنات مفتوحة المصدر وخدمات Google ML Kit وفق تراخيصها وشروطها (انظر «تراخيص المكتبات المفتوحة»).
+7. الاستخدام المقبول
+لا تعدّل التطبيق أو تعيد توزيعه أو تفك شيفرته للتحايل على الاشتراك أو فحوص الأمان، ولا تستخدمه في أي أمر مخالف للقانون. قد نوقف Premium عند استخدام نسخة معدّلة من التطبيق أو أي تحايل على الاشتراك.
 
-8. لا يتحمل المطوّر مسؤولية أي خسارة أو ضرر ينتج عن استخدام التطبيق، في حدود ما يسمح به القانون.
+8. حسابك
+يمكنك حذف حسابك في أي وقت من الإعدادات ← الحساب ← حذف حسابي. حذف الحساب يلغي تجديد اشتراكك أيضًا.
 
-9. قد تُحدَّث هذه الشروط؛ استمرارك في استخدام التطبيق يعني قبولك للنسخة الأحدث.
+9. مكوّنات الأطراف الأخرى
+يستخدم التطبيق مكوّنات مفتوحة المصدر وخدمات Google ML Kit وفق تراخيصها وشروطها (انظر «تراخيص المكتبات المفتوحة» في التطبيق). وتسري شروط Google Play على المشتريات.
 
-للتواصل: noteshamish@gmail.com""",
-    """Terms of Use — Special notes
+10. المسؤولية
+في حدود ما يسمح به القانون، لا يتحمل المطوّر مسؤولية أي خسارة غير مباشرة أو فقدان بيانات ينتج عن استخدام التطبيق. لا شيء في هذه الشروط ينتقص من حقوقك بموجب قوانين حماية المستهلك.
 
-Last updated: November 1, 2026
-Developer: Hamish Notes · Contact: noteshamish@gmail.com
+11. التغييرات
+قد نحدّث هذه الشروط؛ نغيّر التاريخ أعلاها ونخبرك داخل التطبيق بالتغييرات المهمة. استمرارك في استخدام التطبيق يعني قبولك للنسخة الأحدث.
 
-1. The app is a tool for reading and annotating PDF files and organizing study, provided “as is” without warranty of any kind, express or implied.
+12. التواصل
+Hamish Studio · studiohamish@gmail.com""",
+    """Terms of Use — Special notebook
 
-2. You are responsible for the files you open in the app and for your right to use them (such as lectures and books). The developer has no rights to your files and never sees them.
+Last updated: December 9, 2026
+App: Special notebook (com.hamishnotes.app) · Developer: Hamish Studio · Contact: studiohamish@gmail.com
 
-3. Translation, page text reading, handwriting-to-text and summaries are produced automatically and may contain errors. Don’t rely on them alone for important information; always check the original source.
+1. Acceptance
+By installing or using the app you agree to these terms and to the Privacy Policy. If you do not agree, do not use the app.
 
-4. Your files and notes are stored on your device only. You are responsible for backing them up; they may be lost if the app is uninstalled or the device fails.
+2. The app
+The app is a tool for reading and annotating PDF files and organizing study. It is provided "as is", without warranty of any kind, express or implied.
 
-5. Special notes Premium is an optional yearly subscription through Google Play:
-   • The price is shown in your currency before purchase and charged to your Google Play account.
-   • New subscribers get a 7-day free trial. Cancel before it ends to avoid being charged.
-   • The subscription renews automatically every year unless you cancel. You can cancel anytime in Google Play → Subscriptions, and keep Premium until the end of the paid period.
-   • Refund requests follow the Google Play refund policy.
-   • Premium is tied to your account and needs an internet connection from time to time to verify it. We may suspend Premium when a modified version of the app or any circumvention of the subscription is used.
-   • We may add or change features as the app evolves.
+3. Your files
+You are responsible for the files you open in the app and for your right to use them (such as lectures and books). The developer has no rights to your files and never sees them.
 
-6. You can delete your account anytime in Settings → Account → Delete my account. Deleting your account cancels your subscription renewal.
+4. Automatic features
+Translation, page text reading, handwriting-to-text and summaries are produced automatically and may contain errors. Do not rely on them alone for important information, and they are not professional, medical or legal advice; always check the original source.
 
-7. The app uses open-source components and Google ML Kit under their licenses and terms (see “Open-source licenses”).
+5. Storage and backup
+Your files and notes are stored on your device only. You are responsible for backing them up; they may be lost if the app is uninstalled or the device fails.
 
-8. To the extent permitted by law, the developer is not liable for any loss or damage resulting from use of the app.
+6. Special notebook Premium
+• Premium is an optional yearly subscription sold through Google Play. The free features stay free.
+• The price, billing period and any free trial are shown in your currency in Google Play before you confirm, and are charged to your Google Play account.
+• New subscribers get a 7-day free trial, once per account. Cancel before it ends to avoid being charged.
+• The subscription renews automatically every year unless you cancel. Cancel anytime in Google Play → Payments & subscriptions → Subscriptions; Premium stays active until the end of the paid period. Uninstalling the app does not cancel the subscription.
+• Refunds follow the Google Play refund policy.
+• Premium is tied to your account and needs an internet connection from time to time to verify it.
+• We may add or change features as the app evolves. If a price changes, Google Play notifies you in advance as its rules require.
 
-9. These terms may be updated; continuing to use the app means you accept the latest version.
+7. Acceptable use
+Do not modify, redistribute or reverse engineer the app to bypass the subscription or its security checks, and do not use it for anything unlawful. We may suspend Premium when a modified copy of the app or any circumvention of the subscription is used.
 
-Contact: noteshamish@gmail.com"""
+8. Your account
+You can delete your account anytime in Settings → Account → Delete my account. Deleting your account also cancels your subscription renewal.
+
+9. Third-party components
+The app uses open-source components and Google ML Kit under their licenses and terms (see "Open-source licenses" in the app). Google Play's terms apply to purchases.
+
+10. Liability
+To the extent permitted by law, the developer is not liable for any indirect loss, or for loss of data, resulting from use of the app. Nothing in these terms limits rights you have under consumer protection law.
+
+11. Changes
+We may update these terms; we will change the date above and tell you in the app about significant changes. Continuing to use the app means you accept the latest version.
+
+12. Contact
+Hamish Studio · studiohamish@gmail.com"""
 )
 
 @Composable

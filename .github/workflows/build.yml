@@ -17,7 +17,9 @@ jobs:
       - name: Build
         shell: bash
         env:
+          # من مشروع Google Cloud لحساب studiohamish@gmail.com (GitHub ← Settings ← Secrets ← Actions)
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          CLOUD_PROJECT_NUMBER: ${{ secrets.CLOUD_PROJECT_NUMBER }}
         run: |
           set -o pipefail
           gradle assembleRelease 2>&1 | tee build.log

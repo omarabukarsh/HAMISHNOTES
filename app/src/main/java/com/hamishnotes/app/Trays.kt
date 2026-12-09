@@ -2,7 +2,9 @@ package com.hamishnotes.app
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -10,10 +12,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,12 +25,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,19 +49,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -70,22 +73,21 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.testTag
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** ما يُسحب من الدرج الجانبي إلى الصفحة. */
 sealed class TrayPayload {
@@ -694,7 +696,11 @@ private fun StickerTrayContent(s: DocSession) {
     }
 }
 
-/** درج الصور: «من الملفات» في الأعلى، ثم صور الجهاز (الأحدث أولًا) مع اختيار الألبوم. */
+/**
+ * درج الصور: «من الملفات» في الأعلى، ثم الصور للسحب إلى الصفحة.
+ * Android 13 فأحدث: الصور التي يختارها المستخدم من منتقي النظام (بلا إذن قراءة الصور، شرط Google Play).
+ * الأقدم: صور الجهاز (الأحدث أولًا) مع اختيار الألبوم.
+ */
 @Composable
 private fun PhotoTrayContent(s: DocSession, forSticker: Boolean) {
     val ctx = LocalContext.current
@@ -715,10 +721,19 @@ private fun PhotoTrayContent(s: DocSession, forSticker: Boolean) {
             uris.forEachIndexed { i, u -> AppController.insertImage(s, u, page, index = i, quiet = i > 0, at = at) }
         }
     }
-    LaunchedEffect(Unit) { if (access == 0) permLauncher.launch(PhotoLibrary.permissions()) }
-    val photos by produceState<List<GalleryPhoto>?>(null, access, refresh) {
-        value = if (access == 0) emptyList() else withContext(Dispatchers.IO) { PhotoLibrary.query(ctx) }
+    val modern = Build.VERSION.SDK_INT >= 33
+    val systemPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris: List<Uri> ->
+        PhotoLibrary.addPicked(uris)
     }
+    val pickPhotos = { systemPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    LaunchedEffect(Unit) {
+        if (modern) { if (PhotoLibrary.picked.isEmpty()) pickPhotos() }
+        else if (access == 0) permLauncher.launch(PhotoLibrary.permissions())
+    }
+    val scanned by produceState<List<GalleryPhoto>?>(null, access, refresh) {
+        value = if (modern || access == 0) emptyList() else withContext(Dispatchers.IO) { PhotoLibrary.query(ctx) }
+    }
+    val photos: List<GalleryPhoto>? = if (modern) PhotoLibrary.picked.map { GalleryPhoto(it, "") } else scanned
     var album by remember { mutableStateOf<String?>(null) }
     var albumsOpen by remember { mutableStateOf(false) }
     val all = photos ?: emptyList()
@@ -736,7 +751,14 @@ private fun PhotoTrayContent(s: DocSession, forSticker: Boolean) {
                 .padding(vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) { Text(L("من الملفات", "From files"), fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1) }
-        if (access != 0) {
+        if (modern) {
+            Box(
+                Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(Palette.Navy)
+                    .clickable { pickPhotos() }
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) { Text(L("اختيار صور", "Choose photos"), fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1) }
+        } else if (access != 0) {
             Box {
                 val label = when (album) {
                     null -> L("الأحدث", "Recent")
@@ -756,7 +778,7 @@ private fun PhotoTrayContent(s: DocSession, forSticker: Boolean) {
             }
         }
     }
-    if (access == 1) {
+    if (!modern && access == 1) {
         Text(
             L("بعض الصور فقط · المس للمزيد", "Some photos only · tap for more"),
             fontSize = 11.sp, color = Palette.GoldDeep, fontWeight = FontWeight.Bold,
@@ -765,9 +787,18 @@ private fun PhotoTrayContent(s: DocSession, forSticker: Boolean) {
         )
     }
     when {
-        access == 0 -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        modern && shown.isEmpty() -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Text(
-                L("اسمح لـ Special notes بعرض صورك لتسحبها مباشرة.", "Allow Special notes to show your photos so you can drag them in."),
+                L("اختر صورًا لتسحبها إلى الصفحة.", "Choose photos to drag onto the page."),
+                fontSize = 12.sp, color = Palette.TextSecondary, textAlign = TextAlign.Center
+            )
+            TextButton(onClick = { pickPhotos() }) {
+                Text(L("اختيار صور", "Choose photos"), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+        }
+        !modern && access == 0 -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Text(
+                L("اسمح لـ Special notebook بعرض صورك لتسحبها مباشرة.", "Allow Special notebook to show your photos so you can drag them in."),
                 fontSize = 12.sp, color = Palette.TextSecondary, textAlign = TextAlign.Center
             )
             TextButton(onClick = { permLauncher.launch(PhotoLibrary.permissions()) }) {

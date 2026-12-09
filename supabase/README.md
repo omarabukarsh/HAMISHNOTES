@@ -1,4 +1,8 @@
-# خادم هامش: التحقق من الاشتراك ومكافحة القرصنة
+# خادم Special notebook: التحقق من الاشتراك ومكافحة القرصنة
+
+> **حساب المطوّر:** نسخة Google Play مربوطة بحساب **studiohamish@gmail.com** (المطوّر: Hamish Studio).
+> كل ما في Google Cloud و Play Console يُنشأ تحت هذا الحساب. الحساب القديم (noteshamish@gmail.com) لم يعد مستخدمًا.
+> خطوات النقل في القسم «0» أدناه.
 
 ## كيف يعمل
 
@@ -36,13 +40,29 @@ Google Play ──(تجديد / إلغاء / استرداد)──▶ Pub/Sub �
 
 ## خطوات الإعداد
 
+### 0. نقل الربط إلى حساب studiohamish@gmail.com (مرة واحدة)
+لا يوجد في المستودع أي معرّف أو سر خاص بالحساب القديم؛ كلها تُضبط من لوحات التحكم:
+
+1. **Google Cloud** (سجّل الدخول بـ studiohamish@gmail.com): أنشئ مشروعًا جديدًا، وسجّل **Project number** (رقم، لا الاسم).
+2. **OAuth consent screen** (Google Auth Platform ← Branding): اسم التطبيق `Special notebook`، بريد الدعم `studiohamish@gmail.com`،
+   روابط سياسة الخصوصية والشروط من `site/`، والنطاقات `openid` و `email` و `profile` فقط (لا تحتاج مراجعة من Google). ثم **Publish app** (In production).
+3. **Clients ← Create client ← Web application**: هذا هو العميل الجديد. انسخ **Client ID** و **Client secret**.
+4. **Supabase ← Authentication ← Sign In / Providers ← Google**: ضع Client ID الجديد في *Client IDs* والـ **Client secret الجديد**، واحفظ.
+   احذف معرّف العميل القديم من القائمة بعد التأكد أن النسخة الجديدة تعمل. السر لا يوضع في التطبيق ولا في المستودع أبدًا.
+5. **عملاء Android** في نفس المشروع (الخطوة 7 أدناه): واحد لكل بصمة SHA-1.
+6. **GitHub ← Settings ← Secrets and variables ← Actions**: حدّث `GOOGLE_WEB_CLIENT_ID` بالمعرّف الجديد، وأضف `CLOUD_PROJECT_NUMBER` برقم المشروع الجديد.
+7. أكمل الخطوات 2 إلى 4 أدناه في المشروع الجديد وفي Play Console الخاص بـ studiohamish@gmail.com
+   (حساب خدمة جديد ← `GOOGLE_SERVICE_ACCOUNT_JSON` جديد في Supabase، وموضوع Pub/Sub جديد).
+8. في مشروع Google Cloud القديم: احذف مفاتيح حساب الخدمة القديم واحذف عميل OAuth القديم (أو عطّله) بعد نجاح النقل، حتى لا يبقى سرّ قديم صالحًا.
+9. إن كان مشروع Supabase نفسه مسجّلًا ببريد الحساب القديم: Supabase ← Organization ← Team، ادعُ studiohamish@gmail.com بصلاحية Owner، ثم أزل الحساب القديم.
+
 ### 1. قاعدة البيانات
 شغّل `migrations/20261030120000_subscriptions.sql` في SQL Editor، أو:
 ```bash
 supabase db push
 ```
 
-### 2. Google Cloud (مشروع hamish-513214)
+### 2. Google Cloud (مشروع حساب studiohamish@gmail.com)
 1. فعّل **Google Play Android Developer API** و **Play Integrity API**.
 2. IAM ← Service Accounts ← أنشئ حسابًا (مثل `hamish-play`)، ثم Keys ← Add key ← JSON.
 
@@ -82,7 +102,10 @@ supabase functions deploy delete-account --no-verify-jwt
 | `SUPABASE_ANON_KEY` | Supabase ← Project Settings ← API Keys (المفتاح العام anon أو publishable) |
 | `HAMISH_KEYSTORE_B64` و `HAMISH_KEYSTORE_PASSWORD` و `HAMISH_KEY_ALIAS` و `HAMISH_KEY_PASSWORD` | ملف الأسرار |
 | `PLAY_SIGNING_SHA256` | Play Console ← App signing |
-| `GOOGLE_WEB_CLIENT_ID` | كما هو الآن |
+| `GOOGLE_WEB_CLIENT_ID` | Client ID لعميل Web الجديد (الخطوة 0) |
+| `CLOUD_PROJECT_NUMBER` | رقم مشروع Google Cloud الجديد (الخطوة 0) |
+
+بدون `GOOGLE_WEB_CLIENT_ID` و `CLOUD_PROJECT_NUMBER` يفشل بناء نسخة المتجر عمدًا، حتى لا تخرج نسخة مربوطة بالحساب القديم.
 
 إذا وُجد مفتاح المتجر، يُحذف وضع Premium التجريبي من التطبيق تلقائيًا.
 

@@ -424,7 +424,7 @@ private fun Spine() {
             Spacer(Modifier.width(10.dp))
             Column {
                 Text(
-                    L("Special notes", "Special notes"), color = Lib.text, fontFamily = Fonts.Display,
+                    L("Special notebook", "Special notebook"), color = Lib.text, fontFamily = Fonts.Display,
                     fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 28.sp
                 )
                 Text(L("مكتبة الدراسة", "Study library"), color = Lib.muted, fontSize = 12.sp, lineHeight = 16.sp)
@@ -476,7 +476,7 @@ private fun Spine() {
         }
 
         if (!Premium.active) {
-            PremiumTeaser(L("Special notes Premium", "Special notes Premium"), L("${Premium.TRIAL_DAYS} أيام مجانًا", "${Premium.TRIAL_DAYS} days free"))
+            PremiumTeaser(L("Special notebook Premium", "Special notebook Premium"), L("${Premium.TRIAL_DAYS} أيام مجانًا", "${Premium.TRIAL_DAYS} days free"))
             Spacer(Modifier.height(10.dp))
         }
         // إحصاءات الدراسة في أسفل الشريط الجانبي (المظهر انتقل إلى الإعدادات)

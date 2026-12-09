@@ -12,6 +12,7 @@ import android.provider.MediaStore
 import android.util.LruCache
 import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -45,6 +46,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -74,18 +76,22 @@ class GalleryPhoto(val uri: Uri, val bucket: String)
 object PhotoLibrary {
     private val thumbs = object : LruCache<String, ImageBitmap>(160) {}
 
-    fun permissions(): Array<String> = when {
-        Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
-        Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
-        else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    /** Android 13 فأحدث: الصور المختارة من منتقي النظام لدرج الصور (الأحدث أولًا، طوال تشغيل التطبيق). */
+    val picked = mutableStateListOf<Uri>()
+
+    fun addPicked(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        picked.removeAll(uris)
+        picked.addAll(0, uris)
     }
+
+    /** يُستعمل فقط على Android 12 فأقدم؛ الأحدث يستعمل منتقي الصور من النظام بلا إذن. */
+    fun permissions(): Array<String> = arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
 
     private fun granted(ctx: Context, p: String) = ctx.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
-    /** 2 = كل الصور، 1 = بعض الصور فقط (Android 14)، 0 = بلا إذن. */
+    /** 2 = كل الصور، 0 = بلا إذن. (1 «بعض الصور» كان لـ Android 14 ولم يعد يُستعمل.) */
     fun access(ctx: Context): Int = when {
-        Build.VERSION.SDK_INT >= 33 && granted(ctx, Manifest.permission.READ_MEDIA_IMAGES) -> 2
-        Build.VERSION.SDK_INT >= 34 && granted(ctx, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) -> 1
         Build.VERSION.SDK_INT < 33 && granted(ctx, Manifest.permission.READ_EXTERNAL_STORAGE) -> 2
         else -> 0
     }
@@ -140,10 +146,36 @@ object PhotoLibrary {
 }
 
 /**
- * نافذة معرض الصور. multi = اختيار عدة صور. onPicked يستلم الصور بترتيب اختيارها.
+ * نافذة اختيار الصور. multi = اختيار عدة صور. onPicked يستلم الصور بترتيب اختيارها.
+ *
+ * Android 13 فأحدث: منتقي الصور من النظام (Photo Picker) بلا أي إذن، كما تشترط سياسة Google Play
+ * لأذونات الصور والفيديو (READ_MEDIA_IMAGES مسموح فقط لتطبيقات معارض الصور وما شابهها).
+ * الإصدارات الأقدم: معرض التطبيق بإذن READ_EXTERNAL_STORAGE (maxSdkVersion=32 في الـ manifest).
  */
 @Composable
 fun PhotoGalleryDialog(multi: Boolean, title: String, onPicked: (List<Uri>) -> Unit, onDismiss: () -> Unit) {
+    if (Build.VERSION.SDK_INT >= 33) SystemPhotoPicker(multi, onPicked, onDismiss)
+    else InAppPhotoGallery(multi, title, onPicked, onDismiss)
+}
+
+@Composable
+private fun SystemPhotoPicker(multi: Boolean, onPicked: (List<Uri>) -> Unit, onDismiss: () -> Unit) {
+    val one = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        if (uri != null) onPicked(listOf(uri))
+        onDismiss()
+    }
+    val many = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) onPicked(uris)
+        onDismiss()
+    }
+    LaunchedEffect(Unit) {
+        val req = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        if (multi) many.launch(req) else one.launch(req)
+    }
+}
+
+@Composable
+private fun InAppPhotoGallery(multi: Boolean, title: String, onPicked: (List<Uri>) -> Unit, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     var access by remember { mutableStateOf(PhotoLibrary.access(ctx)) }
     var asked by remember { mutableStateOf(false) }
@@ -231,7 +263,7 @@ fun PhotoGalleryDialog(multi: Boolean, title: String, onPicked: (List<Uri>) -> U
                 when {
                     access == 0 -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         Text(
-                            L("اسمح لـ Special notes بعرض صورك لتختار منها مباشرة.", "Allow Special notes to show your photos so you can pick them directly."),
+                            L("اسمح لـ Special notebook بعرض صورك لتختار منها مباشرة.", "Allow Special notebook to show your photos so you can pick them directly."),
                             fontSize = 15.sp, color = Palette.TextSecondary
                         )
                         Spacer(Modifier.height(10.dp))

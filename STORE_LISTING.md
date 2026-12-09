@@ -1,7 +1,9 @@
-# Hamish — store listing and publishing checklist
+# Special notebook — store listing and publishing checklist
 
-App name on the store: **Hamish – Study PDF Notes** (Arabic: **هامش – مذاكرة وملاحظات PDF**).
-Do not mention any other app or brand (title, description, keywords, screenshots).
+- App name on the store: **Special notebook** (same in Arabic; it must match the name the app shows, `app_name`). Max 30 characters.
+- Developer account: **studiohamish@gmail.com** · Developer name: **Hamish Studio** · Package: `com.hamishnotes.app`.
+- Contact email on the listing, the privacy policy, the terms and in the app: **studiohamish@gmail.com**.
+- Do not mention any other app or brand (title, description, keywords, screenshots). No "best", "#1", "free" or emoji in the title.
 
 ## Short description (max 80 characters)
 
@@ -10,7 +12,7 @@ Do not mention any other app or brand (title, description, keywords, screenshots
 
 ## Full description — English
 
-Hamish turns your PDF lectures into a study notebook.
+Special notebook turns your PDF lectures into a study notebook.
 
 - Write on any PDF with a fountain pen, ballpoint, brush pen or pencil, with pressure, line styles and stabilization.
 - Highlight text that snaps to the words, and get an automatic summary of everything you highlighted.
@@ -23,7 +25,7 @@ Hamish turns your PDF lectures into a study notebook.
 
 ## Full description — Arabic
 
-«هامش» يحوّل محاضراتك بصيغة PDF إلى دفتر مذاكرة.
+«Special notebook» يحوّل محاضراتك بصيغة PDF إلى دفتر مذاكرة.
 
 - اكتب على أي ملف PDF بقلم حبر أو جاف أو فرشاة أو رصاص، مع الضغط ونمط الخط وتثبيته.
 - ميّز النص فيلتصق بالكلمات، واحصل على ملخص تلقائي لكل ما ميّزته.
@@ -39,11 +41,12 @@ Hamish turns your PDF lectures into a study notebook.
 - Category: Education (or Productivity).
 - Content rating questionnaire: no violence, no user-generated content shared with others, no ads → expected rating: Everyone / 3+.
 - Target audience: 13+ (students). Not designed for children.
-- Ads: No. In-app purchases: **Yes**, Hamish Premium yearly subscription with a 7-day free trial (Google Play Billing, product `hamish_premium`).
+- Ads: No. In-app purchases: **Yes**, Special notebook Premium yearly subscription with a 7-day free trial (Google Play Billing, product `hamish_premium`).
 
-## Data safety form (matches the code as of November 2026; you are responsible for the final answers)
+## Data safety form (matches the code as of December 2026; you are responsible for the final answers)
 
 Privacy policy URL: https://omarabukarsh.github.io/hamishnotes-site/privacy/
+Terms of use URL (optional, for the listing/website): https://omarabukarsh.github.io/hamishnotes-site/terms/
 Account deletion URL: https://omarabukarsh.github.io/hamishnotes-site/delete/
 (Source: `site/`, published from the public repo omarabukarsh/hamishnotes-site via GitHub Pages.)
 
@@ -60,7 +63,7 @@ Account deletion URL: https://omarabukarsh.github.io/hamishnotes-site/delete/
 | App info and performance › Diagnostics | Yes | Collected automatically | Analytics | Google ML Kit diagnostics |
 | App info and performance › Other app performance data | Yes | Collected automatically | Fraud prevention/security | Play Integrity verdict stored only when a check fails |
 
-Not collected (stays on the device only): files and docs, photos, audio recordings, handwriting, highlights, summaries, study stats, contacts, location, messages.
+Not collected (stays on the device only): files and docs, photos (chosen with the system photo picker, never uploaded), audio recordings, handwriting, highlights, summaries, study stats, contacts, location, messages.
 Payment card details: never received (Google Play Billing).
 IP addresses appear only in short-lived hosting logs and are not used to infer location.
 
@@ -68,17 +71,22 @@ ML Kit disclosure reference: https://developers.google.com/ml-kit/android-data-d
 
 ## Permissions to explain in Play Console
 
-- RECORD_AUDIO: lecture recording, saved only on the device.
-- Notifications / exact alarm / boot completed: daily study reminder.
+- RECORD_AUDIO: lecture recording, saved only on the device (only asked when the user starts a recording).
+- POST_NOTIFICATIONS / RECEIVE_BOOT_COMPLETED: optional daily study reminder (inexact alarm; no exact-alarm permission).
+- Photos: **no READ_MEDIA_IMAGES / READ_MEDIA_VIDEO**. Android 13+ uses the system photo picker (no permission), so the Play Console "Photo and video permissions" declaration is not needed. READ_EXTERNAL_STORAGE is declared only up to Android 12 (maxSdkVersion 32).
 - Biometric: optional document lock.
+- No location, contacts, SMS, call log, accessibility, foreground service or "all files access" permissions.
+- Advertising ID: **No** (the app has no ads and no AD_ID permission). Answer "No" in App content → Advertising ID; if Play reports AD_ID in the merged manifest, add `<uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove"/>`.
 
 ## Publishing steps
 
 1. Create a Google Play developer account (one-time USD 25 fee) and verify your identity. Libya supports developer and merchant registration (default currency USD) — check the official list again before you start: https://support.google.com/googleplay/android-developer/answer/9306917
 2. If you will sell the app or add in-app purchases: create a payments profile (merchant account). Payouts require a bank account that can receive international transfers in USD.
-3. ~~Publish `site/` at a public URL~~ Done: https://omarabukarsh.github.io/hamishnotes-site/ (privacy/ and delete/). Contact email noteshamish@gmail.com is already in the policy, terms and the app.
+3. Copy the updated `site/` (privacy/, terms/, delete/) to the public repo omarabukarsh/hamishnotes-site so the live pages show **Special notebook**, **Hamish Studio** and **studiohamish@gmail.com** — the pages must match the listing before you submit.
 4. Create a new **upload key** (keystore) outside the repository, keep two backups, and enroll in **Play App Signing**. Do not commit it. (The current committed keystore is for test builds only.)
 5. Build an Android App Bundle (.aab) with the upload key and upload it to the Internal testing track first.
 6. Fill in: store listing (texts above), screenshots of your own app only, app icon 512×512, feature graphic 1024×500, content rating, target audience, data safety, privacy policy URL, ads = no.
 7. New personal developer accounts must run a closed test with testers for a period before production access — follow the Play Console instructions.
-8. Before going commercial: trademark search for "Hamish" / «هامش» (WIPO Global Brand Database + Libyan trademark office), and a lawyer review of name, listing, privacy policy and terms.
+8. App content in Play Console (all required before review): Privacy policy, App access (sign-in is optional: say "All functionality is available without special access", or give a test Google account if a reviewer needs Premium — use a license tester), Ads = No, Content rating, Target audience 13+, Data safety (table above), Government apps = No, Financial features = No, Health = No, Advertising ID = No.
+9. Monetize → Subscriptions: product `hamish_premium` with the yearly base plan and the 7-day free trial offer, then add the reviewer/testers as **License testers** (Settings → License testing).
+10. Before going commercial: trademark search for "Special notebook" (and the developer name "Hamish Studio") (WIPO Global Brand Database + Libyan trademark office), and a lawyer review of name, listing, privacy policy and terms.

@@ -44,9 +44,10 @@ android {
         val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionCode = 100 + run
         versionName = "1.0.$run"
-        // معرّف عميل Google (من نوع Web) لتسجيل الدخول: من gradle.properties أو متغير بيئة GOOGLE_WEB_CLIENT_ID
-        val googleClientId = (project.findProperty("GOOGLE_WEB_CLIENT_ID") as String?) ?: System.getenv("GOOGLE_WEB_CLIENT_ID") ?: ""
-        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleClientId\"")
+        // معرّف عميل Google (من نوع Web) لتسجيل الدخول، من مشروع Google Cloud الخاص بحساب المطوّر studiohamish@gmail.com.
+        // من gradle.properties أو متغير البيئة GOOGLE_WEB_CLIENT_ID. السر (client secret) لا يوضع في التطبيق أبدًا:
+        // مكانه Supabase ← Authentication ← Providers ← Google فقط.
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${setting("GOOGLE_WEB_CLIENT_ID")}\"")
         // Supabase: الرابط والمفتاح العام (anon) فقط، وكلاهما ليس سرًا؛ لا مفاتيح سرية في التطبيق.
         // قيم افتراضية هنا كي يعمل البناء المحلي و GitHub Actions دون متغيرات إضافية.
         val supabaseUrl = setting("SUPABASE_URL").ifEmpty { "https://nuwbcgpsyrdqaqzablis.supabase.co" }
@@ -55,8 +56,9 @@ android {
         }
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnon\"")
-        // رقم مشروع Google Cloud لـ Play Integrity (مشروع hamish)
-        buildConfigField("long", "CLOUD_PROJECT_NUMBER", setting("CLOUD_PROJECT_NUMBER").ifEmpty { "769777388576" } + "L")
+        // رقم مشروع Google Cloud لـ Play Integrity: مشروع حساب studiohamish@gmail.com المربوط في Play Console.
+        // لا قيمة افتراضية (القيمة القديمة كانت لمشروع الحساب السابق). نسخة المتجر تفشل دونه (انظر أدناه).
+        buildConfigField("long", "CLOUD_PROJECT_NUMBER", setting("CLOUD_PROJECT_NUMBER").ifEmpty { "0" } + "L")
         buildConfigField("String", "PREMIUM_PRODUCT", "\"${setting("PREMIUM_PRODUCT").ifEmpty { "hamish_premium" }}\"")
         // وضع Premium التجريبي موجود فقط في نسخ التجربة؛ يُحذف من نسخة المتجر عند البناء
         buildConfigField("boolean", "TEST_PREMIUM", (!storeBuild).toString())
@@ -89,6 +91,15 @@ android {
             "PLAY_SIGNING_SHA256 غير مضبوط لنسخة المتجر: فحص التوقيع وقت التشغيل سيتعطّل. " +
                 "ضع بصمة مفتاح Google من Play Console ← App signing، أو مرّر ALLOW_UNVERIFIED_SIGNER=true للتجربة فقط."
         )
+    }
+    // نسخة المتجر مربوطة بحساب المطوّر الجديد (studiohamish@gmail.com): لا تُبنى دون قيم مشروعه في Google Cloud،
+    // حتى لا تخرج نسخة بلا تسجيل دخول أو بفحص Play Integrity مربوط بمشروع آخر.
+    if (storeBuild) {
+        val missing = listOf("GOOGLE_WEB_CLIENT_ID", "CLOUD_PROJECT_NUMBER").filter { setting(it).isEmpty() }
+        if (missing.isNotEmpty()) throw GradleException(
+            "نسخة المتجر تحتاج: ${missing.joinToString()} (من مشروع Google Cloud لحساب studiohamish@gmail.com). انظر supabase/README.md."
+        )
+        if (setting("CLOUD_PROJECT_NUMBER").toLongOrNull() == null) throw GradleException("CLOUD_PROJECT_NUMBER يجب أن يكون رقم المشروع (Project number) لا اسمه")
     }
     if (storeBuild && playSigners.isEmpty()) logger.warn("ALLOW_UNVERIFIED_SIGNER: فحص التوقيع وقت التشغيل معطّل في هذا البناء (للتجربة فقط)")
     val signers = if (storeBuild && playSigners.isEmpty()) ""

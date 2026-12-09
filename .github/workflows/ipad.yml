@@ -30,6 +30,9 @@ jobs:
         run: |
           set -o pipefail
           echo "sdk.dir=$ANDROID_HOME" > local.properties
+          # ربط كود Kotlin لـ iOS يحتاج ذاكرة أكبر من إعداد أندرويد
+          mkdir -p ~/.gradle
+          printf 'org.gradle.jvmargs=-Xmx5g -XX:+UseParallelGC -Dfile.encoding=UTF-8\nkotlin.daemon.jvmargs=-Xmx1g\n' >> ~/.gradle/gradle.properties
           ./gradlew :app:linkReleaseFrameworkIosArm64 --console=plain 2>&1 | tee kotlin.log
       - name: Report Kotlin errors
         if: failure()

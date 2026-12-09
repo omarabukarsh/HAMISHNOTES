@@ -62,7 +62,7 @@ internal fun dashEffect(style: Int, strokePx: Float): PathEffect? = when (style)
 
 /** يرسم خطًا محفوظًا بكل خصائصه (النمط والشكل). */
 internal fun DrawScope.drawStroke(s: Ink, color: Color, scaleW: Float = size.width) {
-    if (s.fill) drawFilled(s, color, scaleW) else drawInk(s.pts, color, s.width, s.tool, null, scaleW, s.style, s.shape)
+    if (s.fill) drawFilled(s, color, scaleW) else drawInk(s.pts, color, s.width, s.tool, null, scaleW, s.style, s.shape, cached = s)
 }
 
 /** شفافية ملء الأشكال الافتراضية: تظليل خفيف بلون الشكل. */
@@ -119,7 +119,9 @@ internal fun DrawScope.drawInk(
     extra: Pt? = null,
     scaleW: Float = size.width,
     style: Int = LineStyle.SOLID,
-    sharp: Boolean = false
+    sharp: Boolean = false,
+    /** خط محفوظ (ثابت): يُعاد استعمال مساره المبني بدل بنائه في كل إطار. */
+    cached: Ink? = null
 ) {
     val n = pts.size + (if (extra != null) 1 else 0)
     if (n == 0) return
@@ -145,7 +147,10 @@ internal fun DrawScope.drawInk(
     }
     when (tool) {
         // شكل واحد مملوء (InkOutline.kt): حافة متصلة بلا عُقد بين المقاطع
-        Tool.FOUNTAIN, Tool.BRUSH -> drawPath(PenOutline.path(pts, extra, width, w, tool).asComposePath(), color)
+        Tool.FOUNTAIN, Tool.BRUSH -> drawPath(
+            if (cached != null && extra == null) PenPathCache.get(cached, w) else PenOutline.path(pts, extra, width, w, tool).asComposePath(),
+            color
+        )
         Tool.HIGHLIGHTER -> drawPath(
             buildPath(pts, w, extra),
             color.copy(alpha = 0.35f),

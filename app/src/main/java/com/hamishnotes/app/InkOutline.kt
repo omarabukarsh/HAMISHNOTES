@@ -1,10 +1,10 @@
 package com.hamishnotes.app
 
 import android.graphics.Path as APath
+import androidx.compose.ui.graphics.asComposePath
 import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.ceil
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -104,7 +104,7 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
             push(x, y, max(rawR, MIN_R))
             return
         }
-        val d = hypot(x - xs[n - 1], y - ys[n - 1])
+        val d = len2(x - xs[n - 1], y - ys[n - 1])
         // نقاط متلاصقة: ضجيج لا يضيف شكلاً
         if (d < MIN_STEP) return
         val prev = rs[n - 1]
@@ -184,13 +184,13 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
         val i = a * STRIDE; val j = c * STRIDE
         val tax = b[i + 3]; val tay = b[i + 4]
         val tbx = b[j + 3]; val tby = b[j + 4]
-        if (tax * tbx + tay * tby < 0.75f) return true
+        if (tax * tbx + tay * tby < 0.5f) return true
         var mx = tax + tbx; var my = tay + tby
-        val ml = hypot(mx, my)
+        val ml = len2(mx, my)
         if (ml < 1e-4f) return true
         mx /= ml; my /= ml
         val dx = b[j] - b[i]; val dy = b[j + 1] - b[i + 1]
-        val ds = hypot(dx, dy)
+        val ds = len2(dx, dy)
         val ra = b[i + 2]; val rb = b[j + 2]
         if (abs(rb - ra) > 0.9f * ds) return true
         // تقدّم كل حافة على اتجاه المسار
@@ -198,7 +198,7 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
         val nbx = -tby; val nby = tbx
         val left = (dx + nbx * rb - nax * ra) * mx + (dy + nby * rb - nay * ra) * my
         val right = (dx - nbx * rb + nax * ra) * mx + (dy - nby * rb + nay * ra) * my
-        return left < 0.1f * ds || right < 0.1f * ds
+        return left < 0.02f * ds || right < 0.02f * ds
     }
 
     /** يأخذ عيّنات المقطع j (من النقطة j إلى j+1) إلى out؛ start: أضف نقطة البداية أيضًا. */
@@ -213,9 +213,9 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
         val r2 = rs[j + 1]
 
         // Catmull-Rom مركزي (لا التفافات ولا تجاوز عند تفاوت المسافات) بصيغة بيزييه
-        val l1 = hypot(p1x - p0x, p1y - p0y)
-        val l2 = hypot(p2x - p1x, p2y - p1y)
-        val l3 = hypot(p3x - p2x, p3y - p2y)
+        val l1 = len2(p1x - p0x, p1y - p0y)
+        val l2 = len2(p2x - p1x, p2y - p1y)
+        val l3 = len2(p3x - p2x, p3y - p2y)
         val d1 = sqrt(l1); val d2 = sqrt(l2); val d3 = sqrt(l3)
         val b1x: Float; val b1y: Float
         if (d1 < 1e-4f) {
@@ -236,15 +236,16 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
             b2y = (l3 * p1y - l2 * p3y + c * p2y) / den
         }
 
-        // عدد العيّنات: بحسب الطول والانعطاف (حافة ناعمة حتى عند التكبير)
-        val len = hypot(b1x - p1x, b1y - p1y) + hypot(b2x - b1x, b2y - b1y) + hypot(p2x - b2x, p2y - b2y)
-        val step = (min(r1, r2) * 0.6f).coerceIn(1f, 4f)
+        // عدد العيّنات: بقدر ما يلزم فقط (كل عيّنة كلفة رسم): خطوة بحسب السماكة، وانعطاف لا يتجاوز ~20°
+        // لكل خطوة. أغلب مقاطع الكتابة عيّنة واحدة أو اثنتان (نقاط القلم متقاربة أصلاً).
+        val len = len2(b1x - p1x, b1y - p1y) + len2(b2x - b1x, b2y - b1y) + len2(p2x - b2x, p2y - b2y)
+        val step = (min(r1, r2) * 1.5f).coerceIn(2f, 8f)
         val turn = turnAngle(b1x - p1x, b1y - p1y, p2x - b2x, p2y - b2y)
-        val m = max(ceil(len / step).toInt(), ceil(turn / 0.2f).toInt()).coerceIn(1, 64)
+        val m = max(ceil(len / step).toInt(), ceil(turn / 0.35f).toInt()).coerceIn(1, 16)
 
         // اتجاه احتياطي إن انعدمت المشتقة
         var fx = p2x - p1x; var fy = p2y - p1y
-        val fl = hypot(fx, fy)
+        val fl = len2(fx, fy)
         if (fl > 1e-6f) { fx /= fl; fy /= fl } else { fx = 1f; fy = 0f }
 
         for (k in (if (start) 0 else 1)..m) {
@@ -255,14 +256,14 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
             val y = w0 * p1y + w1 * b1y + w2 * b2y + w3 * p2y
             var tx = 3f * u * u * (b1x - p1x) + 6f * u * t * (b2x - b1x) + 3f * t * t * (p2x - b2x)
             var ty = 3f * u * u * (b1y - p1y) + 6f * u * t * (b2y - b1y) + 3f * t * t * (p2y - b2y)
-            val tl = hypot(tx, ty)
+            val tl = len2(tx, ty)
             if (tl > 1e-5f) { tx /= tl; ty /= tl } else { tx = fx; ty = fy }
             out.add(x, y, r1 + (r2 - r1) * t, tx, ty)
         }
     }
 
     private fun turnAngle(ax: Float, ay: Float, bx: Float, by: Float): Float {
-        val la = hypot(ax, ay); val lb = hypot(bx, by)
+        val la = len2(ax, ay); val lb = len2(bx, by)
         if (la < 1e-6f || lb < 1e-6f) return 0f
         return acos(((ax * bx + ay * by) / (la * lb)).coerceIn(-1f, 1f))
     }
@@ -310,5 +311,30 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
             o.all(sink)
             return sink.path
         }
+    }
+}
+
+/** طول المتجه (أسرع كثيرًا من hypot التي تتجنب الفيض بثمن كبير، ولا حاجة لذلك هنا). */
+@Suppress("NOTHING_TO_INLINE")
+private inline fun len2(x: Float, y: Float): Float = sqrt(x * x + y * y)
+
+/**
+ * مسارات الخطوط المحفوظة، لا تُبنى من جديد في كل إطار (نافذة الكتابة المكبّرة، والخطوط بانتظار
+ * صورة الصفحة، والتحديد). المفتاح هو الخط نفسه (ثابت لا يتغير) والمقياس. في الخيط الرئيسي فقط.
+ */
+internal object PenPathCache {
+    private class Key(val ink: Ink, val scale: Float) {
+        override fun equals(other: Any?): Boolean = other is Key && other.ink === ink && other.scale == scale
+        override fun hashCode(): Int = System.identityHashCode(ink) * 31 + scale.hashCode()
+    }
+
+    private val map = object : LinkedHashMap<Key, androidx.compose.ui.graphics.Path>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, androidx.compose.ui.graphics.Path>?): Boolean = size > 600
+    }
+
+    fun get(ink: Ink, scale: Float): androidx.compose.ui.graphics.Path {
+        fun build() = PenOutline.path(ink.pts, null, ink.width, scale, ink.tool).asComposePath()
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return build()
+        return map.getOrPut(Key(ink, scale)) { build() }
     }
 }

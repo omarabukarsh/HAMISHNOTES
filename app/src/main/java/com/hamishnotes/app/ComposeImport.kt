@@ -35,6 +35,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -79,13 +80,13 @@ object ComposeImport {
 /** معرض الصور ونافذتا المراجعة؛ توضع في شاشة المكتبة. */
 @Composable
 fun ComposeImportHost(initialFolder: String) {
-    if (ComposeImport.photoPick) {
-        PhotoGalleryDialog(
-            multi = true,
-            title = L("اختر صور الملاحظة", "Choose photos for the note"),
-            onPicked = { if (it.isNotEmpty()) ComposeImport.photos = it },
-            onDismiss = { ComposeImport.photoPick = false }
-        )
+    // أداة اختيار الصور في Android (دون إذن للوصول إلى صور الجهاز)
+    val pickPhotos = rememberPhotoPicker(multi = true) { if (it.isNotEmpty()) ComposeImport.photos = it }
+    LaunchedEffect(ComposeImport.photoPick) {
+        if (ComposeImport.photoPick) {
+            ComposeImport.photoPick = false
+            pickPhotos()
+        }
     }
     ComposeImport.photos?.let { list ->
         ComposeReviewDialog(pdf = false, uris = list, initialFolder = initialFolder) { ComposeImport.photos = null }

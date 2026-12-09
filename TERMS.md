@@ -9,51 +9,63 @@ By installing or using the app you agree to these terms and to the Privacy Polic
 
 ## 2. The app
 
-The app is a tool for reading and annotating PDF files and organizing study. It is provided "as is", without warranty of any kind, express or implied.
+The app is a tool for reading and annotating PDF files and organizing study. It is provided "as is", without warranty of any kind, express or implied, to the extent permitted by law. This does not affect your mandatory consumer rights in your country.
 
 ## 3. Your files
 
-You are responsible for the files you open in the app and for your right to use them (such as lectures and books). The developer has no rights to your files and never sees them.
+You are responsible for the files you open in the app and for your right to use them (such as lectures, books and images). The developer has no rights to your files and never sees them.
 
-## 4. Automatic features
+## 4. Lecture recording
+
+If you record a lecture or conversation, you are responsible for getting permission from the people you record and for following your university's rules and the law in your country.
+
+## 5. Automatic features
 
 Translation, page text reading, handwriting-to-text and summaries are produced automatically and may contain errors. Do not rely on them alone for important information, and they are not professional, medical or legal advice; always check the original source.
 
-## 5. Storage and backup
+## 6. Storage and backup
 
-Your files and notes are stored on your device only. You are responsible for backing them up; they may be lost if the app is uninstalled or the device fails.
+Your files and notes are stored on your device. You are responsible for backing them up; they may be lost if the app is uninstalled or the device fails.
 
-## 6. Special notebook Premium
+## 7. Special notebook Premium
 
 - Premium is an optional yearly subscription sold through Google Play. The free features stay free.
-- The price, billing period and any free trial are shown in your currency in Google Play before you confirm, and are charged to your Google Play account.
+- The price, billing period and free trial are shown in your currency in Google Play before you confirm, and are charged to your Google Play account.
 - New subscribers get a 7-day free trial, once per account. Cancel before it ends to avoid being charged.
 - The subscription renews automatically every year unless you cancel. Cancel anytime in Google Play → Payments & subscriptions → Subscriptions; Premium stays active until the end of the paid period. Uninstalling the app does not cancel the subscription.
-- Refunds follow the Google Play refund policy.
+- Refunds follow the Google Play refund policy, without limiting your legal rights.
 - Premium is tied to your account and needs an internet connection from time to time to verify it.
-- We may add or change features as the app evolves. If a price changes, Google Play notifies you in advance as its rules require.
+- We keep improving the app. We will not remove a core Premium feature during a period you have paid for; if a major change is unavoidable, we will tell you in advance and you may cancel. Price changes are notified by Google Play in advance under its rules.
 
-## 7. Acceptable use
+## 8. Acceptable use
 
-Do not modify, redistribute or reverse engineer the app to bypass the subscription or its security checks, and do not use it for anything unlawful. We may suspend Premium when a modified copy of the app or any circumvention of the subscription is used.
+You may not modify, reverse engineer or redistribute the app, circumvent the subscription or the integrity check, or use the app for anything unlawful. We may suspend Premium or the account if you do.
 
-## 8. Your account
+## 9. Ownership
+
+The app, its name, logo and design belong to the developer. What you write and add is yours.
+
+## 10. Your account
 
 You can delete your account anytime in Settings → Account → Delete my account. Deleting your account also cancels your subscription renewal.
 
-## 9. Third-party components
+## 11. Third-party components
 
 The app uses open-source components and Google ML Kit under their licenses and terms (see "Open-source licenses" in the app). Google Play's terms apply to purchases.
 
-## 10. Liability
+## 12. Liability
 
-To the extent permitted by law, the developer is not liable for any indirect loss, or for loss of data, resulting from use of the app. Nothing in these terms limits rights you have under consumer protection law.
+To the extent permitted by law, the developer is not liable for indirect loss or data loss resulting from use of the app. This does not exclude any liability that cannot be excluded by law.
 
-## 11. Changes
+## 13. Governing law
 
-We may update these terms; we will change the date above and tell you in the app about significant changes. Continuing to use the app means you accept the latest version.
+These terms are governed by the laws of Libya, without depriving you of the mandatory consumer protections of your country of residence. We will first try to resolve any dispute amicably by email.
 
-## 12. Contact
+## 14. Changes
+
+We may update these terms. We will tell you in the app about important changes before they take effect; continuing to use the app afterwards means you accept them.
+
+## 15. Contact
 
 Hamish Studio · studiohamish@gmail.com
 
@@ -72,51 +84,63 @@ Web version: https://omarabukarsh.github.io/hamishnotes-site/terms/
 
 ## 2. التطبيق
 
-التطبيق أداة لقراءة ملفات PDF والكتابة عليها وتنظيم المذاكرة، ويُقدَّم «كما هو» دون أي ضمان صريح أو ضمني.
+التطبيق أداة لقراءة ملفات PDF والكتابة عليها وتنظيم المذاكرة، ويُقدَّم «كما هو» دون أي ضمان صريح أو ضمني، في حدود ما يسمح به القانون. لا يمس هذا حقوقك الإلزامية كمستهلك في بلدك.
 
 ## 3. ملفاتك
 
-أنت مسؤول عن الملفات التي تفتحها في التطبيق وعن حقك في استخدامها (مثل المحاضرات والكتب). لا يملك المطوّر أي حقوق على ملفاتك ولا يطّلع عليها.
+أنت مسؤول عن الملفات التي تفتحها في التطبيق وعن حقك في استخدامها (مثل المحاضرات والكتب والصور). لا يملك المطوّر أي حقوق على ملفاتك ولا يطّلع عليها.
 
-## 4. الميزات التلقائية
+## 4. تسجيل المحاضرات
+
+إن سجّلت محاضرة أو حديثًا فأنت مسؤول عن الحصول على إذن من تسجّل لهم، وعن الالتزام بأنظمة جامعتك وقوانين بلدك.
+
+## 5. الميزات التلقائية
 
 الترجمة، وقراءة النص من الصفحات، وتحويل الكتابة اليدوية إلى نص، والملخصات تُنتج تلقائيًا وقد تحتوي أخطاء. لا تعتمد عليها وحدها في معلومات مهمة، وهي ليست استشارة مهنية أو طبية أو قانونية؛ راجع دائمًا المصدر الأصلي.
 
-## 5. الحفظ والنسخ الاحتياطي
+## 6. الحفظ والنسخ الاحتياطي
 
-ملفاتك وملاحظاتك محفوظة على جهازك فقط. أنت مسؤول عن عمل نسخ احتياطية منها؛ قد تضيع عند حذف التطبيق أو تعطل الجهاز.
+ملفاتك وملاحظاتك محفوظة على جهازك. أنت مسؤول عن عمل نسخ احتياطية منها؛ قد تضيع عند حذف التطبيق أو تعطل الجهاز.
 
-## 6. Special notebook Premium
+## 7. Special notebook Premium
 
 - Premium اشتراك سنوي اختياري يُباع عبر Google Play. المزايا المجانية تبقى مجانية.
-- يظهر السعر ومدة الفوترة وأي تجربة مجانية بعملتك في Google Play قبل أن تؤكد، ويُخصم المبلغ من حسابك في Google Play.
+- يظهر السعر ومدة الفوترة والتجربة المجانية بعملتك في Google Play قبل أن تؤكد، ويُخصم المبلغ من حسابك في Google Play.
 - للمشتركين الجدد تجربة مجانية 7 أيام، مرة واحدة لكل حساب. ألغِ قبل انتهائها حتى لا يُخصم أي مبلغ.
 - يتجدد الاشتراك تلقائيًا كل سنة ما لم تلغِه. يمكنك الإلغاء في أي وقت من Google Play ← الدفعات والاشتراكات ← الاشتراكات، وتبقى المزايا حتى نهاية المدة المدفوعة. حذف التطبيق لا يلغي الاشتراك.
-- طلبات الاسترداد تخضع لسياسة الاسترداد في Google Play.
+- طلبات الاسترداد تخضع لسياسة الاسترداد في Google Play، دون انتقاص من حقوقك القانونية.
 - Premium مرتبط بحسابك، ويحتاج اتصالًا بالإنترنت من حين لآخر للتحقق منه.
-- قد نضيف مزايا أو نعدّلها مع تطوير التطبيق. إن تغيّر السعر يخبرك Google Play مسبقًا وفق قواعده.
+- نواصل تحسين التطبيق. لن نزيل ميزة أساسية من Premium خلال مدة دفعت مقابلها؛ وإن تعذّر تجنّب تغيير كبير أخبرناك مسبقًا ويمكنك الإلغاء. تغيّر السعر يُبلغك به Google Play مسبقًا وفق قواعده.
 
-## 7. الاستخدام المقبول
+## 8. الاستخدام المقبول
 
-لا تعدّل التطبيق أو تعيد توزيعه أو تفك شيفرته للتحايل على الاشتراك أو فحوص الأمان، ولا تستخدمه في أي أمر مخالف للقانون. قد نوقف Premium عند استخدام نسخة معدّلة من التطبيق أو أي تحايل على الاشتراك.
+لا يجوز تعديل التطبيق أو تفكيكه أو إعادة توزيعه، ولا التحايل على الاشتراك أو فحص السلامة، ولا استخدامه في أي أمر مخالف للقانون. قد نوقف Premium أو الحساب إن حدث ذلك.
 
-## 8. حسابك
+## 9. الملكية
+
+التطبيق واسمه وشعاره وتصميمه ملك للمطوّر. وما تكتبه وتضيفه ملك لك.
+
+## 10. حسابك
 
 يمكنك حذف حسابك في أي وقت من الإعدادات ← الحساب ← حذف حسابي. حذف الحساب يلغي تجديد اشتراكك أيضًا.
 
-## 9. مكوّنات الأطراف الأخرى
+## 11. مكوّنات الأطراف الأخرى
 
 يستخدم التطبيق مكوّنات مفتوحة المصدر وخدمات Google ML Kit وفق تراخيصها وشروطها (انظر «تراخيص المكتبات المفتوحة» في التطبيق). وتسري شروط Google Play على المشتريات.
 
-## 10. المسؤولية
+## 12. المسؤولية
 
-في حدود ما يسمح به القانون، لا يتحمل المطوّر مسؤولية أي خسارة غير مباشرة أو فقدان بيانات ينتج عن استخدام التطبيق. لا شيء في هذه الشروط ينتقص من حقوقك بموجب قوانين حماية المستهلك.
+في حدود ما يسمح به القانون، لا يتحمل المطوّر مسؤولية الخسائر غير المباشرة أو فقدان البيانات الناتج عن استخدام التطبيق. ولا يستثني هذا أي مسؤولية لا يجوز استثناؤها قانونًا.
 
-## 11. التغييرات
+## 13. القانون الحاكم
 
-قد نحدّث هذه الشروط؛ نغيّر التاريخ أعلاها ونخبرك داخل التطبيق بالتغييرات المهمة. استمرارك في استخدام التطبيق يعني قبولك للنسخة الأحدث.
+تخضع هذه الشروط لقوانين ليبيا، دون حرمانك من حماية المستهلك الإلزامية في بلد إقامتك. ونسعى أولًا لحل أي خلاف وديًا عبر البريد.
 
-## 12. التواصل
+## 14. التغييرات
+
+قد نحدّث هذه الشروط، ونخبرك داخل التطبيق بالتغييرات المهمة قبل سريانها؛ واستمرارك في الاستخدام بعدها يعني قبولك لها.
+
+## 15. التواصل
 
 Hamish Studio · studiohamish@gmail.com
 

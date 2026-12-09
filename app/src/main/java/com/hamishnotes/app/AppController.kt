@@ -873,6 +873,8 @@ object AppController {
         CardDeck.init(app)
         FontStore.init(app)
         StickerStore.init(app)
+        PhotoLibrary.init(app)
+        PolicyNotice.init(app)
         AutoFont.init(app)
         TextPrefs.init(app)
         try {

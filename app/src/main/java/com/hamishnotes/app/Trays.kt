@@ -2,21 +2,16 @@ package com.hamishnotes.app
 
 import android.content.Context
 import android.net.Uri
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,12 +20,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,27 +36,24 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -73,21 +65,22 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.io.File
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.math.roundToInt
 
 /** ما يُسحب من الدرج الجانبي إلى الصفحة. */
 sealed class TrayPayload {
@@ -697,137 +690,83 @@ private fun StickerTrayContent(s: DocSession) {
 }
 
 /**
- * درج الصور: «من الملفات» في الأعلى، ثم الصور للسحب إلى الصفحة.
- * Android 13 فأحدث: الصور التي يختارها المستخدم من منتقي النظام (بلا إذن قراءة الصور، شرط Google Play).
- * الأقدم: صور الجهاز (الأحدث أولًا) مع اختيار الألبوم.
+ * درج الصور: زر يفتح أداة اختيار الصور في Android، ثم «صور استخدمتها» لتُسحب إلى الصفحة مرة أخرى.
+ * لا يطلب أي إذن للوصول إلى صور الجهاز. forSticker = اختيار صورة لصنع ملصق منها.
  */
 @Composable
 private fun PhotoTrayContent(s: DocSession, forSticker: Boolean) {
     val ctx = LocalContext.current
-    var access by remember { mutableStateOf(PhotoLibrary.access(ctx)) }
-    var refresh by remember { mutableStateOf(0) }
-    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        access = PhotoLibrary.access(ctx)
-        refresh++
+    var removing by remember { mutableStateOf<File?>(null) }
+    val toSticker: (Uri) -> Unit = { u ->
+        StickerStore.addFromUri(u)
+        s.trayMode = "stickers"
     }
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        if (forSticker) {
-            StickerStore.addFromUri(uris.first())
-            s.trayMode = "stickers"
-        } else {
+    val pick = rememberPhotoPicker(multi = !forSticker) { uris ->
+        if (forSticker) uris.firstOrNull()?.let(toSticker)
+        else {
             val page = s.currentPage()
             val at = s.visibleCenter(page)
             uris.forEachIndexed { i, u -> AppController.insertImage(s, u, page, index = i, quiet = i > 0, at = at) }
         }
     }
-    val modern = Build.VERSION.SDK_INT >= 33
-    val systemPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris: List<Uri> ->
-        PhotoLibrary.addPicked(uris)
-    }
-    val pickPhotos = { systemPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-    LaunchedEffect(Unit) {
-        if (modern) { if (PhotoLibrary.picked.isEmpty()) pickPhotos() }
-        else if (access == 0) permLauncher.launch(PhotoLibrary.permissions())
-    }
-    val scanned by produceState<List<GalleryPhoto>?>(null, access, refresh) {
-        value = if (modern || access == 0) emptyList() else withContext(Dispatchers.IO) { PhotoLibrary.query(ctx) }
-    }
-    val photos: List<GalleryPhoto>? = if (modern) PhotoLibrary.picked.map { GalleryPhoto(it, "") } else scanned
-    var album by remember { mutableStateOf<String?>(null) }
-    var albumsOpen by remember { mutableStateOf(false) }
-    val all = photos ?: emptyList()
-    val shown = when (album) {
-        null -> all
-        "cam" -> all.filter { it.bucket.equals("Camera", true) || it.bucket.contains("DCIM", true) }
-        "shot" -> all.filter { it.bucket.contains("screenshot", true) }
-        else -> all.filter { it.bucket == album }
-    }
 
-    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(Palette.Navy)
-                .clickable { filePicker.launch(arrayOf("image/*")) }
-                .padding(vertical = 8.dp),
-            contentAlignment = Alignment.Center
-        ) { Text(L("من الملفات", "From files"), fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1) }
-        if (modern) {
-            Box(
-                Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(Palette.Navy)
-                    .clickable { pickPhotos() }
-                    .padding(vertical = 8.dp),
-                contentAlignment = Alignment.Center
-            ) { Text(L("اختيار صور", "Choose photos"), fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1) }
-        } else if (access != 0) {
-            Box {
-                val label = when (album) {
-                    null -> L("الأحدث", "Recent")
-                    "cam" -> L("الكاميرا", "Camera")
-                    "shot" -> L("لقطات", "Screens")
-                    else -> album ?: ""
-                }
-                ChoiceChip("$label ▾", album != null) { albumsOpen = true }
-                DropdownMenu(expanded = albumsOpen, onDismissRequest = { albumsOpen = false }) {
-                    DropdownMenuItem(text = { Text(L("الأحدث", "Recent")) }, onClick = { album = null; albumsOpen = false })
-                    DropdownMenuItem(text = { Text(L("الكاميرا", "Camera")) }, onClick = { album = "cam"; albumsOpen = false })
-                    DropdownMenuItem(text = { Text(L("لقطات الشاشة", "Screenshots")) }, onClick = { album = "shot"; albumsOpen = false })
-                    all.groupBy { it.bucket }.filterKeys { it.isNotBlank() }.toList().sortedByDescending { it.second.size }.forEach { (b, l) ->
-                        DropdownMenuItem(text = { Text("$b (${l.size})") }, onClick = { album = b; albumsOpen = false })
-                    }
-                }
-            }
-        }
-    }
-    if (!modern && access == 1) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Palette.Navy)
+            .clickable { pick() }.padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+    ) {
         Text(
-            L("بعض الصور فقط · المس للمزيد", "Some photos only · tap for more"),
-            fontSize = 11.sp, color = Palette.GoldDeep, fontWeight = FontWeight.Bold,
-            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp).clip(RoundedCornerShape(8.dp)).background(Palette.GoldSoft)
-                .clickable { permLauncher.launch(PhotoLibrary.permissions()) }.padding(6.dp)
+            "＋  " + if (forSticker) L("اختر صورة من الجهاز", "Choose a photo") else L("اختر صورًا من الجهاز", "Choose photos"),
+            fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1
         )
     }
-    when {
-        modern && shown.isEmpty() -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+    val recent = PhotoLibrary.recent
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(L("صور استخدمتها", "Recently used"), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Palette.TextSecondary, modifier = Modifier.weight(1f))
+        if (recent.isNotEmpty()) {
             Text(
-                L("اختر صورًا لتسحبها إلى الصفحة.", "Choose photos to drag onto the page."),
-                fontSize = 12.sp, color = Palette.TextSecondary, textAlign = TextAlign.Center
+                "${recent.size}", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Palette.NavySoft).padding(horizontal = 7.dp, vertical = 1.dp)
             )
-            TextButton(onClick = { pickPhotos() }) {
-                Text(L("اختيار صور", "Choose photos"), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            }
         }
-        !modern && access == 0 -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+    }
+    if (recent.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
-                L("اسمح لـ Special notebook بعرض صورك لتسحبها مباشرة.", "Allow Special notebook to show your photos so you can drag them in."),
-                fontSize = 12.sp, color = Palette.TextSecondary, textAlign = TextAlign.Center
+                L("الصور التي تضيفها تظهر هنا، لتسحبها إلى أي صفحة مرة أخرى.", "Photos you add appear here, so you can drag them onto any page again."),
+                fontSize = 12.sp, color = Palette.TextSecondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 12.dp)
             )
-            TextButton(onClick = { permLauncher.launch(PhotoLibrary.permissions()) }) {
-                Text(L("السماح بعرض الصور", "Allow photos"), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            }
         }
-        photos == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Palette.NavyText) }
-        shown.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(L("لا توجد صور هنا", "No photos here"), fontSize = 12.sp, color = Palette.TextSecondary)
-        }
-        else -> LazyVerticalGrid(
+    } else {
+        LazyVerticalGrid(
             columns = GridCells.Adaptive(66.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             contentPadding = PaddingValues(bottom = 8.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            items(shown, key = { it.uri.toString() }) { p ->
-                val img by produceState<ImageBitmap?>(null, p.uri) { value = PhotoLibrary.thumbnail(ctx, p.uri) }
-                val payload = remember(p.uri) { TrayPayload.Photo(p.uri) }
+            items(recent.toList(), key = { it.name }) { f ->
+                val uri = remember(f) { PhotoLibrary.uriOf(f) }
+                val img by produceState<ImageBitmap?>(null, uri) { value = PhotoLibrary.thumbnail(ctx, uri) }
                 if (forSticker) {
                     Box(
                         Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(if (ThemeState.light) Palette.SoftFill else CardBg)
-                            .clickable { StickerStore.addFromUri(p.uri); s.trayMode = "stickers" }
+                            .clickable { PhotoLibrary.used(f); toSticker(uri) }
                     ) { img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
                 } else {
-                    TrayTile(s, payload, img, photo = true)
+                    val payload = remember(f) { TrayPayload.Photo(uri) }
+                    TrayTile(s, payload, img, photo = true, onLongStill = { removing = f })
                 }
             }
         }
+    }
+    removing?.let { f ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text(L("إزالة من «صور استخدمتها»؟", "Remove from “Recently used”?")) },
+            text = { Text(L("تُزال من هذه القائمة فقط. الصورة الأصلية في جهازك وما وضعته منها على الصفحات يبقيان.", "It is removed from this list only. The original on your device and copies already on pages stay.")) },
+            confirmButton = { TextButton(onClick = { PhotoLibrary.delete(f); removing = null }) { Text(L("إزالة", "Remove"), color = Palette.Danger) } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text(L("إلغاء", "Cancel")) } }
+        )
     }
 }

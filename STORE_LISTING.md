@@ -58,14 +58,17 @@ Account deletion URL: https://omarabukarsh.github.io/hamishnotes-site/delete/
 | Personal info › Email address | Yes | Optional (needed only to subscribe) | App functionality, Account management | Google sign-in → Supabase Auth |
 | Personal info › Name | Yes | Optional | App functionality, Account management | Google sign-in → Supabase Auth |
 | Personal info › User IDs | Yes | Optional | App functionality, Account management | Google / Supabase user ID |
+| Personal info › Other info | Yes | Optional | App functionality, Account management | Google profile picture link (stored by Supabase Auth from the sign-in token) |
 | Financial info › Purchase history | Yes | Optional | App functionality, Account management, Fraud prevention | `subscriptions` table (purchase token, plan, status, expiry, trial) |
 | Device or other IDs | Yes | Required for Premium; ML Kit collects automatically | App functionality, Fraud prevention/security; Analytics (ML Kit) | Hashed device ID in the grant and `integrity_failures`; ML Kit installation ID |
 | App info and performance › Diagnostics | Yes | Collected automatically | Analytics | Google ML Kit diagnostics |
 | App info and performance › Other app performance data | Yes | Collected automatically | Fraud prevention/security | Play Integrity verdict stored only when a check fails |
 
-Not collected (stays on the device only): files and docs, photos (chosen with the system photo picker, never uploaded), audio recordings, handwriting, highlights, summaries, study stats, contacts, location, messages.
+Not collected (stays on the device only): files and docs, photos (picked with the Android photo picker, copies kept on the device in “Recently used”), audio recordings, handwriting, highlights, summaries, study stats, contacts, location, messages.
+Android Auto Backup may copy app data into the user's own Google backup; that is not collection by the developer, and the privacy policy says so.
 Payment card details: never received (Google Play Billing).
-IP addresses appear only in short-lived hosting logs and are not used to infer location.
+IP addresses appear only in short-lived hosting logs and the Supabase Auth security log, and are not used to infer location.
+Font downloads go directly from the device to GitHub / jsDelivr (public Google Fonts files); the developer receives nothing.
 
 ML Kit disclosure reference: https://developers.google.com/ml-kit/android-data-disclosure
 
@@ -73,7 +76,7 @@ ML Kit disclosure reference: https://developers.google.com/ml-kit/android-data-d
 
 - RECORD_AUDIO: lecture recording, saved only on the device (only asked when the user starts a recording).
 - POST_NOTIFICATIONS / RECEIVE_BOOT_COMPLETED: optional daily study reminder (inexact alarm; no exact-alarm permission).
-- Photos: **no READ_MEDIA_IMAGES / READ_MEDIA_VIDEO**. Android 13+ uses the system photo picker (no permission), so the Play Console "Photo and video permissions" declaration is not needed. READ_EXTERNAL_STORAGE is declared only up to Android 12 (maxSdkVersion 32).
+- Photos: **no permission** (no READ_MEDIA_IMAGES / READ_MEDIA_VIDEO / READ_EXTERNAL_STORAGE; the manifest removes them even if a library adds them). Images are picked with the Android photo picker (`PickVisualMedia`), so the Photo and video permissions declaration does not apply.
 - Biometric: optional document lock.
 - No location, contacts, SMS, call log, accessibility, foreground service or "all files access" permissions.
 - Advertising ID: **No** (the app has no ads and no AD_ID permission). Answer "No" in App content → Advertising ID; if Play reports AD_ID in the merged manifest, add `<uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove"/>`.
@@ -89,4 +92,5 @@ ML Kit disclosure reference: https://developers.google.com/ml-kit/android-data-d
 7. New personal developer accounts must run a closed test with testers for a period before production access — follow the Play Console instructions.
 8. App content in Play Console (all required before review): Privacy policy, App access (sign-in is optional: say "All functionality is available without special access", or give a test Google account if a reviewer needs Premium — use a license tester), Ads = No, Content rating, Target audience 13+, Data safety (table above), Government apps = No, Financial features = No, Health = No, Advertising ID = No.
 9. Monetize → Subscriptions: product `hamish_premium` with the yearly base plan and the 7-day free trial offer, then add the reviewer/testers as **License testers** (Settings → License testing).
-10. Before going commercial: trademark search for "Special notebook" (and the developer name "Hamish Studio") (WIPO Global Brand Database + Libyan trademark office), and a lawyer review of name, listing, privacy policy and terms.
+10. Trader status (EU Digital Services Act): selling a subscription makes you a trader. Play Console shows your name, address, phone and email (studiohamish@gmail.com) to EU users, so prepare a business address and phone first.
+11. Before going commercial: trademark search for "Special notebook" (and the developer name "Hamish Studio") (WIPO Global Brand Database + Libyan trademark office), and a lawyer review of name, listing, privacy policy and terms.

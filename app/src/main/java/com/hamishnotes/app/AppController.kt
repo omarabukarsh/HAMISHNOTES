@@ -375,6 +375,15 @@ object AppController {
     /** وضع القراءة فقط: القلم لا يكتب ولا يمسح (يمرّر الصفحة كالإصبع)، وتُخفى أشرطة الأدوات العائمة. */
     var readOnly by mutableStateOf(false)
 
+    /** الخروج من وضع التركيز، ومعه وضع القراءة فقط إن كان مفعّلًا. */
+    fun exitFocus() {
+        focusMode = false
+        if (readOnly) {
+            readOnly = false
+            say(MsgKind.TIP, L("عادت الكتابة", "Writing is back on"))
+        }
+    }
+
     fun toggleReadOnly() {
         readOnly = !readOnly
         if (readOnly) {
@@ -385,9 +394,11 @@ object AppController {
             PenPrefs.stickyActive = false
             TapeTool.active = false
         }
+        // وضع القراءة فقط يخفي كل الأشرطة مثل وضع التركيز
+        focusMode = readOnly
         say(
             MsgKind.TIP,
-            if (readOnly) L("وضع القراءة فقط: القلم لا يكتب الآن. اختر أي أداة أو اضغط العين للعودة", "Read-only mode: the pen won't write now. Pick any tool or tap the eye to return")
+            if (readOnly) L("وضع القراءة فقط: أُخفيت الأدوات والقلم لا يكتب. اضغط زر الخروج في الأعلى للعودة", "Read-only mode: tools are hidden and the pen won't write. Tap the exit button at the top to return")
             else L("عادت الكتابة", "Writing is back on")
         )
     }

@@ -64,7 +64,7 @@ internal fun SwatchGrid(colors: List<Color>, current: Color, onPick: (Color) -> 
                         } else {
                             val sel = col == current
                             Box(
-                                Modifier.size(36.dp).clip(CircleShape).then(if (sel) Modifier.border(2.5.dp, Palette.Navy, CircleShape) else Modifier),
+                                Modifier.size(36.dp).clip(CircleShape).then(if (sel) Modifier.border(2.5.dp, Palette.NavyText, CircleShape) else Modifier),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Box(Modifier.size(if (sel) 27.dp else 30.dp).clip(CircleShape).background(col).border(1.dp, Color(0x14000000), CircleShape))
@@ -83,13 +83,13 @@ internal fun SizeSliderRow(title: String, index: Int, valueText: String, onChang
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
         Row {
             Text(title, fontSize = 15.sp, color = Palette.TextPrimary, modifier = Modifier.weight(1f))
-            Text(valueText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Palette.Navy)
+            Text(valueText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Palette.NavyText)
         }
         Slider(
             value = index.toFloat(), onValueChange = { onChange(kotlin.math.round(it).toInt().coerceIn(0, Sizes.COUNT - 1)) },
             valueRange = 0f..(Sizes.COUNT - 1).toFloat(), steps = Sizes.COUNT - 2,
             colors = SliderDefaults.colors(
-                thumbColor = Color.White, activeTrackColor = Palette.Navy, inactiveTrackColor = if (ThemeState.light) Color(0xFFE3E6EB) else Palette.Divider,
+                thumbColor = Color.White, activeTrackColor = Palette.NavyText, inactiveTrackColor = if (ThemeState.light) Color(0xFFE3E6EB) else Palette.Divider,
                 activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent
             ),
             modifier = Modifier.height(34.dp)

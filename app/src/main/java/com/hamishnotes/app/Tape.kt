@@ -531,7 +531,7 @@ fun TapeBar(s: DocSession) {
     val pill = BarShape
     val page = s.currentPage()
     Box(Modifier.fillMaxWidth().padding(start = 64.dp, end = 64.dp, top = 10.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.shadow(6.dp, pill).background(Palette.ChromeBg, pill).border(1.dp, Palette.ChromeLine, pill).clip(pill).blockTouches()) {
+        Box(Modifier.shadow(6.dp, pill).background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).blockTouches()) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -539,7 +539,7 @@ fun TapeBar(s: DocSession) {
                 // أيقونة الأداة: تفتح نافذة الإعدادات تحتها
                 Box {
                     TBtn(selected = true, onClick = { TapeTool.menuOpen = true }) {
-                        PhIcon(R.drawable.ph_tape, Palette.ChromeAccent, description = L("إعدادات الشريط اللاصق", "Tape settings"))
+                        PhIcon(R.drawable.ph_tape, Palette.BarAccent, description = L("إعدادات الشريط اللاصق", "Tape settings"))
                     }
                     DropdownMenu(fromEdge = true,
                         expanded = TapeTool.menuOpen,
@@ -556,7 +556,7 @@ fun TapeBar(s: DocSession) {
                     TBtn(selected = sel, onClick = { TapeTool.changeSize(i) }) {
                         Box(
                             Modifier.width(22.dp).height((5 + i * 4).dp).clip(RoundedCornerShape(2.dp))
-                                .background(if (sel) Color(TapeTool.color) else Palette.ChromeMuted.copy(alpha = 0.55f))
+                                .background(if (sel) Color(TapeTool.color) else Palette.BarMuted.copy(alpha = 0.55f))
                         )
                     }
                 }
@@ -569,13 +569,13 @@ fun TapeBar(s: DocSession) {
                     ) {
                         Box(
                             Modifier.size(if (sel) 26.dp else 22.dp).clip(CircleShape).background(Color(col))
-                                .border(if (sel) 2.5.dp else 1.dp, if (sel) Palette.ChromeAccent else Palette.ChromeLine, CircleShape)
+                                .border(if (sel) 2.5.dp else 1.dp, if (sel) Palette.BarAccent else Palette.BarLine, CircleShape)
                         )
                     }
                 }
                 ToolbarSep()
                 TBtn(onClick = { TapeTool.active = false; TapeTool.menuOpen = false }) {
-                    PhIcon(R.drawable.ph_close, Palette.ChromeMuted, 20.dp, L("إغلاق الشريط اللاصق", "Close tape"))
+                    PhIcon(R.drawable.ph_close, Palette.BarMuted, 20.dp, L("إغلاق الشريط اللاصق", "Close tape"))
                 }
             }
         }
@@ -594,7 +594,7 @@ private fun TapeMenu(s: DocSession, page: Int) {
                     Column(
                         Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
                             .background(if (sel) Palette.NavySoft else Palette.Background)
-                            .border(1.5.dp, if (sel) Palette.Navy else Color.Transparent, RoundedCornerShape(12.dp))
+                            .border(1.5.dp, if (sel) Palette.NavyText else Color.Transparent, RoundedCornerShape(12.dp))
                             .clickable { TapeTool.changeStyle(st) }
                             .padding(vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally

@@ -159,8 +159,8 @@ fun StickyBar() {
         val cancelHere = TrayDrag.payload != null && TrayDrag.barRect.contains(TrayDrag.pos)
         Box(
             Modifier.onGloballyPositioned { TrayDrag.barRect = it.boundsInWindow() }
-                .shadow(6.dp, pill).background(if (cancelHere) Palette.Danger.copy(alpha = 0.08f).compositeOver(Palette.ChromeBg) else Palette.ChromeBg, pill)
-                .border(if (cancelHere) 2.dp else 1.dp, if (cancelHere) Palette.Danger else Palette.ChromeLine, pill).clip(pill).blockTouches()
+                .shadow(6.dp, pill).background(if (cancelHere) Palette.Danger.copy(alpha = 0.08f).compositeOver(Palette.BarBg) else Palette.BarBg, pill)
+                .border(if (cancelHere) 2.dp else 1.dp, if (cancelHere) Palette.Danger else Palette.BarLine, pill).clip(pill).blockTouches()
         ) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp, vertical = 4.dp),
@@ -187,16 +187,16 @@ fun StickyBar() {
                     TBtn(selected = AppController.notePastePending, onClick = {
                         AppController.notePastePending = !AppController.notePastePending
                         if (AppController.notePastePending) AppController.say(MsgKind.TIP, L("انقر مكان لصق الملاحظة", "Tap where to paste the note"))
-                    }) { PhIcon(R.drawable.ph_copy, chromeTint(AppController.notePastePending), 20.dp, L("لصق", "Paste")) }
+                    }) { PhIcon(R.drawable.ph_copy, barTint(AppController.notePastePending), 20.dp, L("لصق", "Paste")) }
                 }
                 Box {
-                    TBtn(onClick = { panel = true }) { PhIcon(R.drawable.ph_caret_down, Palette.ChromeMuted, 20.dp, L("أنماط الملاحظات", "Note styles")) }
+                    TBtn(onClick = { panel = true }) { PhIcon(R.drawable.ph_caret_down, Palette.BarMuted, 20.dp, L("أنماط الملاحظات", "Note styles")) }
                     DropdownMenu(fromEdge = true,
                         expanded = panel, onDismissRequest = { panel = false },
                         shape = RoundedCornerShape(18.dp), containerColor = Palette.Surface, shadowElevation = 12.dp
                     ) { StickerPanel { panel = false } }
                 }
-                TBtn(onClick = { PenPrefs.stickyActive = false; AppController.notePastePending = false }) { PhIcon(R.drawable.ph_close, Palette.ChromeMuted, 20.dp) }
+                TBtn(onClick = { PenPrefs.stickyActive = false; AppController.notePastePending = false }) { PhIcon(R.drawable.ph_close, Palette.BarMuted, 20.dp) }
             }
         }
     }
@@ -267,7 +267,7 @@ fun NoteBar(s: DocSession) {
                 StickyColors.forEach { col ->
                     Box(
                         Modifier.size(30.dp).clip(RoundedCornerShape(6.dp)).background(Color(col))
-                            .border(if (col == n.color) 2.dp else 1.dp, if (col == n.color) Palette.Navy else Palette.Divider, RoundedCornerShape(6.dp))
+                            .border(if (col == n.color) 2.dp else 1.dp, if (col == n.color) Palette.NavyText else Palette.Divider, RoundedCornerShape(6.dp))
                             .clickable { s.editNote(id) { it.copy(color = col) } }
                     )
                 }
@@ -275,7 +275,7 @@ fun NoteBar(s: DocSession) {
             Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 listOf(L("سادة", "Plain"), L("شريط", "Strip"), L("أسطر", "Lined"), L("مربعات", "Grid")).forEachIndexed { st, label ->
                     TextButton(onClick = { s.editNote(id) { it.copy(style = st) } }) {
-                        Text(label, color = if (n.style == st) Palette.Navy else Palette.TextSecondary, fontSize = 13.sp,
+                        Text(label, color = if (n.style == st) Palette.NavyText else Palette.TextSecondary, fontSize = 13.sp,
                             fontWeight = if (n.style == st) FontWeight.Bold else FontWeight.Normal)
                     }
                 }

@@ -410,7 +410,7 @@ fun BoxScope.SideTray(s: DocSession) {
                                     "stickerPhoto" -> L("صورة للملصق", "Sticker photo")
                                     else -> L("الصور", "Photos")
                                 },
-                                fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Palette.Navy,
+                                fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Palette.NavyText,
                                 modifier = Modifier.weight(1f)
                             )
                             Box(
@@ -551,7 +551,7 @@ fun BoxScope.TrayDragGhost(s: DocSession) {
             .graphicsLayer { alpha = if (dragging != null) 0.9f else 1f }
             .shadow(if (dragging != null) 10.dp else 0.dp, shape)
             .clip(shape)
-            .background(stickyColor ?: if (onPage) Color.Transparent else if (p is TrayPayload.Photo) Color(0xFFEEF0F4) else Color.White.copy(alpha = 0.85f))
+            .background(stickyColor ?: if (onPage) Color.Transparent else if (p is TrayPayload.Photo) Palette.SoftFill else Color.White.copy(alpha = 0.85f))
             .then(
                 if (dragging == null) Modifier
                 else if (onPage) Modifier.drawWithContent {
@@ -562,7 +562,7 @@ fun BoxScope.TrayDragGhost(s: DocSession) {
                             2.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(12f, 8f))
                         )
                     )
-                } else Modifier.border(2.dp, Palette.Navy, shape)
+                } else Modifier.border(2.dp, Palette.NavyText, shape)
             ),
         contentAlignment = Alignment.Center
     ) {
@@ -598,10 +598,10 @@ private fun TrayTile(
     Box(
         Modifier.fillMaxWidth().aspectRatio(1f)
             .clip(shape)
-            .background(if (!ThemeState.light) CardBg else if (photo) Color(0xFFEEF0F4) else Color.White)
+            .background(if (!ThemeState.light) CardBg else if (photo) Palette.SoftFill else Color.White)
             .then(
                 when {
-                    armed -> Modifier.border(2.5.dp, Palette.Navy, shape)
+                    armed -> Modifier.border(2.5.dp, Palette.NavyText, shape)
                     photo -> Modifier
                     else -> Modifier.border(1.dp, Palette.Divider, shape)
                 }
@@ -774,7 +774,7 @@ private fun PhotoTrayContent(s: DocSession, forSticker: Boolean) {
                 Text(L("السماح بعرض الصور", "Allow photos"), fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
         }
-        photos == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Palette.Navy) }
+        photos == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Palette.NavyText) }
         shown.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(L("لا توجد صور هنا", "No photos here"), fontSize = 12.sp, color = Palette.TextSecondary)
         }
@@ -790,7 +790,7 @@ private fun PhotoTrayContent(s: DocSession, forSticker: Boolean) {
                 val payload = remember(p.uri) { TrayPayload.Photo(p.uri) }
                 if (forSticker) {
                     Box(
-                        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(if (ThemeState.light) Color(0xFFEEF0F4) else CardBg)
+                        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(if (ThemeState.light) Palette.SoftFill else CardBg)
                             .clickable { StickerStore.addFromUri(p.uri); s.trayMode = "stickers" }
                     ) { img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
                 } else {

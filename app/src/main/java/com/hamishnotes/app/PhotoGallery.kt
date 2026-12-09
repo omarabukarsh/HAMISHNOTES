@@ -188,7 +188,7 @@ fun PhotoGalleryDialog(multi: Boolean, title: String, onPicked: (List<Uri>) -> U
         Surface(Modifier.fillMaxWidth(0.96f).height(620.dp), shape = RoundedCornerShape(22.dp), color = Palette.Surface) {
             Column(Modifier.padding(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 19.sp, color = Palette.Navy, modifier = Modifier.weight(1f))
+                    Text(title, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 19.sp, color = Palette.NavyText, modifier = Modifier.weight(1f))
                     TextButton(onClick = { filePicker.launch(arrayOf("image/*")) }) { Text(L("من الملفات", "From files"), color = Palette.TextSecondary) }
                     if (multi) {
                         Text(
@@ -238,7 +238,7 @@ fun PhotoGalleryDialog(multi: Boolean, title: String, onPicked: (List<Uri>) -> U
                         TextButton(onClick = { permLauncher.launch(PhotoLibrary.permissions()) }) { Text(L("السماح بعرض الصور", "Allow photos"), fontWeight = FontWeight.Bold) }
                         TextButton(onClick = { filePicker.launch(arrayOf("image/*")) }) { Text(L("أو اختر من الملفات", "Or pick from files")) }
                     }
-                    photos == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Palette.Navy) }
+                    photos == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Palette.NavyText) }
                     shown.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(L("لا توجد صور هنا", "No photos here"), color = Palette.TextSecondary) }
                     else -> LazyVerticalGrid(
                         columns = GridCells.Adaptive(104.dp),
@@ -269,7 +269,7 @@ private fun GalleryCell(uri: Uri, order: Int, onClick: () -> Unit) {
     val ctx = LocalContext.current
     val img by produceState<ImageBitmap?>(null, uri) { value = PhotoLibrary.thumbnail(ctx, uri) }
     Box(
-        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(Color(0xFFEEF0F4))
+        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(Palette.SoftFill)
             .then(if (order >= 0) Modifier.border(3.dp, Palette.Gold, RoundedCornerShape(8.dp)) else Modifier)
             .clickable(onClick = onClick)
     ) {

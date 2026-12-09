@@ -198,7 +198,6 @@ private val TileGreen = Color(0xFF2E9D6B)
 private val TilePurple = Color(0xFF8B5CF6)
 private val TileRed = Color(0xFFB0413E)
 private val TileSlate = Color(0xFF667085)
-private val GroupLine = Color(0xFFF1EEE7)
 
 @Composable
 fun SettingsDialog(onDismiss: () -> Unit) {
@@ -266,7 +265,7 @@ private fun SettingsSidebar(selected: SettingsPage?, modifier: Modifier, onClose
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 L("الإعدادات", "Settings"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
-                fontSize = 22.sp, color = Palette.Navy, modifier = Modifier.weight(1f)
+                fontSize = 22.sp, color = Palette.NavyText, modifier = Modifier.weight(1f)
             )
             if (onClose != null) CloseButton(onClose)
         }
@@ -310,7 +309,7 @@ private fun SettingsSidebar(selected: SettingsPage?, modifier: Modifier, onClose
                     Spacer(Modifier.width(10.dp))
                     Text(
                         p.title(), fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                        color = if (on) Palette.Navy else Palette.TextPrimary, modifier = Modifier.weight(1f)
+                        color = if (on) Palette.NavyText else Palette.TextPrimary, modifier = Modifier.weight(1f)
                     )
                     if (selected == null) Chevron()
                     if (on) Box(Modifier.size(width = 3.dp, height = 18.dp).clip(RoundedCornerShape(2.dp)).background(Palette.Gold))
@@ -345,7 +344,7 @@ private fun SettingsPane(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (onBack != null) {
-                IconButton(onClick = onBack) { Text(if (I18n.english) "‹" else "›", fontSize = 28.sp, color = Palette.Navy) }
+                IconButton(onClick = onBack) { Text(if (I18n.english) "‹" else "›", fontSize = 28.sp, color = Palette.NavyText) }
             }
             Text(
                 page.title(), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
@@ -672,7 +671,7 @@ private fun SettingsPane(
 @Composable
 private fun CloseButton(onClick: () -> Unit) {
     Box(
-        Modifier.size(34.dp).clip(CircleShape).background(Color(0xFFE8EBF0)).clickable(onClick = onClick),
+        Modifier.size(34.dp).clip(CircleShape).background(Palette.SoftFill).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) { PhIcon(R.drawable.ph_close, Palette.TextSecondary, 18.dp, L("إغلاق", "Close")) }
 }
@@ -703,7 +702,7 @@ private fun SettingsGroup(content: @Composable () -> Unit) {
 
 @Composable
 private fun GroupDivider() {
-    Box(Modifier.fillMaxWidth().padding(start = 60.dp).height(1.dp).background(GroupLine))
+    Box(Modifier.fillMaxWidth().padding(start = 60.dp).height(1.dp).background(Palette.Divider))
 }
 
 @Composable
@@ -751,7 +750,7 @@ private fun ValueChevron(value: String) {
 @Composable
 private fun Segmented(options: List<String>, selected: Int, sizes: List<Int>? = null, onSelect: (Int) -> Unit) {
     Row(
-        Modifier.clip(RoundedCornerShape(11.dp)).background(Color(0xFFEEF0F4)).padding(3.dp),
+        Modifier.clip(RoundedCornerShape(11.dp)).background(Palette.SoftFill).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -765,7 +764,7 @@ private fun Segmented(options: List<String>, selected: Int, sizes: List<Int>? = 
             ) {
                 Text(
                     label, fontSize = (sizes?.getOrNull(i) ?: 13).sp, fontWeight = FontWeight.Bold,
-                    color = if (on) Palette.Navy else Palette.TextSecondary
+                    color = if (on) Palette.NavyText else Palette.TextSecondary
                 )
             }
         }
@@ -875,7 +874,7 @@ private fun ToolbarCustomizeDialog(onDismiss: () -> Unit) {
                             )
                         }
                         Box(
-                            Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFBF4E2)).clickable { c.resetToolbar() }
+                            Modifier.clip(RoundedCornerShape(50)).background(Palette.CreamFill).clickable { c.resetToolbar() }
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) { Text(L("↺ استعادة الافتراضي", "↺ Restore default"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.GoldDeep) }
                         Spacer(Modifier.width(10.dp))
@@ -925,7 +924,7 @@ private fun DialogTab(label: String, selected: Boolean, onClick: () -> Unit) {
     Column(Modifier.width(IntrinsicSize.Max).clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             label, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-            color = if (selected) Palette.Navy else Palette.TextSecondary, modifier = Modifier.padding(bottom = 10.dp)
+            color = if (selected) Palette.NavyText else Palette.TextSecondary, modifier = Modifier.padding(bottom = 10.dp)
         )
         Box(
             Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp))
@@ -959,7 +958,7 @@ private fun ToolbarLivePreview() {
                 Box(
                     Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(if (i == 0) Palette.Navy else Color.Transparent),
                     contentAlignment = Alignment.Center
-                ) { PhIcon(t.icon, if (i == 0) Color.White else Palette.Navy, 20.dp) }
+                ) { PhIcon(t.icon, if (i == 0) Color.White else Palette.NavyText, 20.dp) }
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -987,9 +986,9 @@ private fun ToolGrid(tools: List<ToolInfo>, cols: Int, onInfo: (String) -> Unit,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
-                            Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(if (on) Palette.NavySoft else Color(0xFFF3F4F6)),
+                            Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(if (on) Palette.NavySoft else Palette.SoftFill),
                             contentAlignment = Alignment.Center
-                        ) { PhIcon(t.icon, if (on) Palette.Navy else Color(0xFF9AA1AD), 20.dp) }
+                        ) { PhIcon(t.icon, if (on) Palette.NavyText else Color(0xFF9AA1AD), 20.dp) }
                         Spacer(Modifier.width(11.dp))
                         Column(Modifier.weight(1f)) {
                             Text(t.name, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary, lineHeight = 17.sp, maxLines = 2)
@@ -1002,7 +1001,7 @@ private fun ToolGrid(tools: List<ToolInfo>, cols: Int, onInfo: (String) -> Unit,
                         if (essential) {
                             Text(
                                 L("دائمًا ظاهرة", "Always on"), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Palette.GoldDeep,
-                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFFFBF4E2)).padding(horizontal = 7.dp, vertical = 3.dp)
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Palette.CreamFill).padding(horizontal = 7.dp, vertical = 3.dp)
                             )
                         } else {
                             Box(
@@ -1043,9 +1042,9 @@ private fun LearnTools(index: Int, wide: Boolean, onSelect: (Int) -> Unit) {
                     Box(
                         Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Background),
                         contentAlignment = Alignment.Center
-                    ) { PhIcon(t.icon, Palette.Navy, 16.dp) }
+                    ) { PhIcon(t.icon, Palette.NavyText, 16.dp) }
                     Spacer(Modifier.width(10.dp))
-                    Text(t.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (on) Palette.Navy else Palette.TextPrimary, maxLines = 1)
+                    Text(t.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (on) Palette.NavyText else Palette.TextPrimary, maxLines = 1)
                 }
             }
         }
@@ -1076,7 +1075,7 @@ private fun ToolExplainer(index: Int, modifier: Modifier, onSelect: (Int) -> Uni
             Box(
                 Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(Palette.NavySoft),
                 contentAlignment = Alignment.Center
-            ) { PhIcon(t.icon, Palette.Navy, 22.dp) }
+            ) { PhIcon(t.icon, Palette.NavyText, 22.dp) }
             Spacer(Modifier.width(12.dp))
             Text(t.name, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Palette.TextPrimary, modifier = Modifier.weight(1f))
             val inBar = t.essential || (!t.tourOnly && c.toolVisible(t.id))
@@ -1109,7 +1108,7 @@ private fun RoundArrow(glyph: String, enabled: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.size(38.dp).clip(CircleShape).border(1.dp, Palette.Divider, CircleShape).clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
-    ) { Text(glyph, fontSize = 20.sp, color = if (enabled) Palette.Navy else Palette.Divider) }
+    ) { Text(glyph, fontSize = 20.sp, color = if (enabled) Palette.NavyText else Palette.Divider) }
 }
 
 /** حساب Google: بطاقة الحساب مع تسجيل خروج مؤكَّد، أو صف تسجيل الدخول. */
@@ -1261,7 +1260,7 @@ private fun NavRow(title: String, desc: String, icon: Int, onClick: () -> Unit) 
             .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        PhIcon(icon, Palette.Navy, 22.dp)
+        PhIcon(icon, Palette.NavyText, 22.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary)
@@ -1285,9 +1284,9 @@ private fun NavySwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
         checked = checked,
         onCheckedChange = onChange,
         colors = SwitchDefaults.colors(
-            checkedThumbColor = Color.White,
-            checkedTrackColor = Palette.Navy,
-            checkedBorderColor = Palette.Navy
+            checkedThumbColor = Palette.ThumbOn,
+            checkedTrackColor = Palette.TrackOn,
+            checkedBorderColor = Palette.TrackOn
         )
     )
 }
@@ -1667,7 +1666,7 @@ private fun DrawScope.demoTimer(t: Float) {
     drawCircle(Color.White, r + 10f, Offset(cx, cy))
     drawCircle(DemoLine, r, Offset(cx, cy), style = Stroke(10f))
     drawArc(
-        Palette.Navy, -90f, 360f * t, false, Offset(cx - r, cy - r), Size(2 * r, 2 * r),
+        Palette.NavyText, -90f, 360f * t, false, Offset(cx - r, cy - r), Size(2 * r, 2 * r),
         style = Stroke(10f, cap = StrokeCap.Round)
     )
     val a = (-90f + 360f * t) * PI.toFloat() / 180f
@@ -1749,7 +1748,7 @@ private fun DrawScope.demoSearch(t: Float) {
     val cx = f[0] + f[2] * (0.15f + 0.4f * p)
     val cy = f[1] + f[3] * (0.2f + 0.25f * p)
     drawCircle(Palette.Navy, 20f, Offset(cx, cy), style = Stroke(4f))
-    drawLine(Palette.Navy, Offset(cx + 14f, cy + 14f), Offset(cx + 30f, cy + 30f), 6f, StrokeCap.Round)
+    drawLine(Palette.NavyText, Offset(cx + 14f, cy + 14f), Offset(cx + 30f, cy + 30f), 6f, StrokeCap.Round)
 }
 
 private fun DrawScope.demoExport(t: Float) {
@@ -1763,9 +1762,9 @@ private fun DrawScope.demoExport(t: Float) {
         drawRoundRect(DemoRed.copy(alpha = tag), Offset(f[0] + f[2] - w * 0.8f, f[1] + f[3] * 0.72f), Size(w, 30f), CornerRadius(6f))
     }
     val ay = size.height * (0.2f + 0.5f * move)
-    drawLine(Palette.Navy, Offset(size.width * 0.85f, ay - 30f), Offset(size.width * 0.85f, ay + 10f), 5f, StrokeCap.Round)
-    drawLine(Palette.Navy, Offset(size.width * 0.85f - 12f, ay - 2f), Offset(size.width * 0.85f, ay + 12f), 5f, StrokeCap.Round)
-    drawLine(Palette.Navy, Offset(size.width * 0.85f + 12f, ay - 2f), Offset(size.width * 0.85f, ay + 12f), 5f, StrokeCap.Round)
+    drawLine(Palette.NavyText, Offset(size.width * 0.85f, ay - 30f), Offset(size.width * 0.85f, ay + 10f), 5f, StrokeCap.Round)
+    drawLine(Palette.NavyText, Offset(size.width * 0.85f - 12f, ay - 2f), Offset(size.width * 0.85f, ay + 12f), 5f, StrokeCap.Round)
+    drawLine(Palette.NavyText, Offset(size.width * 0.85f + 12f, ay - 2f), Offset(size.width * 0.85f, ay + 12f), 5f, StrokeCap.Round)
 }
 
 private fun DrawScope.demoUndo(t: Float) {
@@ -2028,7 +2027,7 @@ private fun PomodoroSettings() {
                 androidx.compose.material3.TextButton(onClick = {
                     c.setPomodoro(st.toIntOrNull() ?: 25, br.toIntOrNull() ?: 5)
                     custom = false
-                }) { Text(L("حفظ", "Save"), fontWeight = FontWeight.Bold, color = Palette.Navy) }
+                }) { Text(L("حفظ", "Save"), fontWeight = FontWeight.Bold, color = Palette.NavyText) }
             }
         }
     }

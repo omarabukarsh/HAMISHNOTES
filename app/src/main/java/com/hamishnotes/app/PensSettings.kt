@@ -80,8 +80,8 @@ private val Finishes = listOf(
 )
 private val GoldStops = listOf(Color(0xFFFBE7A6), Color(0xFFC9A44C), Color(0xFF7A5A16))
 private val TipStops = listOf(Color(0xFFE9E6DF), Color(0xFFB9B3A6), Color(0xFF6F695E))
-private val HeroTop = Color(0xFF2C4F80)
-private val HeroDeep = Color(0xFF0D1D35)
+private val HeroTop: Color get() = Palette.ChromeSel
+private val HeroDeep: Color get() = Palette.ChromeRail
 private val LiveGreen = Color(0xFF4ADE80)
 
 /**
@@ -294,7 +294,7 @@ fun PensSection() {
         ) {
             Switch(
                 checked = PenInput.showToggle, onCheckedChange = { PenInput.changeShowToggle(it) },
-                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Palette.Navy, checkedBorderColor = Palette.Navy)
+                colors = SwitchDefaults.colors(checkedThumbColor = Palette.ThumbOn, checkedTrackColor = Palette.TrackOn, checkedBorderColor = Palette.TrackOn)
             )
         }
     }
@@ -524,7 +524,7 @@ private fun TryPenPad() {
                     drawLine(RowDivider, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
                     y += 28.dp.toPx()
                 }
-                val ink = Palette.Navy
+                val ink = Palette.NavyText
                 val width = 0.006f
                 strokes.forEach { drawInk(it, ink, width, Tool.FOUNTAIN) }
                 if (current.isNotEmpty()) drawInk(current.toList(), ink, width, Tool.FOUNTAIN)
@@ -536,7 +536,7 @@ private fun TryPenPad() {
                 )
             } else {
                 Text(
-                    L("مسح", "Clear"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Palette.Navy,
+                    L("مسح", "Clear"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText,
                     modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(RoundedCornerShape(50))
                         .background(Palette.NavySoft).clickable { strokes.clear() }
                         .padding(horizontal = 10.dp, vertical = 4.dp)
@@ -558,7 +558,7 @@ private fun Meter(modifier: Modifier, label: String, value: String, frac: Float)
     val shape = RoundedCornerShape(12.dp)
     Column(modifier.clip(shape).background(Palette.Ivory).border(1.dp, Palette.Divider, shape).padding(horizontal = 10.dp, vertical = 8.dp)) {
         Text(label, fontSize = 11.sp, color = Palette.TextSecondary)
-        Text(value, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Palette.Navy)
+        Text(value, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Palette.NavyText)
         Spacer(Modifier.height(5.dp))
         Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)).background(if (ThemeState.light) Color(0xFFEFE7D4) else Palette.Divider)) {
             Box(
@@ -628,7 +628,7 @@ private fun PenRow(icon: Int, color: Color, title: String, desc: String?, onClic
 @Composable
 private fun PenChipButton(label: String, onClick: () -> Unit) {
     Text(
-        label, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.Navy,
+        label, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText,
         modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Palette.NavySoft)
             .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp)
     )

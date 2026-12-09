@@ -248,7 +248,7 @@ fun StickerDialog(s: DocSession, onDismiss: () -> Unit) {
         Surface(Modifier.fillMaxWidth(0.94f).height(560.dp), shape = RoundedCornerShape(22.dp), color = Palette.Background) {
             Column(Modifier.padding(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(L("الملصقات", "Stickers"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Palette.Navy, modifier = Modifier.weight(1f))
+                    Text(L("الملصقات", "Stickers"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Palette.NavyText, modifier = Modifier.weight(1f))
                     TextButton(onClick = onDismiss) { Text(L("إغلاق", "Close")) }
                 }
                 Row(

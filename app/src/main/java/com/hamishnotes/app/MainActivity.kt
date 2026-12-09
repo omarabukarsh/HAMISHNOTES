@@ -300,7 +300,7 @@ private fun TabBar() {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f)) {
         val n = c.tabs.size
         // عرض التبويب: يتقاسم المستندون الشريط (حتى 240)، ويصغر حتى 170 ثم يثبت ويُسحب الباقي
-        val tabW = if (n == 0) 0.dp else ((maxWidth - (n * 1).dp) / n).coerceIn(170.dp, 240.dp)
+        val tabW = if (n == 0) 0.dp else ((maxWidth - 36.dp - (n * 1).dp) / n).coerceIn(170.dp, 240.dp)
         val scroll = rememberScrollState()
         val density = androidx.compose.ui.platform.LocalDensity.current
         // التبويب النشط يظهر دائمًا (عند فتحه أو التنقل إليه)
@@ -317,7 +317,8 @@ private fun TabBar() {
             }
             scroll.animateScrollTo(target.coerceIn(0, scroll.maxValue.coerceAtLeast(target)))
         }
-        Row(Modifier.horizontalScroll(scroll).scrollFadeH(scroll, railBg), verticalAlignment = Alignment.Bottom) {
+        // هامش بقدر نصف قطر الزاوية كي لا تقصّ حاوية التمرير الزاويتين المقعّرتين خارج حدود التبويب
+        Row(Modifier.horizontalScroll(scroll).scrollFadeH(scroll, railBg).padding(horizontal = 18.dp), verticalAlignment = Alignment.Bottom) {
         c.tabs.forEachIndexed { i, s ->
             val prevActive = if (i == 0) libraryActive else c.activeId == c.tabs[i - 1].id
             if (!prevActive && c.activeId != s.id) TabSeparator()
@@ -403,7 +404,7 @@ private fun TabItem(
     fixedWidth: androidx.compose.ui.unit.Dp? = null,
     modifier: Modifier = Modifier
 ) {
-    val r = 12.dp
+    val r = 18.dp
     // أثر النقر: إضاءة ناعمة داخل شكل التبويب تتلاشى (بدل التموّج المستطيل الحاد)
     val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
@@ -415,7 +416,7 @@ private fun TabItem(
     // لون النص حسب خلفية التبويب (داكنة أو فاتحة)
     val under = if (active) activeBg else (if (AppController.activeId == null) Palette.TabRail else Palette.ChromeRail)
     val darkBg = under.luminance() < 0.4f
-    val fg = if (darkBg) Color(0xFFEDE6D4) else Palette.Navy
+    val fg = if (darkBg) Color(0xFFEDE6D4) else Palette.NavyText
     val fgMuted = if (darkBg) Color(0xFFB4BFD0) else Palette.TextSecondary
     Column(if (fixedWidth != null) modifier.width(fixedWidth) else modifier.width(IntrinsicSize.Max)) {
         Row(
@@ -487,7 +488,7 @@ private fun TabItem(
 }
 
 /** لون شريطي النظام (يُرسم خلفهما): بلون شريط التبويبات، كحلي أو رمادي فاتح. */
-fun systemBarColor(light: Boolean): Color = if (light) Color(0xFFE4E9F0) else Color(0xFF13233B)
+fun systemBarColor(light: Boolean): Color = if (light) ThemeState.scheme.drawer else ThemeState.scheme.rail
 
 
 /** نافذة إضافة ملف: الاسم والنسبة والمرحلة وزر الإلغاء؛ التطبيق يبقى يستجيب أثناءها. */
@@ -504,7 +505,7 @@ private fun ImportProgressDialog() {
             Modifier.width(360.dp).clip(RoundedCornerShape(22.dp)).background(Palette.Surface).padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            androidx.compose.material3.CircularProgressIndicator(Modifier.size(40.dp), color = Palette.Navy, strokeWidth = 3.5.dp)
+            androidx.compose.material3.CircularProgressIndicator(Modifier.size(40.dp), color = Palette.NavyText, strokeWidth = 3.5.dp)
             Spacer(Modifier.height(12.dp))
             Text(
                 p.title ?: if (p.count > 1) L("جارٍ إضافة الملفات (${p.index + 1} من ${p.count})…", "Adding files (${p.index + 1} of ${p.count})…")
@@ -517,7 +518,7 @@ private fun ImportProgressDialog() {
             androidx.compose.material3.LinearProgressIndicator(
                 progress = { frac },
                 modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-                color = Palette.Navy, trackColor = Palette.NavySoft
+                color = Palette.NavyText, trackColor = Palette.NavySoft
             )
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth()) {

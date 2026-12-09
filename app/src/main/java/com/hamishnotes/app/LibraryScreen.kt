@@ -196,7 +196,7 @@ fun LibraryScreen() {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when {
                         !c.libraryLoaded -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-                            CircularProgressIndicator(color = Palette.Navy)
+                            CircularProgressIndicator(color = Palette.NavyText)
                         }
                         c.library.isEmpty() -> EmptyLibrary(startImport, { showNewMap = true }, { showNewCard = true }) { showNewNote = true }
                         docs.isEmpty() -> NoResults(
@@ -518,7 +518,7 @@ private fun LibrarySearchDialog(onDismiss: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         L("بحث داخل نصوص المكتبة", "Search inside library text"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp, color = Palette.Navy, modifier = Modifier.weight(1f)
+                        fontSize = 20.sp, color = Palette.NavyText, modifier = Modifier.weight(1f)
                     )
                     IconButton(onClick = onDismiss) { PhIcon(R.drawable.ph_close, Palette.TextSecondary, 20.dp, L("إغلاق", "Close")) }
                 }
@@ -560,7 +560,7 @@ private fun LibrarySearchDialog(onDismiss: () -> Unit) {
                                 ) {
                                     Text(
                                         L("${h.docName} — صفحة ${h.page + 1}", "${h.docName} — page ${h.page + 1}"), fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold, color = Palette.Navy, maxLines = 1
+                                        fontWeight = FontWeight.Bold, color = Palette.NavyText, maxLines = 1
                                     )
                                     Text(
                                         emphasized(h.snippet, listOf(q.trim())), fontSize = 14.sp,
@@ -757,10 +757,10 @@ private fun ExamPlanCard(folder: String) {
             if (days == null) {
                 Text(
                     L("حدد موعد امتحان المادة لترى خطتك اليومية", "Set the exam date to see your daily plan"),
-                    fontSize = 14.sp, color = Palette.Navy, fontWeight = FontWeight.Medium
+                    fontSize = 14.sp, color = Palette.NavyText, fontWeight = FontWeight.Medium
                 )
             } else {
-                Text(examLabel(days), fontSize = 16.sp, color = Palette.Navy, fontWeight = FontWeight.Bold)
+                Text(examLabel(days), fontSize = 16.sp, color = Palette.NavyText, fontWeight = FontWeight.Bold)
                 val perDay = if (left <= 0) 0 else ((left + days) / (days + 1)).toInt().coerceAtLeast(1)
                 Text(
                     if (left <= 0) L("وصلت إلى آخر صفحة في كل مستندات المادة، ركّز على المراجعة", "You reached the last page of every document, focus on review")
@@ -924,9 +924,9 @@ private fun SelectButton(onClick: () -> Unit) {
             .clickable(onClick = onClick).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        PhIcon(R.drawable.ph_check, Palette.Navy, 18.dp)
+        PhIcon(R.drawable.ph_check, Palette.NavyText, 18.dp)
         Spacer(Modifier.width(6.dp))
-        Text(L("تحديد", "Select"), fontSize = 14.sp, color = Palette.Navy, fontWeight = FontWeight.Medium)
+        Text(L("تحديد", "Select"), fontSize = 14.sp, color = Palette.NavyText, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -978,7 +978,7 @@ private fun BarAction(label: String, enabled: Boolean, onClick: () -> Unit, dang
         Text(
             label, fontSize = 14.sp, fontWeight = FontWeight.Medium,
             color = when {
-                gold -> Palette.Navy
+                gold -> Palette.NavyText
                 !enabled -> Color.White.copy(alpha = 0.4f)
                 danger -> Color(0xFFFF8A80)
                 else -> Color.White
@@ -1071,7 +1071,7 @@ private fun SortMenu(sort: SortMode, onSelect: (SortMode) -> Unit) {
                         Text(
                             sortLabel(m),
                             fontWeight = if (m == sort) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (m == sort) Palette.Navy else Palette.TextPrimary
+                            color = if (m == sort) Palette.NavyText else Palette.TextPrimary
                         )
                     },
                     onClick = {

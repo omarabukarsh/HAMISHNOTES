@@ -213,7 +213,7 @@ fun InkToTextDialog(s: DocSession, onDismiss: () -> Unit) {
                 }) { Text(L("نسخ", "Copy")) }
                 TextButton(enabled = !busy && text.isNotBlank(), onClick = {
                     val bb = s.lassoBounds()
-                    val color = sel.strokes.firstOrNull()?.color ?: Palette.Navy
+                    val color = sel.strokes.firstOrNull()?.color ?: Palette.NavyText
                     val lineCount = text.lines().size.coerceAtLeast(1)
                     val size = if (bb != null) ((bb[3] - bb[1]) / lineCount * 0.55f).coerceIn(0.012f, 0.05f) else 0.024f
                     if (removeInk) s.lassoDelete()

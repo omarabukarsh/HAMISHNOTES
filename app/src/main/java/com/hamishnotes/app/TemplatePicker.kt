@@ -125,7 +125,7 @@ fun TemplatePickerDialog(
                         PickerMode.CHANGE -> L("تغيير قالب الصفحة", "Change page template")
                         PickerMode.DEFAULT -> L("القالب الافتراضي للملاحظات", "Default notebook template")
                     },
-                    fontFamily = Fonts.Display, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Palette.Navy,
+                    fontFamily = Fonts.Display, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText,
                     modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 12.dp)
                 )
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Gold.copy(alpha = 0.45f)))
@@ -159,7 +159,7 @@ fun TemplatePickerDialog(
                         Text(
                             Templates.labelOf(choice.kind) + " · " + Templates.sizeOf(choice.size).label +
                                 if (choice.landscape) L(" · أفقي", " · landscape") else "",
-                            fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.Navy,
+                            fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText,
                             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
                         )
                         if (mode == PickerMode.NEW_NOTE || mode == PickerMode.ADD_PAGE) {
@@ -229,7 +229,7 @@ fun TemplatePickerDialog(
                                 ) {
                                     Text(if (closed) "▸" else "▾", fontSize = 14.sp, color = Palette.GoldDeep)
                                     Spacer(Modifier.width(8.dp))
-                                    Text(cat.title(), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Palette.Navy)
+                                    Text(cat.title(), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
                                 }
                                 if (!closed) {
                                     Row(
@@ -272,7 +272,7 @@ fun TemplatePickerDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (onPdf != null) {
-                        TextButton(onClick = { onPdf(atEnd) }) { Text(L("إضافة ملف PDF…", "Add PDF file…"), color = Palette.Navy) }
+                        TextButton(onClick = { onPdf(atEnd) }) { Text(L("إضافة ملف PDF…", "Add PDF file…"), color = Palette.NavyText) }
                     }
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = onDismiss) { Text(L("إلغاء", "Cancel"), color = Palette.TextSecondary) }
@@ -326,7 +326,7 @@ private fun OrientationButton(portrait: Boolean, selected: Boolean, onClick: () 
     ) {
         Box(
             Modifier.size(width = if (portrait) 14.dp else 22.dp, height = if (portrait) 20.dp else 14.dp)
-                .border(2.dp, if (selected) Palette.Navy else Palette.TextSecondary, RoundedCornerShape(3.dp))
+                .border(2.dp, if (selected) Palette.NavyText else Palette.TextSecondary, RoundedCornerShape(3.dp))
         )
     }
 }

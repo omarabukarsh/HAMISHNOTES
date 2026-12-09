@@ -657,6 +657,8 @@ object AppController {
 
     /** شريط الأقلام الثاني مفتوح (في نمط «شريط الأقلام»). */
     var penBarOpen by mutableStateOf(false)
+    /** شريط الإدراج الثاني (الصورة … المشاركة) مفتوح. */
+    var insertBarOpen by mutableStateOf(false)
 
     /** الأدوات الاختيارية المخفية من شريط الأدوات (الأدوات الأساسية لا تُخفى). */
     val hiddenTools = mutableStateListOf<String>()

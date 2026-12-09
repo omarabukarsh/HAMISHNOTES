@@ -68,6 +68,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.geometry.Rect
@@ -408,7 +409,13 @@ internal class EdgeFx {
         image = null
         if (open.value < 1f) {
             // ننتظر أول قياس للنافذة ثم إطارًا واحدًا: بناء محتوى النافذة الثقيل لا يأكل أول إطارات الحركة
-            snapshotFlow { ready && edge != null }.first { it }
+            // إن لم يستقر القياس خلال لحظة (ارتفاع النافذة لم يطابق المساحة المتاحة بدقة، كما يحدث مع بعض أحجام الشريط)
+            // نظهرها على أي حال بدل أن تبقى شفافة للأبد؛ المحتوى يتمرر داخلها إن طال
+            val settled = withTimeoutOrNull(300L) { snapshotFlow { ready && edge != null }.first { it } }
+            if (settled == null) {
+                snapshotFlow { edge != null }.first { it }
+                ready = true
+            }
             withFrameNanos { }
             open.animateTo(1f, tween(EDGE_OPEN_MS, easing = LinearEasing))
         }
@@ -425,6 +432,7 @@ internal class EdgeFx {
         open.snapTo(0f)
         close.snapTo(0f)
         image = null
+        ready = false
     }
 }
 
@@ -601,7 +609,8 @@ private fun EdgeMenu(
             val cap = room.coerceAtLeast(with(density) { 160.dp.roundToPx() })
             if (avail != cap) avail = cap
             val fits = h <= cap + 1
-            if (fx.ready != fits) fx.ready = fits
+            // تُثبَّت الجاهزية: لا تُسحب بعد أن ظهرت النافذة، ولا يعيد القياس التالي تعطيلها
+            if (fits && !fx.ready) fx.ready = true
         }
     }
     Popup(
@@ -614,7 +623,12 @@ private fun EdgeMenu(
             Surface(
                 modifier = modifier
                     .sizeIn(minWidth = 112.dp, maxWidth = 280.dp)
-                    .then(if (avail > 0) Modifier.heightIn(max = with(density) { avail.toDp() }) else Modifier),
+                    // سقف الارتفاع بالبكسل الفعلي: كثافة النافذة المنبثقة تختلف عن كثافة الشريط المصغّر
+                    .layout { m, c ->
+                        val maxH = if (avail > 0) minOf(c.maxHeight, avail) else c.maxHeight
+                        val p = m.measure(c.copy(maxHeight = maxH))
+                        layout(p.width, p.height) { p.place(0, 0) }
+                    },
                 shape = shape,
                 color = containerColor,
                 shadowElevation = 0.dp

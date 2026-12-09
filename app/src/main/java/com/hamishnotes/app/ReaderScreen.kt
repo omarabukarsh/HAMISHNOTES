@@ -46,6 +46,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -245,6 +246,8 @@ private fun ReaderContent(s: DocSession) {
             if (!c.focusMode) {
               // حجم أشرطة الأدوات (من الإعدادات): كثافة مكبّرة/مصغّرة لهذه الأشرطة فقط
               val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+              // المظهر الفاتح: الشريط العلوي (تبويبات + أدوات) على لون واحد ينتهي أسفل شريط الأدوات مباشرة
+              Box(Modifier.fillMaxWidth().background(Palette.ChromeRail)) {
               androidx.compose.runtime.CompositionLocalProvider(
                   androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
                       baseDensity.density * UiPrefs.toolbarScale, baseDensity.fontScale
@@ -252,12 +255,19 @@ private fun ReaderContent(s: DocSession) {
               ) {
                 ReaderTopBar(s, pdf.count, exportDoc, exportSummary)
               }
+              }
                 c.exporting?.let { ExportStatusBar(it) }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 PageArea(s, pdf, exportSummary)
                 // الأشرطة العائمة فوق الصفحة (دالة مستقلة: تحريكها لا يعيد بناء الصفحات)
-                if (!c.focusMode) FloatingBars(s, Modifier.align(Alignment.TopCenter))
+                if (!c.focusMode) FloatingBars(s, pdf.count, Modifier.align(Alignment.TopCenter))
+                // نافذة التراجع والإعادة: عائمة في أقصى اليسار دائمًا (في العربية والإنجليزية)
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !c.focusMode && c.toolVisible("undo") && !s.drawerOpen,
+                    modifier = Modifier.align(androidx.compose.ui.AbsoluteAlignment.TopLeft),
+                    enter = fadeIn(tween(Motion.ENTER)), exit = fadeOut(tween(Motion.EXIT))
+                ) { UndoRedoWindow(s) }
             }
             // نافذة الكتابة المكبّرة
             if (s.zoomBox != null && !c.focusMode) ZoomPanel(s, pdf)
@@ -279,7 +289,7 @@ private fun ReaderContent(s: DocSession) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(onClick = { c.linkBack = null; c.openPage(backId, backPage) }) {
-                        Text(L("↩ رجوع إلى $backName ص ${backPage + 1}", "↩ Back to $backName p. ${backPage + 1}"), color = Palette.Navy, maxLines = 1)
+                        Text(L("↩ رجوع إلى $backName ص ${backPage + 1}", "↩ Back to $backName p. ${backPage + 1}"), color = Palette.NavyText, maxLines = 1)
                     }
                     IconButton(onClick = { c.linkBack = null }) { PhIcon(R.drawable.ph_close, Palette.TextSecondary, 16.dp) }
                 }
@@ -313,10 +323,23 @@ private fun ReaderContent(s: DocSession) {
  * ولا تحجب منها إلا حدودها، وتتوسط المساحة المتبقية للصفحة فقط (لا تظهر فوق اللوحات الجانبية).
  */
 @Composable
-private fun FloatingBars(s: DocSession, modifier: Modifier = Modifier) {
+private fun FloatingBars(s: DocSession, count: Int, modifier: Modifier = Modifier) {
                 // الأشرطة العائمة فوق الصفحة: لا تدفعها للأسفل، ولا تحجب منها إلا حدودها
                 // تتوسط المساحة المتبقية للصفحة فقط: لا تظهر فوق لوحة الصفحات أو الملخصات أو خيارات الصفحة
     val c = AppController
+    // شريط واحد فقط يظهر: فتح شريط الإدراج يغلق شريط الأقلام/الأشكال/الملاحظات/الشريط اللاصق، وفتح أي منها يغلق الإدراج
+    val penBarShown = c.toolbarStyle == ToolbarStyle.PEN_BAR && c.penBarOpen && !c.lassoActive && !PenPrefs.shapeActive && !TapeTool.active &&
+        (c.tool.isPen() || c.tool == Tool.HIGHLIGHTER)
+    val otherBarShown = penBarShown || (PenPrefs.shapeActive && !c.lassoActive) || PenPrefs.stickyActive || TapeTool.active
+    LaunchedEffect(c.insertBarOpen) {
+        if (c.insertBarOpen) {
+            c.penBarOpen = false
+            PenPrefs.shapeActive = false
+            PenPrefs.stickyActive = false
+            TapeTool.active = false
+        }
+    }
+    LaunchedEffect(otherBarShown) { if (otherBarShown) c.insertBarOpen = false }
     val barStart = androidx.compose.animation.core.animateDpAsState(
                     if (s.drawerOpen) (PAGES_PANEL_W + 12).dp else 0.dp, tween(240), label = "barStart"
                 )
@@ -341,6 +364,12 @@ private fun FloatingBars(s: DocSession, modifier: Modifier = Modifier) {
                             baseDensity.density * UiPrefs.toolbarScale, baseDensity.fontScale
                         )
                     ) {
+                    // شريط الإدراج (الصورة … المشاركة): يفتحه السهم في شريط الأدوات
+                    AnimatedVisibility(
+                        visible = c.insertBarOpen,
+                        enter = Motion.barEnter,
+                        exit = Motion.barExit
+                    ) { InsertBar(s, count) }
                     // شريط الأقلام الثاني (نمط «شريط الأقلام»)
                     AnimatedVisibility(
                         visible = c.toolbarStyle == ToolbarStyle.PEN_BAR && c.penBarOpen && !c.lassoActive && !PenPrefs.shapeActive && !TapeTool.active &&
@@ -391,7 +420,7 @@ private fun FocusOverlay(modifier: Modifier) {
 private fun ExportStatusBar(text: String) {
     Column(Modifier.fillMaxWidth().background(Palette.GoldSoft)) {
         Text(
-            text, fontSize = 12.sp, color = Palette.Navy,
+            text, fontSize = 12.sp, color = Palette.NavyText,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
         )
         LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.GoldDeep)
@@ -437,10 +466,12 @@ private fun TextBoxDialog(
 
 // ---------------------------------------------------------------- شريط الأدوات
 
-internal fun tintFor(selected: Boolean): Color = if (selected) Palette.Navy else Palette.TextSecondary
+internal fun tintFor(selected: Boolean): Color = if (selected) Palette.NavyText else Palette.TextSecondary
 
 /** لون أيقونة في واجهة المحرر (تتبع المظهر الداكن). */
-internal fun chromeTint(selected: Boolean): Color = if (selected) Palette.ChromeAccent else Palette.ChromeMuted
+internal fun chromeTint(selected: Boolean): Color = if (selected) Palette.ChromeOnChip else Palette.ChromeMuted
+/** أيقونات الأشرطة العائمة (القلم، التراجع، الإدراج…): تتبع الوضع الليلي لا لون الثيم. */
+internal fun barTint(selected: Boolean): Color = if (selected) Palette.BarOnChip else Palette.BarMuted
 
 @Composable
 internal fun TBtn(
@@ -454,7 +485,7 @@ internal fun TBtn(
 ) {
     // انتقال لوني ناعم عند الاختيار، وانضغاط خفيف عند اللمس
     val bg by androidx.compose.animation.animateColorAsState(
-        if (selected && !toggle) Palette.ChromeSel else Color.Transparent, tween(Motion.ENTER), label = "tbtn"
+        if (selected && !toggle) Palette.ChromeChip else Color.Transparent, tween(Motion.ENTER), label = "tbtn"
     )
     // مسافة صغيرة بين كل زرين: الخلفيات المختارة لا تلتصق أبدًا
     Box(
@@ -571,35 +602,29 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
     val c = AppController
     val scope = rememberCoroutineScope()
     var jump by remember { mutableStateOf(false) }
-    var exportMenu by remember { mutableStateOf(false) }
     var settingsFor by remember { mutableStateOf<String?>(null) }
     // تغيّر الأداة (مثل زر القلم الجانبي) يغلق أي لوحة إعدادات مفتوحة
     LaunchedEffect(c.tool) { settingsFor = null }
     var showPicker by remember { mutableStateOf(false) }
-    var addDialog by remember { mutableStateOf(false) }
-    var linkDialog by remember { mutableStateOf(false) }
-    var audioDialog by remember { mutableStateOf(false) }
-    var splitDialog by remember { mutableStateOf(false) }
-    var pdfAfter by remember { mutableStateOf(0) }
     // الصفحة الحالية: آخر صفحة لُمست، وإلا الأكثر ظهوراً (وعليها تعمل الأزرار)
     val cur by remember(s) { derivedStateOf { s.currentPage() } }
     val pill = RoundedCornerShape(28.dp)
-    val pdfPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri != null) c.addPdfPages(s, uri, pdfAfter)
-    }
 
     // بطاقة الأدوات (B6): بيضاء بعرض الشاشة وحواف ناعمة، يتصل بها التبويب النشط من الأعلى.
     // زر درج الصفحات وزر الملخصات داخلها على الطرفين، والأدوات في الوسط بحجم أكبر قليلًا.
     val markCount = s.marks.values.sumOf { it.size }
-    Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
+    val v: (String) -> Boolean = { c.toolVisible(it) }
+    val dim = Palette.ChromeMuted.copy(alpha = 0.35f)
+    // زر اليد يظهر فقط إن لم يُعرف قلم في الجهاز (لا محوّل قلم، ولم يلمس قلم الشاشة من قبل)
+    val penKnown = remember { PenInput.hasStylusHardware() } || PenInput.pens.isNotEmpty()
+    val insertKeys = listOf("image", "stickers", "text", "sticky", "link", "split", "record", "zoomwin", "addpage", "ocr", "search", "export")
+    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
         Row(
             Modifier.fillMaxWidth().background(Palette.ChromeBg, ToolbarShape).padding(horizontal = 2.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // زر درج الصفحات
-            ChromeBtn(selected = s.drawerOpen, selectedBg = Palette.ChromeSel, onClick = { s.drawerOpen = !s.drawerOpen }) {
+            ChromeBtn(selected = s.drawerOpen, selectedBg = Palette.ChromeChip, onClick = { s.drawerOpen = !s.drawerOpen }) {
                 PagesGlyph(chromeTint(s.drawerOpen))
             }
             ToolbarSep()
@@ -617,8 +642,6 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val v: (String) -> Boolean = { c.toolVisible(it) }
-                val dim = Palette.ChromeMuted.copy(alpha = 0.35f)
 
                 // التنقل بين الصفحات
                 if (v("nav")) {
@@ -764,7 +787,7 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                     if (autoDlg) AutoFontDialog { autoDlg = false }
                 }
                 // التبديل بين الكتابة بالقلم فقط، والكتابة بالقلم والإصبع
-                if (PenInput.showToggle) {
+                if (PenInput.showToggle && !penKnown) {
                     TBtn(selected = PenInput.fingerWrites, toggle = true, onClick = {
                         val on = !PenInput.fingerWrites
                         PenInput.chooseFingerWrites(on)
@@ -781,7 +804,13 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                 }
 
                 // بقية الأدوات: تتمرر وحدها (الأجزاء الثابتة على الطرفين لا تتحرك)
-                if (listOf("image", "stickers", "text", "sticky", "zoomwin", "addpage", "ocr", "search", "export").any(v)) ToolbarSep()
+                // سهم يفتح شريط الأدوات الثاني (الصورة … المشاركة)
+                if (insertKeys.any(v)) {
+                    TBtn(selected = c.insertBarOpen, toggle = true, onClick = { c.insertBarOpen = !c.insertBarOpen }) {
+                        ChevronGlyph(Palette.ChromeFg, up = c.insertBarOpen)
+                    }
+                    ToolbarSep()
+                }
                 Box(if (fitAll) Modifier else Modifier.weight(1f, fill = s.searchOpen)) {
                 // البحث: يحل محل وسط الشريط (الأدوات الأساسية و«⋮» تبقى)، فلا نافذة فوق الصفحة
                 if (s.searchOpen) ReaderSearchBar(s, if (fitAll) Modifier.width(520.dp) else Modifier.fillMaxWidth()) else
@@ -789,120 +818,6 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                     (if (fitAll) Modifier else { val sc = rememberScrollState(); Modifier.scrollFade(sc).horizontalScroll(sc) }),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                if (v("image")) {
-                    // معرض صور الجهاز داخل التطبيق (و«من الملفات» داخله)
-                    Box(Modifier.onGloballyPositioned { val r = it.boundsInWindow(); if (s.trayAnchors["photos"] != r) s.trayAnchors["photos"] = r }) {
-                        TBtn(selected = s.trayMode == "photos", onClick = { s.trayMode = if (s.trayMode == "photos") null else "photos" }) {
-                            ImageGlyph(chromeTint(s.trayMode == "photos"))
-                        }
-                    }
-                }
-                if (v("stickers")) {
-                    Box(Modifier.onGloballyPositioned { val r = it.boundsInWindow(); if (s.trayAnchors["stickers"] != r) s.trayAnchors["stickers"] = r }) {
-                        TBtn(selected = s.trayMode == "stickers", onClick = { s.trayMode = if (s.trayMode == "stickers") null else "stickers" }) {
-                            PhIcon(R.drawable.ph_sticker, chromeTint(s.trayMode == "stickers"))
-                        }
-                    }
-                }
-                if (v("text")) {
-                    // نقرة تفعّل أداة النص، ونقرة ثانية (أو أثناء الكتابة في مربع) تفتح نافذة مربع النص
-                    var textMenu by remember { mutableStateOf(false) }
-                    Box {
-                        TBtn(selected = PenPrefs.textActive || s.inlineEditId != null, onClick = {
-                            if (PenPrefs.textActive || s.inlineEditId != null) {
-                                textMenu = true
-                            } else {
-                                s.finishInlineEdit()
-                                c.lassoActive = false
-                                PenPrefs.shapeActive = false
-                                PenPrefs.stickyActive = false
-                                TapeTool.active = false
-                                PenPrefs.textActive = true
-                                c.say(MsgKind.TIP, L("انقر على الصفحة حيث تريد الكتابة، ونقرة ثانية على الزر لإعدادات النص", "Tap the page where you want to type; tap the button again for text options"))
-                            }
-                        }) { TextGlyph(chromeTint(PenPrefs.textActive || s.inlineEditId != null)) }
-                        DropdownMenu(fromEdge = true,
-                            expanded = textMenu, onDismissRequest = { textMenu = false },
-                            shape = RoundedCornerShape(18.dp), containerColor = SheetBg, shadowElevation = 12.dp
-                        ) {
-                            TextToolWindow(s, onTurnOff = {
-                                textMenu = false
-                                PenPrefs.textActive = false
-                                s.finishInlineEdit()
-                            })
-                        }
-                    }
-                }
-                if (v("sticky")) {
-                    // أداة الملاحظات اللاصقة: شريط ألوان، ثم نقرة على الصفحة تضع الملاحظة
-                    TBtn(selected = PenPrefs.stickyActive, onClick = {
-                        if (PenPrefs.stickyActive) {
-                            PenPrefs.stickyActive = false
-                        } else {
-                            c.lassoActive = false
-                            PenPrefs.shapeActive = false
-                            PenPrefs.textActive = false
-                            TapeTool.active = false
-                            PenPrefs.stickyActive = true
-                            c.say(MsgKind.TIP, L("اختر لونًا ثم انقر على الصفحة، أو اضغط مطوّلًا على اللون واسحبه إليها", "Pick a color and tap the page, or long-press a color and drag it there"))
-                        }
-                    }) { PhIcon(R.drawable.ph_sticky_note, chromeTint(PenPrefs.stickyActive)) }
-                }
-                if (v("link")) {
-                    TBtn(onClick = { linkDialog = true }) { PhIcon(R.drawable.ph_link, Palette.ChromeMuted) }
-                }
-                if (v("split")) {
-                    val splitOn = c.splitId != null
-                    TBtn(selected = splitOn, locked = !Premium.active, onClick = { if (splitOn) c.closeSplit() else if (Premium.require(PremiumFeature.SPLIT)) splitDialog = true }) {
-                        PhIcon(R.drawable.ph_split, chromeTint(splitOn))
-                    }
-                }
-                if (v("record")) {
-                    val recHere = AudioNotes.recordingDoc == s.id
-                    TBtn(selected = recHere, locked = !Premium.active && !recHere, onClick = { if (recHere || Premium.require(PremiumFeature.RECORD)) audioDialog = true }) {
-                        if (recHere) {
-                            Text(mmss(AudioNotes.recElapsed), color = Palette.Danger, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        } else PhIcon(R.drawable.ph_mic, Palette.ChromeMuted)
-                    }
-                }
-                if (v("zoomwin")) {
-                    TBtn(selected = s.zoomBox != null, onClick = {
-                        s.zoomBox = if (s.zoomBox != null) null else ZoomBox(cur, if (I18n.english) 0.04f else 0.56f, 0.12f, 0.4f)
-                    }) { PhIcon(R.drawable.ph_zoom_write, chromeTint(s.zoomBox != null)) }
-                }
-                if (v("addpage")) TBtn(onClick = { addDialog = true }) { AddPageGlyph(Palette.ChromeMuted) }
-                if (v("ocr")) {
-                    TBtn(selected = s.ocrRunning, locked = !Premium.active, onClick = {
-                        if (s.ocrRunning) s.stopOcr() else if (Premium.require(PremiumFeature.OCR)) s.startOcr()
-                    }) { OcrGlyph(chromeTint(s.ocrRunning)) }
-                }
-                if (v("search")) {
-                    TBtn(selected = s.searchOpen, onClick = {
-                        if (s.searchOpen) s.closeSearch() else s.searchOpen = true
-                    }) { SearchGlyph(chromeTint(s.searchOpen)) }
-                }
-                if (v("export")) {
-                    // مشاركة مباشرة أو حفظ: نسخة قابلة للتعديل أو نهائية، والملخصات
-                    TBtn(enabled = c.exporting == null, onClick = { exportMenu = true }) {
-                        ExportGlyph(Palette.ChromeMuted)
-                    }
-                    if (exportMenu) ShareExportDialog(s.id) { exportMenu = false }
-                }
-
-                // تراجع وإعادة
-                if (v("undo")) {
-                    ToolbarSep()
-                    val canUndo = s.undoStack.isNotEmpty()
-                    val canRedo = s.redoStack.isNotEmpty()
-                    TBtn(enabled = canUndo, onClick = { s.undo() }) {
-                        UndoGlyph(if (canUndo) Palette.ChromeFg else dim)
-                    }
-                    TBtn(enabled = canRedo, onClick = { s.redo() }) {
-                        UndoGlyph(if (canRedo) Palette.ChromeFg else dim, redo = true)
-                    }
-                }
-
-                ToolbarSep()
 
                 // التكبير
                 if (v("zoom")) {
@@ -942,15 +857,15 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                 }
                 }
                 }
-                // «⋮» خيارات الصفحة والإعدادات: ثابت دائمًا في آخر الشريط
-                ToolbarSep()
-                TBtn(selected = s.pageMenuOpen, onClick = {
-                    s.pageMenuOpen = !s.pageMenuOpen
-                    if (s.pageMenuOpen) s.summaryOpen = false
-                }) { PhIcon(R.drawable.ph_more, chromeTint(s.pageMenuOpen)) }
             }
               }
             }
+            // «⋮» خيارات الصفحة والإعدادات: عند الطرف الأيمن بجوار زر الملخصات
+            ToolbarSep()
+        TBtn(selected = s.pageMenuOpen, onClick = {
+            s.pageMenuOpen = !s.pageMenuOpen
+            if (s.pageMenuOpen) s.summaryOpen = false
+        }) { PhIcon(R.drawable.ph_more, chromeTint(s.pageMenuOpen)) }
             // زر درج الملخصات مع عدد التمييزات
             if (UiPrefs.summariesOn) {
                 ToolbarSep()
@@ -1000,6 +915,159 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
             onDismiss = { showPicker = false }
         )
     }
+}
+
+/** نافذة عائمة صغيرة للتراجع والإعادة، في أقصى يسار الصفحة. */
+@Composable
+private fun UndoRedoWindow(s: DocSession, modifier: Modifier = Modifier) {
+    val canUndo = s.undoStack.isNotEmpty()
+    val canRedo = s.redoStack.isNotEmpty()
+    val dim = Palette.BarMuted.copy(alpha = 0.35f)
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier.absolutePadding(left = 12.dp, top = 10.dp)
+            .shadow(6.dp, shape, ambientColor = Palette.Ink, spotColor = Palette.Ink)
+            .background(Palette.BarBg, shape).border(1.dp, Palette.BarLine, shape).clip(shape).blockTouches()
+            .padding(horizontal = 2.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TBtn(enabled = canUndo, onClick = { s.undo() }) { UndoGlyph(if (canUndo) Palette.BarFg else dim) }
+        TBtn(enabled = canRedo, onClick = { s.redo() }) { UndoGlyph(if (canRedo) Palette.BarFg else dim, redo = true) }
+    }
+}
+
+/**
+ * شريط الإدراج الثاني: يظهر تحت شريط الأدوات عند الضغط على السهم، بنفس شكل شريط الأقلام وحركته.
+ */
+@Composable
+private fun InsertBar(s: DocSession, count: Int) {
+    val c = AppController
+    val v: (String) -> Boolean = { c.toolVisible(it) }
+    val cur by remember(s) { derivedStateOf { s.currentPage() } }
+    var exportMenu by remember { mutableStateOf(false) }
+    var addDialog by remember { mutableStateOf(false) }
+    var linkDialog by remember { mutableStateOf(false) }
+    var audioDialog by remember { mutableStateOf(false) }
+    var splitDialog by remember { mutableStateOf(false) }
+    var pdfAfter by remember { mutableStateOf(0) }
+    val pdfPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) c.addPdfPages(s, uri, pdfAfter)
+    }
+    val pill = BarShape
+    Box(Modifier.fillMaxWidth().padding(start = 64.dp, end = 64.dp, top = 10.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.shadow(6.dp, pill, ambientColor = Palette.Ink, spotColor = Palette.Ink)
+                .background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).blockTouches()
+        ) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+            if (v("image")) {
+                // معرض صور الجهاز داخل التطبيق (و«من الملفات» داخله)
+                Box(Modifier.onGloballyPositioned { val r = it.boundsInWindow(); if (s.trayAnchors["photos"] != r) s.trayAnchors["photos"] = r }) {
+                    TBtn(selected = s.trayMode == "photos", onClick = { s.trayMode = if (s.trayMode == "photos") null else "photos" }) {
+                        ImageGlyph(barTint(s.trayMode == "photos"))
+                    }
+                }
+            }
+            if (v("stickers")) {
+                Box(Modifier.onGloballyPositioned { val r = it.boundsInWindow(); if (s.trayAnchors["stickers"] != r) s.trayAnchors["stickers"] = r }) {
+                    TBtn(selected = s.trayMode == "stickers", onClick = { s.trayMode = if (s.trayMode == "stickers") null else "stickers" }) {
+                        PhIcon(R.drawable.ph_sticker, barTint(s.trayMode == "stickers"))
+                    }
+                }
+            }
+            if (v("text")) {
+                // نقرة تفعّل أداة النص، ونقرة ثانية (أو أثناء الكتابة في مربع) تفتح نافذة مربع النص
+                var textMenu by remember { mutableStateOf(false) }
+                Box {
+                    TBtn(selected = PenPrefs.textActive || s.inlineEditId != null, onClick = {
+                        if (PenPrefs.textActive || s.inlineEditId != null) {
+                            textMenu = true
+                        } else {
+                            s.finishInlineEdit()
+                            c.lassoActive = false
+                            PenPrefs.shapeActive = false
+                            PenPrefs.stickyActive = false
+                            TapeTool.active = false
+                            PenPrefs.textActive = true
+                            c.say(MsgKind.TIP, L("انقر على الصفحة حيث تريد الكتابة، ونقرة ثانية على الزر لإعدادات النص", "Tap the page where you want to type; tap the button again for text options"))
+                        }
+                    }) { TextGlyph(barTint(PenPrefs.textActive || s.inlineEditId != null)) }
+                    DropdownMenu(fromEdge = true,
+                        expanded = textMenu, onDismissRequest = { textMenu = false },
+                        shape = RoundedCornerShape(18.dp), containerColor = SheetBg, shadowElevation = 12.dp
+                    ) {
+                        TextToolWindow(s, onTurnOff = {
+                            textMenu = false
+                            PenPrefs.textActive = false
+                            s.finishInlineEdit()
+                        })
+                    }
+                }
+            }
+            if (v("sticky")) {
+                // أداة الملاحظات اللاصقة: شريط ألوان، ثم نقرة على الصفحة تضع الملاحظة
+                TBtn(selected = PenPrefs.stickyActive, onClick = {
+                    if (PenPrefs.stickyActive) {
+                        PenPrefs.stickyActive = false
+                    } else {
+                        c.lassoActive = false
+                        PenPrefs.shapeActive = false
+                        PenPrefs.textActive = false
+                        TapeTool.active = false
+                        PenPrefs.stickyActive = true
+                        c.say(MsgKind.TIP, L("اختر لونًا ثم انقر على الصفحة، أو اضغط مطوّلًا على اللون واسحبه إليها", "Pick a color and tap the page, or long-press a color and drag it there"))
+                    }
+                }) { PhIcon(R.drawable.ph_sticky_note, barTint(PenPrefs.stickyActive)) }
+            }
+            if (v("link")) {
+                TBtn(onClick = { linkDialog = true }) { PhIcon(R.drawable.ph_link, Palette.BarMuted) }
+            }
+            if (v("split")) {
+                val splitOn = c.splitId != null
+                TBtn(selected = splitOn, locked = !Premium.active, onClick = { if (splitOn) c.closeSplit() else if (Premium.require(PremiumFeature.SPLIT)) splitDialog = true }) {
+                    PhIcon(R.drawable.ph_split, barTint(splitOn))
+                }
+            }
+            if (v("record")) {
+                val recHere = AudioNotes.recordingDoc == s.id
+                TBtn(selected = recHere, locked = !Premium.active && !recHere, onClick = { if (recHere || Premium.require(PremiumFeature.RECORD)) audioDialog = true }) {
+                    if (recHere) {
+                        Text(mmss(AudioNotes.recElapsed), color = Palette.Danger, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    } else PhIcon(R.drawable.ph_mic, Palette.BarMuted)
+                }
+            }
+            if (v("zoomwin")) {
+                TBtn(selected = s.zoomBox != null, onClick = {
+                    s.zoomBox = if (s.zoomBox != null) null else ZoomBox(cur, if (I18n.english) 0.04f else 0.56f, 0.12f, 0.4f)
+                }) { PhIcon(R.drawable.ph_zoom_write, barTint(s.zoomBox != null)) }
+            }
+            if (v("addpage")) TBtn(onClick = { addDialog = true }) { AddPageGlyph(Palette.BarMuted) }
+            if (v("ocr")) {
+                TBtn(selected = s.ocrRunning, locked = !Premium.active, onClick = {
+                    if (s.ocrRunning) s.stopOcr() else if (Premium.require(PremiumFeature.OCR)) s.startOcr()
+                }) { OcrGlyph(barTint(s.ocrRunning)) }
+            }
+            if (v("search")) {
+                TBtn(selected = s.searchOpen, onClick = {
+                    if (s.searchOpen) s.closeSearch() else s.searchOpen = true
+                }) { SearchGlyph(barTint(s.searchOpen)) }
+            }
+            if (v("export")) {
+                // مشاركة مباشرة أو حفظ: نسخة قابلة للتعديل أو نهائية، والملخصات
+                TBtn(enabled = c.exporting == null, onClick = { exportMenu = true }) {
+                    ExportGlyph(Palette.BarMuted)
+                }
+                if (exportMenu) ShareExportDialog(s.id) { exportMenu = false }
+            }
+
+            }
+        }
+    }
     if (linkDialog) LinkDialog(s, cur) { linkDialog = false }
     if (audioDialog) AudioDialog(s) { audioDialog = false }
     if (splitDialog) SplitPickerDialog(s) { splitDialog = false }
@@ -1037,7 +1105,7 @@ private fun PenBar() {
     Box(Modifier.fillMaxWidth().padding(start = 64.dp, end = 64.dp, top = 10.dp), contentAlignment = Alignment.Center) {
         Box(
             Modifier.shadow(6.dp, pill, ambientColor = Palette.Ink, spotColor = Palette.Ink)
-                .background(Palette.ChromeBg, pill).border(1.dp, Palette.ChromeLine, pill).clip(pill).blockTouches()
+                .background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).blockTouches()
         ) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp, vertical = 4.dp),
@@ -1050,7 +1118,7 @@ private fun PenBar() {
                     val sel = pt == t
                     Box {
                         TBtn(selected = sel, onClick = { if (sel) more = true else c.selectTool(pt) }) {
-                            ToolGlyph(pt, chromeTint(sel), c.colorFor(pt), filled = sel)
+                            ToolGlyph(pt, barTint(sel), c.colorFor(pt), filled = sel)
                         }
                         DropdownMenu(fromEdge = true,
                             expanded = more && sel,
@@ -1070,7 +1138,7 @@ private fun PenBar() {
                     val active = c.tool == p.tool && c.colorFor(p.tool) == col && c.sizeFor(p.tool) == p.size
                     Box(
                         Modifier.barItem().clip(RoundedCornerShape(12.dp))
-                            .background(if (active) Palette.NavySoft else Color.Transparent)
+                            .background(if (active) Palette.ChromeChip else Color.Transparent)
                             .combinedClickable(onClick = { c.applyPreset(p) }, onLongClick = { c.removePreset(p) }),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1088,7 +1156,7 @@ private fun PenBar() {
                 if (c.toolVisible("autofont")) {
                     var autoDlg by remember { mutableStateOf(false) }
                     TBtn(selected = AutoFont.on, toggle = true, locked = !Premium.active, onClick = { if (Premium.require(PremiumFeature.TO_TEXT)) autoDlg = true }) {
-                        PhIcon(R.drawable.ph_beautify, if (AutoFont.on) Palette.GoldDeep else Palette.ChromeMuted, 20.dp, L("تجميل الخط", "Beautify handwriting"))
+                        PhIcon(R.drawable.ph_beautify, if (AutoFont.on) Palette.GoldDeep else Palette.BarMuted, 20.dp, L("تجميل الخط", "Beautify handwriting"))
                     }
                     if (autoDlg) AutoFontDialog { autoDlg = false }
                 }
@@ -1104,7 +1172,7 @@ private fun PenBar() {
                     Box(
                         Modifier.barItem().clip(RoundedCornerShape(12.dp)).clickable { allColors = true },
                         contentAlignment = Alignment.Center
-                    ) { PhIcon(R.drawable.ph_plus, Palette.ChromeMuted, 18.dp, L("كل الألوان", "All colors")) }
+                    ) { PhIcon(R.drawable.ph_plus, Palette.BarMuted, 18.dp, L("كل الألوان", "All colors")) }
                     DropdownMenu(fromEdge = true,
                         expanded = allColors,
                         onDismissRequest = { allColors = false },
@@ -1139,7 +1207,7 @@ private fun PenBar() {
                 SizeSlots(t)
                 ToolbarSep()
                 TBtn(onClick = { c.penBarOpen = false }) {
-                    PhIcon(R.drawable.ph_caret_up, Palette.ChromeMuted, 20.dp, L("إخفاء شريط الأقلام", "Hide pen bar"))
+                    PhIcon(R.drawable.ph_caret_up, Palette.BarMuted, 20.dp, L("إخفاء شريط الأقلام", "Hide pen bar"))
                 }
             }
         }
@@ -1162,7 +1230,7 @@ private fun PenBar() {
 private fun ColorSwatch(col: Color, selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.size(32.dp).clip(CircleShape)
-            .then(if (selected) Modifier.border(2.dp, Palette.Navy, CircleShape) else Modifier)
+            .then(if (selected) Modifier.border(2.5.dp, Palette.BarFg, CircleShape) else Modifier)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -1225,8 +1293,8 @@ private fun ToolSlot(
     Box {
         TBtn(selected = selected, onClick = onTap) {
             ToolGlyph(
-                tool, tintFor(selected),
-                if (tool == Tool.ERASER) tintFor(selected) else c.colorFor(tool),
+                tool, chromeTint(selected),
+                if (tool == Tool.ERASER) chromeTint(selected) else c.colorFor(tool),
                 filled = selected
             )
         }
@@ -1254,7 +1322,7 @@ private fun ToolSettingsPanel(onCustomColor: () -> Unit) {
     }
     Column(Modifier.width(264.dp).padding(horizontal = 12.dp, vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            PhIcon(toolIcon(t, true), Palette.Navy, 18.dp)
+            PhIcon(toolIcon(t, true), Palette.NavyText, 18.dp)
             Spacer(Modifier.width(8.dp))
             Text(toolName(t), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary)
         }
@@ -1357,7 +1425,7 @@ private fun ToolSettingsPanel(onCustomColor: () -> Unit) {
                             .padding(vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        EraserModeSample(m, if (sel) Color.White else Palette.Navy)
+                        EraserModeSample(m, if (sel) Color.White else Palette.NavyText)
                         Text(label, fontSize = 11.sp, color = if (sel) Color.White else Palette.TextPrimary)
                     }
                 }
@@ -1876,9 +1944,9 @@ private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
 
         // على الشاشات العريضة يُزاح المستند بجانب درج الصفحات بدل أن يغطيه
         val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 720
-        val sidePad by androidx.compose.animation.core.animateDpAsState(
-            if (s.drawerOpen && wide) (PAGES_PANEL_W + 24).dp else 0.dp, tween(240), label = "sidePad"
-        )
+        // بلا تحريك: تغيّر العرض في كل إطار كان يعيد قياس صفحات المستند ورسمها طوال حركة الدرج (لاق)؛
+        // الدرج نفسه ينزلق فوق المساحة، فتتغير الصفحات مرة واحدة فقط
+        val sidePad = if (s.drawerOpen && wide) (PAGES_PANEL_W + 24).dp else 0.dp
         Box(
             Modifier.fillMaxSize().padding(start = sidePad)
                 // على الهاتف تظلل الصفحة قليلاً والدرج مفتوح (رسم فقط؛ القلم يبقى يكتب)
@@ -2080,7 +2148,7 @@ private fun LassoBar(s: DocSession) {
             CtxItem(L("تكرار", "Duplicate")) { close(); s.lassoDuplicate() }
             CtxItem("☺ " + L("ملصق", "Sticker")) { close(); StickerStore.saveFromLasso(s) }
             // تشغيل التسجيل الصوتي من لحظة كتابة أول خط محدد
-            if (rec != null) CtxItem(L("▶ الصوت", "▶ Audio"), Palette.Navy) { close(); AudioNotes.play(rec, firstT - rec.start - 2000L) }
+            if (rec != null) CtxItem(L("▶ الصوت", "▶ Audio"), Palette.NavyText) { close(); AudioNotes.play(rec, firstT - rec.start - 2000L) }
             Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 c.penPalette.take(6).forEach { col ->
                     Box(
@@ -2105,7 +2173,7 @@ private fun PasteBar(s: DocSession, page: Int, at: Offset) {
         CtxBtn(L("مربع نص", "Text box")) {
             s.pasteAt = null
             val id = java.util.UUID.randomUUID().toString()
-            s.addTextBox(TextBox(id, page, (at.x - 0.02f).coerceIn(0f, 0.6f), at.y, 0.4f, "", Palette.Navy, 0.022f))
+            s.addTextBox(TextBox(id, page, (at.x - 0.02f).coerceIn(0f, 0.6f), at.y, 0.4f, "", Palette.NavyText, 0.022f))
             s.startInlineEdit(id)
         }
     }
@@ -2134,7 +2202,7 @@ private fun ImageBar(s: DocSession) {
 /** معزول في دالة مستقلة كي لا تُعاد رسم الصفحات مع كل تحديث للعداد. */
 @Composable
 private fun ReaderTimer(id: String) {
-    ReadingTimeBadge(AppController.readMsOf(id), Palette.Navy, 12)
+    ReadingTimeBadge(AppController.readMsOf(id), Palette.NavyText, 12)
 }
 
 @Composable
@@ -2187,14 +2255,14 @@ private fun TextBoxBar(s: DocSession) {
                                 ) {
                                     Box(
                                         Modifier.size(26.dp).clip(CircleShape).background(col).border(1.dp, Palette.Divider, CircleShape)
-                                            .then(if (col == tb.color) Modifier.border(2.dp, Palette.Navy, CircleShape) else Modifier)
+                                            .then(if (col == tb.color) Modifier.border(2.dp, Palette.NavyText, CircleShape) else Modifier)
                                     )
                                 }
                             }
                         }
                     }
                     Text(
-                        "＋ " + L("لون مخصص…", "Custom color…"), fontSize = 13.5.sp, color = Palette.Navy,
+                        "＋ " + L("لون مخصص…", "Custom color…"), fontSize = 13.5.sp, color = Palette.NavyText,
                         modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { colorPick = false; customColor = true }.padding(vertical = 8.dp, horizontal = 4.dp)
                     )
                 }
@@ -2658,7 +2726,7 @@ private fun PageView(
                                 .onSizeChanged { textHeights[tb.id] = it.height / wp }
                                 .shadow(3.dp, RoundedCornerShape(6.dp))
                                 .background(Color(0xFFFFE27A), RoundedCornerShape(6.dp))
-                                .then(if (selected) Modifier.border(1.5.dp, Palette.Navy, RoundedCornerShape(6.dp)) else Modifier),
+                                .then(if (selected) Modifier.border(1.5.dp, Palette.NavyText, RoundedCornerShape(6.dp)) else Modifier),
                             contentAlignment = Alignment.Center
                         ) { PhIcon(R.drawable.ph_sticky_note, Color(0xFF6B4E00), side * 0.6f) }
                     } else if (tb.linkDoc != null) {
@@ -2670,13 +2738,13 @@ private fun PageView(
                                 .onSizeChanged { textHeights[tb.id] = it.height / wp }
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(Palette.NavySoft)
-                                .border(if (selected) 1.5.dp else 1.dp, if (selected) Palette.Navy else Palette.Gold, RoundedCornerShape(14.dp))
+                                .border(if (selected) 1.5.dp else 1.dp, if (selected) Palette.NavyText else Palette.Gold, RoundedCornerShape(14.dp))
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            PhIcon(R.drawable.ph_link, Palette.Navy, 16.dp)
+                            PhIcon(R.drawable.ph_link, Palette.NavyText, 16.dp)
                             Spacer(Modifier.width(6.dp))
-                            Text(tb.text, fontSize = 13.sp, color = Palette.Navy, fontWeight = FontWeight.Medium, maxLines = 1)
+                            Text(tb.text, fontSize = 13.sp, color = Palette.NavyText, fontWeight = FontWeight.Medium, maxLines = 1)
                         }
                     } else if (tb.id != session.inlineEditId) {
                     // خط من المكتبة: يُنزَّل إن لم يكن على هذا الجهاز (مستند منقول من جهاز آخر)
@@ -2699,7 +2767,7 @@ private fun PageView(
                             .width(with(density) { (tb.w * wp).toDp() })
                             .onSizeChanged { textHeights[tb.id] = it.height / wp }
                             .then(
-                                if (selected) Modifier.border(1.5.dp, Palette.Navy, RoundedCornerShape(3.dp))
+                                if (selected) Modifier.border(1.5.dp, Palette.NavyText, RoundedCornerShape(3.dp))
                                 else Modifier
                             )
                     )
@@ -3588,7 +3656,7 @@ private fun PageView(
                         if (i == 0) pth.moveTo(p.x * size.width, p.y * size.width) else pth.lineTo(p.x * size.width, p.y * size.width)
                     }
                     drawPath(
-                        pth, Palette.Navy,
+                        pth, Palette.NavyText,
                         style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
                     )
                 }
@@ -3626,7 +3694,7 @@ private fun PageView(
             textDragRect?.let { r ->
                 val w = size.width
                 drawRect(
-                    Palette.Navy, Offset(r[0] * w, r[1] * w), Size((r[2] - r[0]) * w, (r[3] - r[1]) * w),
+                    Palette.NavyText, Offset(r[0] * w, r[1] * w), Size((r[2] - r[0]) * w, (r[3] - r[1]) * w),
                     style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
                 )
             }
@@ -3636,7 +3704,7 @@ private fun PageView(
                 session.lassoBounds()?.let { bb ->
                     val w = size.width
                     drawRect(
-                        Palette.Navy, Offset(bb[0] * w, bb[1] * w), Size((bb[2] - bb[0]) * w, (bb[3] - bb[1]) * w),
+                        Palette.NavyText, Offset(bb[0] * w, bb[1] * w), Size((bb[2] - bb[0]) * w, (bb[3] - bb[1]) * w),
                         style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f)))
                     )
                     drawCircle(Palette.Navy, 10.dp.toPx(), Offset(bb[2] * w, bb[3] * w))
@@ -3755,7 +3823,7 @@ private fun PageView(
                     .size(with(density) { (insT.area.width * wpf).toDp() }, with(density) { (insT.area.height * wpf).toDp() })
                     .drawWithContent {
                         drawRect(
-                            Palette.Navy.copy(alpha = 0.7f),
+                            Palette.NavyText.copy(alpha = 0.7f),
                             style = androidx.compose.ui.graphics.drawscope.Stroke(
                                 2.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(14f, 9f))
                             )
@@ -3822,7 +3890,7 @@ private fun LinkDialog(s: DocSession, cur: Int, onDismiss: () -> Unit) {
                 s.addTextBox(
                     TextBox(
                         id = java.util.UUID.randomUUID().toString(), page = cur, x = 0.06f, y = 0.06f, w = 0.42f,
-                        text = title, color = Palette.Navy, size = 0.02f, linkDoc = t.id, linkPage = p
+                        text = title, color = Palette.NavyText, size = 0.02f, linkDoc = t.id, linkPage = p
                     )
                 )
                 c.say(MsgKind.TIP, L("أُضيف الرابط: اسحبه لمكانه، وانقر عليه مرتين لفتحه", "Link added: drag it into place; tap it twice to open"))
@@ -4005,7 +4073,7 @@ fun PageScrubber(s: DocSession, pdf: PdfDoc, modifier: Modifier) {
                     Box(Modifier.fillMaxWidth().aspectRatio(pdf.ratio(dragPage)).background(Palette.Background))
                 }
                 Spacer(Modifier.height(4.dp))
-                Text("${dragPage + 1} / $n", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.Navy)
+                Text("${dragPage + 1} / $n", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
             }
         }
         // منطقة اللمس أعرض من المقبض المرئي، والحركة بطبقة رسم (بلا إعادة تركيب أو قياس)
@@ -4151,7 +4219,7 @@ private fun BoxScope.InlineTextEditor(
             .width(with(density) { (tb.w * wp).toDp() })
             .onSizeChanged { hPx = it.height; onHeight(it.height / wp) }
             .background(Color.White.copy(alpha = if (night) 0.08f else 0.5f), RoundedCornerShape(3.dp))
-            .border(1.5.dp, Palette.Navy, RoundedCornerShape(3.dp))
+            .border(1.5.dp, Palette.NavyText, RoundedCornerShape(3.dp))
             .focusRequester(focus),
         decorationBox = { inner ->
             Box {
@@ -4179,12 +4247,12 @@ private fun BoxScope.InlineTextEditor(
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        InlineChip("Aa", bold = true, fg = Palette.Navy) { fontPick = true }
+        InlineChip("Aa", bold = true, fg = Palette.NavyText) { fontPick = true }
         InlineChip("A−") { s.updateTextBox(tb.id) { it.copy(size = (it.size / 1.15f).coerceAtLeast(0.010f)) } }
         InlineChip("A+") { s.updateTextBox(tb.id) { it.copy(size = (it.size * 1.15f).coerceAtMost(0.09f)) } }
         // حذف مربع النص
         InlineChip(L("حذف", "Delete"), fg = Color(0xFFC62828)) { s.deleteInlineBox() }
-        InlineChip("✓ " + L("تم", "Done"), bold = true, fg = Color.White, bg = Palette.Navy) { s.finishInlineEdit() }
+        InlineChip("✓ " + L("تم", "Done"), bold = true, fg = Color.White, bg = Palette.NavyText) { s.finishInlineEdit() }
     }
     if (fontPick) {
         FontLibraryDialog(tb.text.ifBlank { L("Special notes", "Special notes") }, tb.font, onPick = { f ->
@@ -4209,7 +4277,7 @@ private fun BoxScope.AltWordPopup(s: DocSession, p: DocSession.AltPopup, wp: Flo
         verticalAlignment = Alignment.CenterVertically
     ) {
         p.alts.forEach { a -> InlineChip(a, bg = Palette.NavySoft) { s.applyAlt(p, a) } }
-        InlineChip("✎", fg = Palette.Navy) { s.altPopup = null; s.startInlineEdit(p.boxId) }
+        InlineChip("✎", fg = Palette.NavyText) { s.altPopup = null; s.startInlineEdit(p.boxId) }
         InlineChip("✕", fg = Palette.TextSecondary) { s.altPopup = null }
     }
 }

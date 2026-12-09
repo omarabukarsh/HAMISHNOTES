@@ -67,7 +67,7 @@ private fun PanelSwitch(label: String, checked: Boolean, icon: Int? = null, onCh
             checked = checked, onCheckedChange = onChange,
             modifier = Modifier.scale(0.72f),
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White, checkedTrackColor = Palette.Navy, checkedBorderColor = Palette.Navy
+                checkedThumbColor = Palette.ThumbOn, checkedTrackColor = Palette.TrackOn, checkedBorderColor = Palette.TrackOn
             )
         )
     }
@@ -82,7 +82,7 @@ private fun PercentSlider(label: String, value: Float, steps: Int = 3, onChange:
     Slider(
         value = value, onValueChange = onChange, steps = steps,
         modifier = Modifier.height(26.dp),
-        colors = SliderDefaults.colors(thumbColor = Palette.Navy, activeTrackColor = Palette.Navy)
+        colors = SliderDefaults.colors(thumbColor = Palette.NavyText, activeTrackColor = Palette.NavyText)
     )
 }
 
@@ -166,7 +166,7 @@ fun SizeSlots(t: Tool) {
             Box {
                 Box(
                     Modifier.barItem().clip(RoundedCornerShape(12.dp))
-                        .background(if (sel) Palette.NavySoft else Color.Transparent)
+                        .background(if (sel) Palette.ChromeChip else Color.Transparent)
                         .clickable { if (sel) edit = true else c.setSize(sz) },
                     contentAlignment = Alignment.Center
                 ) {
@@ -174,7 +174,7 @@ fun SizeSlots(t: Tool) {
                     val thick = (2 + sz * 1.3f).dp
                     Box(
                         Modifier.width(26.dp).height(thick).clip(RoundedCornerShape(50))
-                            .background(if (sel) Palette.Navy else Palette.ChromeMuted)
+                            .background(if (sel) Palette.BarOnChip else Palette.BarMuted)
                     )
                 }
                 DropdownMenu(fromEdge = true,
@@ -330,7 +330,7 @@ fun LassoMenuContent(s: DocSession?, onOff: () -> Unit) {
             }
         }
         Spacer(Modifier.height(6.dp))
-        TextButton(onClick = onOff) { Text(L("إيقاف التحديد", "Turn off lasso"), color = Palette.Navy, fontWeight = FontWeight.Bold) }
+        TextButton(onClick = onOff) { Text(L("إيقاف التحديد", "Turn off lasso"), color = Palette.NavyText, fontWeight = FontWeight.Bold) }
     }
     if (s != null && changeFont) ChangeFontDialog(s) { changeFont = false }
     if (s != null && toText) InkToTextDialog(s) { toText = false }
@@ -367,7 +367,7 @@ fun ShapeBar() {
     var strokeMenu by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth().padding(start = 64.dp, end = 64.dp, top = 10.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.shadow(6.dp, pill).background(Palette.ChromeBg, pill).border(1.dp, Palette.ChromeLine, pill).clip(pill).blockTouches()) {
+        Box(Modifier.shadow(6.dp, pill).background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).blockTouches()) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -375,12 +375,12 @@ fun ShapeBar() {
                 // التعرّف على الأشكال المرسومة بالقلم
                 // «ارسم وأبقِ»: التعرّف على الشكل المرسوم بالقلم عند إبقائه ثابتًا
                 TBtn(selected = PenPrefs.drawAndHold, onClick = { PenPrefs.changeDrawAndHold(!PenPrefs.drawAndHold) }) {
-                    PhIcon(R.drawable.ph_shape_detect, chromeTint(PenPrefs.drawAndHold))
+                    PhIcon(R.drawable.ph_shape_detect, barTint(PenPrefs.drawAndHold))
                 }
                 ToolbarSep()
                 ShapeKind.values().forEach { k ->
                     val sel = PenPrefs.shapeKind == k
-                    TBtn(selected = sel, onClick = { PenPrefs.changeShapeKind(k) }) { PhIcon(shapeIcon(k), chromeTint(sel)) }
+                    TBtn(selected = sel, onClick = { PenPrefs.changeShapeKind(k) }) { PhIcon(shapeIcon(k), barTint(sel)) }
                 }
                 ToolbarSep()
                 // زر واحد (كبسولة): نمط الخط ولونه، ويفتح نافذة إعدادات الشكل كلها
@@ -388,7 +388,7 @@ fun ShapeBar() {
                     Row(
                         Modifier.padding(horizontal = 2.dp).height(42.dp).clip(RoundedCornerShape(12.dp))
                             .background(Palette.NavySoft.copy(alpha = 0.5f))
-                            .border(1.5.dp, Palette.Navy, RoundedCornerShape(12.dp))
+                            .border(1.5.dp, Palette.NavyText, RoundedCornerShape(12.dp))
                             .clickable { strokeMenu = true }
                             .padding(start = 10.dp, end = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -396,7 +396,7 @@ fun ShapeBar() {
                     ) {
                         LineStyleSample(PenPrefs.shapeStyle, Color(PenPrefs.shapeColor), (1.5f + PenPrefs.shapeSize * 0.6f).coerceAtMost(6f))
                         Box(Modifier.size(18.dp).clip(CircleShape).background(Color(PenPrefs.shapeColor)).border(1.dp, Palette.Divider, CircleShape))
-                        PhIcon(R.drawable.ph_caret_down, Palette.Navy, 12.dp)
+                        PhIcon(R.drawable.ph_caret_down, Palette.NavyText, 12.dp)
                     }
                     DropdownMenu(fromEdge = true,
                         expanded = strokeMenu, onDismissRequest = { strokeMenu = false },
@@ -410,7 +410,7 @@ fun ShapeBar() {
                 }
                 ToolbarSep()
                 TBtn(onClick = { PenPrefs.shapeActive = false }) {
-                    PhIcon(R.drawable.ph_close, Palette.ChromeMuted, 20.dp, L("إغلاق الأشكال", "Close shapes"))
+                    PhIcon(R.drawable.ph_close, Palette.BarMuted, 20.dp, L("إغلاق الأشكال", "Close shapes"))
                 }
             }
         }
@@ -441,7 +441,7 @@ internal fun ShapeSettingsWindow(onClose: () -> Unit, onCustom: () -> Unit) {
         Box(
             modifier.height(h).clip(cardShape)
                 .background(if (sel) Palette.NavySoft else Palette.Background)
-                .border(if (sel) 2.dp else 0.dp, if (sel) Palette.Navy else Color.Transparent, cardShape)
+                .border(if (sel) 2.dp else 0.dp, if (sel) Palette.NavyText else Color.Transparent, cardShape)
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center
         ) { content() }
@@ -481,7 +481,7 @@ internal fun ShapeSettingsWindow(onClose: () -> Unit, onCustom: () -> Unit) {
                 val sel = cl.toArgb() == PenPrefs.shapeColor
                 Box(
                     Modifier.size(32.dp).clip(CircleShape).background(cl)
-                        .border(if (sel) 2.5.dp else 1.dp, if (sel) Palette.Navy else Palette.Divider, CircleShape)
+                        .border(if (sel) 2.5.dp else 1.dp, if (sel) Palette.NavyText else Palette.Divider, CircleShape)
                         .clickable { PenPrefs.changeShapeColor(cl.toArgb()) }
                 )
             }
@@ -543,7 +543,7 @@ private fun ArrowOption(h: ArrowHead, start: Boolean, selected: Boolean, onClick
     Box(
         Modifier.fillMaxWidth().height(40.dp).clip(shape)
             .background(if (selected) Palette.NavySoft else Palette.Background)
-            .border(if (selected) 1.5.dp else 0.dp, if (selected) Palette.Navy else Color.Transparent, shape)
+            .border(if (selected) 1.5.dp else 0.dp, if (selected) Palette.NavyText else Color.Transparent, shape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {

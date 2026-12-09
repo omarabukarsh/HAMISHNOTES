@@ -89,8 +89,8 @@ private val MapPalette = listOf(
 
 fun mapBranchColor(i: Int): Color = MapPalette[((i % MapPalette.size) + MapPalette.size) % MapPalette.size]
 
-private val MapCenterTop = Color(0xFF2C4F80)
-private val MapCenterDeep = Color(0xFF0D1D35)
+private val MapCenterTop: Color get() = Palette.ChromeSel
+private val MapCenterDeep: Color get() = Palette.ChromeRail
 private val MapDot: Color get() = if (ThemeState.light) Color(0xFFE4DFD3) else Color(0xFF3A3F4B)
 private val GhostBg: Color get() = if (ThemeState.light) Color(0xFFFFF8E6) else Palette.GoldSoft
 private val GhostInk: Color get() = if (ThemeState.light) Color(0xFF6B5418) else Palette.GoldDeep
@@ -133,13 +133,13 @@ fun MapSelectBar(count: Int, onPlace: () -> Unit, onCancel: () -> Unit, onCard: 
 }
 
 /** لون النصوص الحرة في الخريطة (غير المرتبطة بالملخص). */
-val FreeInk = Color(0xFF6D4AC2)
+val FreeInk: Color get() = Palette.Brand
 
 /** رأس وضع «أضف نصًا»: اختيار مكان النص الحر الجديد. */
 @Composable
 private fun AddTextHeader(onCancel: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(if (ThemeState.light) Color(0xFFF1ECFF) else Color(0xFF2A2440)).padding(horizontal = 14.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().background(Palette.NavySoft).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
@@ -151,7 +151,7 @@ private fun AddTextHeader(onCancel: () -> Unit) {
         }
         Spacer(Modifier.width(12.dp))
         Text(
-            L("إلغاء", "Cancel"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.Navy,
+            L("إلغاء", "Cancel"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText,
             modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(CardBg).border(1.dp, Palette.Divider, RoundedCornerShape(12.dp))
                 .clickable(onClick = onCancel).padding(horizontal = 14.dp, vertical = 9.dp)
         )
@@ -537,7 +537,7 @@ private fun NodeTextDialog(node: MapNode, onSave: (String) -> Unit, onRestore: (
     val edited = !node.isFree && node.text != node.original
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(L("تعديل نص العقدة", "Edit node text"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, color = Palette.Navy) },
+        title = { Text(L("تعديل نص العقدة", "Edit node text"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, color = Palette.NavyText) },
         text = {
             Column {
                 androidx.compose.material3.OutlinedTextField(
@@ -590,7 +590,7 @@ private fun PlacingHeader(texts: List<MindMap.Item>, onCancel: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(
                 if (texts.size > 1) L("اختر مكان ${texts.size} نصوص", "Choose where ${texts.size} texts go") else L("اختر مكان النص", "Choose where the text goes"),
-                fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Palette.Navy
+                fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Palette.NavyText
             )
             Spacer(Modifier.height(8.dp))
             val shape = RoundedCornerShape(12.dp)
@@ -614,7 +614,7 @@ private fun PlacingHeader(texts: List<MindMap.Item>, onCancel: () -> Unit) {
         }
         Spacer(Modifier.width(12.dp))
         Text(
-            L("إلغاء", "Cancel"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.Navy,
+            L("إلغاء", "Cancel"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText,
             modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(CardBg).border(1.dp, Palette.Divider, RoundedCornerShape(12.dp))
                 .clickable(onClick = onCancel).padding(horizontal = 14.dp, vertical = 9.dp)
         )
@@ -640,10 +640,10 @@ private fun MapTopBar(
             Box(
                 Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, Palette.Divider, RoundedCornerShape(12.dp)).clickable(onClick = onBack),
                 contentAlignment = Alignment.Center
-            ) { Text(if (I18n.english) "‹" else "›", fontSize = 22.sp, color = Palette.Navy, fontWeight = FontWeight.Bold) }
+            ) { Text(if (I18n.english) "‹" else "›", fontSize = 22.sp, color = Palette.NavyText, fontWeight = FontWeight.Bold) }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(L("الخريطة الذهنية", "Mind map"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Palette.Navy, maxLines = 1)
+                Text(L("الخريطة الذهنية", "Mind map"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Palette.NavyText, maxLines = 1)
                 Text(title, fontSize = 12.sp, color = Palette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Row(
@@ -689,7 +689,7 @@ private fun MapTopBar(
 @Composable
 private fun TopAction(icon: Int, desc: String, onClick: () -> Unit) {
     Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        PhIcon(icon, Palette.Navy, 20.dp, desc)
+        PhIcon(icon, Palette.NavyText, 20.dp, desc)
     }
 }
 
@@ -730,7 +730,7 @@ private fun EmptyMap(standalone: Boolean = false, onAdd: () -> Unit = {}) {
     Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         PhIcon(R.drawable.ph_mindmap, Palette.Gold, 56.dp)
         Spacer(Modifier.height(12.dp))
-        Text(L("خريطتك فارغة", "Your map is empty"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = if (ThemeState.light) Palette.Navy else Palette.TextPrimary)
+        Text(L("خريطتك فارغة", "Your map is empty"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = if (ThemeState.light) Palette.NavyText else Palette.TextPrimary)
         Text(
             if (standalone) L("اكتب أول فرع في خريطتك.", "Write the first branch of your map.")
             else L("من الملخصات ← «كما التُقط»: اضغط نصًا واختر «ضعه في الخريطة»، أو اكتب نصًا حرًا هنا.",
@@ -1032,7 +1032,7 @@ private fun BranchNode(n: MapNode, col: Color, right: Boolean, ghost: Boolean, s
     Box {
         Text(
             n.text, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 23.sp,
-            color = if (ghost) GhostInk else if (ThemeState.light) Palette.Navy else Palette.TextPrimary,
+            color = if (ghost) GhostInk else if (ThemeState.light) Palette.NavyText else Palette.TextPrimary,
             modifier = Modifier.padding(top = 6.dp)
                 .let { if (ghost) it else it.shadow(6.dp, shape) }
                 .clip(shape).background(if (ghost) GhostBg else CardBg)

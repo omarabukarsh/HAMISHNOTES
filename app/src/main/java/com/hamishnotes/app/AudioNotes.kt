@@ -221,7 +221,7 @@ fun AudioPlayerBar(rec: AudioNotes.Rec, modifier: androidx.compose.ui.Modifier) 
         ) {
             androidx.compose.material3.TextButton(onClick = { AudioNotes.seekBy(-10_000) }) { androidx.compose.material3.Text("−10") }
             androidx.compose.material3.TextButton(onClick = { AudioNotes.togglePause() }) {
-                androidx.compose.material3.Text(if (AudioNotes.paused) "▶" else "❚❚", color = Palette.Navy, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                androidx.compose.material3.Text(if (AudioNotes.paused) "▶" else "❚❚", color = Palette.NavyText, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
             }
             androidx.compose.material3.TextButton(onClick = { AudioNotes.seekBy(10_000) }) { androidx.compose.material3.Text("+10") }
             androidx.compose.material3.Text(

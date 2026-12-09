@@ -213,5 +213,5 @@ private fun PanelBtn(icon: Int, rotate: Float, desc: String, onClick: () -> Unit
     Box(
         Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
-    ) { PhIcon(icon, Palette.Navy, 20.dp, desc, Modifier.graphicsLayer { rotationZ = rotate }) }
+    ) { PhIcon(icon, Palette.NavyText, 20.dp, desc, Modifier.graphicsLayer { rotationZ = rotate }) }
 }

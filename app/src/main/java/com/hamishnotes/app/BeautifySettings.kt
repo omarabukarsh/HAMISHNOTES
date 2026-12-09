@@ -113,7 +113,7 @@ internal fun SwitchRow(title: String, subtitle: String? = null, checked: Boolean
         Switch(
             checked = checked, onCheckedChange = onChange, enabled = enabled,
             colors = SwitchDefaults.colors(
-                checkedTrackColor = Palette.Navy, checkedThumbColor = Color.White,
+                checkedTrackColor = Palette.TrackOn, checkedThumbColor = Palette.ThumbOn,
                 uncheckedTrackColor = if (ThemeState.light) Color(0xFFE3E6EB) else Palette.Divider, uncheckedThumbColor = Color.White, uncheckedBorderColor = Color.Transparent
             )
         )
@@ -159,7 +159,7 @@ internal fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect
         Row(Modifier.fillMaxWidth().height(36.dp)) {
             options.forEach { (v, label) ->
                 val sel = v == selected
-                val c by animateColorAsState(if (sel) Palette.Navy else Muted, label = "segc")
+                val c by animateColorAsState(if (sel) Palette.NavyText else Muted, label = "segc")
                 Box(
                     Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(10.dp)).clickable { onSelect(v) },
                     contentAlignment = Alignment.Center
@@ -177,12 +177,12 @@ internal fun StepperRow(title: String, value: Float, range: ClosedFloatingPointR
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, fontSize = 15.sp, color = Palette.TextPrimary, modifier = Modifier.weight(1f))
             RoundButton("−") { onChange((value - step).coerceIn(range)) }
-            Text(format(value), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Palette.Navy, textAlign = TextAlign.Center, modifier = Modifier.width(48.dp))
+            Text(format(value), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Palette.NavyText, textAlign = TextAlign.Center, modifier = Modifier.width(48.dp))
             RoundButton("+") { onChange((value + step).coerceIn(range)) }
         }
         Slider(
             value = value, onValueChange = { onChange((kotlin.math.round(it / step) * step).coerceIn(range)) }, valueRange = range,
-            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Palette.Navy, inactiveTrackColor = Color(0xFFE3E6EB)),
+            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Palette.NavyText, inactiveTrackColor = Color(0xFFE3E6EB)),
             modifier = Modifier.fillMaxWidth().height(34.dp)
         )
     }
@@ -193,7 +193,7 @@ internal fun RoundButton(label: String, onClick: () -> Unit) {
     Box(
         Modifier.size(30.dp).clip(CircleShape).background(TrackBg).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
-    ) { Text(label, fontSize = 18.sp, color = Palette.Navy) }
+    ) { Text(label, fontSize = 18.sp, color = Palette.NavyText) }
 }
 
 private fun sampleFor(lang: Int) = if (lang == HwLang.ARABIC) "الخلية وحدة الحياة" else "The cell is the unit of life"
@@ -219,7 +219,7 @@ fun AutoFontDialog(onDismiss: () -> Unit) {
                         fontSize = 18.sp, color = Palette.TextPrimary, modifier = Modifier.align(Alignment.Center)
                     )
                     Text(
-                        L("تم", "Done"), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Palette.Navy,
+                        L("تم", "Done"), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Palette.NavyText,
                         modifier = Modifier.align(Alignment.CenterEnd).clip(RoundedCornerShape(10.dp)).clickable(onClick = onDismiss)
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     )
@@ -243,7 +243,7 @@ fun AutoFontDialog(onDismiss: () -> Unit) {
                             NavRow(L("خط الكتابة", "Writing font"), onClick = { fontPicker = true }) {
                                 Text(
                                     AutoFont.font, fontFamily = FontStore.family(AutoFont.font), fontSize = 17.sp,
-                                    color = Palette.Navy, maxLines = 1, overflow = TextOverflow.Ellipsis
+                                    color = Palette.NavyText, maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
                             }
                             // معاينة بالخط المختار
@@ -326,14 +326,14 @@ fun AutoFontDialog(onDismiss: () -> Unit) {
                                     value = AutoFont.snap.toFloat(), onValueChange = { AutoFont.changeSnap(kotlin.math.round(it).toInt()) },
                                     valueRange = 0f..3f, steps = 2,
                                     colors = SliderDefaults.colors(
-                                        thumbColor = Color.White, activeTrackColor = Palette.Navy, inactiveTrackColor = Color(0xFFE3E6EB),
+                                        thumbColor = Color.White, activeTrackColor = Palette.NavyText, inactiveTrackColor = Color(0xFFE3E6EB),
                                         activeTickColor = Color.White, inactiveTickColor = Muted
                                     )
                                 )
                                 Row(Modifier.fillMaxWidth()) {
                                     listOf(L("بلا", "Off"), L("ضعيف", "Weak"), L("عادي", "Standard"), L("قوي", "Strong")).forEachIndexed { i, t ->
                                         Text(
-                                            t, fontSize = 12.sp, color = if (i == AutoFont.snap) Palette.Navy else Muted,
+                                            t, fontSize = 12.sp, color = if (i == AutoFont.snap) Palette.NavyText else Muted,
                                             fontWeight = if (i == AutoFont.snap) FontWeight.SemiBold else FontWeight.Normal,
                                             textAlign = when (i) { 0 -> TextAlign.Start; 3 -> TextAlign.End; else -> TextAlign.Center },
                                             modifier = Modifier.weight(1f)
@@ -398,7 +398,7 @@ fun FontPickerSheet(current: String, lang: Int, onPick: (String) -> Unit, onDism
             Column {
                 Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
                     Text(
-                        (if (I18n.english) "‹ " else "› ") + L("رجوع", "Back"), fontSize = 16.sp, color = Palette.Navy,
+                        (if (I18n.english) "‹ " else "› ") + L("رجوع", "Back"), fontSize = 16.sp, color = Palette.NavyText,
                         modifier = Modifier.align(Alignment.CenterStart).clip(RoundedCornerShape(10.dp)).clickable(onClick = onDismiss)
                             .padding(horizontal = 10.dp, vertical = 8.dp)
                     )
@@ -496,8 +496,8 @@ private fun FontRow(e: FontEntry, sample: String, selected: Boolean, auto: Boole
         }
         Spacer(Modifier.width(10.dp))
         when {
-            st == false -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Palette.Navy)
-            selected -> Text("✓", fontSize = 20.sp, color = Palette.Navy, fontWeight = FontWeight.Bold)
+            st == false -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Palette.NavyText)
+            selected -> Text("✓", fontSize = 20.sp, color = Palette.NavyText, fontWeight = FontWeight.Bold)
             !ready -> Text("⤓", fontSize = 20.sp, color = Muted)
         }
         Spacer(Modifier.width(6.dp))

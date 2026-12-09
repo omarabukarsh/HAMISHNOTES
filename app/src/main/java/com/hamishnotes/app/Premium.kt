@@ -504,7 +504,7 @@ private fun FeatureIcon(icon: Int) {
         Box(
             Modifier.size(76.dp).clip(RoundedCornerShape(22.dp)).background(Palette.NavySoft),
             contentAlignment = Alignment.Center
-        ) { PhIcon(icon, Palette.Navy, 38.dp) }
+        ) { PhIcon(icon, Palette.NavyText, 38.dp) }
         Box(
             Modifier.align(Alignment.BottomEnd).padding(start = 0.dp).size(30.dp).clip(CircleShape).background(Color.White).padding(3.dp)
         ) { PremiumBadge(Modifier.fillMaxSize(), 24.dp) }
@@ -717,7 +717,7 @@ private fun CompareTable() {
 @Composable
 private fun LinkText(label: String, onClick: () -> Unit) {
     Text(
-        label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Palette.Navy,
+        label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText,
         modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick).padding(4.dp)
     )
 }

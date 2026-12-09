@@ -172,7 +172,7 @@ fun PagesDrawer(s: DocSession, pdf: PdfDoc, modifier: Modifier = Modifier) {
                             picked.clear()
                         },
                     contentAlignment = Alignment.Center
-                ) { PhIcon(R.drawable.ph_check_circle, if (selecting) Palette.Navy else Palette.TextSecondary) }
+                ) { PhIcon(R.drawable.ph_check_circle, if (selecting) Palette.NavyText else Palette.TextSecondary) }
                 Spacer(Modifier.weight(1f))
                 Row(
                     Modifier.clip(RoundedCornerShape(12.dp)).background(Palette.TextSecondary.copy(alpha = 0.12f)).padding(3.dp),
@@ -189,7 +189,7 @@ fun PagesDrawer(s: DocSession, pdf: PdfDoc, modifier: Modifier = Modifier) {
                                     if (k != 0) { selecting = false; picked.clear() }
                                 },
                             contentAlignment = Alignment.Center
-                        ) { PhIcon(icon, if (on) Palette.Navy else Palette.TextSecondary, 20.dp) }
+                        ) { PhIcon(icon, if (on) Palette.NavyText else Palette.TextSecondary, 20.dp) }
                     }
                 }
                 Spacer(Modifier.weight(1f))
@@ -321,11 +321,11 @@ fun PagesDrawer(s: DocSession, pdf: PdfDoc, modifier: Modifier = Modifier) {
                                         .shadow(10.dp, RoundedCornerShape(8.dp))
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(Color.White)
-                                        .border(2.dp, Palette.Navy, RoundedCornerShape(8.dp)),
+                                        .border(2.dp, Palette.NavyText, RoundedCornerShape(8.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (gb != null) Image(gb, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
-                                    else Text("${f + 1}", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.Navy)
+                                    else Text("${f + 1}", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
                                 }
                             }
                             }
@@ -366,12 +366,12 @@ fun PagesDrawer(s: DocSession, pdf: PdfDoc, modifier: Modifier = Modifier) {
                         TextButton(enabled = picked.isNotEmpty(), onClick = {
                             val allMarked = picked.all { it in s.bookmarks }
                             picked.toList().forEach { p -> if ((p in s.bookmarks) == allMarked) s.toggleBookmark(p) }
-                        }) { PhIcon(R.drawable.ph_bookmark, Palette.Navy, 20.dp) }
+                        }) { PhIcon(R.drawable.ph_bookmark, Palette.NavyText, 20.dp) }
                         // تغيير قالب الصفحات المحددة معًا (صفحات الملاحظات فقط)
                         TextButton(
                             enabled = picked.isNotEmpty() && picked.all { isTemplatePage(pdf, it) },
                             onClick = { TemplateChange.pages = picked.sorted() }
-                        ) { PhIcon(R.drawable.ph_pages, Palette.Navy, 20.dp, L("تغيير القالب", "Change template")) }
+                        ) { PhIcon(R.drawable.ph_pages, Palette.NavyText, 20.dp, L("تغيير القالب", "Change template")) }
                         TextButton(enabled = picked.isNotEmpty() && picked.size < n, onClick = { confirmDelete = true }) {
                             PhIcon(R.drawable.ph_trash, Palette.Danger, 20.dp)
                         }
@@ -424,7 +424,7 @@ private fun EmptyPanel(icon: Int, title: String, body: String) {
         Box(
             Modifier.size(96.dp).clip(RoundedCornerShape(24.dp)).background(Palette.NavySoft),
             contentAlignment = Alignment.Center
-        ) { PhIcon(icon, Palette.Navy, 44.dp) }
+        ) { PhIcon(icon, Palette.NavyText, 44.dp) }
         Spacer(Modifier.height(18.dp))
         Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
@@ -454,7 +454,7 @@ private fun RecordingsList(s: DocSession) {
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                PhIcon(if (playing) R.drawable.ph_stop else R.drawable.ph_play, Palette.Navy, 20.dp)
+                PhIcon(if (playing) R.drawable.ph_stop else R.drawable.ph_play, Palette.NavyText, 20.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(fmt.format(java.util.Date(r.start)), fontSize = 14.sp, color = Palette.TextPrimary)
@@ -510,8 +510,8 @@ private fun PageThumb(
                 .background(Color.White)
                 .then(
                     when {
-                        selecting && picked -> Modifier.border(3.dp, Palette.Navy, shape)
-                        !selecting && current -> Modifier.border(3.dp, Color(0xFF3B82F6), shape)
+                        selecting && picked -> Modifier.border(3.dp, Palette.NavyText, shape)
+                        !selecting && current -> Modifier.border(3.dp, Palette.Brand, shape)
                         else -> Modifier.border(1.dp, Palette.Divider, shape)
                     }
                 )
@@ -541,7 +541,7 @@ private fun PageThumb(
                 Box(
                     Modifier.align(Alignment.BottomEnd).padding(6.dp).size(24.dp).clip(CircleShape)
                         .background(if (picked) Palette.Navy else Color.White)
-                        .border(1.5.dp, if (picked) Palette.Navy else Palette.TextSecondary, CircleShape),
+                        .border(1.5.dp, if (picked) Palette.NavyText else Palette.TextSecondary, CircleShape),
                     contentAlignment = Alignment.Center
                 ) { if (picked) PhIcon(R.drawable.ph_check, Color.White, 15.dp) }
             }
@@ -552,7 +552,7 @@ private fun PageThumb(
                 modifier = Modifier.padding(start = 2.dp),
                 fontSize = 13.sp,
                 fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
-                color = if (current) Palette.Navy else Palette.TextSecondary
+                color = if (current) Palette.NavyText else Palette.TextSecondary
             )
             Spacer(Modifier.weight(1f))
             if (!selecting) {
@@ -721,9 +721,9 @@ private fun OutlineList(s: DocSession, current: Int, onGo: (Int) -> Unit) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Divider))
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { adding = true }) {
-                PhIcon(R.drawable.ph_plus, Palette.Navy, 18.dp)
+                PhIcon(R.drawable.ph_plus, Palette.NavyText, 18.dp)
                 Spacer(Modifier.width(6.dp))
-                Text(L("عنوان للصفحة ${current + 1}", "Heading for page ${current + 1}"), color = Palette.Navy)
+                Text(L("عنوان للصفحة ${current + 1}", "Heading for page ${current + 1}"), color = Palette.NavyText)
             }
             Spacer(Modifier.weight(1f))
             if (s.outlineCustom != null && s.outline.isNotEmpty()) {

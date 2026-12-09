@@ -748,7 +748,7 @@ fun AutoFontChip(s: DocSession) {
     CtxBar {
         when {
             pv != null -> {
-                CircularProgressIndicator(Modifier.padding(start = 8.dp).size(16.dp), strokeWidth = 2.dp, color = Palette.Navy)
+                CircularProgressIndicator(Modifier.padding(start = 8.dp).size(16.dp), strokeWidth = 2.dp, color = Palette.NavyText)
                 Text(
                     "«${pv.text}» ← " + L("يتحول…", "converting…"),
                     fontSize = 13.sp, color = Palette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -757,7 +757,7 @@ fun AutoFontChip(s: DocSession) {
                 CtxBtn(L("إبقاء بخط يدي", "Keep handwriting"), color = Palette.Danger) { AutoFont.cancelPreview() }
             }
             ins != null -> {
-                Text("∧ " + L("اكتب الإضافة في المربع المنقط", "Write the addition in the dotted box"), fontSize = 13.sp, color = Palette.Navy,
+                Text("∧ " + L("اكتب الإضافة في المربع المنقط", "Write the addition in the dotted box"), fontSize = 13.sp, color = Palette.NavyText,
                     modifier = Modifier.padding(horizontal = 11.dp))
                 CtxBtn(L("إلغاء", "Cancel")) { AutoFont.cancelInsert() }
             }

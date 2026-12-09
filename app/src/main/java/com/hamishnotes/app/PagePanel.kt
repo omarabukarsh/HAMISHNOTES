@@ -75,7 +75,7 @@ fun PagePanel(s: DocSession, pdf: PdfDoc, modifier: Modifier = Modifier) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         L("الصفحة ${page + 1}", "Page ${page + 1}"), fontFamily = Fonts.Display, fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold, color = Palette.Navy
+                        fontWeight = FontWeight.Bold, color = Palette.NavyText
                     )
                     Text(
                         (if (blank) Templates.labelOf(Templates.parse(ref!!.src).first) else L("صفحة من الملف", "Page from the file")) +
@@ -94,7 +94,7 @@ fun PagePanel(s: DocSession, pdf: PdfDoc, modifier: Modifier = Modifier) {
                 PanelRow(
                     if (marked) L("إزالة العلامة المرجعية", "Remove bookmark") else L("علامة مرجعية للصفحة", "Bookmark page"),
                     if (marked) R.drawable.ph_bookmark_fill else R.drawable.ph_bookmark,
-                    tint = if (marked) Palette.GoldDeep else Palette.Navy
+                    tint = if (marked) Palette.GoldDeep else Palette.NavyText
                 ) { s.toggleBookmark(page) }
                 PanelDivider()
                 PanelRow(L("تكرار الصفحة", "Duplicate page"), R.drawable.ph_copy) {
@@ -254,7 +254,7 @@ private fun Group(content: @Composable () -> Unit) {
 @Composable
 private fun SectionLabel(text: String) {
     Text(
-        text, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Palette.Navy,
+        text, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText,
         modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp)
     )
 }
@@ -268,7 +268,7 @@ private fun PanelDivider() {
 private fun PanelRow(
     label: String,
     icon: Int,
-    tint: Color = Palette.Navy,
+    tint: Color = Palette.NavyText,
     textColor: Color = Palette.TextPrimary,
     sub: String? = null,
     trailing: String? = null,
@@ -298,7 +298,7 @@ private fun SmallAction(label: String, enabled: Boolean, onClick: () -> Unit) {
         Modifier.clip(shape).background(if (enabled) Palette.NavySoft else Palette.Background)
             .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
-        Text(label, fontSize = 13.sp, color = if (enabled) Palette.Navy else Palette.TextSecondary, fontWeight = FontWeight.Medium)
+        Text(label, fontSize = 13.sp, color = if (enabled) Palette.NavyText else Palette.TextSecondary, fontWeight = FontWeight.Medium)
     }
 }
 

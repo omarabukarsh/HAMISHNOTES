@@ -164,8 +164,8 @@ internal object PlayBilling {
         }
     }
 
-    private fun PurchasesErrorCode.otherAccount() =
-        this == PurchasesErrorCode.ReceiptAlreadyInUseError || this == PurchasesErrorCode.ReceiptInUseByOtherSubscriberError
+    /** الشراء مربوط بحساب آخر (عند ضبط RevenueCat على إبقاء الشراء مع حسابه الأصلي). */
+    private fun PurchasesErrorCode.otherAccount() = this == PurchasesErrorCode.ReceiptAlreadyInUseError
 
     private suspend fun ready(): BillingClient? {
         val c = reader ?: return null

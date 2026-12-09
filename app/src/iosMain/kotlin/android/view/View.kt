@@ -70,12 +70,13 @@ class KeyEvent private constructor() {
     val action: Int = 0
     val keyCode: Int = 0
     val repeatCount: Int = 0
-    companion object { const val ACTION_DOWN = 0; const val ACTION_UP = 1 }
+    companion object { const val ACTION_DOWN = 0; const val ACTION_UP = 1; const val KEYCODE_HOME = 3; const val KEYCODE_BACK = 4 }
 }
 
 class InputDevice private constructor() {
     val sources: Int = 0
     val name: String = ""
+    val descriptor: String = ""
     fun getMotionRange(axis: Int, source: Int): MotionRange? = null
     class MotionRange { val range: Float = 0f; val min: Float = 0f; val max: Float = 0f }
     companion object {

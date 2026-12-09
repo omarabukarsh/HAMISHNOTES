@@ -37,8 +37,8 @@ open class HttpURLConnection(url: URL) : URLConnection(url) {
         if (done) return
         done = true
         val req = NSMutableURLRequest(uRL = NSURL(string = url.spec)!!)
-        req.HTTPMethod = requestMethod
-        req.timeoutInterval = (connectTimeout + readTimeout) / 1000.0
+        req.setHTTPMethod(requestMethod)
+        req.setTimeoutInterval((connectTimeout + readTimeout) / 1000.0)
         headers.forEach { (k, v) -> req.setValue(v, forHTTPHeaderField = k) }
         val bytes = body.toByteArray()
         if (bytes.isNotEmpty()) req.HTTPBody = bytes.toNSData()

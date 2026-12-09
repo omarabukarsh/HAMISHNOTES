@@ -142,6 +142,24 @@ val androidOnlySources = listOf(
     "StudyWidget.kt", "Reminders.kt", "EditablePdf.kt", "PdfTextLayer.kt",
 )
 
+// نسخة iOS من مصادر أندرويد المشتركة: Canvas في iOS هو Canvas الخاص بـ Skia، ودوال أندرويد عليه
+// امتدادات في الحزمة android.graphics تحتاج import؛ نضيفه على سطر package نفسه فتبقى أرقام الأسطر كما هي.
+val canvasExtensionImports: String = Regex("""(?m)^(?:fun|val|var)\s+(?:<[^>]+>\s+)?Canvas\.(\w+)""")
+    .findAll(file("src/iosMain/kotlin/android/graphics/Graphics.kt").readText())
+    .map { it.groupValues[1] }.toSortedSet()
+    .joinToString("; ") { "import android.graphics.$it" }
+
+val prepareIosSources by tasks.registering(Sync::class) {
+    from("src/main/java") {
+        exclude(androidOnlySources.map { "**/$it" })
+    }
+    into(layout.buildDirectory.dir("generated/iosSources/kotlin"))
+    inputs.property("canvasImports", canvasExtensionImports)
+    val imports = canvasExtensionImports
+    filter { line: String -> if (line.startsWith("package ") && imports.isNotEmpty()) "$line; $imports" else line }
+}
+
+
 // صنف R لنسخة iPad: نفس أسماء موارد أندرويد (drawable و font) بأرقام ثابتة، مع جدول الأسماء
 val generateIosR by tasks.registering {
     val resDir = layout.projectDirectory.dir("src/main/res")
@@ -218,9 +236,8 @@ kotlin {
             kotlin.srcDir("src/main/java")
         }
         iosMain {
-            kotlin.srcDir("src/main/java")
+            kotlin.srcDir(prepareIosSources.map { it.destinationDir })
             kotlin.srcDir(generateIosR.map { it.outputs.files.singleFile })
-            kotlin.exclude(androidOnlySources.map { "**/$it" })
         }
         getByName("androidUnitTest").kotlin.srcDirs("src/test/java", "src/sharedTest/java")
         getByName("androidInstrumentedTest").kotlin.srcDirs("src/androidTest/java", "src/sharedTest/java")

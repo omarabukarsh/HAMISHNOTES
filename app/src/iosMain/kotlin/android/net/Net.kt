@@ -20,7 +20,7 @@ class Uri private constructor(private val s: String) {
     companion object {
         val EMPTY = Uri("")
         fun parse(s: String) = Uri(s)
-        fun fromFile(f: java.io.File): Uri = Uri(NSURL.fileURLWithPath(f.path).absoluteString ?: "file://${f.path}")
+        fun fromFile(f: java.io.File?): Uri = if (f == null) throw NullPointerException() else Uri(NSURL.fileURLWithPath(f.path).absoluteString ?: "file://${f.path}")
         fun encode(s: String): String = java.net.URLEncoder.encode(s).replace("+", "%20")
     }
 }

@@ -49,7 +49,7 @@ open class LruCache<K : Any, V : Any>(private var maxSize: Int) {
         null
     } ?: create(key)?.also { put(key, it) }
     fun put(key: K, value: V): V? {
-        val old: V?
+        var old: V? = null
         com.hamishnotes.app.synchronized(this) {
             old = map.remove(key)
             if (old != null) size -= sizeOf(key, old)

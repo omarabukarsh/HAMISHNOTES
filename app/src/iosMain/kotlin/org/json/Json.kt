@@ -6,8 +6,8 @@ open class JSONException(message: String?) : RuntimeException(message)
 class JSONObject() {
     internal val map = LinkedHashMap<String, Any?>()
 
-    constructor(text: String) : this() {
-        val v = JSONTokener(text).nextValue()
+    constructor(text: String?) : this() {
+        val v = JSONTokener(text ?: throw JSONException("null")).nextValue()
         if (v !is JSONObject) throw JSONException("Value is not a JSONObject")
         map.putAll(v.map)
     }
@@ -101,13 +101,13 @@ class JSONObject() {
 class JSONArray() {
     internal val list = ArrayList<Any?>()
 
-    constructor(text: String) : this() {
-        val v = JSONTokener(text).nextValue()
+    constructor(text: String?) : this() {
+        val v = JSONTokener(text ?: throw JSONException("null")).nextValue()
         if (v !is JSONArray) throw JSONException("Value is not a JSONArray")
         list.addAll(v.list)
     }
     constructor(c: Collection<*>) : this() { c.forEach { list.add(JSONObject.wrap(it)) } }
-    constructor(a: Any) : this() {
+    constructor(a: Any?) : this() {
         when (a) {
             is Collection<*> -> a.forEach { list.add(JSONObject.wrap(it)) }
             is IntArray -> a.forEach { list.add(it) }

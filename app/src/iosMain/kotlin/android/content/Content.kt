@@ -21,6 +21,7 @@ open class Context {
     open val packageName: String get() = "com.hamishnotes.app"
     open val contentResolver: ContentResolver get() = ContentResolver
     open val packageManager: PackageManager get() = PackageManager.instance
+    open val applicationInfo: android.content.pm.ApplicationInfo get() = android.content.pm.ApplicationInfo()
     open val resources: Resources get() = Resources.instance
     open val assets: AssetManager get() = AssetManager
     open fun getSharedPreferences(name: String, mode: Int): SharedPreferences = SharedPreferencesImpl.get(name)

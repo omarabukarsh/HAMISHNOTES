@@ -1,6 +1,8 @@
 // طبقة توافق iOS: الجزء المستخدم من java.util
 package java.util
 
+import kotlin.native.identityHashCode
+
 import platform.Foundation.*
 
 class UUID private constructor(private val s: String) {
@@ -111,7 +113,7 @@ open class TreeMap<K : Comparable<K>, V> : AbstractMutableMap<K, V>() {
 class IdentityHashMap<K, V> : AbstractMutableMap<K, V>() {
     private class Key<K>(val k: K) {
         override fun equals(other: Any?) = other is Key<*> && other.k === k
-        override fun hashCode() = (k as Any?)?.let { kotlin.native.identityHashCode(it) } ?: 0
+        override fun hashCode() = (k as Any?)?.let { @OptIn(kotlin.experimental.ExperimentalNativeApi::class) it.identityHashCode() } ?: 0
     }
     private val m = LinkedHashMap<Key<K>, V>()
     override fun put(key: K, value: V): V? = m.put(Key(key), value)

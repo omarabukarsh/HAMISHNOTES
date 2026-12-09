@@ -6,12 +6,20 @@ import HamishShared
 @main
 struct HamishPadApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var delegate
+    @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
             ComposeRoot()
                 .ignoresSafeArea(.all)
                 .onOpenURL { url in IosEntryKt.openExternalFile(url: url) }
+        }
+        .onChange(of: phase) { p in
+            switch p {
+            case .background: IosEntryKt.appBackgrounded()
+            case .active: IosEntryKt.appForegrounded()
+            default: break
+            }
         }
     }
 }
@@ -21,14 +29,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         IosEntryKt.appLaunched()
         return true
-    }
-
-    func applicationDidEnterBackground(_ application: UIApplication) {
-        IosEntryKt.appBackgrounded()
-    }
-
-    func applicationWillEnterForeground(_ application: UIApplication) {
-        IosEntryKt.appForegrounded()
     }
 }
 

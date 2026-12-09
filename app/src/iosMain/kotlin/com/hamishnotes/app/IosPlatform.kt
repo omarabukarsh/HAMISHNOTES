@@ -160,6 +160,28 @@ object IosPlatform {
         present(picker)
     }
 
+    /** اختيار مجلد (مثل OpenDocumentTree): يبقى الوصول إليه مفتوحًا أثناء الجلسة. */
+    fun pickFolder(onResult: (Uri?) -> Unit) = runOnMain {
+        val picker = UIDocumentPickerViewController(forOpeningContentTypes = listOf(UTTypeFolder), asCopy = false)
+        val delegate = object : NSObject(), UIDocumentPickerDelegateProtocol {
+            override fun documentPicker(controller: UIDocumentPickerViewController, didPickDocumentsAtURLs: List<*>) {
+                val url = didPickDocumentsAtURLs.firstOrNull() as? NSURL
+                pickerDelegate = null
+                val path = url?.path
+                if (url == null || path == null) { onResult(null); return }
+                url.startAccessingSecurityScopedResource()
+                onResult(Uri.fromFile(File(path)))
+            }
+            override fun documentPickerWasCancelled(controller: UIDocumentPickerViewController) {
+                pickerDelegate = null
+                onResult(null)
+            }
+        }
+        pickerDelegate = delegate
+        picker.delegate = delegate
+        present(picker)
+    }
+
     private fun utTypesFor(mime: String): List<UTType> = when {
         mime == "*/*" -> listOf(UTTypeItem)
         mime == "application/pdf" -> listOf(UTTypePDF)

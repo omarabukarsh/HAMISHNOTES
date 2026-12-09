@@ -157,7 +157,7 @@ object PdfAttach {
         if (!CGPDFDictionaryGetDictionary(spec, "EF", ef.ptr)) return@memScoped null
         val stream = alloc<CGPDFStreamRefVar>()
         if (!CGPDFDictionaryGetStream(ef.value, "F", stream.ptr)) return@memScoped null
-        val fmt = alloc<CGPDFDataFormatVar>()
+        val fmt = alloc<CGPDFDataFormat.Var>()
         val data = CGPDFStreamCopyData(stream.value, fmt.ptr) ?: return@memScoped null
         val ns = CFBridgingRelease(data) as? NSData ?: return@memScoped null
         IosPlatform.bytesOf(ns)

@@ -23,7 +23,7 @@ class PdfRenderer(pfd: android.os.ParcelFileDescriptor) : java.io.Closeable {
             ?: throw java.io.IOException("not a PDF")
         if (CGPDFDocumentIsEncrypted(d) && !CGPDFDocumentUnlockWithPassword(d, "")) {
             CGPDFDocumentRelease(d)
-            throw SecurityException("password")
+            throw com.hamishnotes.app.SecurityException("password")
         }
         doc = d
     }
@@ -40,7 +40,7 @@ class PdfRenderer(pfd: android.os.ParcelFileDescriptor) : java.io.Closeable {
 
     class Page internal constructor(val index: Int, private val page: CGPDFPageRef) : java.io.Closeable {
         private val rot = ((CGPDFPageGetRotationAngle(page) % 360) + 360) % 360
-        private val box = CGPDFPageGetBoxRect(page, CGPDFBox.kCGPDFCropBox).useContents { size.width to size.height }
+        private val box = CGPDFPageGetBoxRect(page, kCGPDFCropBox).useContents { size.width to size.height }
         val width: Int get() = (if (rot == 90 || rot == 270) box.second else box.first).toInt()
         val height: Int get() = (if (rot == 90 || rot == 270) box.first else box.second).toInt()
 
@@ -69,9 +69,9 @@ class PdfRenderer(pfd: android.os.ParcelFileDescriptor) : java.io.Closeable {
                     // من نقاط الصفحة (الأصل أعلى اليسار) إلى نظام PDF (الأصل أسفل اليسار)
                     CGContextTranslateCTM(ctx, 0.0, height.toDouble())
                     CGContextScaleCTM(ctx, 1.0, -1.0)
-                    val t = CGPDFPageGetDrawingTransform(page, CGPDFBox.kCGPDFCropBox, CGRectMake(0.0, 0.0, width.toDouble(), height.toDouble()), 0, false)
+                    val t = CGPDFPageGetDrawingTransform(page, kCGPDFCropBox, CGRectMake(0.0, 0.0, width.toDouble(), height.toDouble()), 0, false)
                     CGContextConcatCTM(ctx, t)
-                    CGContextSetInterpolationQuality(ctx, CGInterpolationQuality.kCGInterpolationHigh)
+                    CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh)
                     CGContextSetRenderingIntent(ctx, CGColorRenderingIntent.kCGRenderingIntentDefault)
                     CGContextDrawPDFPage(ctx, page)
                     CGContextRelease(ctx)

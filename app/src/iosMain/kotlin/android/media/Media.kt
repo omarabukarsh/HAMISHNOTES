@@ -1,6 +1,7 @@
 // طبقة توافق iOS: تسجيل المحاضرة وتشغيلها (AVFoundation)، واتجاه الصور (ImageIO)
 package android.media
 
+import platform.darwin.NSObject
 import kotlinx.cinterop.*
 import platform.AVFAudio.*
 import platform.CoreAudioTypes.*

@@ -106,8 +106,8 @@ class PDPage private constructor(internal val src: CGPDFPageRef?, private val si
     private fun box(b: CGPDFBox): PDRectangle = size ?: CGPDFPageGetBoxRect(src, b).useContents {
         PDRectangle(origin.x.toFloat(), origin.y.toFloat(), size.width.toFloat(), size.height.toFloat())
     }
-    val cropBox: PDRectangle get() = box(CGPDFBox.kCGPDFCropBox)
-    val mediaBox: PDRectangle get() = box(CGPDFBox.kCGPDFMediaBox)
+    val cropBox: PDRectangle get() = box(kCGPDFCropBox)
+    val mediaBox: PDRectangle get() = box(kCGPDFMediaBox)
 }
 
 /** حالة الرسم: ألوان التعبئة والخط بشفافيتهما (CoreGraphics لا يفصل الشفافيتين). */

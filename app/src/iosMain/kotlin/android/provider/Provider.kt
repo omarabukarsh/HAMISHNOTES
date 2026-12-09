@@ -32,3 +32,19 @@ object MediaStore {
     const val ACTION_IMAGE_CAPTURE = "capture"
     const val EXTRA_OUTPUT = "output"
 }
+
+/** المجلدات على الآيباد مسارات ملفات عادية (بإذن الوصول من منتقي المجلد). */
+object DocumentsContract {
+    fun getTreeDocumentId(tree: android.net.Uri): String = ""
+    fun buildDocumentUriUsingTree(tree: android.net.Uri, id: String): android.net.Uri = tree
+    fun createDocument(resolver: android.content.ContentResolver, parent: android.net.Uri, mime: String, name: String): android.net.Uri? {
+        val dir = java.io.File(parent.path ?: return null)
+        var f = java.io.File(dir, name)
+        var n = 2
+        val base = name.substringBeforeLast('.')
+        val ext = name.substringAfterLast('.', "")
+        while (f.exists()) { f = java.io.File(dir, if (ext.isEmpty()) "$base ($n)" else "$base ($n).$ext"); n++ }
+        return if (f.createNewFile() || f.exists()) android.net.Uri.fromFile(f) else null
+    }
+    fun deleteDocument(resolver: android.content.ContentResolver, uri: android.net.Uri): Boolean { return java.io.File(uri.path ?: return false).delete() }
+}

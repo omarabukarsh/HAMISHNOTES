@@ -13,9 +13,6 @@ import kotlinx.coroutines.launch
 import kotlin.math.pow
 
 typealias Volatile = kotlin.concurrent.Volatile
-typealias JvmStatic = kotlin.jvm.JvmStatic
-typealias JvmField = kotlin.jvm.JvmField
-typealias JvmOverloads = kotlin.jvm.JvmOverloads
 
 /** على iOS: Dispatchers.IO امتداد يحتاج import؛ هنا يصبح مرئيًا كما في أندرويد. */
 val Dispatchers.IO: CoroutineDispatcher get() = kotlinx.coroutines.Dispatchers.IO
@@ -70,7 +67,7 @@ object Math {
     fun min(a: Double, b: Double) = kotlin.math.min(a, b)
     fun min(a: Long, b: Long) = kotlin.math.min(a, b)
     fun sqrt(x: Double) = kotlin.math.sqrt(x)
-    fun pow(a: Double, b: Double) = kotlin.math.run { a.pow(b) }
+    fun pow(a: Double, b: Double) = a.pow(b)
     fun floor(x: Double) = kotlin.math.floor(x)
     fun ceil(x: Double) = kotlin.math.ceil(x)
     fun round(x: Float): Int = kotlin.math.round(x).toInt()

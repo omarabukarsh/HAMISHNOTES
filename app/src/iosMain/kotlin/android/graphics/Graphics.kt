@@ -4,7 +4,7 @@ package android.graphics
 
 import org.jetbrains.skia.BlendMode as SkBlend
 import org.jetbrains.skia.ClipMode
-import org.jetbrains.skia.FilterTipMode
+import kotlin.native.identityHashCode
 import org.jetbrains.skia.FilterMipmap
 import org.jetbrains.skia.MipmapMode
 import org.jetbrains.skia.Font
@@ -91,6 +91,7 @@ class Rect(@kotlin.jvm.JvmField var left: Int = 0, @kotlin.jvm.JvmField var top:
     fun exactCenterX() = (left + right) / 2f
     fun exactCenterY() = (top + bottom) / 2f
     fun isEmpty() = left >= right || top >= bottom
+    val isEmpty: Boolean get() = left >= right || top >= bottom
     fun set(l: Int, t: Int, r: Int, b: Int) { left = l; top = t; right = r; bottom = b }
     fun set(r: Rect) = set(r.left, r.top, r.right, r.bottom)
     fun setEmpty() = set(0, 0, 0, 0)
@@ -287,7 +288,7 @@ class Typeface internal constructor(internal val sk: org.jetbrains.skia.Typeface
     companion object {
         const val NORMAL = 0; const val BOLD = 1; const val ITALIC = 2; const val BOLD_ITALIC = 3
         private fun fs(style: Int) = when (style) { BOLD -> FontStyle.BOLD; ITALIC -> FontStyle.ITALIC; BOLD_ITALIC -> FontStyle.BOLD_ITALIC; else -> FontStyle.NORMAL }
-        private fun named(name: String?, style: Int) = Typeface(FontMgr.default.matchFamilyStyle(name, fs(style)) ?: FontMgr.default.legacyMakeTypeface(name, fs(style)), style)
+        private fun named(name: String?, style: Int) = Typeface(FontMgr.default.matchFamilyStyle(name, fs(style)) ?: FontMgr.default.legacyMakeTypeface(name ?: "", fs(style)), style)
         val DEFAULT: Typeface by lazy { named(null, NORMAL) }
         val DEFAULT_BOLD: Typeface by lazy { named(null, BOLD) }
         val SANS_SERIF: Typeface by lazy { named("Helvetica Neue", NORMAL) }
@@ -335,7 +336,7 @@ open class Paint(flags: Int = 0) {
     var isFilterBitmap: Boolean = flags and FILTER_BITMAP_FLAG != 0
     var isDither: Boolean = flags and DITHER_FLAG != 0
     var textSize: Float = 12f
-    var typeface: Typeface? = null
+    var typeface: Typeface = Typeface.DEFAULT
     var textAlign: Align = Align.LEFT
     var isFakeBoldText: Boolean = flags and FAKE_BOLD_TEXT_FLAG != 0
     var isUnderlineText: Boolean = false
@@ -531,7 +532,7 @@ open class Path internal constructor(internal val sk: org.jetbrains.skia.Path) {
     fun addPath(src: Path, m: Matrix) { sk.addPath(src.sk, m.sk(), false) }
     fun offset(dx: Float, dy: Float) { sk.offset(dx, dy, null) }
     fun offset(dx: Float, dy: Float, dst: Path?) { if (dst == null) offset(dx, dy) else { dst.set(this); dst.offset(dx, dy) } }
-    fun transform(m: Matrix) { sk.transform(m.sk(), null, org.jetbrains.skia.ApplyPerspectiveClip.YES) }
+    fun transform(m: Matrix) { sk.transform(m.sk()) }
     fun transform(m: Matrix, dst: Path?) { if (dst == null) transform(m) else { dst.set(this); dst.transform(m) } }
     fun computeBounds(bounds: RectF, exact: Boolean) {
         val b = if (exact) sk.computeTightBounds() else sk.bounds
@@ -649,7 +650,7 @@ class Bitmap internal constructor(internal var sk: org.jetbrains.skia.Bitmap, va
         return true
     }
 
-    fun copy(config: Config?, isMutable: Boolean): Bitmap? {
+    fun copy(config: Config?, isMutable: Boolean): Bitmap {
         val b = org.jetbrains.skia.Bitmap()
         b.allocPixels(sk.imageInfo)
         val c = org.jetbrains.skia.Canvas(b)
@@ -687,7 +688,7 @@ class Bitmap internal constructor(internal var sk: org.jetbrains.skia.Bitmap, va
         fun createScaledBitmap(src: Bitmap, w: Int, h: Int, filter: Boolean): Bitmap {
             val out = createBitmap(w, h, src.config)
             val c = org.jetbrains.skia.Canvas(out.sk)
-            c.drawImageRect(Image.makeFromBitmap(src.sk), SkRect.makeWH(w.toFloat(), h.toFloat()),
+            c.drawImageRect(Image.makeFromBitmap(src.sk), SkRect.makeWH(src.width.toFloat(), src.height.toFloat()), SkRect.makeWH(w.toFloat(), h.toFloat()),
                 if (filter) SamplingMode.MITCHELL else SamplingMode.DEFAULT, null, true)
             c.close()
             return out
@@ -726,7 +727,7 @@ object BitmapFactory {
         val b = org.jetbrains.skia.Bitmap()
         b.allocPixels(ImageInfo.makeN32Premul(w, h))
         val c = org.jetbrains.skia.Canvas(b)
-        c.drawImageRect(img, SkRect.makeWH(w.toFloat(), h.toFloat()), if (sample > 1) SamplingMode.MITCHELL else SamplingMode.DEFAULT, null, true)
+        c.drawImageRect(img, SkRect.makeWH(img.width.toFloat(), img.height.toFloat()), SkRect.makeWH(w.toFloat(), h.toFloat()), if (sample > 1) SamplingMode.MITCHELL else SamplingMode.DEFAULT, null, true)
         c.close()
         img.close()
         return Bitmap(b)
@@ -745,7 +746,8 @@ object BitmapFactory {
 
 /** حجم ما نرسم عليه (Skia لا يحفظه في Canvas نفسه). */
 private val canvasSizes = HashMap<Int, Pair<Int, Int>>()
-private fun keyOf(c: Canvas) = kotlin.native.identityHashCode(c)
+@OptIn(kotlin.experimental.ExperimentalNativeApi::class)
+private fun keyOf(c: Canvas): Int = c.identityHashCode()
 
 fun Canvas(bitmap: Bitmap): Canvas {
     val c = org.jetbrains.skia.Canvas(bitmap.sk)
@@ -759,8 +761,8 @@ fun Canvas(bitmap: Bitmap): Canvas {
 /** Canvas للرسم المؤجل (نُعيد تسجيل الحجم). */
 fun registerCanvasSizePublic(c: Canvas, w: Int, h: Int) { com.hamishnotes.app.synchronized(canvasSizes) { canvasSizes[keyOf(c)] = w to h } }
 
-val Canvas.width: Int get() = com.hamishnotes.app.synchronized(canvasSizes) { canvasSizes[keyOf(this)]?.first } ?: deviceClipBounds.width
-val Canvas.height: Int get() = com.hamishnotes.app.synchronized(canvasSizes) { canvasSizes[keyOf(this)]?.second } ?: deviceClipBounds.height
+val Canvas.width: Int get() = com.hamishnotes.app.synchronized(canvasSizes) { canvasSizes[keyOf(this)]?.first } ?: (com.hamishnotes.app.IosPlatform.screenWidthDp() * com.hamishnotes.app.IosPlatform.screenScale()).toInt()
+val Canvas.height: Int get() = com.hamishnotes.app.synchronized(canvasSizes) { canvasSizes[keyOf(this)]?.second } ?: (com.hamishnotes.app.IosPlatform.screenHeightDp() * com.hamishnotes.app.IosPlatform.screenScale()).toInt()
 fun Canvas.getWidth() = width
 fun Canvas.getHeight() = height
 
@@ -806,7 +808,7 @@ fun Canvas.drawBitmap(b: Bitmap, src: Rect?, dst: Rect, p: Paint?) = drawBitmap(
 fun Canvas.drawBitmap(b: Bitmap, m: Matrix, p: Paint?) {
     save()
     concat(m.sk())
-    drawImageRect(Image.makeFromBitmap(b.sk), SkRect.makeWH(b.width.toFloat(), b.height.toFloat()),
+    drawImageRect(Image.makeFromBitmap(b.sk), SkRect.makeWH(b.width.toFloat(), b.height.toFloat()), SkRect.makeWH(b.width.toFloat(), b.height.toFloat()),
         if (p?.isFilterBitmap != false) SamplingMode.LINEAR else SamplingMode.DEFAULT, p?.sk(PaintMode.FILL), true)
     restore()
 }

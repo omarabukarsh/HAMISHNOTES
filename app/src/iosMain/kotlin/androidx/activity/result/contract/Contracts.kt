@@ -12,6 +12,9 @@ class ActivityResultContracts {
     class OpenDocument : ActivityResultContract<Array<String>, Uri?>() {
         override fun launch(input: Array<String>, done: (Uri?) -> Unit) = IosPlatform.pickDocuments(input, false) { done(it.firstOrNull()) }
     }
+    class OpenDocumentTree : ActivityResultContract<Uri?, Uri?>() {
+        override fun launch(input: Uri?, done: (Uri?) -> Unit) = IosPlatform.pickFolder(done)
+    }
     class OpenMultipleDocuments : ActivityResultContract<Array<String>, List<Uri>>() {
         override fun launch(input: Array<String>, done: (List<Uri>) -> Unit) = IosPlatform.pickDocuments(input, true, done)
     }

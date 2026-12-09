@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.asComposePath
 import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.ceil
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -94,6 +95,9 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
 
     val size: Int get() = n
 
+    /** مسافة التنعيم بالبكسل: بحسب سماكة القلم، ولا تقل عن جزء من عرض الصفحة (فلا تتغير مع التكبير). */
+    private val smoothLen = max(SMOOTH_WIDTHS * width * scale, SMOOTH_PAGE * scale)
+
     /** نصف السماكة بالبكسل لضغط p (نفس المعادلة القديمة). */
     fun radiusOf(p: Float): Float = width * scale * (base + gain * p) / 2f
 
@@ -108,7 +112,10 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
         // نقاط متلاصقة: ضجيج لا يضيف شكلاً
         if (d < MIN_STEP) return
         val prev = rs[n - 1]
-        var r = prev + (rawR - prev) * SMOOTH
+        // تنعيم بالمسافة لا بعدد النقاط: بعض الأقلام ترسل الضغط على قفزات متباعدة، ونقاط القلم متقاربة
+        // جدًا، فالتنعيم لكل نقطة كان يمتص القفزة في بكسلات قليلة فتظهر السماكة «درجات»
+        val a = 1f - exp(-d / smoothLen)
+        var r = prev + (rawR - prev) * a
         val lim = MAX_SLOPE * d
         r = r.coerceIn(prev - lim, prev + lim)
         push(x, y, max(r, MIN_R))
@@ -296,10 +303,12 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
         const val STRIDE = 5
         /** أقل مسافة بين نقطتين بالبكسل. */
         const val MIN_STEP = 0.5f
-        /** تنعيم السماكة (نسبة الاقتراب من الضغط الجديد في كل نقطة). */
-        const val SMOOTH = 0.22f
+        /** مسافة تنعيم السماكة: بعدد مرات سماكة القلم... */
+        const val SMOOTH_WIDTHS = 3f
+        /** ...وبحد أدنى نسبةً إلى عرض الصفحة. */
+        const val SMOOTH_PAGE = 0.015f
         /** أقصى تغيّر لنصف السماكة لكل بكسل حركة. */
-        const val MAX_SLOPE = 0.3f
+        const val MAX_SLOPE = 0.12f
         const val MIN_R = 0.35f
 
         /** مسار الخط كاملاً (extra نقطة تنبؤية اختيارية في آخره). */

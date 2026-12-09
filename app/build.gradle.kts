@@ -3,9 +3,10 @@ import java.security.MessageDigest
 import java.util.Base64
 
 plugins {
+    id("org.jetbrains.kotlin.multiplatform")
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.compose")
 }
 
 fun setting(name: String): String = ((project.findProperty(name) as String?) ?: System.getenv(name) ?: "").trim()
@@ -112,13 +113,18 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
     buildFeatures {
         compose = true
         buildConfig = true
     }
     // حالات الاختبار المرجعية (ملف PDF المرفق) مشتركة بين اختبارات JVM واختبارات الجهاز
     sourceSets {
+        // نُبقي مسارات أندرويد القديمة كما هي (src/main) مع مشروع Kotlin Multiplatform
+        getByName("main") {
+            manifest.srcFile("src/main/AndroidManifest.xml")
+            res.srcDirs("src/main/res")
+            assets.srcDirs("src/main/assets")
+        }
         getByName("test").java.srcDir("src/sharedTest/java")
         getByName("test").resources.srcDir("src/sharedTest/assets")
         getByName("androidTest").java.srcDir("src/sharedTest/java")
@@ -126,32 +132,75 @@ android {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Kotlin Multiplatform: نفس ملفات الكود (src/main/java) تُبنى لأندرويد ولـ iPad.
+// ما لا يوجد في iOS من واجهات أندرويد وجافا له تنفيذ في src/iosMain/kotlin (طبقة التوافق).
+// ---------------------------------------------------------------------------
+// ملفات خاصة بأندرويد وحده، لها بديل في src/iosMain/kotlin
+val androidOnlySources = listOf(
+    "MainActivity.kt", "StartActivity.kt", "PlayBilling.kt", "GoogleAuth.kt", "Integrity.kt",
+    "StudyWidget.kt", "Reminders.kt",
+)
+
+kotlin {
+    androidTarget {
+        compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
+    }
+    listOf(iosArm64(), iosSimulatorArm64()).forEach {
+        it.binaries.framework {
+            baseName = "HamishShared"
+            isStatic = true
+        }
+    }
+    sourceSets {
+        all {
+            languageSettings.optIn("kotlin.experimental.ExperimentalNativeApi")
+            languageSettings.optIn("kotlinx.cinterop.ExperimentalForeignApi")
+            languageSettings.optIn("kotlinx.cinterop.BetaInteropApi")
+        }
+        commonMain.dependencies {
+            implementation(compose.runtime)
+            implementation(compose.foundation)
+            implementation(compose.material3)
+            implementation(compose.ui)
+            implementation(compose.components.resources)
+            implementation("org.jetbrains.compose.material:material-icons-core:1.7.3")
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
+        }
+        androidMain {
+            kotlin.srcDir("src/main/java")
+        }
+        iosMain {
+            kotlin.srcDir("src/main/java")
+            kotlin.exclude(androidOnlySources.map { "**/$it" })
+        }
+        getByName("androidUnitTest").kotlin.srcDirs("src/test/java", "src/sharedTest/java")
+        getByName("androidInstrumentedTest").kotlin.srcDirs("src/androidTest/java", "src/sharedTest/java")
+    }
+}
+
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2024.09.00"))
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.foundation:foundation")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.activity:activity-compose:1.9.2")
+    "androidMainImplementation"("androidx.activity:activity-compose:1.9.2")
     // يثبّت ملفات الأداء الجاهزة (Baseline Profiles) لمكتبات Compose: فتح أسرع وتمرير أنعم من أول تشغيل
-    implementation("androidx.profileinstaller:profileinstaller:1.3.1")
-    implementation("com.google.mlkit:text-recognition:16.0.1")
+    "androidMainImplementation"("androidx.profileinstaller:profileinstaller:1.3.1")
+    "androidMainImplementation"("com.google.mlkit:text-recognition:16.0.1")
     // ترجمة مصطلح بالضغط المطول (حزمة لغة تُنزَّل مرة واحدة ثم تعمل دون إنترنت)
-    implementation("com.google.mlkit:translate:17.0.3")
+    "androidMainImplementation"("com.google.mlkit:translate:17.0.3")
     // تحويل الخط اليدوي إلى نص (حزمة لغة تُنزَّل مرة واحدة)
     // 19.0.0: مكتبتها الأصلية تدعم صفحات الذاكرة 16 KB (شرط Google Play)
-    implementation("com.google.mlkit:digital-ink-recognition:19.0.0")
-    implementation("androidx.core:core-ktx:1.13.1")
+    "androidMainImplementation"("com.google.mlkit:digital-ink-recognition:19.0.0")
+    "androidMainImplementation"("androidx.core:core-ktx:1.13.1")
     // تسجيل الدخول بحساب Google (Credential Manager)
-    implementation("androidx.credentials:credentials:1.3.0")
-    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
-    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+    "androidMainImplementation"("androidx.credentials:credentials:1.3.0")
+    "androidMainImplementation"("androidx.credentials:credentials-play-services-auth:1.3.0")
+    "androidMainImplementation"("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     // الاشتراك عبر Google Play، والتحقق من أن النسخة أصلية من المتجر
-    implementation("com.android.billingclient:billing:8.3.0")
-    implementation("com.google.android.play:integrity:1.6.0")
+    "androidMainImplementation"("com.android.billingclient:billing:8.3.0")
+    "androidMainImplementation"("com.google.android.play:integrity:1.6.0")
     // فتح المستندات المقفلة بالبصمة
-    implementation("androidx.biometric:biometric:1.1.0")
+    "androidMainImplementation"("androidx.biometric:biometric:1.1.0")
     // قراءة النص الرقمي داخل PDF (يدعم العربية) والكتابة على PDF عند الحفظ
-    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    "androidMainImplementation"("com.tom-roush:pdfbox-android:2.0.27.0")
 
     testImplementation("junit:junit:4.13.2")
     // اختبارات الواجهة على الحاسوب (سحب العناصر من النافذة إلى الصفحة) بلا جهاز

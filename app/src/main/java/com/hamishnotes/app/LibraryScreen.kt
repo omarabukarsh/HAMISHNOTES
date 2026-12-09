@@ -73,6 +73,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -131,8 +132,16 @@ fun LibraryScreen() {
     val query = c.libraryQuery.trim()
     val folder = c.libraryFolder
     val base = c.library.toList().filter {
-        (query.isEmpty() || it.name.contains(query, ignoreCase = true)) && (folder == null || it.folder == folder)
+        (query.isEmpty() || it.name.contains(query, ignoreCase = true)) && when {
+            folder == null -> true
+            // داخل مجلد المادة: «بلا قسم» فقط، أو كل مستنداتها مع أقسامها (أو عند البحث)
+            '/' !in folder && !c.subjectShowAll && query.isEmpty() && c.sectionsOf(folder).isNotEmpty() -> it.folder == folder
+            else -> inFolder(it.folder, folder)
+        }
     }
+    // أقسام المادة المفتوحة (تظهر كمجلدات فوق المستندات)
+    val openSections: List<String> =
+        if (folder != null && '/' !in folder && query.isEmpty()) c.sectionsOf(folder) else emptyList()
     val docs: List<DocEntry> = when (c.libraryFilter) {
         LibraryFilter.RECENT -> base.sortedByDescending { it.activityAt() }.take(24)
         LibraryFilter.ALL -> sortDocs(base, c.librarySort)
@@ -200,8 +209,10 @@ fun LibraryScreen() {
                             CircularProgressIndicator(color = Palette.NavyText)
                         }
                         c.library.isEmpty() -> EmptyLibrary(startImport, { showNewMap = true }, { showNewCard = true }) { showNewNote = true }
-                        docs.isEmpty() -> NoResults(
-                            if (c.libraryFilter == LibraryFilter.FAVORITES && query.isEmpty())
+                        docs.isEmpty() && (openSections.isEmpty() || query.isNotEmpty()) -> NoResults(
+                            if (folder != null && query.isEmpty() && c.libraryFilter != LibraryFilter.FAVORITES)
+                                L("لا توجد مستندات هنا بعد. انقلها من قائمة أي مستند «نقل إلى مادة».", "No documents here yet. Move one here with “Move to subject” in any document’s menu.")
+                            else if (c.libraryFilter == LibraryFilter.FAVORITES && query.isEmpty())
                                 L("لا توجد مستندات مفضلة بعد. اختر «إضافة إلى المفضلة» من قائمة أي مستند.", "No favorites yet. Choose “Add to favorites” from any document’s menu.")
                             else
                                 L("لا يوجد مستند باسم «$query»", "No document named “$query”")
@@ -218,13 +229,31 @@ fun LibraryScreen() {
                                     ResumeRow(resume, wide)
                                 }
                             }
+                            // داخل مجلد المادة: أقسامها كمجلدات، ثم زر «قسم جديد»
+                            if (folder != null && '/' !in folder && query.isEmpty()) {
+                                item(key = "sections", span = { GridItemSpan(maxLineSpan) }) {
+                                    SectionFolders(folder, openSections, wide)
+                                }
+                            }
                             item(key = "docs-title", span = { GridItemSpan(maxLineSpan) }) {
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
                                     Text(
                                         L("المستندات", "Documents"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
                                         fontSize = 22.sp, color = Lib.text, modifier = Modifier.weight(1f)
                                     )
+                                    if (openSections.isNotEmpty()) {
+                                        SectionDocsToggle(folder ?: "")
+                                        Spacer(Modifier.width(10.dp))
+                                    }
                                     if (c.libraryFilter != LibraryFilter.RECENT) SortMenu(c.librarySort) { c.librarySort = it }
+                                }
+                            }
+                            if (docs.isEmpty()) {
+                                item(key = "docs-empty", span = { GridItemSpan(maxLineSpan) }) {
+                                    Text(
+                                        L("كل مستندات المادة داخل أقسامها", "All of this subject’s documents are in its sections"),
+                                        fontSize = 14.sp, color = Lib.muted
+                                    )
                                 }
                             }
                             items(docs, key = { it.id }) { e ->
@@ -629,17 +658,55 @@ private fun FolderSection() {
         )
     }
     var examFor by remember { mutableStateOf<String?>(null) }
+    var sectionFor by remember { mutableStateOf<String?>(null) }
     c.folders.toList().forEach { f ->
         var menu by remember(f) { mutableStateOf(false) }
+        val subs = c.sectionsOf(f)
+        val open = f in c.expandedSubjects
         Column {
-            SpineItem(
-                f, R.drawable.ph_folder, c.library.count { it.folder == f }, c.libraryFolder == f,
-                onLongClick = { menu = true }, sub = c.daysToExam(f)?.let { examLabel(it) }, folderIcon = true
-            ) {
-                c.libraryFolder = f
-                c.libraryFilter = LibraryFilter.ALL
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // سهم فتح/طي أقسام المادة (مكانه محجوز لكل المواد لتبقى متحاذية)
+                Box(
+                    Modifier.size(20.dp, 46.dp).clip(RoundedCornerShape(6.dp))
+                        .then(if (subs.isNotEmpty()) Modifier.clickable { c.toggleSubjectExpanded(f) } else Modifier),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (subs.isNotEmpty()) Icon(
+                        Icons.Filled.KeyboardArrowDown, L("الأقسام", "Sections"), tint = Lib.muted,
+                        modifier = Modifier.size(18.dp).rotate(if (open) 0f else if (I18n.english) -90f else 90f)
+                    )
+                }
+                Box(Modifier.weight(1f)) {
+                    SpineItem(
+                        f, R.drawable.ph_folder, c.countIn(f), c.libraryFolder == f,
+                        onLongClick = { menu = true }, sub = c.daysToExam(f)?.let { examLabel(it) }, folderIcon = true
+                    ) {
+                        c.libraryFolder = f
+                        c.libraryFilter = LibraryFilter.ALL
+                    }
+                }
+            }
+            if (open) subs.forEach { path ->
+                var smenu by remember(path) { mutableStateOf(false) }
+                Box(Modifier.padding(start = 40.dp)) {
+                    SpineItem(
+                        sectionOf(path), R.drawable.ph_folder, c.countIn(path), c.libraryFolder == path,
+                        onLongClick = { smenu = true }
+                    ) {
+                        c.libraryFolder = path
+                        c.libraryFilter = LibraryFilter.ALL
+                    }
+                    DropdownMenu(expanded = smenu, onDismissRequest = { smenu = false }) {
+                        DropdownMenuItem(text = { Text(L("إعادة تسمية", "Rename")) }, onClick = { smenu = false; renaming = path })
+                        DropdownMenuItem(
+                            text = { Text(L("حذف القسم (تبقى المستندات)", "Delete section (documents stay)"), color = Palette.Danger) },
+                            onClick = { smenu = false; c.deleteFolder(path) }
+                        )
+                    }
+                }
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text(L("قسم جديد…", "New section…")) }, onClick = { menu = false; sectionFor = f })
                 DropdownMenuItem(text = { Text(L("حفظ ملخص المادة كاملة (PDF)", "Save the whole subject summary (PDF)")) }, onClick = {
                     menu = false
                     exportFolder = f
@@ -657,12 +724,13 @@ private fun FolderSection() {
         }
     }
     examFor?.let { f -> ExamDateDialog(f) { examFor = null } }
+    sectionFor?.let { f -> NewSectionDialog(f) { sectionFor = null } }
     if (adding) {
         NameDialog(L("مادة جديدة", "New subject"), "", onSave = { c.addFolder(it); adding = false }, onDismiss = { adding = false })
     }
     val r = renaming
     if (r != null) {
-        NameDialog(L("إعادة تسمية المادة", "Rename subject"), r, onSave = { c.renameFolder(r, it); renaming = null }, onDismiss = { renaming = null })
+        NameDialog(if ('/' in r) L("إعادة تسمية القسم", "Rename section") else L("إعادة تسمية المادة", "Rename subject"), sectionOf(r).ifEmpty { r }, onSave = { c.renameFolder(r, it); renaming = null }, onDismiss = { renaming = null })
     }
 }
 
@@ -796,7 +864,7 @@ private fun ExamPlanCard(folder: String) {
             Text(if (days == null) L("تحديد الموعد", "Set date") else L("تغيير", "Change"), color = Palette.GoldDeep, fontWeight = FontWeight.Bold)
         }
     }
-    if (picking) ExamDateDialog(folder) { picking = false }
+    if (picking) ExamDateDialog(subjectOf(folder)) { picking = false }
 }
 
 @Composable
@@ -836,6 +904,19 @@ private fun MoveToFolderDialog(entries: List<DocEntry>, onDismiss: () -> Unit) {
                     ChoiceChip(L("بدون مادة", "No subject"), cur == "") { move(""); onDismiss() }
                     c.folders.toList().forEach { f ->
                         ChoiceChip(f, cur == f) { move(f); onDismiss() }
+                    }
+                }
+                // أقسام كل مادة تحت اسمها
+                c.folders.toList().filter { c.sectionsOf(it).isNotEmpty() }.forEach { f ->
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("$f ›", fontSize = 13.sp, color = Lib.muted, maxLines = 1)
+                        c.sectionsOf(f).forEach { path ->
+                            ChoiceChip(sectionOf(path), cur == path) { move(path); onDismiss() }
+                        }
                     }
                 }
                 OutlinedTextField(
@@ -915,14 +996,17 @@ private fun LibraryHeader(
     onNewMap: () -> Unit = {}, onNewCard: () -> Unit = {}, onNewNote: () -> Unit
 ) {
     val c = AppController
-    val title = c.libraryFolder ?: filterTitle(c.libraryFilter)
+    val title = c.libraryFolder?.let { sectionOf(it).ifEmpty { it } } ?: filterTitle(c.libraryFilter)
     Column(
         Modifier.fillMaxWidth().padding(start = if (wide) 28.dp else 20.dp, end = if (wide) 28.dp else 20.dp, top = if (wide) 24.dp else 16.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
-                UnderlinedTitle(title, if (wide) 40 else 30)
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    UnderlinedTitle(title, if (wide) 40 else 30)
+                }
+                c.libraryFolder?.let { FolderBreadcrumb(it) }
             }
             PomodoroControl(showStartLabel = false)
             if (!wide) {
@@ -1122,7 +1206,7 @@ private fun ResumeRow(resume: DocEntry?, wide: Boolean) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             c.folders.toList().forEach { f ->
-                FolderTile(f, c.library.count { it.folder == f }, c.libraryFolder == f, Modifier.width(if (wide) 150.dp else 120.dp)) {
+                FolderTile(f, c.countIn(f), c.libraryFolder == f, Modifier.width(if (wide) 150.dp else 120.dp), sections = c.sectionsOf(f).size) {
                     c.libraryFolder = f
                     c.libraryFilter = LibraryFilter.ALL
                 }
@@ -1137,7 +1221,7 @@ private fun ResumeRow(resume: DocEntry?, wide: Boolean) {
         if (wide && c.folders.isNotEmpty()) {
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 c.folders.toList().take(3).forEach { f ->
-                    FolderTile(f, c.library.count { it.folder == f }, c.libraryFolder == f, Modifier.weight(1f)) {
+                    FolderTile(f, c.countIn(f), c.libraryFolder == f, Modifier.weight(1f), sections = c.sectionsOf(f).size) {
                         c.libraryFolder = f
                         c.libraryFilter = LibraryFilter.ALL
                     }
@@ -1277,6 +1361,15 @@ private fun DocCard(
                     fontSize = 12.sp, color = Lib.muted,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
+                // في «كل المستندات»: مكان المستند «المادة › القسم»
+                if (AppController.libraryFolder == null && entry.folder.isNotEmpty()) {
+                    Text(
+                        folderLabel(entry.folder), fontSize = 11.sp, color = Lib.accentDeep, fontWeight = FontWeight.Bold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp).clip(RoundedCornerShape(6.dp)).background(Lib.accentSoft)
+                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                    )
+                }
             }
             Box {
                 IconButton(onClick = { menu = true }, modifier = Modifier.size(30.dp)) {
@@ -1307,7 +1400,7 @@ private fun DocCard(
                         onClick = { menu = false; AppController.toggleLock(entry.id) }
                     )
                     DropdownMenuItem(
-                        text = { Text(if (entry.folder.isEmpty()) L("نقل إلى مادة…", "Move to subject…") else L("المادة: ${entry.folder}…", "Subject: ${entry.folder}…")) },
+                        text = { Text(if (entry.folder.isEmpty()) L("نقل إلى مادة…", "Move to subject…") else L("المادة: ${folderLabel(entry.folder)}…", "Subject: ${folderLabel(entry.folder)}…")) },
                         onClick = { menu = false; onMove() }
                     )
                     DropdownMenuItem(
@@ -1414,5 +1507,179 @@ private fun formatRelative(ts: Long): String {
         d == 1 -> L("أمس", "yesterday")
         d < 7 -> L("قبل $d أيام", "$d days ago")
         else -> SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(ts))
+    }
+}
+
+/** مجلدات أقسام المادة المفتوحة، ثم بطاقة «قسم جديد». */
+@Composable
+private fun SectionFolders(subject: String, sections: List<String>, wide: Boolean) {
+    val c = AppController
+    var adding by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf<String?>(null) }
+    val tileW = if (wide) 150.dp else 120.dp
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            L("الأقسام", "Sections"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
+            fontSize = 22.sp, color = Lib.text
+        )
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            sections.forEach { path ->
+                var menu by remember(path) { mutableStateOf(false) }
+                Box {
+                    FolderTile(
+                        sectionOf(path), c.countIn(path), c.libraryFolder == path, Modifier.width(tileW),
+                        section = true, pagesLeft = c.pagesLeft(path), onLongClick = { menu = true }
+                    ) {
+                        c.libraryFolder = path
+                        c.libraryFilter = LibraryFilter.ALL
+                    }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text(L("إعادة تسمية", "Rename")) }, onClick = { menu = false; renaming = path })
+                        DropdownMenuItem(
+                            text = { Text(L("حذف القسم (تبقى المستندات)", "Delete section (documents stay)"), color = Palette.Danger) },
+                            onClick = { menu = false; deleting = path }
+                        )
+                    }
+                }
+            }
+            // بطاقة «قسم جديد» بإطار متقطع
+            Column(
+                Modifier.width(tileW).pressScale(0.95f).clip(RoundedCornerShape(14.dp))
+                    .clickable { adding = true }.padding(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    Modifier.fillMaxWidth().aspectRatio(1.3f).drawBehind {
+                        val sw = 2.dp.toPx()
+                        drawRoundRect(
+                            Lib.muted, topLeft = androidx.compose.ui.geometry.Offset(sw, sw),
+                            size = androidx.compose.ui.geometry.Size(size.width - 2 * sw, size.height - 2 * sw),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                sw, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 5.dp.toPx()))
+                            )
+                        )
+                    },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.Add, null, tint = Lib.muted, modifier = Modifier.size(30.dp))
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(L("قسم جديد", "New section"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1)
+                Text(L("داخل $subject", "in $subject"), fontSize = 12.sp, color = Lib.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+    if (adding) NewSectionDialog(subject) { adding = false }
+    renaming?.let { r ->
+        NameDialog(L("إعادة تسمية القسم", "Rename section"), sectionOf(r), onSave = { c.renameFolder(r, it); renaming = null }, onDismiss = { renaming = null })
+    }
+    deleting?.let { d -> DeleteSectionDialog(d) { deleting = null } }
+}
+
+/** نافذة «قسم جديد» داخل مادة. */
+@Composable
+fun NewSectionDialog(subject: String, onDismiss: () -> Unit) {
+    val c = AppController
+    var name by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(L("قسم جديد في $subject", "New section in $subject")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(
+                    value = name, onValueChange = { name = it.replace("/", "") }, singleLine = true,
+                    label = { Text(L("اسم القسم", "Section name")) }
+                )
+                Text(L("مثال: الامتحان العملي، الفصل الأول", "e.g. Practical exam, Chapter 1"), fontSize = 12.sp, color = Lib.muted)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank(), onClick = {
+                c.addSection(subject, name)
+                onDismiss()
+            }) { Text(L("إنشاء", "Create")) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(L("إلغاء", "Cancel")) } }
+    )
+}
+
+/** تأكيد حذف قسم: مستنداته ترجع إلى المادة. */
+@Composable
+private fun DeleteSectionDialog(path: String, onDismiss: () -> Unit) {
+    val c = AppController
+    val subject = subjectOf(path)
+    val n = c.countIn(path)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(L("حذف قسم «${sectionOf(path)}»؟", "Delete section “${sectionOf(path)}”?")) },
+        text = {
+            Text(
+                if (n == 0) L("القسم فارغ.", "The section is empty.")
+                else L("لن تُحذف المستندات ($n)، سترجع إلى مادة «$subject».", "Its $n documents won’t be deleted; they return to “$subject”.")
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { c.deleteFolder(path); onDismiss() }) {
+                Text(L("حذف القسم", "Delete section"), color = Palette.Danger)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(L("إلغاء", "Cancel")) } }
+    )
+}
+
+/** «بلا قسم» / «الكل N» داخل المادة. */
+@Composable
+private fun SectionDocsToggle(subject: String) {
+    val c = AppController
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        Modifier.clip(shape).background(Lib.card).border(1.dp, Lib.line, shape).padding(3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        @Composable
+        fun seg(label: String, sel: Boolean, onClick: () -> Unit) {
+            Text(
+                label, fontSize = 13.sp, maxLines = 1,
+                fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                color = if (sel) Color.White else Lib.text,
+                modifier = Modifier.clip(shape).background(if (sel) Lib.accentDeep else Color.Transparent)
+                    .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp)
+            )
+        }
+        seg(L("بلا قسم", "Not in a section"), !c.subjectShowAll) { c.subjectShowAll = false }
+        seg(L("الكل ${c.countIn(subject)}", "All ${c.countIn(subject)}"), c.subjectShowAll) { c.subjectShowAll = true }
+    }
+}
+
+/** مسار المجلد: المكتبة › المادة › القسم (كل جزء قابل للضغط). */
+@Composable
+private fun FolderBreadcrumb(folder: String) {
+    val c = AppController
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+        @Composable
+        fun part(label: String, last: Boolean, onClick: () -> Unit) {
+            Text(
+                label, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (last) Lib.text else Lib.accentDeep,
+                fontWeight = if (last) FontWeight.Bold else FontWeight.Normal,
+                modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = !last, onClick = onClick)
+                    .padding(horizontal = 2.dp, vertical = 2.dp)
+            )
+        }
+        @Composable
+        fun sep() = Text(" › ", fontSize = 13.sp, color = Lib.muted)
+        part(L("المكتبة", "Library"), false) { c.libraryFolder = null }
+        sep()
+        val subject = subjectOf(folder)
+        part(subject, '/' !in folder) { c.libraryFolder = subject }
+        if ('/' in folder) {
+            sep()
+            part(sectionOf(folder), true) {}
+        }
     }
 }

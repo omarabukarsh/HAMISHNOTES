@@ -151,7 +151,11 @@ object Palette {
     val BarMuted: Color get() = if (ThemeState.light) Color(0xFF3A3A3A) else Color(0xFFC8C8C8)
     val BarLine: Color get() = if (ThemeState.light) Color(0xFFD5D8DD) else Color(0xFF333333)
     val BarAccent: Color get() = ThemeState.scheme.sel
-    val BarOnChip: Color get() = bestOn(ThemeState.scheme.chip)
+    /** الأداة المختارة في الأشرطة العائمة: سوداء بأيقونة بيضاء في الفاتح (الشريط أبيض)، وبيضاء في الداكن كالشريط الرئيسي. */
+    val BarChip: Color get() = if (ThemeState.light) Color(0xFF111111) else ThemeState.scheme.chip
+    val BarOnChip: Color get() = if (ThemeState.light) Color.White else bestOn(ThemeState.scheme.chip)
+    /** القلم المفضل النشط: خلفية رمادية هادئة كي يبقى لون القلم نفسه ظاهرًا. */
+    val BarPresetChip: Color get() = if (ThemeState.light) Color(0xFFE6E8EC) else Color(0xFF3A3A3A)
     /** لون العلامة للأزرار الممتلئة بنص أبيض (يتبع الثيم في الوضعين). */
     val Brand: Color get() = ThemeState.scheme.deep
     /** مفاتيح التبديل: مسار فاتح وإبهام داكن في الوضع الداكن كي يظهر المفعّل. */

@@ -142,6 +142,15 @@ fun PagePanel(s: DocSession, pdf: PdfDoc, modifier: Modifier = Modifier) {
 
             SectionLabel(L("الإعدادات", "Settings"))
             Group {
+                // وضع التركيز: إخفاء كل الأشرطة (كان زر العين قبل أن يصبح للقراءة فقط)
+                PanelRow(L("وضع التركيز: إخفاء كل الأشرطة", "Focus mode: hide all bars"), R.drawable.ph_fit) {
+                    s.pageMenuOpen = false
+                    s.drawerOpen = false
+                    s.summaryOpen = false
+                    c.focusMode = true
+                    c.say(MsgKind.TIP, L("وضع التركيز: اضغط زر الرجوع أو أيقونة الخروج للعودة", "Focus mode: press Back or the exit icon to return"))
+                }
+                PanelDivider()
                 PanelRow(L("كل الإعدادات وتخصيص الأدوات", "All settings and tool customization"), R.drawable.ph_sliders) {
                     s.pageMenuOpen = false
                     c.settingsOpen = true

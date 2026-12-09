@@ -260,7 +260,7 @@ fun NoteBar(s: DocSession) {
             c.noteClipboard = n
             s.copyItem(note = n)
         }
-        CtxBtn(L("حذف", "Delete"), color = Palette.Danger) { s.deleteNote(id) }
+        CtxBtn(L("حذف", "Delete"), color = CtxDanger) { s.deleteNote(id) }
         CtxMore { close ->
             // اللون وشكل الورقة
             Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

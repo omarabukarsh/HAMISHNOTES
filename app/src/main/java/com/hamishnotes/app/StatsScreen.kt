@@ -139,7 +139,7 @@ fun StatsDialog(onDismiss: () -> Unit) {
         val byFolder = HashMap<String, MutableList<Pair<String, Map<String, Long>>>>()
         perDocDay.forEach { (id, m) ->
             val e = c.library.firstOrNull { it.id == id } ?: return@forEach
-            byFolder.getOrPut(e.folder.ifEmpty { L("بدون مادة", "No subject") }) { ArrayList() }.add(e.name to m)
+            byFolder.getOrPut(subjectOf(e.folder).ifEmpty { L("بدون مادة", "No subject") }) { ArrayList() }.add(e.name to m)
         }
         byFolder.map { (f, docs) ->
             val daySet = HashSet<String>()

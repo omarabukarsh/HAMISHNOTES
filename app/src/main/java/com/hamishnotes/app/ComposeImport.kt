@@ -114,7 +114,7 @@ private fun ComposeReviewDialog(pdf: Boolean, uris: List<Uri>, initialFolder: St
     val items = remember { mutableStateListOf<Uri>().apply { addAll(uris.distinct()) } }
     val info = remember { mutableStateMapOf<Uri, ItemInfo>() }
     var combine by remember { mutableStateOf(true) }
-    var folder by remember { mutableStateOf(initialFolder.takeIf { it in c.folders }.orEmpty()) }
+    var folder by remember { mutableStateOf(initialFolder.takeIf { it in c.folders || it in c.sections }.orEmpty()) }
     val dateName = remember {
         SimpleDateFormat("d MMMM", Locale(if (I18n.english) "en" else "ar")).format(Date())
     }

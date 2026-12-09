@@ -261,13 +261,15 @@ private fun ReaderContent(s: DocSession) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 PageArea(s, pdf, exportSummary)
                 // الأشرطة العائمة فوق الصفحة (دالة مستقلة: تحريكها لا يعيد بناء الصفحات)
-                if (!c.focusMode) FloatingBars(s, pdf.count, Modifier.align(Alignment.TopCenter))
+                if (!c.focusMode && !c.readOnly) FloatingBars(s, pdf.count, Modifier.align(Alignment.TopCenter))
                 // نافذة التراجع والإعادة: عائمة في أقصى اليسار دائمًا (في العربية والإنجليزية)
                 androidx.compose.animation.AnimatedVisibility(
                     visible = !c.focusMode && c.toolVisible("undo") && !s.drawerOpen,
                     modifier = Modifier.align(androidx.compose.ui.AbsoluteAlignment.TopLeft),
                     enter = fadeIn(tween(Motion.ENTER)), exit = fadeOut(tween(Motion.EXIT))
                 ) { UndoRedoWindow(s) }
+                // نافذة مؤقت الدراسة العائمة (تُسحب إلى أي مكان فوق الصفحة)
+                if (!c.focusMode) FloatingTimerWindow()
             }
             // نافذة الكتابة المكبّرة
             if (s.zoomBox != null && !c.focusMode) ZoomPanel(s, pdf)
@@ -324,6 +326,11 @@ private fun ReaderContent(s: DocSession) {
  */
 @Composable
 private fun FloatingBars(s: DocSession, count: Int, modifier: Modifier = Modifier) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalOnFloatingBar provides true) { FloatingBarsContent(s, count, modifier) }
+}
+
+@Composable
+private fun FloatingBarsContent(s: DocSession, count: Int, modifier: Modifier = Modifier) {
                 // الأشرطة العائمة فوق الصفحة: لا تدفعها للأسفل، ولا تحجب منها إلا حدودها
                 // تتوسط المساحة المتبقية للصفحة فقط: لا تظهر فوق لوحة الصفحات أو الملخصات أو خيارات الصفحة
     val c = AppController
@@ -473,6 +480,9 @@ internal fun chromeTint(selected: Boolean): Color = if (selected) Palette.Chrome
 /** أيقونات الأشرطة العائمة (القلم، التراجع، الإدراج…): تتبع الوضع الليلي لا لون الثيم. */
 internal fun barTint(selected: Boolean): Color = if (selected) Palette.BarOnChip else Palette.BarMuted
 
+/** true داخل الأشرطة العائمة فوق الصفحة (القلم، الأشكال، الملاحظات، الشريط اللاصق، الإدراج). */
+internal val LocalOnFloatingBar = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 @Composable
 internal fun TBtn(
     selected: Boolean = false,
@@ -483,9 +493,11 @@ internal fun TBtn(
     onClick: () -> Unit,
     content: @Composable () -> Unit
 ) {
+    // في الأشرطة العائمة البيضاء تكون الأداة المختارة سوداء (الشريحة البيضاء لا تظهر على الأبيض)
+    val onBar = LocalOnFloatingBar.current
     // انتقال لوني ناعم عند الاختيار، وانضغاط خفيف عند اللمس
     val bg by androidx.compose.animation.animateColorAsState(
-        if (selected && !toggle) Palette.ChromeChip else Color.Transparent, tween(Motion.ENTER), label = "tbtn"
+        if (selected && !toggle) (if (onBar) Palette.BarChip else Palette.ChromeChip) else Color.Transparent, tween(Motion.ENTER), label = "tbtn"
     )
     // مسافة صغيرة بين كل زرين: الخلفيات المختارة لا تلتصق أبدًا
     Box(
@@ -512,7 +524,7 @@ internal fun TBtn(
             Box(
                 Modifier.padding(bottom = 3.dp)
                     .width(14.dp).height(3.dp).clip(RoundedCornerShape(2.dp))
-                    .background(Palette.Gold)
+                    .background(if (onBar && ThemeState.light) Color.White else Palette.Gold)
             )
         }
     }
@@ -676,13 +688,13 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                     }
                 }
                 // مؤقت الدراسة: يعمل ويتوقف مؤقتًا هنا وفي وضع التركيز
-                if (v("timer")) Box(Modifier.padding(horizontal = 2.dp)) { PomodoroControl(showStartLabel = false) }
+                if (v("timer")) TimerToolbarButton()
                 if (v("nav") || v("bookmark") || v("timer")) ToolbarSep()
 
                 // الأدوات الأساسية
                 if (c.toolbarStyle == ToolbarStyle.PEN_BAR) {
                     // زر قلم واحد: يفتح شريط الأقلام والهايلايتر
-                    val writing = (c.tool.isPen() || c.tool == Tool.HIGHLIGHTER) && !c.lassoActive && !PenPrefs.shapeActive && !TapeTool.active
+                    val writing = (c.tool.isPen() || c.tool == Tool.HIGHLIGHTER) && !c.lassoActive && !PenPrefs.shapeActive && !TapeTool.active && !c.readOnly
                     val shown = if (writing) c.tool else c.lastWriting
                     TBtn(selected = writing, onClick = {
                         if (!writing) {
@@ -696,7 +708,7 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                     }
                 } else {
                     // الأدوات: نقرة تختار الأداة، ونقرة ثانية على الأداة المختارة تفتح إعداداتها
-                    val penSelected = c.tool.isPen() && !c.lassoActive && !PenPrefs.shapeActive && !TapeTool.active
+                    val penSelected = c.tool.isPen() && !c.lassoActive && !c.readOnly && !PenPrefs.shapeActive && !TapeTool.active
                     val shownPen = if (c.tool.isPen()) c.tool else c.lastPen
                     ToolSlot(
                         tool = shownPen, selected = penSelected, open = settingsFor == "pen",
@@ -705,8 +717,8 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                         onCustomColor = { settingsFor = null; showPicker = true }
                     )
                     ToolSlot(
-                        tool = Tool.HIGHLIGHTER, selected = c.tool == Tool.HIGHLIGHTER && !c.lassoActive, open = settingsFor == "hl",
-                        onTap = { if (c.tool == Tool.HIGHLIGHTER && !c.lassoActive) settingsFor = "hl" else c.selectToolWithHint(Tool.HIGHLIGHTER) },
+                        tool = Tool.HIGHLIGHTER, selected = c.tool == Tool.HIGHLIGHTER && !c.lassoActive && !c.readOnly, open = settingsFor == "hl",
+                        onTap = { if (c.tool == Tool.HIGHLIGHTER && !c.lassoActive && !c.readOnly) settingsFor = "hl" else c.selectToolWithHint(Tool.HIGHLIGHTER) },
                         onDismiss = { settingsFor = null },
                         onCustomColor = { settingsFor = null; showPicker = true }
                     )
@@ -718,14 +730,14 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                     }
                 }
                 ToolSlot(
-                    tool = Tool.ERASER, selected = c.tool == Tool.ERASER && !c.lassoActive, open = settingsFor == "er",
-                    onTap = { if (c.tool == Tool.ERASER && !c.lassoActive) settingsFor = "er" else c.selectToolWithHint(Tool.ERASER) },
+                    tool = Tool.ERASER, selected = c.tool == Tool.ERASER && !c.lassoActive && !c.readOnly, open = settingsFor == "er",
+                    onTap = { if (c.tool == Tool.ERASER && !c.lassoActive && !c.readOnly) settingsFor = "er" else c.selectToolWithHint(Tool.ERASER) },
                     onDismiss = { settingsFor = null },
                     onCustomColor = {}
                 )
                 ToolSlot(
-                    tool = Tool.LASER, selected = c.tool == Tool.LASER && !c.lassoActive, open = settingsFor == "ls",
-                    onTap = { if (c.tool == Tool.LASER && !c.lassoActive) settingsFor = "ls" else c.selectToolWithHint(Tool.LASER) },
+                    tool = Tool.LASER, selected = c.tool == Tool.LASER && !c.lassoActive && !c.readOnly, open = settingsFor == "ls",
+                    onTap = { if (c.tool == Tool.LASER && !c.lassoActive && !c.readOnly) settingsFor = "ls" else c.selectToolWithHint(Tool.LASER) },
                     onDismiss = { settingsFor = null },
                     onCustomColor = { settingsFor = null; showPicker = true }
                 )
@@ -735,6 +747,7 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                     Box {
                         // نقرة تفعّل التحديد، ونقرة ثانية تفتح إعداداته
                         TBtn(selected = c.lassoActive, onClick = {
+                        c.readOnly = false
                             if (c.lassoActive) {
                                 lassoMenu = true
                             } else {
@@ -752,8 +765,9 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                 }
                 // الأشكال
                 if (v("shapetool")) {
-                    TBtn(selected = PenPrefs.shapeActive && !c.lassoActive, onClick = {
-                        if (PenPrefs.shapeActive && !c.lassoActive) {
+                    TBtn(selected = PenPrefs.shapeActive && !c.lassoActive && !c.readOnly, onClick = {
+                        c.readOnly = false
+                        if (PenPrefs.shapeActive && !c.lassoActive && !c.readOnly) {
                             PenPrefs.shapeActive = false
                         } else {
                             c.lassoActive = false
@@ -761,11 +775,12 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                             TapeTool.active = false
                             PenPrefs.shapeActive = true
                         }
-                    }) { PhIcon(R.drawable.ph_shapes, chromeTint(PenPrefs.shapeActive && !c.lassoActive)) }
+                    }) { PhIcon(R.drawable.ph_shapes, chromeTint(PenPrefs.shapeActive && !c.lassoActive && !c.readOnly)) }
                 }
                 // الشريط اللاصق: سحب القلم يضع شريطًا يخفي ما تحته، ونقرة عليه تكشفه أو تخفيه
                 if (v("tape")) {
                     TBtn(selected = TapeTool.active, onClick = {
+                        c.readOnly = false
                         if (TapeTool.active) {
                             // نقرة ثانية: تطفئ الأداة (نافذة الإعدادات تُفتح من أيقونتها في شريط الشريط اللاصق فقط)
                             TapeTool.active = false
@@ -846,14 +861,11 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                         PhIcon(R.drawable.ph_moon, chromeTint(c.nightPages))
                     }
                 }
-                // وضع التركيز: إخفاء كل الأشرطة
+                // وضع القراءة فقط: القلم لا يكتب (وضع التركيز انتقل إلى قائمة «⋮»)
                 if (v("focus")) {
-                    TBtn(onClick = {
-                        s.drawerOpen = false
-                        s.summaryOpen = false
-                        c.focusMode = true
-                        c.say(MsgKind.TIP, L("وضع التركيز: اضغط زر الرجوع أو أيقونة الخروج للعودة", "Focus mode: press Back or the exit icon to return"))
-                    }) { PhIcon(R.drawable.ph_eye, Palette.ChromeFg) }
+                    TBtn(selected = c.readOnly, onClick = { c.toggleReadOnly() }) {
+                        PhIcon(R.drawable.ph_eye, chromeTint(c.readOnly), description = L("وضع القراءة فقط", "Read-only mode"))
+                    }
                 }
                 }
                 }
@@ -1138,7 +1150,7 @@ private fun PenBar() {
                     val active = c.tool == p.tool && c.colorFor(p.tool) == col && c.sizeFor(p.tool) == p.size
                     Box(
                         Modifier.barItem().clip(RoundedCornerShape(12.dp))
-                            .background(if (active) Palette.ChromeChip else Color.Transparent)
+                            .background(if (active) Palette.BarPresetChip else Color.Transparent)
                             .combinedClickable(onClick = { c.applyPreset(p) }, onLongClick = { c.removePreset(p) }),
                         contentAlignment = Alignment.Center
                     ) {
@@ -2069,7 +2081,7 @@ private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
             s.note(id)?.let { n ->
                 val nw = if (n.collapsed) NOTE_COLLAPSED else n.w
                 val nh = if (n.collapsed) NOTE_COLLAPSED else n.h
-                AnchoredBar(s, n.page, androidx.compose.ui.geometry.Rect(n.x, n.y, n.x + nw, n.y + nh), visible = !s.barHidden) { NoteBar(s) }
+                AnchoredBar(s, n.page, androidx.compose.ui.geometry.Rect(n.x, n.y, n.x + nw, n.y + nh), visible = !s.barHidden, neutral = true) { NoteBar(s) }
             }
         }
         // «تم التحويل»: تحت السطر الذي حُوّل؛ وبقية حالات التحويل صغيرة أسفل الشاشة
@@ -2820,6 +2832,8 @@ private fun PageView(
                         while (true) {
                             val ev = carry ?: awaitPointerEvent()
                             carry = null
+                            // وضع القراءة فقط: لا كتابة ولا مسح؛ الحدث يمرّ للتمرير والتكبير
+                            if (AppController.readOnly) continue
                             // لمس الورقة يغلق نافذة إعدادات الصفحة الجانبية
                             if (ev.type == PointerEventType.Press && session.pageMenuOpen) session.pageMenuOpen = false
 

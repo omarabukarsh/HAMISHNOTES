@@ -166,7 +166,7 @@ fun SizeSlots(t: Tool) {
             Box {
                 Box(
                     Modifier.barItem().clip(RoundedCornerShape(12.dp))
-                        .background(if (sel) Palette.ChromeChip else Color.Transparent)
+                        .background(if (sel) Palette.BarChip else Color.Transparent)
                         .clickable { if (sel) edit = true else c.setSize(sz) },
                     contentAlignment = Alignment.Center
                 ) {

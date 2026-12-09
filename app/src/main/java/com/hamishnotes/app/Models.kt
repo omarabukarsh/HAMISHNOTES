@@ -254,3 +254,18 @@ fun DocEntry.activityAt(): Long = maxOf(lastOpened, addedAt)
 enum class LibraryFilter { RECENT, ALL, FAVORITES }
 
 enum class SortMode { LAST_OPENED, NAME, DATE_ADDED }
+
+// ---------- أقسام المواد: حقل folder = «المادة» أو «المادة/القسم» ----------
+
+/** المادة من مسار المجلد («PH343/Practical exam» → «PH343»). */
+fun subjectOf(folder: String): String = folder.substringBefore('/')
+
+/** القسم من مسار المجلد، أو "" إن كان المستند في المادة مباشرة. */
+fun sectionOf(folder: String): String = folder.substringAfter('/', "")
+
+/** هل المستند (مجلده docFolder) داخل target؟ المادة تشمل أقسامها، والقسم نفسه فقط. */
+fun inFolder(docFolder: String, target: String): Boolean =
+    docFolder == target || ('/' !in target && docFolder.startsWith("$target/"))
+
+/** اسم يُعرض للمستخدم: «PH343 › Practical exam». */
+fun folderLabel(folder: String): String = if ('/' in folder) "${subjectOf(folder)} › ${sectionOf(folder)}" else folder

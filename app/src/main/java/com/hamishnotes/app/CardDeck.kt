@@ -85,7 +85,7 @@ object CardDeck {
     suspend fun collect(folder: String?): List<DeckCard> {
         val c = AppController
         val out = ArrayList<DeckCard>()
-        val docs = c.library.toList().filter { (folder == null || it.folder == folder) && !it.isMap }
+        val docs = c.library.toList().filter { (folder == null || inFolder(it.folder, folder)) && !it.isMap }
         for (e in docs) {
             // المستند المقفل لا تظهر بطاقاته حتى يُفتح قفله
             if (e.locked && e.id !in c.unlocked) continue
@@ -98,7 +98,7 @@ object CardDeck {
                     emptyList<Card>() to emptySet()
                 }
             }
-            cards.forEach { out.add(DeckCard(it, e.id, e.name, e.folder, it.id in starred)) }
+            cards.forEach { out.add(DeckCard(it, e.id, e.name, subjectOf(e.folder), it.id in starred)) }
         }
         loose.toList().filter { folder == null || it.folder == folder }.forEach {
             out.add(DeckCard(it.card, null, L("بلا ملف", "No file"), it.folder, it.card.id in looseStarred))

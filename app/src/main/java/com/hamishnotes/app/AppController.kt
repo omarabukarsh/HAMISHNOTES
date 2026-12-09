@@ -72,12 +72,25 @@ object AppController {
     val folders = mutableStateListOf<String>()
     var libraryFolder by mutableStateOf<String?>(null)
 
+    /**
+     * أقسام المواد (مستوى واحد): كل قسم يُحفظ كمسار «المادة/القسم»، وحقل folder في المستند
+     * يحمل المسار نفسه حين يكون المستند داخل قسم. المستندات القديمة (اسم المادة فقط) تبقى كما هي.
+     */
+    val sections = mutableStateListOf<String>()
+    /** المواد المفتوحة أقسامها في الشريط الجانبي. */
+    val expandedSubjects = mutableStateListOf<String>()
+    /** داخل مجلد المادة: true = كل مستنداتها مع الأقسام، false = التي بلا قسم فقط. */
+    var subjectShowAll by mutableStateOf(false)
+
     private fun saveFolders() {
-        prefs.edit().putString("folders", org.json.JSONArray(folders.toList()).toString()).apply()
+        prefs.edit().putString("folders", org.json.JSONArray(folders.toList()).toString())
+            .putString("sections", org.json.JSONArray(sections.toList()).toString())
+            .putString("expanded_subjects", org.json.JSONArray(expandedSubjects.toList()).toString())
+            .apply()
     }
 
     fun addFolder(name: String): String? {
-        val n = name.trim()
+        val n = name.trim().replace("/", "-")
         if (n.isEmpty()) return null
         if (n !in folders) {
             folders.add(n)
@@ -86,14 +99,55 @@ object AppController {
         return n
     }
 
+    /** يضيف قسمًا داخل المادة ويعيد مساره «المادة/القسم». */
+    fun addSection(subject: String, name: String): String? {
+        val n = name.trim().replace("/", "-")
+        if (n.isEmpty() || subject.isEmpty()) return null
+        addFolder(subject)
+        val path = "$subject/$n"
+        if (path !in sections) sections.add(path)
+        if (subject !in expandedSubjects) expandedSubjects.add(subject)
+        saveFolders()
+        return path
+    }
+
+    fun sectionsOf(subject: String): List<String> = sections.filter { subjectOf(it) == subject }
+
+    fun toggleSubjectExpanded(subject: String) {
+        if (subject in expandedSubjects) expandedSubjects.remove(subject) else expandedSubjects.add(subject)
+        saveFolders()
+    }
+
+    /** عدد مستندات المادة مع أقسامها، أو مستندات القسم وحده. */
+    fun countIn(folder: String): Int = library.count { inFolder(it.folder, folder) }
+
     fun renameFolder(old: String, new: String) {
-        val n = new.trim()
+        val n = new.trim().replace("/", "-")
         if (n.isEmpty() || n == old) return
+        // قسم: يتغير اسمه داخل المادة نفسها
+        if ('/' in old) {
+            val path = "${subjectOf(old)}/$n"
+            val i = sections.indexOf(old)
+            if (i < 0) return
+            if (path in sections) sections.removeAt(i) else sections[i] = path
+            for (k in library.indices) if (library[k].folder == old) library[k] = library[k].copy(folder = path)
+            if (libraryFolder == old) libraryFolder = path
+            saveFolders()
+            saveLibrary()
+            return
+        }
         val i = folders.indexOf(old)
         if (i < 0) return
         if (n in folders) folders.removeAt(i) else folders[i] = n
-        for (k in library.indices) if (library[k].folder == old) library[k] = library[k].copy(folder = n)
-        if (libraryFolder == old) libraryFolder = n
+        // أقسام المادة ومستنداتها تنتقل معها
+        for (j in sections.indices) if (subjectOf(sections[j]) == old) sections[j] = "$n/${sectionOf(sections[j])}"
+        if (old in expandedSubjects) { expandedSubjects.remove(old); expandedSubjects.add(n) }
+        for (k in library.indices) {
+            val f = library[k].folder
+            if (f == old) library[k] = library[k].copy(folder = n)
+            else if (f.startsWith("$old/")) library[k] = library[k].copy(folder = n + f.substring(old.length))
+        }
+        libraryFolder?.let { lf -> if (lf == old) libraryFolder = n else if (lf.startsWith("$old/")) libraryFolder = n + lf.substring(old.length) }
         examDates.remove(old)?.let { examDates[n] = it; saveExamDates() }
         CardDeck.onFolderRenamed(old, n)
         saveFolders()
@@ -101,9 +155,21 @@ object AppController {
     }
 
     fun deleteFolder(name: String) {
+        // قسم: مستنداته ترجع إلى المادة نفسها ولا تُحذف
+        if ('/' in name) {
+            val subject = subjectOf(name)
+            sections.remove(name)
+            for (k in library.indices) if (library[k].folder == name) library[k] = library[k].copy(folder = subject)
+            if (libraryFolder == name) libraryFolder = subject
+            saveFolders()
+            saveLibrary()
+            return
+        }
         folders.remove(name)
-        for (k in library.indices) if (library[k].folder == name) library[k] = library[k].copy(folder = "")
-        if (libraryFolder == name) libraryFolder = null
+        sections.removeAll { subjectOf(it) == name }
+        expandedSubjects.remove(name)
+        for (k in library.indices) if (inFolder(library[k].folder, name)) library[k] = library[k].copy(folder = "")
+        if (libraryFolder?.let { inFolder(it, name) } == true) libraryFolder = null
         if (examDates.remove(name) != null) saveExamDates()
         CardDeck.onFolderRenamed(name, "")
         saveFolders()
@@ -111,10 +177,12 @@ object AppController {
     }
 
     fun moveToFolder(id: String, folder: String) {
-        if (folder.isNotEmpty()) addFolder(folder)
+        if (folder.isNotEmpty()) {
+            if ('/' in folder) addSection(subjectOf(folder), sectionOf(folder)) else addFolder(folder)
+        }
         updateEntry(id) { it.copy(folder = folder) }
         saveLibrary()
-        say(MsgKind.DONE, if (folder.isEmpty()) L("أُزيل المستند من المادة", "Document removed from the subject") else L("نُقل المستند إلى «$folder»", "Document moved to “$folder”"))
+        say(MsgKind.DONE, if (folder.isEmpty()) L("أُزيل المستند من المادة", "Document removed from the subject") else L("نُقل المستند إلى «${folderLabel(folder)}»", "Document moved to “${folderLabel(folder)}”"))
     }
 
     // ---------- إحصاءات الدراسة ----------
@@ -274,6 +342,7 @@ object AppController {
     var lassoActive by mutableStateOf(false)
 
     fun selectTool(t: Tool) {
+        readOnly = false
         lassoActive = false
         TapeTool.active = false
         PenPrefs.shapeActive = false
@@ -303,6 +372,26 @@ object AppController {
 
     var focusMode by mutableStateOf(false)
 
+    /** وضع القراءة فقط: القلم لا يكتب ولا يمسح (يمرّر الصفحة كالإصبع)، وتُخفى أشرطة الأدوات العائمة. */
+    var readOnly by mutableStateOf(false)
+
+    fun toggleReadOnly() {
+        readOnly = !readOnly
+        if (readOnly) {
+            penBarOpen = false
+            insertBarOpen = false
+            lassoActive = false
+            PenPrefs.shapeActive = false
+            PenPrefs.stickyActive = false
+            TapeTool.active = false
+        }
+        say(
+            MsgKind.TIP,
+            if (readOnly) L("وضع القراءة فقط: القلم لا يكتب الآن. اختر أي أداة أو اضغط العين للعودة", "Read-only mode: the pen won't write now. Pick any tool or tap the eye to return")
+            else L("عادت الكتابة", "Writing is back on")
+        )
+    }
+
     /** 0 متوقف، 1 دراسة، 2 راحة. */
     var pomoPhase by mutableStateOf(0)
         private set
@@ -327,9 +416,18 @@ object AppController {
     /** المؤقت متوقف مؤقتًا (يحتفظ بالوقت المتبقي). */
     var pomoPaused by mutableStateOf(false)
         private set
+    /** رقم جلسة الدراسة الحالية منذ تشغيل المؤقت (1، 2، …). */
+    var pomoSession by mutableStateOf(0)
+        private set
+    /** نافذة المؤقت العائمة مطويّة إلى شريحة صغيرة فيها الوقت فقط. */
+    var pomoCollapsed by mutableStateOf(false)
+    /** موضع نافذة المؤقت العائمة (بالبكسل من أعلى يسار منطقة القراءة)؛ null = الموضع الافتراضي أعلى اليمين. */
+    var pomoWindowPos by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
 
     fun startPomodoro() {
         pomoPhase = 1
+        pomoSession = 1
+        pomoCollapsed = false
         pomoPaused = false
         pomoLeftMs = STUDY_MS
         runPomodoro()
@@ -370,6 +468,7 @@ object AppController {
                         say(MsgKind.DONE, L("انتهت جلسة الدراسة. استرح $breakMin دقائق", "Study session finished. Take a $breakMin-minute break"))
                     } else {
                         pomoPhase = 1
+                        pomoSession++
                         pomoEndsAt = now + STUDY_MS
                         say(MsgKind.DONE, L("انتهت الراحة. جلسة دراسة جديدة $studyMin دقيقة", "Break over. New $studyMin-minute study session"))
                     }
@@ -491,14 +590,14 @@ object AppController {
 
     /** أيام متبقية حتى امتحان المادة (0 = اليوم)، أو null إن لم يُحدد أو مضى. */
     fun daysToExam(folder: String): Long? {
-        val d = examDates[folder] ?: return null
+        val d = examDates[subjectOf(folder)] ?: return null
         val left = d - java.time.LocalDate.now().toEpochDay()
         return if (left < 0) null else left
     }
 
     /** الصفحات التي لم تصلها بعد في مستندات المادة. */
     fun pagesLeft(folder: String): Int =
-        library.filter { it.folder == folder }.sumOf { e -> (e.pageCount - (e.lastPage + 1)).coerceAtLeast(0) }
+        library.filter { inFolder(it.folder, folder) }.sumOf { e -> (e.pageCount - (e.lastPage + 1)).coerceAtLeast(0) }
 
     // ---------- التذكير اليومي ----------
 
@@ -846,6 +945,10 @@ object AppController {
         try {
             val arr = org.json.JSONArray(prefs.getString("folders", "[]") ?: "[]")
             for (i in 0 until arr.length()) folders.add(arr.getString(i))
+            val sec = org.json.JSONArray(prefs.getString("sections", "[]") ?: "[]")
+            for (i in 0 until sec.length()) sections.add(sec.getString(i))
+            val ex = org.json.JSONArray(prefs.getString("expanded_subjects", "[]") ?: "[]")
+            for (i in 0 until ex.length()) expandedSubjects.add(ex.getString(i))
         } catch (e: Throwable) {
         }
         ThemeState.theme = try {
@@ -868,7 +971,8 @@ object AppController {
             library.clear()
             library.addAll(list)
             // مواد موجودة في المستندات ولم تُسجَّل بعد
-            list.map { it.folder }.filter { it.isNotEmpty() && it !in folders }.distinct().forEach { folders.add(it) }
+            list.map { subjectOf(it.folder) }.filter { it.isNotEmpty() && it !in folders }.distinct().forEach { folders.add(it) }
+            list.map { it.folder }.filter { '/' in it && it !in sections }.distinct().forEach { sections.add(it) }
             // دمج بالجمع: لا يضيع وقت سُجّل قبل انتهاء التحميل
             withContext(Dispatchers.IO) { repo.loadStats() }.forEach { (k, v) -> stats[k] = (stats[k] ?: 0L) + v }
             statsLoaded = true
@@ -1080,7 +1184,7 @@ object AppController {
     /** يجمع ملخصات كل مستندات المادة في ملف PDF واحد، قسم لكل مستند. */
     fun exportFolderSummary(context: Context, folder: String, uri: Uri) {
         if (exporting != null) return
-        val docs = library.filter { it.folder == folder }
+        val docs = library.filter { inFolder(it.folder, folder) }
         if (docs.isEmpty()) return
         // الملخص يُقرأ من الملفات المحفوظة: ما لم يُحفظ بعد من المستندات المفتوحة يُكتب أولًا
         tabs.forEach { it.flushPersist() }

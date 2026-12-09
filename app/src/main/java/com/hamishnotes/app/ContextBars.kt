@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -55,8 +56,11 @@ private val CtxBtnShape = RoundedCornerShape(10.dp)
 @Composable
 internal fun CtxBar(content: @Composable RowScope.() -> Unit) {
     val reveal = LocalCtxReveal.current
+    val neutral = LocalCtxNeutral.current
     Row(
-        Modifier.shadow(8.dp, CtxShape).background(Palette.ChromeBg, CtxShape).clip(CtxShape).blockTouches()
+        Modifier.shadow(8.dp, CtxShape).background(ctxBg(neutral), CtxShape)
+            .let { if (neutral) it.border(1.dp, Palette.BarLine, CtxShape) else it }
+            .clip(CtxShape).blockTouches()
             .horizontalScroll(rememberScrollState()).padding(4.dp)
     ) {
         // الأزرار تظهر بعد أن تتمدد القطرة إلى الشريط
@@ -68,6 +72,14 @@ internal fun CtxBar(content: @Composable RowScope.() -> Unit) {
         )
     }
 }
+
+/** شريط محايد: أبيض في الوضع النهاري وأسود في الداكن (بدل لون الثيم الأزرق)، مثل شريط الملاحظة اللاصقة. */
+internal val LocalCtxNeutral = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+internal fun ctxBg(neutral: Boolean): Color = if (neutral) Palette.BarBg else Palette.ChromeBg
+
+/** لون الحذف على الشريط: الأحمر الداكن لا يُقرأ على الأسود، فيُفتَّح في الوضع الداكن. */
+internal val CtxDanger: Color get() = if (ThemeState.light) Palette.Danger else Color(0xFFFF8A80)
 
 /** ظهور محتوى الشريط (0..1) أثناء حركة القطرة. */
 internal val LocalCtxReveal = androidx.compose.runtime.staticCompositionLocalOf<() -> Float> { { 1f } }
@@ -110,7 +122,7 @@ internal fun dropAt(p: Float): FloatArray {
 internal fun CtxBtn(
     label: String,
     primary: Boolean = false,
-    color: Color = Palette.ChromeFg,
+    color: Color = if (LocalCtxNeutral.current) Palette.BarFg else Palette.ChromeFg,
     onClick: () -> Unit
 ) {
     Box(
@@ -168,6 +180,8 @@ internal fun AnchoredBar(
     preferBelow: Boolean = false,
     /** false: الشريط يرجع قطرةً ويختفي (أثناء السحب، أو قبل اكتمال التحديد). */
     visible: Boolean = true,
+    /** true: شريط أبيض/أسود حسب الوضع بدل الأزرق. */
+    neutral: Boolean = false,
     bar: @Composable () -> Unit
 ) {
     var host by remember { mutableStateOf(Offset.Zero) }
@@ -188,8 +202,8 @@ internal fun AnchoredBar(
     val reveal = remember { { dropReveal(prog.value) } }
     Layout(
         content = {
-            Box(Modifier.size(width = 16.dp, height = 8.dp).background(Palette.ChromeBg, arrowShape(down)))
-            androidx.compose.runtime.CompositionLocalProvider(LocalCtxReveal provides reveal) { bar() }
+            Box(Modifier.size(width = 16.dp, height = 8.dp).background(ctxBg(neutral), arrowShape(down)))
+            androidx.compose.runtime.CompositionLocalProvider(LocalCtxReveal provides reveal, LocalCtxNeutral provides neutral) { bar() }
         },
         modifier = Modifier.fillMaxSize().onGloballyPositioned { host = it.localToWindow(Offset.Zero) }
     ) { ms, cons ->

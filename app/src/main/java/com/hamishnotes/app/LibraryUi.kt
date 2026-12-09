@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -128,13 +129,21 @@ fun NotebookCover(entry: DocEntry, modifier: Modifier = Modifier, compact: Boole
     }
 }
 
-/** مجلد مادة: رسم مجلد أزرق، والاسم وعدد المستندات تحته. */
+/**
+ * مجلد مادة: رسم مجلد أزرق، والاسم وعدد المستندات تحته.
+ * section = true: مجلد قسم داخل المادة (أفتح بإطار أزرق). sections: عدد أقسام المادة (يُذكر تحتها).
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun FolderTile(name: String, count: Int, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun FolderTile(
+    name: String, count: Int, selected: Boolean, modifier: Modifier = Modifier,
+    section: Boolean = false, sections: Int = 0, pagesLeft: Int? = null,
+    onLongClick: (() -> Unit)? = null, onClick: () -> Unit
+) {
     Column(
         modifier.pressScale(0.95f).clip(RoundedCornerShape(14.dp))
             .background(if (selected) Lib.accentSoft else Color.Transparent)
-            .clickable(onClick = onClick).padding(8.dp),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Canvas(Modifier.fillMaxWidth().aspectRatio(1.3f)) {
@@ -155,21 +164,39 @@ fun FolderTile(name: String, count: Int, selected: Boolean, modifier: Modifier =
                 quadraticBezierTo(8f * sx, 92f * sy, 8f * sx, 86f * sy)
                 close()
             }
-            drawPath(back, Color(0xFF0E52B4))
-            drawRoundRect(Color(0xFF1265DB), Offset(8f * sx, 24f * sy), Size(114f * sx, 68f * sy), CornerRadius(6f * sx))
-            drawRoundRect(Color.White.copy(alpha = 0.85f), Offset(20f * sx, 72f * sy), Size(34f * sx, 6f * sy), CornerRadius(3f * sy))
+            if (section) {
+                // قسم: ظهر أزرق فاتح ووجه فاتح بإطار أزرق، فيُعرف أنه داخل المادة
+                drawPath(back, Color(0xFF5B8FE0))
+                val face = if (ThemeState.light) Color(0xFFE3EDFC) else Color(0xFF12264A)
+                drawRoundRect(face, Offset(8f * sx, 24f * sy), Size(114f * sx, 68f * sy), CornerRadius(6f * sx))
+                val bw = 2.dp.toPx()
+                drawRoundRect(
+                    Color(0xFF1265DB), Offset(8f * sx + bw / 2, 24f * sy + bw / 2), Size(114f * sx - bw, 68f * sy - bw),
+                    CornerRadius(6f * sx), style = Stroke(bw)
+                )
+                drawRoundRect(Color(0xFF1265DB), Offset(20f * sx, 72f * sy), Size(34f * sx, 6f * sy), CornerRadius(3f * sy))
+            } else {
+                drawPath(back, Color(0xFF0E52B4))
+                drawRoundRect(Color(0xFF1265DB), Offset(8f * sx, 24f * sy), Size(114f * sx, 68f * sy), CornerRadius(6f * sx))
+                drawRoundRect(Color.White.copy(alpha = 0.85f), Offset(20f * sx, 72f * sy), Size(34f * sx, 6f * sy), CornerRadius(3f * sy))
+            }
         }
         Spacer(Modifier.height(6.dp))
         Text(name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(
-            when (count) {
-                0 -> L("فارغة، أضف ملفًا", "empty, add a PDF")
-                1 -> L("مستند واحد", "1 document")
-                2 -> L("مستندان", "2 documents")
-                else -> L("$count مستندات", "$count documents")
-            },
-            fontSize = 12.sp, color = Lib.muted, maxLines = 1
-        )
+        val docsText = when (count) {
+            0 -> if (section) L("فارغ", "empty") else L("فارغة، أضف ملفًا", "empty, add a PDF")
+            1 -> L("مستند واحد", "1 document")
+            2 -> L("مستندان", "2 documents")
+            else -> L("$count مستندات", "$count documents")
+        }
+        val extra = when {
+            sections == 1 -> L(" · قسم واحد", " · 1 section")
+            sections == 2 -> L(" · قسمان", " · 2 sections")
+            sections > 2 -> L(" · $sections أقسام", " · $sections sections")
+            pagesLeft != null && pagesLeft > 0 -> L(" · $pagesLeft صفحة متبقية", " · $pagesLeft pages left")
+            else -> ""
+        }
+        Text(docsText + extra, fontSize = 12.sp, color = Lib.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

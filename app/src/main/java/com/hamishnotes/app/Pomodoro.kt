@@ -1,6 +1,39 @@
 package com.hamishnotes.app
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -61,5 +94,192 @@ fun PomodoroControl(showStartLabel: Boolean = true) {
                 PhIcon(R.drawable.ph_stop, Palette.TextSecondary, 18.dp, L("إنهاء المؤقت", "Stop timer"))
             }
         }
+    }
+}
+
+/** زر المؤقت في شريط الأدوات: يبدأ المؤقت ويُظهر النافذة العائمة، ونقطة خضراء عليه ما دام يعمل. */
+@Composable
+fun TimerToolbarButton() {
+    val c = AppController
+    val running = c.pomoPhase != 0
+    TBtn(selected = false, onClick = {
+        if (!running) c.startPomodoro() else c.pomoCollapsed = false
+    }) {
+        Box {
+            PhIcon(R.drawable.ph_timer, Palette.ChromeFg, 22.dp, L("مؤقت الدراسة", "Study timer"))
+            if (running) Box(
+                Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-2).dp).size(9.dp).clip(CircleShape)
+                    .background(if (c.pomoPaused) Color(0xFF9AA3B2) else TimerGreen)
+                    .border(1.5.dp, Palette.ChromeBg, CircleShape)
+            )
+        }
+    }
+}
+
+private val TimerGreen: Color get() = if (ThemeState.light) Color(0xFF22C55E) else Color(0xFF4ADE80)
+
+/**
+ * نافذة مؤقت الدراسة العائمة: تظهر ما دام المؤقت يعمل، وتُسحب إلى أي مكان فوق الصفحة،
+ * وتُطوى إلى شريحة صغيرة فيها الوقت فقط. بيضاء في الوضع النهاري وسوداء في الداكن.
+ */
+@Composable
+fun BoxScope.FloatingTimerWindow() {
+    val c = AppController
+    if (c.pomoPhase == 0) return
+    val density = LocalDensity.current
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    BoxWithConstraints(Modifier.matchParentSize()) {
+        val maxW = constraints.maxWidth.toFloat()
+        val maxH = constraints.maxHeight.toFloat()
+        val margin = with(density) { 16.dp.toPx() }
+        fun clamp(p: Offset) = Offset(
+            p.x.coerceIn(0f, (maxW - size.width).coerceAtLeast(0f)),
+            p.y.coerceIn(0f, (maxH - size.height).coerceAtLeast(0f))
+        )
+        val pos = clamp(c.pomoWindowPos ?: Offset(maxW - size.width - margin, margin))
+        val shape = RoundedCornerShape(if (c.pomoCollapsed) 20.dp else 22.dp)
+        Box(
+            Modifier.align(AbsoluteAlignment.TopLeft)
+                .absoluteOffset { IntOffset(pos.x.roundToInt(), pos.y.roundToInt()) }
+                .onSizeChanged { size = it }
+                .shadow(10.dp, shape)
+                .background(Palette.BarBg, shape)
+                .border(1.dp, Palette.BarLine, shape)
+                .clip(shape)
+                .pointerInput(maxW, maxH, size) {
+                    detectDragGestures { ch, d ->
+                        ch.consume()
+                        val cur = c.pomoWindowPos ?: pos
+                        c.pomoWindowPos = clamp(cur + d)
+                    }
+                }
+        ) {
+            if (c.pomoCollapsed) TimerChip() else TimerPanel()
+        }
+    }
+}
+
+private fun timerText(ms: Long): String { val s = ms / 1000; return "%02d:%02d".format(s / 60, s % 60) }
+
+/** الشكل المصغّر: نقطة الحالة والوقت وزر لفتح النافذة. */
+@Composable
+private fun TimerChip() {
+    val c = AppController
+    Row(
+        Modifier.clickable { c.pomoCollapsed = false }.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(timerAccent()))
+        Spacer(Modifier.width(8.dp))
+        Text(timerText(c.pomoLeftMs), color = Palette.BarFg, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Spacer(Modifier.width(8.dp))
+        Box(
+            Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(Palette.SoftFill),
+            contentAlignment = Alignment.Center
+        ) { PhIcon(R.drawable.ph_caret_down, Palette.BarFg, 14.dp, L("فتح المؤقت", "Open timer")) }
+    }
+}
+
+/** لون الحالة: أزرق للدراسة، أخضر للراحة، رمادي عند الإيقاف المؤقت. */
+@Composable
+private fun timerAccent(): Color {
+    val c = AppController
+    return when {
+        c.pomoPaused -> Color(0xFF9AA3B2)
+        c.pomoPhase == 2 -> TimerGreen
+        else -> if (ThemeState.light) Color(0xFF1265DB) else Color(0xFF7FB0FF)
+    }
+}
+
+/** النافذة الكاملة: الحالة والوقت ورقم الجلسة، وحلقة التقدّم، وأزرار الإيقاف والإنهاء والطيّ. */
+@Composable
+private fun TimerPanel() {
+    val c = AppController
+    val accent = timerAccent()
+    val total = (if (c.pomoPhase == 2) c.breakMin else c.studyMin) * 60_000L
+    val progress = if (total > 0) (1f - c.pomoLeftMs.toFloat() / total).coerceIn(0f, 1f) else 0f
+    Column(Modifier.width(290.dp).padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 14.dp)) {
+        // مقبض السحب
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(Modifier.width(36.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Palette.BarFg.copy(alpha = 0.22f)))
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        when {
+                            c.pomoPaused -> L("متوقف مؤقتًا", "Paused")
+                            c.pomoPhase == 2 -> L("استراحة", "Break")
+                            else -> L("جلسة دراسة", "Study session")
+                        },
+                        color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold
+                    )
+                }
+                Text(
+                    timerText(c.pomoLeftMs), color = Palette.BarFg, fontSize = 32.sp, lineHeight = 36.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr)
+                )
+                Text(
+                    if (c.pomoPhase == 2) L("ثم الجلسة ${c.pomoSession + 1}", "Then session ${c.pomoSession + 1}")
+                    else L("الجلسة ${c.pomoSession}", "Session ${c.pomoSession}"),
+                    color = Palette.BarMuted, fontSize = 12.sp
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            TimerRing(progress, accent)
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val lightMode = ThemeState.light
+            // إيقاف مؤقت / متابعة
+            Row(
+                Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(12.dp))
+                    .background(if (lightMode) Color(0xFF1265DB) else Color(0xFFF2F2F2))
+                    .clickable { if (c.pomoPaused) c.resumePomodoro() else c.pausePomodoro() },
+                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+            ) {
+                val fg = if (lightMode) Color.White else Color(0xFF111111)
+                PhIcon(if (c.pomoPaused) R.drawable.ph_play else R.drawable.ph_pause, fg, 16.dp)
+                Spacer(Modifier.width(6.dp))
+                Text(if (c.pomoPaused) L("متابعة", "Resume") else L("إيقاف", "Pause"), color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+            // إنهاء
+            Row(
+                Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(12.dp)).background(Palette.SoftFill)
+                    .clickable { c.stopPomodoro() },
+                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+            ) {
+                val red = if (lightMode) Color(0xFFB0413E) else Color(0xFFFF8A80)
+                PhIcon(R.drawable.ph_stop, red, 16.dp)
+                Spacer(Modifier.width(6.dp))
+                Text(L("إنهاء", "End"), color = red, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+            // طيّ النافذة
+            Box(
+                Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Palette.SoftFill)
+                    .clickable { c.pomoCollapsed = true },
+                contentAlignment = Alignment.Center
+            ) { PhIcon(R.drawable.ph_caret_up, Palette.BarFg, 16.dp, L("طيّ المؤقت", "Collapse timer")) }
+        }
+    }
+}
+
+/** حلقة التقدّم مع النسبة في وسطها. */
+@Composable
+private fun TimerRing(progress: Float, accent: Color) {
+    val track = if (ThemeState.light) Color(0xFFE3EDFC) else Color(0xFF12264A)
+    Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val sw = 7.dp.toPx()
+            val inset = sw / 2f
+            val arcSize = Size(size.width - sw, size.height - sw)
+            drawArc(track, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(sw))
+            drawArc(accent, -90f, 360f * progress, false, Offset(inset, inset), arcSize, style = Stroke(sw, cap = StrokeCap.Round))
+        }
+        Text("${(progress * 100).roundToInt()}%", color = Palette.BarFg, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }

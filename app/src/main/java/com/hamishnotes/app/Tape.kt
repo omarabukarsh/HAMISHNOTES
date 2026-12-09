@@ -539,7 +539,7 @@ fun TapeBar(s: DocSession) {
                 // أيقونة الأداة: تفتح نافذة الإعدادات تحتها
                 Box {
                     TBtn(selected = true, onClick = { TapeTool.menuOpen = true }) {
-                        PhIcon(R.drawable.ph_tape, Palette.BarAccent, description = L("إعدادات الشريط اللاصق", "Tape settings"))
+                        PhIcon(R.drawable.ph_tape, barTint(true), description = L("إعدادات الشريط اللاصق", "Tape settings"))
                     }
                     DropdownMenu(fromEdge = true,
                         expanded = TapeTool.menuOpen,

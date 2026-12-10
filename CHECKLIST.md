@@ -21,6 +21,8 @@
 
 ## 3. GitHub
 - [ ] Settings ← Secrets ← Actions: حدّث `GOOGLE_WEB_CLIENT_ID`، وأضف `CLOUD_PROJECT_NUMBER` و `REVENUECAT_API_KEY` (القسم 7) ومفاتيح الرفع (القسم 5).
+- [x] مستودع الكود `HAMISHNOTES` خاص الآن، ولا أسرار في تاريخه. البناء يحتفظ بآخر نسخة APK فقط (3 أيام) كي لا تمتلئ مساحة 500 MB.
+- [ ] أبقِ مستودع `hamishnotes-site` **عامًا**: روابط الخصوصية والشروط والحذف يجب أن تفتح للجميع (شرط Google).
 - [x] الموقع العام (`hamishnotes-site`) محدّث: الخصوصية، والشروط، وحذف الحساب. تأكد أن الروابط تفتح:
   - https://omarabukarsh.github.io/hamishnotes-site/privacy/
   - https://omarabukarsh.github.io/hamishnotes-site/terms/

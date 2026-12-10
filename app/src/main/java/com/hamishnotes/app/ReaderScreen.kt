@@ -263,11 +263,16 @@ private fun ReaderContent(s: DocSession) {
                 // الأشرطة العائمة فوق الصفحة (دالة مستقلة: تحريكها لا يعيد بناء الصفحات)
                 if (!c.focusMode && !c.readOnly) FloatingBars(s, pdf.count, Modifier.align(Alignment.TopCenter))
                 // نافذة التراجع والإعادة: عائمة في أقصى اليسار دائمًا (في العربية والإنجليزية)
+                // في الهاتف: فوق الشريط السفلي يسارًا، قرب الإبهام
+                val phone = isPhoneWidth()
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = !c.focusMode && c.toolVisible("undo") && !s.drawerOpen,
-                    modifier = Modifier.align(androidx.compose.ui.AbsoluteAlignment.TopLeft),
+                    visible = !c.focusMode && c.toolVisible("undo") && !s.drawerOpen && !(phone && c.readOnly),
+                    modifier = if (phone) Modifier.align(androidx.compose.ui.AbsoluteAlignment.BottomLeft).padding(bottom = PHONE_DOCK_SPACE - 18.dp)
+                        else Modifier.align(androidx.compose.ui.AbsoluteAlignment.TopLeft),
                     enter = fadeIn(tween(Motion.ENTER)), exit = fadeOut(tween(Motion.EXIT))
                 ) { UndoRedoWindow(s) }
+                // الهاتف: أدوات الكتابة في شريط سفلي عائم قرب الإبهام
+                if (phone && !c.focusMode && !c.readOnly) PhoneDock(s, Modifier.align(Alignment.BottomCenter))
                 // نافذة مؤقت الدراسة العائمة (تُسحب إلى أي مكان فوق الصفحة)
                 if (!c.focusMode) FloatingTimerWindow()
             }
@@ -629,6 +634,7 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
     // زر درج الصفحات وزر الملخصات داخلها على الطرفين، والأدوات في الوسط بحجم أكبر قليلًا.
     val markCount = s.marks.values.sumOf { it.size }
     val v: (String) -> Boolean = { c.toolVisible(it) }
+    val phone = isPhoneWidth()
     val dim = Palette.ChromeMuted.copy(alpha = 0.35f)
     // زر اليد يظهر فقط إن لم يُعرف قلم في الجهاز (لا محوّل قلم، ولم يلمس قلم الشاشة من قبل)
     val penKnown = remember { PenInput.hasStylusHardware() } || PenInput.pens.isNotEmpty()
@@ -646,6 +652,51 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
             // الحجم الصغير (الإعدادات ← المظهر): كل الأدوات في سطر واحد بلا تمرير، تصغر لتتسع.
             // وفي غيره: الأدوات الأساسية يسارًا و«⋮» يمينًا ثابتة، والوسط وحده يتمرر إن لم تتسع الشاشة.
             val fitAll = UiPrefs.toolbarScale < 0.9f
+            if (phone) {
+                // الهاتف: الشريط العلوي للتنقل فقط، وأدوات الكتابة في الشريط السفلي (PhoneDock)
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    if (v("nav")) {
+                        TBtn(onClick = {
+                            val t = (cur - 1).coerceAtLeast(0)
+                            scope.launch { s.listState.animateScrollToItem(t); s.activePage = t }
+                        }) { ChevronGlyph(Palette.ChromeFg, up = true) }
+                        Box(
+                            Modifier.height(36.dp).clip(RoundedCornerShape(11.dp)).background(Palette.ChromeSel)
+                                .clickable { jump = true }.padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("${cur + 1} / $count", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Palette.ChromeFg, maxLines = 1)
+                        }
+                        TBtn(onClick = {
+                            val t = (cur + 1).coerceAtMost(count - 1)
+                            scope.launch { s.listState.animateScrollToItem(t); s.activePage = t }
+                        }) { ChevronGlyph(Palette.ChromeFg, up = false) }
+                    }
+                    if (v("timer")) TimerToolbarButton()
+                    Spacer(Modifier.weight(1f))
+                    // بلا قلم: التبديل بين الكتابة بالإصبع والتمرير
+                    if (PenInput.showToggle && !penKnown) {
+                        TBtn(selected = PenInput.fingerWrites, toggle = true, onClick = {
+                            val on = !PenInput.fingerWrites
+                            PenInput.chooseFingerWrites(on)
+                            c.say(MsgKind.TIP,
+                                if (on) L("صار الإصبع يكتب · اسحب بإصبعين للتمرير", "Your finger now writes · drag with two fingers to scroll")
+                                else L("القلم يكتب، والإصبع للتمرير", "The pen writes; your finger scrolls")
+                            )
+                        }) {
+                            PhIcon(
+                                if (PenInput.fingerWrites) R.drawable.ph_hand_pointing_fill else R.drawable.ph_hand_pointing,
+                                if (PenInput.fingerWrites) Palette.GoldDeep else Palette.ChromeMuted
+                            )
+                        }
+                    }
+                    if (v("focus")) {
+                        TBtn(selected = c.readOnly, onClick = { c.toggleReadOnly() }) {
+                            PhIcon(R.drawable.ph_eye, chromeTint(c.readOnly), description = L("وضع القراءة فقط", "Read-only mode"))
+                        }
+                    }
+                }
+            } else {
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
               val d0 = androidx.compose.ui.platform.LocalDensity.current
               androidx.compose.runtime.CompositionLocalProvider(
@@ -875,6 +926,7 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
             }
               }
             }
+            }
             // «⋮» خيارات الصفحة والإعدادات: عند الطرف الأيمن بجوار زر الملخصات
             ToolbarSep()
         TBtn(selected = s.pageMenuOpen, onClick = {
@@ -980,6 +1032,20 @@ private fun InsertBar(s: DocSession, count: Int) {
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+            // الهاتف: الشريط اللاصق هنا (لا مكان له في الشريط السفلي)
+            if (isPhoneWidth() && v("tape")) {
+                TBtn(selected = TapeTool.active, onClick = {
+                    c.readOnly = false
+                    if (TapeTool.active) {
+                        TapeTool.active = false
+                        TapeTool.menuOpen = false
+                    } else {
+                        s.finishInlineEdit()
+                        TapeTool.turnOn()
+                        c.say(MsgKind.TIP, L("اسحب بالقلم فوق الكلمات لتغطيتها، وانقر على الشريط لتكشف ما تحته", "Drag the pen over words to cover them; tap the tape to reveal what is under it"))
+                    }
+                }) { PhIcon(R.drawable.ph_tape, barTint(TapeTool.active)) }
+            }
             if (v("image")) {
                 // معرض صور الجهاز داخل التطبيق (و«من الملفات» داخله)
                 Box(Modifier.onGloballyPositioned { val r = it.boundsInWindow(); if (s.trayAnchors["photos"] != r) s.trayAnchors["photos"] = r }) {
@@ -1302,18 +1368,22 @@ private fun ToolSlot(
     open: Boolean,
     onTap: () -> Unit,
     onDismiss: () -> Unit,
-    onCustomColor: () -> Unit
+    onCustomColor: () -> Unit,
+    /** false: نافذة الإعدادات تنبثق وتنقلب فوق الزر إن لم تتسع تحته (الشريط السفلي في الهاتف). */
+    fromEdge: Boolean = true
 ) {
     val c = AppController
     Box {
+        val onBar = LocalOnFloatingBar.current
+        val tint = if (onBar) barTint(selected) else chromeTint(selected)
         TBtn(selected = selected, onClick = onTap) {
             ToolGlyph(
-                tool, chromeTint(selected),
-                if (tool == Tool.ERASER) chromeTint(selected) else c.colorFor(tool),
+                tool, tint,
+                if (tool == Tool.ERASER) tint else c.colorFor(tool),
                 filled = selected
             )
         }
-        DropdownMenu(fromEdge = true,
+        DropdownMenu(fromEdge = fromEdge,
             expanded = open && selected,
             onDismissRequest = onDismiss,
             shape = RoundedCornerShape(18.dp),
@@ -1344,7 +1414,8 @@ private fun ToolSettingsPanel(onCustomColor: () -> Unit) {
         Spacer(Modifier.height(8.dp))
 
         // شريط الأقلام: الرصاص زر مستقل؛ الشريط الكلاسيكي: الرصاص ضمن الأنواع
-        val penTypes = if (c.toolbarStyle == ToolbarStyle.PEN_BAR) InkPens else InkPens + Tool.PENCIL
+        // (الهاتف بلا شريط أقلام: الرصاص ضمن الأنواع دائمًا)
+        val penTypes = if (c.toolbarStyle == ToolbarStyle.PEN_BAR && !isPhoneWidth()) InkPens else InkPens + Tool.PENCIL
         if (t in penTypes) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 penTypes.forEach { pt ->
@@ -1995,7 +2066,10 @@ private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
                         placeable.place(x, 0)
                     }
                 },
-                contentPadding = PaddingValues(12.dp),
+                contentPadding = PaddingValues(
+                    start = 12.dp, top = 12.dp, end = 12.dp,
+                    bottom = if (isPhoneWidth() && !AppController.focusMode && !AppController.readOnly) PHONE_DOCK_SPACE else 12.dp
+                ),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 items(pdf.count, key = { it }, contentType = { "page" }) { i ->
@@ -4383,4 +4457,122 @@ private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.dra
         session.selectedNoteId = target.id
     }
     return true
+}
+
+// ---------------------------------------------------------------- الشريط السفلي للهاتف
+
+/** شاشة ضيقة (الهاتف): أدوات الكتابة تنتقل من الشريط العلوي إلى شريط سفلي عائم. */
+@Composable
+internal fun isPhoneWidth(): Boolean = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
+
+/** المسافة التي يحجزها الشريط السفلي أسفل الصفحات (حتى لا يغطي آخر صفحة). */
+internal val PHONE_DOCK_SPACE = 104.dp
+
+/**
+ * شريط الأدوات السفلي في الهاتف: القلم، الهايلايتر، الممحاة، التحديد، الليزر، الأشكال، و«+» للإدراج.
+ * كل أداة ظاهرة دائمًا بنقرة واحدة؛ نقرة ثانية على الأداة المختارة تفتح إعداداتها فوق الشريط.
+ */
+@Composable
+private fun PhoneDock(s: DocSession, modifier: Modifier = Modifier) {
+    val c = AppController
+    val v: (String) -> Boolean = { c.toolVisible(it) }
+    var settingsFor by remember { mutableStateOf<String?>(null) }
+    var showPicker by remember { mutableStateOf(false) }
+    LaunchedEffect(c.tool) { settingsFor = null }
+    // شريط الأقلام العلوي (للتابلت) لا يُستعمل في الهاتف
+    LaunchedEffect(Unit) { c.penBarOpen = false }
+    val shape = RoundedCornerShape(24.dp)
+    val free = !c.lassoActive && !PenPrefs.shapeActive && !TapeTool.active
+    androidx.compose.runtime.CompositionLocalProvider(LocalOnFloatingBar provides true) {
+        Box(modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 14.dp), contentAlignment = Alignment.Center) {
+            Row(
+                Modifier.fitWidth()
+                    .shadow(10.dp, shape, ambientColor = Palette.Ink, spotColor = Palette.Ink)
+                    .background(Palette.BarBg, shape).border(1.dp, Palette.BarLine, shape).clip(shape).blockTouches()
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val penSelected = c.tool.isPen() && free
+                ToolSlot(
+                    tool = if (c.tool.isPen()) c.tool else c.lastPen, selected = penSelected, open = settingsFor == "pen",
+                    onTap = { if (penSelected) settingsFor = "pen" else c.selectToolWithHint(c.lastPen) },
+                    onDismiss = { settingsFor = null },
+                    onCustomColor = { settingsFor = null; showPicker = true },
+                    fromEdge = false
+                )
+                val hlSelected = c.tool == Tool.HIGHLIGHTER && free
+                ToolSlot(
+                    tool = Tool.HIGHLIGHTER, selected = hlSelected, open = settingsFor == "hl",
+                    onTap = { if (hlSelected) settingsFor = "hl" else { PenPrefs.shapeActive = false; TapeTool.active = false; c.lassoActive = false; c.selectToolWithHint(Tool.HIGHLIGHTER) } },
+                    onDismiss = { settingsFor = null },
+                    onCustomColor = { settingsFor = null; showPicker = true },
+                    fromEdge = false
+                )
+                val erSelected = c.tool == Tool.ERASER && free
+                ToolSlot(
+                    tool = Tool.ERASER, selected = erSelected, open = settingsFor == "er",
+                    onTap = { if (erSelected) settingsFor = "er" else { PenPrefs.shapeActive = false; TapeTool.active = false; c.lassoActive = false; c.selectToolWithHint(Tool.ERASER) } },
+                    onDismiss = { settingsFor = null },
+                    onCustomColor = {},
+                    fromEdge = false
+                )
+                if (v("lasso")) {
+                    var lassoMenu by remember { mutableStateOf(false) }
+                    Box {
+                        TBtn(selected = c.lassoActive, onClick = {
+                            if (c.lassoActive) {
+                                lassoMenu = true
+                            } else {
+                                c.lassoActive = true
+                                PenPrefs.shapeActive = false
+                                TapeTool.active = false
+                                c.say(MsgKind.TIP, L("أحِط بالقلم حول ما تريد تحديده، ونقرة ثانية على الزر لإعداداته", "Draw around what you want to select; tap the button again for options"))
+                            }
+                        }) { PhIcon(if (PenPrefs.lassoRect) R.drawable.ph_select_rect else R.drawable.ph_lasso, barTint(c.lassoActive)) }
+                        DropdownMenu(fromEdge = false,
+                            expanded = lassoMenu, onDismissRequest = { lassoMenu = false },
+                            shape = RoundedCornerShape(18.dp), containerColor = Palette.Surface, shadowElevation = 12.dp
+                        ) { LassoMenuContent(s, onOff = { lassoMenu = false; c.lassoActive = false }) }
+                    }
+                }
+                val lsSelected = c.tool == Tool.LASER && free
+                ToolSlot(
+                    tool = Tool.LASER, selected = lsSelected, open = settingsFor == "ls",
+                    onTap = { if (lsSelected) settingsFor = "ls" else { PenPrefs.shapeActive = false; TapeTool.active = false; c.lassoActive = false; c.selectToolWithHint(Tool.LASER) } },
+                    onDismiss = { settingsFor = null },
+                    onCustomColor = { settingsFor = null; showPicker = true },
+                    fromEdge = false
+                )
+                if (v("shapetool")) {
+                    val shapeOn = PenPrefs.shapeActive && !c.lassoActive
+                    TBtn(selected = shapeOn, onClick = {
+                        if (shapeOn) {
+                            PenPrefs.shapeActive = false
+                        } else {
+                            c.lassoActive = false
+                            if (!(c.tool.isPen() || c.tool == Tool.HIGHLIGHTER)) c.selectTool(c.lastPen)
+                            TapeTool.active = false
+                            PenPrefs.shapeActive = true
+                        }
+                    }) { PhIcon(R.drawable.ph_shapes, barTint(shapeOn)) }
+                }
+                // «+»: شريط الإدراج (صورة، ملصقات، نص، ملاحظة، شريط لاصق…)
+                Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(30.dp).background(Palette.BarLine))
+                TBtn(selected = c.insertBarOpen, onClick = { c.insertBarOpen = !c.insertBarOpen }) {
+                    PhIcon(R.drawable.ph_plus, barTint(c.insertBarOpen), description = L("إدراج", "Insert"))
+                }
+            }
+        }
+    }
+    if (showPicker) {
+        ColorPickerDialog(
+            initial = c.colorFor(c.tool),
+            onPick = { col ->
+                c.addCustomColor(col)
+                c.setColor(col)
+                showPicker = false
+            },
+            onDismiss = { showPicker = false }
+        )
+    }
 }

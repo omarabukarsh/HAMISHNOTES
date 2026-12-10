@@ -417,8 +417,11 @@ private fun FocusOverlay(modifier: Modifier) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         PomodoroControl()
-        IconButton(onClick = { c.focusMode = false }) {
-            PhIcon(R.drawable.ph_focus_exit, Palette.TextPrimary, 20.dp, L("الخروج من وضع التركيز", "Exit focus mode"))
+        IconButton(onClick = { c.exitFocus() }) {
+            PhIcon(
+                R.drawable.ph_focus_exit, Palette.TextPrimary, 20.dp,
+                if (c.readOnly) L("الخروج من وضع القراءة فقط", "Exit read-only mode") else L("الخروج من وضع التركيز", "Exit focus mode")
+            )
         }
     }
 }

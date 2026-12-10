@@ -212,7 +212,7 @@ fun MyNotesApp() {
     // زر الرجوع من المستند يعيد إلى المكتبة بدل إغلاق التطبيق
     BackHandler(enabled = c.activeId != null) { c.activate(null) }
     // في وضع التركيز: الرجوع يخرج من الوضع أولًا
-    BackHandler(enabled = c.focusMode) { c.focusMode = false }
+    BackHandler(enabled = c.focusMode) { c.exitFocus() }
 
     // أول فتح للتطبيق: صفحة تسجيل الدخول (يمكن تخطيها)
     if (!c.loginSeen) {

@@ -40,6 +40,6 @@ jobs:
           set -e
           # كل دالة تتحقق بنفسها (انظر supabase/config.toml)، لذا --no-verify-jwt
           for f in license delete-account play-rtdn revenuecat-webhook; do
-            supabase functions deploy "$f" --project-ref nuwbcgpsyrdqaqzablis --no-verify-jwt --use-api
+            supabase functions deploy "$f" --remote=nuwbcgpsyrdqaqzablis --no-verify-jwt --use-api --yes
             echo "::notice::نُشرت $f"
           done

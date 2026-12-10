@@ -39,7 +39,7 @@
 - [ ] (اختياري) Organization ← Team: ادعُ studio.hamish@gmail.com بصلاحية Owner.
 - [ ] Edge Functions ← Secrets: `ENTITLEMENT_PRIVATE_KEY`، و `ANDROID_PACKAGE`، و `PREMIUM_PRODUCT`، و `RTDN_SECRET`، و `GOOGLE_SERVICE_ACCOUNT_JSON` (حساب الخدمة الموجود).
 - [ ] SQL Editor: شغّل ملفات `supabase/migrations/` التي لم تُشغَّل بعد، بالترتيب (منها حذف نتائج الفحص الفاشلة بعد 90 يومًا).
-- [ ] انشر الدوال الأربع: يكفي سر `SUPABASE_ACCESS_TOKEN` في GitHub، وسير العمل "Deploy Supabase functions" ينشرها تلقائيًا عند كل تعديل عليها.
+- [x] انشر الدوال الأربع: يكفي سر `SUPABASE_ACCESS_TOKEN` في GitHub، وسير العمل "Deploy Supabase functions" ينشرها تلقائيًا عند كل تعديل عليها.
 
 ## 3. GitHub
 - [ ] Settings ← Secrets ← Actions: `GOOGLE_WEB_CLIENT_ID` (موجود)، ومفاتيح الرفع (القسم 5)، و `REVENUECAT_API_KEY` (القسم 7، بعد أول رفع).
@@ -114,7 +114,7 @@ Google Play لا يقبل APK للتطبيقات الجديدة؛ المطلوب
 - [ ] API keys ← **Public app-specific key** لتطبيق Google Play (يبدأ بـ `goog_`) ← سر GitHub `REVENUECAT_API_KEY` (وفي بيئتك إن بنيت محليًا). نسخة المتجر ترفض البناء بمفتاح `test_`: مشتريات Test Store ليست حقيقية ولا تُقبل في Google Play.
 - [ ] API keys ← **Secret key v1** (يبدأ بـ `sk_`) ← سر Supabase `REVENUECAT_SECRET_KEY`. لا يوضع في التطبيق أو GitHub أبدًا.
 - [ ] سر Supabase `REVENUECAT_WEBHOOK_AUTH`: سلسلة عشوائية طويلة (مثل `openssl rand -hex 32`).
-- [ ] انشر الدوال من جديد: `license` و `delete-account` و `revenuecat-webhook` (`--no-verify-jwt`).
+- [x] انشر الدوال من جديد: `license` و `delete-account` و `revenuecat-webhook` (`--no-verify-jwt`).
 
 **اختبار سريع بنسخة التجربة (Test Store):**
 - [ ] ثبّت APK من GitHub Actions ← اضغط «اشترك»: تظهر شاشة RevenueCat ← اشترِ: تظهر نافذة Test Store، اختر نجاح الشراء ← يُفعّل Premium.

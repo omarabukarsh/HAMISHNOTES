@@ -37,11 +37,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # فقط ما رُفع قبل بدء هذا البناء: بناءان متزامنان (فرعان) لا يحذف أحدهما نسخة الآخر الأحدث
+          started=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}" --jq .run_started_at)
+          ids=""
           for page in 1 2 3 4 5; do
-            ids=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=Hamish&per_page=100&page=$page" --jq '.artifacts[].id')
-            [ -z "$ids" ] && break
-            for id in $ids; do gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id" || true; done
+            got=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=Hamish&per_page=100&page=$page" \
+              --jq ".artifacts[] | select(.created_at < \"$started\") | .id")
+            all=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=Hamish&per_page=100&page=$page" --jq '.artifacts | length')
+            ids="$ids $got"
+            [ "$all" -lt 100 ] && break
           done
+          for id in $ids; do gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id" || true; done
       - uses: actions/upload-artifact@v4
         # امتلاء المساحة لا يُفشل البناء نفسه
         continue-on-error: true

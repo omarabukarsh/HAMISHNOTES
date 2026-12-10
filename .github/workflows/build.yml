@@ -2,6 +2,10 @@ name: Build APK
 on:
   push:
   workflow_dispatch:
+# حذف النسخ القديمة يحتاج صلاحية الكتابة على Actions
+permissions:
+  contents: read
+  actions: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -28,9 +32,22 @@ jobs:
         shell: bash
         run: |
           grep -E '^e: |What went wrong|ERROR:|Missing class' -A2 build.log | head -40 | sed 's/^/::error::/' || true
+      # المستودع الخاص في الخطة المجانية مساحته 500 MB للملفات المرفوعة، والـ APK نحو 72 MB:
+      # نحذف نسخ التجربة السابقة (Hamish) قبل رفع الجديدة، فتبقى نسخة واحدة دائمًا. ملفات المتجر (play-bundle) لا تُمس.
+      - name: Delete previous test APKs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for page in 1 2 3 4 5; do
+            ids=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=Hamish&per_page=100&page=$page" --jq '.artifacts[].id')
+            [ -z "$ids" ] && break
+            for id in $ids; do gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id" || true; done
+          done
       - uses: actions/upload-artifact@v4
+        # امتلاء المساحة لا يُفشل البناء نفسه
+        continue-on-error: true
         with:
           name: Hamish
-          # النسخ القديمة تُحذف تلقائيًا حتى لا تمتلئ مساحة GitHub
-          retention-days: 7
+          retention-days: 3
           path: app/build/outputs/apk/release/app-release.apk

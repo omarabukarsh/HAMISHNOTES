@@ -49,10 +49,10 @@ Google Play لا يقبل APK للتطبيقات الجديدة؛ المطلوب
 - [x] الحجم: نسخة التجربة الشاملة ~68MB؛ الـ AAB يقسّمها Google حسب الجهاز (الحد 200MB للتحميل الأساسي).
 
 ما عليك:
-- [ ] أنشئ **مفتاح رفع** جديدًا (لا تستخدم `keystore/mynotes.jks`؛ هو للتجربة فقط):
+- [x] أنشئ **مفتاح رفع** جديدًا (لا تستخدم `keystore/mynotes.jks`؛ هو للتجربة فقط):
   `keytool -genkeypair -v -keystore upload.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000`
   واحفظه مع كلمة المرور في مكانين آمنين. فقدانه يعني طلب إعادة تعيين من Google.
-- [ ] حوّله إلى base64 (`base64 -w0 upload.jks`) وضعه مع كلمات المرور في أسرار GitHub:
+- [x] حوّله إلى base64 (`base64 -w0 upload.jks`) وضعه مع كلمات المرور في أسرار GitHub:
   `HAMISH_KEYSTORE_B64` و `HAMISH_KEYSTORE_PASSWORD` و `HAMISH_KEY_ALIAS` (= `upload`) و `HAMISH_KEY_PASSWORD`.
 - [ ] **أول رفع:** شغّل سير العمل بـ `version_code` = 1000 و `first_upload` = ✓ (بصمة مفتاح Google لا تُعرف قبل أول رفع).
   طرق التشغيل: Actions ← Play Store bundle (AAB) ← Run workflow (بعد دمج الملف في `main`)، أو وسم `play-1000-first`، أو commit على `google-play-app` رسالته فيها `[play-bundle 1000 first]` (وبعدها `[play-bundle 1001]`...).

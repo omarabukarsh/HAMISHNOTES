@@ -39,7 +39,7 @@
 - [ ] (اختياري) Organization ← Team: ادعُ studio.hamish@gmail.com بصلاحية Owner.
 - [ ] Edge Functions ← Secrets: `ENTITLEMENT_PRIVATE_KEY`، و `ANDROID_PACKAGE`، و `PREMIUM_PRODUCT`، و `RTDN_SECRET`، و `GOOGLE_SERVICE_ACCOUNT_JSON` (حساب الخدمة الموجود).
 - [ ] SQL Editor: شغّل ملفات `supabase/migrations/` التي لم تُشغَّل بعد، بالترتيب (منها حذف نتائج الفحص الفاشلة بعد 90 يومًا).
-- [ ] انشر الدوال: `license` و `play-rtdn` و `delete-account` (الأوامر في `supabase/README.md`).
+- [ ] انشر الدوال الأربع: يكفي سر `SUPABASE_ACCESS_TOKEN` في GitHub، وسير العمل "Deploy Supabase functions" ينشرها تلقائيًا عند كل تعديل عليها.
 
 ## 3. GitHub
 - [ ] Settings ← Secrets ← Actions: `GOOGLE_WEB_CLIENT_ID` (موجود)، ومفاتيح الرفع (القسم 5)، و `REVENUECAT_API_KEY` (القسم 7، بعد أول رفع).

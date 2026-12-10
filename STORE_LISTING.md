@@ -1,5 +1,11 @@
 # Special notebook — store listing and publishing checklist
 
+> **Free launch (current release, `FREE_LAUNCH` = true):** every feature is free, there is no subscription screen, and the app does not contact RevenueCat or the subscription check. For this release:
+> - Play Console: app is **Free**; In-app purchases: **No**; do not create subscription products yet.
+> - Data safety: do **not** declare *Purchase history*; *Device or other IDs* only for ML Kit's installation ID.
+> - Trader status: not selling anything yet, so you can declare yourself a non-trader for now (update it before adding the subscription).
+> - When the subscription goes live: build with `FREE_LAUNCH=false` and `REVENUECAT_API_KEY` (goog_), then restore the In-app purchases and Data safety answers below.
+
 - App name on the store: **Special notebook** (same in Arabic; it must match the name the app shows, `app_name`). Max 30 characters.
 - Developer account: **studio.hamish@gmail.com** · Developer name: **Hamish Studio** · Package: `com.hamishnotes.app`.
 - Contact email on the listing, the privacy policy, the terms and in the app: **studio.hamish@gmail.com** (written with the dot everywhere; Gmail ignores dots, so it is the same account as studiohamish@gmail.com).

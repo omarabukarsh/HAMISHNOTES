@@ -67,6 +67,11 @@ android {
         val rcKey = setting("REVENUECAT_API_KEY").ifEmpty { if (storeBuild) "" else "test_scwkJaAlyHrpdXlyshmEcZjqRam" }
         buildConfigField("String", "REVENUECAT_API_KEY", "\"$rcKey\"")
         buildConfigField("String", "PREMIUM_PRODUCT", "\"${setting("PREMIUM_PRODUCT").ifEmpty { "hamish_premium" }}\"")
+        // الإطلاق المجاني: كل المزايا مفتوحة، بلا أقفال ولا شاشة اشتراك، ولا اتصال بـ RevenueCat أو التحقق من الاشتراك.
+        // مفعّل افتراضيًا في نسخة المتجر حتى يجهز الاشتراك؛ لتشغيل الاشتراك: FREE_LAUNCH=false (أو غيّر القيمة هنا).
+        // نسخ التجربة تبقى بالاشتراك التجريبي (Test Store) إلا إن مُرِّر FREE_LAUNCH=true.
+        val freeLaunch = setting("FREE_LAUNCH").ifEmpty { storeBuild.toString() }.toBoolean()
+        buildConfigField("boolean", "FREE_LAUNCH", freeLaunch.toString())
         // وضع Premium التجريبي موجود فقط في نسخ التجربة؛ يُحذف من نسخة المتجر عند البناء
         buildConfigField("boolean", "TEST_PREMIUM", (!storeBuild).toString())
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -106,6 +111,7 @@ android {
         // مفتاح RevenueCat: Google لا يسمح بإنشاء منتج الاشتراك قبل رفع أول نسخة، فأول نسخة تُبنى دونه
         // (الاشتراك فيها غير متاح، والباقي يعمل). إن وُجد فيجب أن يكون مفتاح Google Play (goog_)، لا مفتاح Test Store.
         val rc = setting("REVENUECAT_API_KEY")
+        if (rc.isEmpty() && setting("FREE_LAUNCH").equals("false", ignoreCase = true)) throw GradleException("FREE_LAUNCH=false (الاشتراك مفعّل) يحتاج REVENUECAT_API_KEY (goog_)")
         if (rc.isEmpty()) logger.warn("REVENUECAT_API_KEY غير مضبوط: الاشتراك غير متاح في هذه النسخة (مناسب لأول رفع فقط)")
         else if (!rc.startsWith("goog_")) throw GradleException("REVENUECAT_API_KEY في نسخة المتجر يجب أن يكون المفتاح العام لتطبيق Google Play في RevenueCat (يبدأ بـ goog_)، لا مفتاح test_ ولا المفتاح السري")
     }

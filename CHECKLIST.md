@@ -3,6 +3,14 @@
 الحساب: **studio.hamish@gmail.com** · المطوّر: **Hamish Studio** · الحزمة: `com.hamishnotes.app`
 التفاصيل الكاملة لكل خطوة: `supabase/README.md` (الخادم والحساب) و `STORE_LISTING.md` (نصوص المتجر ونموذج البيانات).
 
+## الإطلاق المجاني (الإصدار الحالي)
+> نسخة المتجر الآن مجانية بالكامل (`FREE_LAUNCH`): كل المزايا مفتوحة، ولا شاشة اشتراك، ولا اتصال بـ RevenueCat أو فحص الاشتراك.
+> بنود الاشتراك والتاجر و RevenueCat (القسم 7) تُؤجَّل حتى تشغّل الاشتراك.
+- [ ] Play Console: التطبيق **Free**، و In-app purchases = **No**، ولا تنشئ منتج اشتراك الآن.
+- [ ] Data safety: لا تُعلن *Purchase history*؛ *Device or other IDs* لـ ML Kit فقط (التفاصيل في `STORE_LISTING.md`).
+- [ ] صفة التاجر: لا تبيع شيئًا الآن، فيمكن اختيار «لست تاجرًا» وتحديثها قبل إطلاق الاشتراك.
+- [ ] لتشغيل الاشتراك لاحقًا: ابنِ بـ `FREE_LAUNCH=false` مع مفتاح `goog_`، وأكمل القسم 7.
+
 ## 1. Google Cloud (المشروع الحالي 769777388576)
 - [x] أُبقي المشروع القديم، ومالكه الآن studio.hamish@gmail.com. رقمه مكتوب في الكود، ومعرّف العميل والسر لا يتغيران.
 - [ ] تأكد أن **Google Play Android Developer API** و **Play Integrity API** مفعّلتان.

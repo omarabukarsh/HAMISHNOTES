@@ -160,6 +160,8 @@ object Premium {
         }
         if (BuildConfig.TEST_PREMIUM) testActive = p.getBoolean("test_active", false)
         evaluate()
+        // الإطلاق المجاني: كل شيء مفتوح، فلا RevenueCat ولا فحص اشتراك ولا طلبات إلى الخادم
+        if (BuildConfig.FREE_LAUNCH) return
         // قبل إعداد RevenueCat: المستمع يرسل CustomerInfo المخزّنة لحظة الإعداد
         PlayBilling.onEntitlementChanged = { on -> if (BuildConfig.TEST_PREMIUM) evaluate() else entitlementChanged(on) }
         if (BuildConfig.TEST_PREMIUM) PlayBilling.init(c)
@@ -218,7 +220,7 @@ object Premium {
         val g = Lic.parse(p.getString("grant", null))
         val ok = g != null && valid(c, g, now) && now + CLOCK_SLACK > seen
         grant = if (ok) g else null
-        active = (BuildConfig.TEST_PREMIUM && (testActive || PlayBilling.entitled)) || ok
+        active = BuildConfig.FREE_LAUNCH || (BuildConfig.TEST_PREMIUM && (testActive || PlayBilling.entitled)) || ok
     }
 
     /**
@@ -235,6 +237,7 @@ object Premium {
      * فلا يكفي تغيير قيمة واحدة لفتح كل شيء. إن لم تصح يعود التطبيق بهدوء إلى المجاني.
      */
     internal fun confirm(): Boolean {
+        if (BuildConfig.FREE_LAUNCH) return true
         if (BuildConfig.TEST_PREMIUM) return active
         val c = app ?: return false
         val g = Lic.parse(sp?.getString("grant", null))
@@ -284,7 +287,7 @@ object Premium {
 
     /** هل يمكن إضافة n مستندات؟ وإلا تظهر نافذة الحد. */
     fun canAdd(n: Int = 1): Boolean {
-        if (active || AppController.library.size + n <= FREE_DOCS) return true
+        if (BuildConfig.FREE_LAUNCH || active || AppController.library.size + n <= FREE_DOCS) return true
         limitOpen = true
         return false
     }
@@ -527,6 +530,8 @@ private val PwGoldButton = Brush.horizontalGradient(listOf(Color(0xFF3B86F5), Co
 /** نوافذ Premium كلها، تُعرض من جذر التطبيق. */
 @Composable
 fun PremiumHost() {
+    // الإطلاق المجاني: لا نوافذ اشتراك ولا أقفال
+    if (BuildConfig.FREE_LAUNCH) return
     Premium.lockedFeature?.let { f ->
         LockedFeatureSheet(f, onDismiss = { Premium.lockedFeature = null }) {
             Premium.lockedFeature = null

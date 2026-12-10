@@ -361,58 +361,61 @@ private fun SettingsPane(
                 SettingsPage.ACCOUNT -> {
                     GroupLabel(L("حسابك", "Your account"))
                     AccountRow()
-                    GroupLabel(L("الاشتراك", "Subscription"))
-                    SettingsGroup {
-                        if (Premium.active && Premium.testMode && !PlayBilling.entitled) {
-                            GroupRow(
-                                R.drawable.ph_star_fill, TileGold,
-                                L("Special notebook Premium", "Special notebook Premium"),
-                                L("وضع تجريبي · كل المزايا مفتوحة", "Test mode · every feature unlocked")
-                            ) {
-                                Text(
-                                    L("إنهاء التجربة", "End test"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.GoldDeep,
-                                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { Premium.endTest() }.padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
-                            }
-                        } else if (Premium.active) {
-                            val g = Premium.grant
-                            val ctx = LocalContext.current
-                            val end = g?.let { java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale(if (I18n.english) "en" else "ar")).format(java.util.Date(it.exp)) }
-                            GroupRow(
-                                R.drawable.ph_star_fill, TileGold,
-                                L("Special notebook Premium", "Special notebook Premium"),
-                                when {
-                                    end == null -> L("كل المزايا مفتوحة", "Every feature unlocked")
-                                    g?.trial == true -> L("فترة تجربة · تنتهي $end", "Free trial · ends $end")
-                                    g?.renewing == true -> L("يتجدد في $end", "Renews on $end")
-                                    else -> L("ينتهي في $end", "Ends on $end")
+                    // الإطلاق المجاني: لا قسم اشتراك
+                    if (!BuildConfig.FREE_LAUNCH) {
+                        GroupLabel(L("الاشتراك", "Subscription"))
+                        SettingsGroup {
+                            if (Premium.active && Premium.testMode && !PlayBilling.entitled) {
+                                GroupRow(
+                                    R.drawable.ph_star_fill, TileGold,
+                                    L("Special notebook Premium", "Special notebook Premium"),
+                                    L("وضع تجريبي · كل المزايا مفتوحة", "Test mode · every feature unlocked")
+                                ) {
+                                    Text(
+                                        L("إنهاء التجربة", "End test"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.GoldDeep,
+                                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable { Premium.endTest() }.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
                                 }
-                            ) {
-                                Text(
-                                    L("إدارة", "Manage"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.GoldDeep,
-                                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable {
-                                        // مركز العملاء من RevenueCat: التفاصيل والإلغاء والاستعادة والدعم
-                                        if (PlayBilling.configured) {
-                                            Premium.customerCenterOpen = true
-                                            return@clickable
-                                        }
-                                        // بدون RevenueCat: صفحة الاشتراكات في Google Play، الإلغاء والتعديل من هناك
-                                        val uri = android.net.Uri.parse("https://play.google.com/store/account/subscriptions?sku=${BuildConfig.PREMIUM_PRODUCT}&package=${ctx.packageName}")
-                                        runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri)) }
-                                    }.padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
-                            }
-                        } else {
-                            GroupRow(
-                                R.drawable.ph_star, TileGold,
-                                L("الخطة المجانية", "Free plan"),
-                                L("${c.library.size} من ${Premium.FREE_DOCS} مستندات", "${c.library.size} of ${Premium.FREE_DOCS} documents"),
-                                onClick = { Premium.paywallOpen = true }
-                            ) {
-                                Text(
-                                    L("اشترك", "Upgrade"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White,
-                                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Lib.accent).padding(horizontal = 14.dp, vertical = 7.dp)
-                                )
+                            } else if (Premium.active) {
+                                val g = Premium.grant
+                                val ctx = LocalContext.current
+                                val end = g?.let { java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale(if (I18n.english) "en" else "ar")).format(java.util.Date(it.exp)) }
+                                GroupRow(
+                                    R.drawable.ph_star_fill, TileGold,
+                                    L("Special notebook Premium", "Special notebook Premium"),
+                                    when {
+                                        end == null -> L("كل المزايا مفتوحة", "Every feature unlocked")
+                                        g?.trial == true -> L("فترة تجربة · تنتهي $end", "Free trial · ends $end")
+                                        g?.renewing == true -> L("يتجدد في $end", "Renews on $end")
+                                        else -> L("ينتهي في $end", "Ends on $end")
+                                    }
+                                ) {
+                                    Text(
+                                        L("إدارة", "Manage"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.GoldDeep,
+                                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable {
+                                            // مركز العملاء من RevenueCat: التفاصيل والإلغاء والاستعادة والدعم
+                                            if (PlayBilling.configured) {
+                                                Premium.customerCenterOpen = true
+                                                return@clickable
+                                            }
+                                            // بدون RevenueCat: صفحة الاشتراكات في Google Play، الإلغاء والتعديل من هناك
+                                            val uri = android.net.Uri.parse("https://play.google.com/store/account/subscriptions?sku=${BuildConfig.PREMIUM_PRODUCT}&package=${ctx.packageName}")
+                                            runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri)) }
+                                        }.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            } else {
+                                GroupRow(
+                                    R.drawable.ph_star, TileGold,
+                                    L("الخطة المجانية", "Free plan"),
+                                    L("${c.library.size} من ${Premium.FREE_DOCS} مستندات", "${c.library.size} of ${Premium.FREE_DOCS} documents"),
+                                    onClick = { Premium.paywallOpen = true }
+                                ) {
+                                    Text(
+                                        L("اشترك", "Upgrade"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White,
+                                        modifier = Modifier.clip(RoundedCornerShape(50)).background(Lib.accent).padding(horizontal = 14.dp, vertical = 7.dp)
+                                    )
+                                }
                             }
                         }
                     }

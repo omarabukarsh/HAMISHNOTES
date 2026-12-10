@@ -23,7 +23,7 @@
 - [ ] Play Console: In-app purchases = **Yes**، وحدّث Data safety (Purchase history + RevenueCat)، والوصف ليذكر Premium، وصفة التاجر.
 - [ ] Supabase ← SQL Editor:
   `update public.app_config set value = value || '{"enabled": true}' where key = 'subscriptions';`
-  (يُسجَّل وقت أول تشغيل تلقائيًا؛ الحسابات الأقدم منه هي «الأوائل».)
+  (يُسجَّل وقت أول تشغيل تلقائيًا؛ أول 1000 حساب أقدم منه هم «الأوائل»، وتُحفظ قائمتهم مرة واحدة في جدول founders.)
 - [ ] للإيقاف (إن احتجت): نفس الأمر مع `false`. الأوائل يبقون هم أنفسهم.
 - [ ] لاحقًا، في تحديث عادي: ابنِ بـ `FREE_LAUNCH=false` فيعمل الاشتراك من أول فتح دون الاعتماد على المفتاح.
 

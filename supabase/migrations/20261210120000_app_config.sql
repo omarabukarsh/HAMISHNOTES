@@ -3,7 +3,7 @@
 -- التطبيق (نسخة الإطلاق المجاني) يقرأ الصف subscriptions عند كل فتح:
 --   enabled = false ← كل المزايا مجانية، بلا شاشة اشتراك.
 --   enabled = true  ← الاشتراك يعمل (الأقفال وشاشة الاشتراك)، دون تحديث التطبيق.
--- since: وقت أول تشغيل، يُكتب تلقائيًا. كل حساب أُنشئ قبله يحصل على Premium مجانًا للأبد (دالة license).
+-- since: وقت أول تشغيل، يُكتب تلقائيًا. أول 1000 حساب أُنشئت قبله تحصل على Premium مجانًا للأبد (انظر 20261210180000_founders_limit.sql).
 --
 -- التشغيل:  update public.app_config set value = value || '{"enabled": true}'  where key = 'subscriptions';
 -- الإيقاف:  update public.app_config set value = value || '{"enabled": false}' where key = 'subscriptions';

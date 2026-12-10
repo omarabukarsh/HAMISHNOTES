@@ -52,13 +52,13 @@ async function logFailure(userId: string, device: string, reason: string, detail
   await db.from("integrity_failures").insert({ user_id: userId, device, reason, detail });
 }
 
-/** هل الحساب من المستخدمين الأوائل: أُنشئ قبل أول تشغيل للاشتراك. */
-async function isFounder(createdAt: string | undefined): Promise<boolean> {
-  if (!createdAt) return false;
+/** هل الحساب من المستخدمين الأوائل: من أول 1000 حساب أُنشئت قبل أول تشغيل للاشتراك (جدول founders). */
+async function isFounder(userId: string): Promise<boolean> {
   const { data } = await db.from("app_config").select("value").eq("key", "subscriptions").maybeSingle();
   const v = (data?.value ?? {}) as { enabled?: boolean; since?: string };
-  const since = typeof v.since === "string" ? Date.parse(v.since) : NaN;
-  return v.enabled === true && !Number.isNaN(since) && Date.parse(createdAt) < since;
+  if (v.enabled !== true || typeof v.since !== "string") return false;
+  const { data: f } = await db.from("founders").select("user_id").eq("user_id", userId).maybeSingle();
+  return !!f;
 }
 
 async function issueFounder(userId: string, device: string): Promise<Response> {
@@ -124,7 +124,7 @@ Deno.serve(async (req) => {
 
   // 2) هدية المستخدمين الأوائل
   try {
-    if (await isFounder(user.created_at)) return await issueFounder(user.id, device);
+    if (await isFounder(user.id)) return await issueFounder(user.id, device);
   } catch (e) {
     console.error(e);
   }

@@ -43,6 +43,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Create
@@ -476,11 +477,34 @@ private fun Spine() {
         }
 
         if (!Premium.active) {
-            PremiumTeaser(L("Special notebook Premium", "Special notebook Premium"), L("${Premium.TRIAL_DAYS} أيام مجانًا", "${Premium.TRIAL_DAYS} days free"))
+            PremiumRow()
             Spacer(Modifier.height(10.dp))
         }
         // إحصاءات الدراسة في أسفل الشريط الجانبي (المظهر انتقل إلى الإعدادات)
         StudyCard()
+    }
+}
+
+/** سطر الاشتراك الهادئ في أسفل القائمة الجانبية: يفتح شاشة الاشتراك عند الضغط. */
+@Composable
+private fun PremiumRow() {
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape)
+            .border(1.dp, Lib.line, shape)
+            .clickable { Premium.paywallOpen = true }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(34.dp).clip(CircleShape).background(Lib.accentSoft), contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.Star, null, tint = Lib.accentDeep, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(L("جرّب Premium", "Try Premium"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Lib.text, maxLines = 1)
+            Text(L("${Premium.TRIAL_DAYS} أيام مجانًا", "${Premium.TRIAL_DAYS} days free"), fontSize = 12.sp, color = Lib.muted, maxLines = 1)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Lib.accentDeep, modifier = Modifier.size(22.dp))
     }
 }
 

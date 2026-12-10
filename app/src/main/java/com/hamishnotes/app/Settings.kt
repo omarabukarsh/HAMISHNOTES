@@ -363,7 +363,7 @@ private fun SettingsPane(
                     AccountRow()
                     GroupLabel(L("الاشتراك", "Subscription"))
                     SettingsGroup {
-                        if (Premium.active && Premium.testMode) {
+                        if (Premium.active && Premium.testMode && !PlayBilling.entitled) {
                             GroupRow(
                                 R.drawable.ph_star_fill, TileGold,
                                 L("Special notebook Premium", "Special notebook Premium"),
@@ -391,7 +391,12 @@ private fun SettingsPane(
                                 Text(
                                     L("إدارة", "Manage"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.GoldDeep,
                                     modifier = Modifier.clip(RoundedCornerShape(50)).clickable {
-                                        // صفحة الاشتراكات في Google Play: الإلغاء والتعديل من هناك
+                                        // مركز العملاء من RevenueCat: التفاصيل والإلغاء والاستعادة والدعم
+                                        if (PlayBilling.configured) {
+                                            Premium.customerCenterOpen = true
+                                            return@clickable
+                                        }
+                                        // بدون RevenueCat: صفحة الاشتراكات في Google Play، الإلغاء والتعديل من هناك
                                         val uri = android.net.Uri.parse("https://play.google.com/store/account/subscriptions?sku=${BuildConfig.PREMIUM_PRODUCT}&package=${ctx.packageName}")
                                         runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri)) }
                                     }.padding(horizontal = 10.dp, vertical = 6.dp)

@@ -1,6 +1,7 @@
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.util.Base64
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
@@ -61,7 +62,10 @@ android {
         // لا قيمة افتراضية (القيمة القديمة كانت لمشروع الحساب السابق). نسخة المتجر تفشل دونه (انظر أدناه).
         buildConfigField("long", "CLOUD_PROJECT_NUMBER", setting("CLOUD_PROJECT_NUMBER").ifEmpty { "0" } + "L")
         // RevenueCat: المفتاح العام لتطبيق Google Play (يبدأ بـ goog_)؛ عام وليس سرًا. المفتاح السري (sk_) في Supabase فقط.
-        buildConfigField("String", "REVENUECAT_API_KEY", "\"${setting("REVENUECAT_API_KEY")}\"")
+        // نسخ التجربة: مفتاح Test Store من RevenueCat (يبدأ بـ test_) افتراضيًا، فتعمل شاشة الاشتراك والشراء التجريبي
+        // دون Google Play. نسخة المتجر لا تأخذ هذه القيمة أبدًا: تشترط مفتاح goog_ صريحًا (انظر أدناه).
+        val rcKey = setting("REVENUECAT_API_KEY").ifEmpty { if (storeBuild) "" else "test_scwkJaAlyHrpdXlyshmEcZjqRam" }
+        buildConfigField("String", "REVENUECAT_API_KEY", "\"$rcKey\"")
         buildConfigField("String", "PREMIUM_PRODUCT", "\"${setting("PREMIUM_PRODUCT").ifEmpty { "hamish_premium" }}\"")
         // وضع Premium التجريبي موجود فقط في نسخ التجربة؛ يُحذف من نسخة المتجر عند البناء
         buildConfigField("boolean", "TEST_PREMIUM", (!storeBuild).toString())
@@ -127,7 +131,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -141,12 +144,14 @@ android {
     }
 }
 
+kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
+
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2024.09.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.06.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.activity:activity-compose:1.9.2")
+    implementation("androidx.activity:activity-compose:1.9.3")
     // يثبّت ملفات الأداء الجاهزة (Baseline Profiles) لمكتبات Compose: فتح أسرع وتمرير أنعم من أول تشغيل
     implementation("androidx.profileinstaller:profileinstaller:1.3.1")
     implementation("com.google.mlkit:text-recognition:16.0.1")
@@ -161,10 +166,11 @@ dependencies {
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     // الاشتراك عبر Google Play، والتحقق من أن النسخة أصلية من المتجر
-    implementation("com.android.billingclient:billing:8.3.0")
-    // RevenueCat: الشراء والاستعادة وحالة الاشتراك. 10.30.x مبنية بـ Kotlin 2.0 و Billing 8.3 (نفس إصدارات المشروع)؛
-    // الإصدار 11 يحتاج Kotlin 2.2 و Billing 9.
-    implementation("com.revenuecat.purchases:purchases:10.30.5")
+    implementation("com.android.billingclient:billing:9.1.0")
+    // RevenueCat: الشراء والاستعادة وحالة الاشتراك (entitlement «premium»)، وشاشة الاشتراك (Paywall)
+    // ومركز العملاء (Customer Center) الجاهزتان من purchases-ui. 11.x مبنية بـ Kotlin 2.2 و Billing 9.1.
+    implementation("com.revenuecat.purchases:purchases:11.7.0")
+    implementation("com.revenuecat.purchases:purchases-ui:11.7.0")
     implementation("com.google.android.play:integrity:1.6.0")
     // فتح المستندات المقفلة بالبصمة
     implementation("androidx.biometric:biometric:1.1.0")
@@ -177,7 +183,7 @@ dependencies {
         // مكتبة الرسم الأصلية (≈160MB) غير لازمة: الاختبارات تقيس المواضع لا البكسلات
         exclude(group = "org.robolectric", module = "nativeruntime-dist-compat")
     }
-    testImplementation(platform("androidx.compose:compose-bom:2024.09.00"))
+    testImplementation(platform("androidx.compose:compose-bom:2026.06.01"))
     testImplementation("androidx.compose.ui:ui-test-junit4")
     // نشاط فارغ لاختبارات الواجهة: في نسخة debug فقط (النسخة التي تُثبَّت هي release)
     debugImplementation("androidx.compose.ui:ui-test-manifest")
@@ -185,6 +191,6 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test:core:1.6.1")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
-    androidTestImplementation(platform("androidx.compose:compose-bom:2024.09.00"))
+    androidTestImplementation(platform("androidx.compose:compose-bom:2026.06.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
 }

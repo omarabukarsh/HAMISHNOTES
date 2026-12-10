@@ -66,7 +66,7 @@ Google Play لا يقبل APK للتطبيقات الجديدة؛ المطلوب
 - [ ] قبل الإطلاق التجاري: بحث عن العلامة التجارية «Special notebook» و «Hamish Studio»، ومراجعة محامٍ للسياسة والشروط (تذكر أن الشروط تجعل القانون الليبي هو الحاكم).
 
 ## 7. RevenueCat (إدارة الاشتراك)
-> **الكود مدمج** (`PlayBilling.kt`، و `supabase/functions/_shared/revenuecat.ts`، و `revenuecat-webhook`).
+> **الكود مدمج** بـ RevenueCat 11.7.0 (`PlayBilling.kt`، و `RevenueCatUi.kt` لشاشة الاشتراك ومركز العملاء، و `supabase/functions/_shared/revenuecat.ts`، و `revenuecat-webhook`).
 > بدون المفاتيح يبقى الخادم على التحقق المباشر من Google، ولا تُبنى نسخة المتجر.
 > سياسة الخصوصية وصفحة الحذف ونموذج Data safety تذكر RevenueCat الآن.
 
@@ -75,18 +75,25 @@ Google Play لا يقبل APK للتطبيقات الجديدة؛ المطلوب
 - [ ] أضف تطبيق **Google Play** باسم الحزمة `com.hamishnotes.app`.
 - [ ] ارفع **JSON حساب الخدمة** (القسم 1)، وتأكد أن صلاحياته في Play Console مفعّلة: *View app information*، و *View financial data*، و *Manage orders and subscriptions* (قد تستغرق حتى 36 ساعة لتعمل).
 - [ ] Google developer notifications: انسخ موضوع Pub/Sub الذي يعطيك RevenueCat وضعه في Play Console ← Real-time developer notifications (بدل موضوع `play-rtdn`).
-- [ ] Products: استورد `hamish_premium` (الخطة `yearly`).
+- [ ] Products: استورد `hamish_premium` (الخطة `yearly`، فيظهر في RevenueCat باسم `hamish_premium:yearly`).
+- [ ] **Test Store** (موجود تلقائيًا في المشروع): منتج سنوي بالمعرّف `yearly` (اسمه Yearly)، وأضفه أيضًا إلى `premium` و `default`. نسخ التجربة (APK من GitHub) تستخدم مفتاح Test Store `test_…` المكتوب في `app/build.gradle.kts`، فتعمل الشاشة والشراء التجريبي دون Google Play ودون دفع حقيقي.
 - [ ] Entitlements: أنشئ **`premium`** (بهذا الاسم بالضبط) واربطه بالمنتج.
 - [ ] Offerings: اجعل `default` هو **Current**، وفيه حزمة **Annual** (`$rc_annual`) للمنتج.
+- [ ] **Paywalls**: أنشئ شاشة اشتراك لعرض `default` (اختر قالبًا، وأضف العربية والإنجليزية في Localization، واذكر التجربة المجانية والسعر والتجديد التلقائي وطريقة الإلغاء: شرط من Google)، ثم **Publish**. بدون شاشة منشورة يعرض التطبيق شاشة RevenueCat الافتراضية البسيطة.
+- [ ] **Customer Center**: فعّله وأضف خيارات الإلغاء والاستعادة وبريد الدعم studio.hamish@gmail.com. يُفتح من الإعدادات ← الحساب ← «إدارة».
 - [ ] Project settings ← Transfer/Restore behavior: اختر **إبقاء الشراء مع الحساب الأصلي** (لا ينتقل إلى حساب آخر).
 - [ ] Integrations ← Webhooks: الرابط `https://<project>.supabase.co/functions/v1/revenuecat-webhook`، و Authorization header = قيمة السر `REVENUECAT_WEBHOOK_AUTH`.
 - [ ] وقّع اتفاقية معالجة البيانات (DPA) من إعدادات الحساب.
 
 **المفاتيح:**
-- [ ] API keys ← **Public app-specific key** لتطبيق Google Play (يبدأ بـ `goog_`) ← سر GitHub `REVENUECAT_API_KEY` (وفي بيئتك إن بنيت محليًا).
+- [ ] API keys ← **Public app-specific key** لتطبيق Google Play (يبدأ بـ `goog_`) ← سر GitHub `REVENUECAT_API_KEY` (وفي بيئتك إن بنيت محليًا). نسخة المتجر ترفض البناء بمفتاح `test_`: مشتريات Test Store ليست حقيقية ولا تُقبل في Google Play.
 - [ ] API keys ← **Secret key v1** (يبدأ بـ `sk_`) ← سر Supabase `REVENUECAT_SECRET_KEY`. لا يوضع في التطبيق أو GitHub أبدًا.
 - [ ] سر Supabase `REVENUECAT_WEBHOOK_AUTH`: سلسلة عشوائية طويلة (مثل `openssl rand -hex 32`).
 - [ ] انشر الدوال من جديد: `license` و `delete-account` و `revenuecat-webhook` (`--no-verify-jwt`).
+
+**اختبار سريع بنسخة التجربة (Test Store):**
+- [ ] ثبّت APK من GitHub Actions ← اضغط «اشترك»: تظهر شاشة RevenueCat ← اشترِ: تظهر نافذة Test Store، اختر نجاح الشراء ← يُفعّل Premium.
+- [ ] الإعدادات ← الحساب ← «إدارة»: يفتح مركز العملاء.
 
 **اختبار (Internal testing، بحساب License tester):**
 - [ ] اشترِ: تظهر التجربة المجانية والسعر، ويُفعّل Premium، ويظهر العميل في RevenueCat ← Customers بمعرّف Supabase.
@@ -96,4 +103,4 @@ Google Play لا يقبل APK للتطبيقات الجديدة؛ المطلوب
 - [ ] احذف الحساب من التطبيق: يُلغى التجديد في Google Play، ويختفي العميل من RevenueCat.
 
 **لاحقًا:**
-- [ ] Google سيشترط Billing Library 9 (عادةً بعد سنة من صدورها): رقِّ RevenueCat إلى 11.x مع Kotlin 2.2 قبل الموعد الذي يعلنه Play Console.
+- [ ] حدّث RevenueCat مع إصداراته الجديدة (المشروع الآن على 11.7.0 و Billing 9.1 و Kotlin 2.2).

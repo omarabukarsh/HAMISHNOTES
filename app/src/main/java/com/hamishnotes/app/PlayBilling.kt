@@ -11,6 +11,8 @@ import com.android.billingclient.api.BillingResult
 import com.android.billingclient.api.PendingPurchasesParams
 import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.QueryPurchasesParams
+import com.revenuecat.purchases.CacheFetchPolicy
+import com.revenuecat.purchases.CustomerInfo
 import com.revenuecat.purchases.LogLevel
 import com.revenuecat.purchases.Package
 import com.revenuecat.purchases.PurchaseParams
@@ -19,11 +21,13 @@ import com.revenuecat.purchases.PurchasesConfiguration
 import com.revenuecat.purchases.PurchasesErrorCode
 import com.revenuecat.purchases.PurchasesException
 import com.revenuecat.purchases.PurchasesTransactionException
+import com.revenuecat.purchases.awaitCustomerInfo
 import com.revenuecat.purchases.awaitLogIn
 import com.revenuecat.purchases.awaitLogOut
 import com.revenuecat.purchases.awaitOfferings
 import com.revenuecat.purchases.awaitPurchase
 import com.revenuecat.purchases.awaitRestore
+import com.revenuecat.purchases.interfaces.UpdatedCustomerInfoListener
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
@@ -34,6 +38,10 @@ import kotlin.coroutines.resume
  * معرّف المستخدم في RevenueCat = معرّف المستخدم في Supabase، فيُربط الاشتراك بالحساب.
  * التطبيق لا يقرر وحده أن الاشتراك فعّال: الخادم (دالة license) يسأل RevenueCat، ويفحص Play Integrity،
  * ثم يصدر القسيمة الموقّعة.
+ *
+ * حالة الحق «premium» (entitlement) تأتي من CustomerInfo: يرسلها RevenueCat عند كل تغيّر (شراء، تجديد، انتهاء)
+ * عبر UpdatedCustomerInfoListener. في نسخ التجربة (مفتاح Test Store) هي مصدر Premium مباشرة؛ في نسخة المتجر
+ * هي إشارة فقط تجعل التطبيق يطلب قسيمة جديدة من الخادم فورًا.
  *
  * عميل Google Play Billing المباشر هنا للقراءة فقط (رمز الشراء الحالي): الخادم يحتاجه ليلغي التجديد
  * عند حذف الحساب، لأن RevenueCat لا يملك أمر إلغاء لاشتراكات Google Play.
@@ -51,6 +59,26 @@ internal object PlayBilling {
     }
 
     enum class RestoreResult { OK, OTHER_ACCOUNT, FAILED }
+
+    /** معرّف الحق (entitlement) في لوحة RevenueCat، ويضم المنتج السنوي «yearly». */
+    const val ENTITLEMENT = "premium"
+
+    /** هل الحق «premium» فعّال في آخر CustomerInfo من RevenueCat. */
+    var entitled by mutableStateOf(false)
+        private set
+    /** يُستدعى عند تغيّر الحق (على الخيط الرئيسي). */
+    var onEntitlementChanged: ((Boolean) -> Unit)? = null
+
+    fun hasPremium(info: CustomerInfo): Boolean = info.entitlements.active[ENTITLEMENT] != null
+
+    /** يحدّث الحالة من CustomerInfo (من المستمع، أو من نتيجة شراء/استعادة). */
+    fun apply(info: CustomerInfo) {
+        val now = hasPremium(info)
+        if (now != entitled) {
+            entitled = now
+            onEntitlementChanged?.invoke(now)
+        }
+    }
 
     private var reader: BillingClient? = null
     private var pkg: Package? = null
@@ -70,12 +98,15 @@ internal object PlayBilling {
         if (BuildConfig.REVENUECAT_API_KEY.isBlank() || Purchases.isConfigured) return
         val c = context.applicationContext
         try {
-            if (BuildConfig.TEST_PREMIUM) Purchases.logLevel = LogLevel.DEBUG
+            // سجلات مفصّلة في نسخ التجربة فقط
+            Purchases.logLevel = if (BuildConfig.TEST_PREMIUM) LogLevel.DEBUG else LogLevel.WARN
             Purchases.configure(
                 PurchasesConfiguration.Builder(c, BuildConfig.REVENUECAT_API_KEY)
                     .appUserID(Cloud.userId)
                     .build()
             )
+            // كل تغيّر في الاشتراك (ومنها القيمة المخزّنة عند الإعداد) يصل هنا
+            Purchases.sharedInstance.updatedCustomerInfoListener = UpdatedCustomerInfoListener { apply(it) }
         } catch (t: Throwable) {
             // جهاز بلا خدمات Google أو خطأ في الإعداد: المجاني يعمل كما هو
             return
@@ -102,6 +133,19 @@ internal object PlayBilling {
         }
         // الأسعار والتجربة تختلف بحسب الحساب
         pkg = null
+        refreshCustomerInfo()
+    }
+
+    /** يجلب CustomerInfo (من الذاكرة إن كانت حديثة) ويحدّث حالة الحق. */
+    suspend fun refreshCustomerInfo(fetch: Boolean = false): CustomerInfo? {
+        if (!configured) return null
+        return try {
+            Purchases.sharedInstance.awaitCustomerInfo(if (fetch) CacheFetchPolicy.FETCH_CURRENT else CacheFetchPolicy.CACHED_OR_FETCHED)
+                .also { apply(it) }
+        } catch (e: Throwable) {
+            // لا إنترنت أو خطأ مؤقت: نُبقي آخر حالة معروفة
+            null
+        }
     }
 
     private suspend fun annual(): Package? {
@@ -135,6 +179,7 @@ internal object PlayBilling {
         return try {
             // RevenueCat يختار العرض الافتراضي: التجربة المجانية إن كان الحساب مؤهلًا لها، وإلا الخطة الأساسية
             val r = Purchases.sharedInstance.awaitPurchase(PurchaseParams.Builder(activity, p).build())
+            apply(r.customerInfo)
             BuyResult.Bought(r.storeTransaction.purchaseToken.ifBlank { null })
         } catch (e: PurchasesTransactionException) {
             when {
@@ -155,7 +200,7 @@ internal object PlayBilling {
         if (!configured) return RestoreResult.FAILED
         syncUser(userId)
         return try {
-            Purchases.sharedInstance.awaitRestore()
+            apply(Purchases.sharedInstance.awaitRestore())
             RestoreResult.OK
         } catch (e: PurchasesException) {
             if (e.code.otherAccount()) RestoreResult.OTHER_ACCOUNT else RestoreResult.FAILED
@@ -165,7 +210,8 @@ internal object PlayBilling {
     }
 
     /** الشراء مربوط بحساب آخر (عند ضبط RevenueCat على إبقاء الشراء مع حسابه الأصلي). */
-    private fun PurchasesErrorCode.otherAccount() = this == PurchasesErrorCode.ReceiptAlreadyInUseError
+    private fun PurchasesErrorCode.otherAccount() = isOtherAccount(this)
+    fun isOtherAccount(code: PurchasesErrorCode) = code == PurchasesErrorCode.ReceiptAlreadyInUseError
 
     private suspend fun ready(): BillingClient? {
         val c = reader ?: return null

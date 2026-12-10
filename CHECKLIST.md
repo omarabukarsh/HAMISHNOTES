@@ -3,13 +3,28 @@
 الحساب: **studio.hamish@gmail.com** · المطوّر: **Hamish Studio** · الحزمة: `com.hamishnotes.app`
 التفاصيل الكاملة لكل خطوة: `supabase/README.md` (الخادم والحساب) و `STORE_LISTING.md` (نصوص المتجر ونموذج البيانات).
 
-## الإطلاق المجاني (الإصدار الحالي)
-> نسخة المتجر الآن مجانية بالكامل (`FREE_LAUNCH`): كل المزايا مفتوحة، ولا شاشة اشتراك، ولا اتصال بـ RevenueCat أو فحص الاشتراك.
-> بنود الاشتراك والتاجر و RevenueCat (القسم 7) تُؤجَّل حتى تشغّل الاشتراك.
-- [ ] Play Console: التطبيق **Free**، و In-app purchases = **No**، ولا تنشئ منتج اشتراك الآن.
-- [ ] Data safety: لا تُعلن *Purchase history*؛ *Device or other IDs* لـ ML Kit فقط (التفاصيل في `STORE_LISTING.md`).
-- [ ] صفة التاجر: لا تبيع شيئًا الآن، فيمكن اختيار «لست تاجرًا» وتحديثها قبل إطلاق الاشتراك.
-- [ ] لتشغيل الاشتراك لاحقًا: ابنِ بـ `FREE_LAUNCH=false` مع مفتاح `goog_`، وأكمل القسم 7.
+## الإطلاق المجاني (الإصدار الحالي) ومفتاح التشغيل عن بُعد
+> نسخة المتجر تبدأ مجانية بالكامل: كل المزايا مفتوحة، ولا شاشة اشتراك، ولا اتصال بـ RevenueCat.
+> تقرأ عند كل فتح **مفتاح التشغيل** من Supabase (جدول `app_config`، الصف `subscriptions`). تشغيله يفعّل الاشتراك عند الجميع **دون تحديث**.
+> **هدية الأوائل:** كل حساب Google سُجّل في التطبيق قبل أول تشغيل يبقى Premium مجانًا للأبد (من الخادم، مع فحص Play Integrity).
+> من لم يسجّل الدخول قبل التشغيل لا يُعدّ من الأوائل: شجّع المستخدمين على تسجيل الدخول قبل الموعد.
+
+**الآن:**
+- [ ] Supabase ← SQL Editor: شغّل `supabase/migrations/20261210120000_app_config.sql` (ينشئ المفتاح، وقيمته «متوقف»).
+- [ ] انشر دالة `license` من جديد (فيها هدية الأوائل).
+- [ ] GitHub ← Secrets: أضف `REVENUECAT_API_KEY` = مفتاح `goog_` (موجود في نسخة 1000 الحالية).
+- [ ] Play Console: التطبيق **Free**، و In-app purchases = **No**، ولا «Purchase history» في Data safety؛ *Device or other IDs* لـ ML Kit فقط.
+- [ ] صفة التاجر: «لست تاجرًا» ما دمت لا تبيع.
+
+**يوم تشغيل الاشتراك (بالترتيب):**
+- [ ] حساب التاجر جاهز، ومنتج الاشتراك `hamish_premium` (`yearly`) منشأ ومفعّل في Play Console.
+- [ ] RevenueCat: القسم 7 كاملًا (ملف JSON، المنتج، `premium`، `default`، Paywall منشورة، webhook، `REVENUECAT_SECRET_KEY` في Supabase).
+- [ ] Play Console: In-app purchases = **Yes**، وحدّث Data safety (Purchase history + RevenueCat)، والوصف ليذكر Premium، وصفة التاجر.
+- [ ] Supabase ← SQL Editor:
+  `update public.app_config set value = value || '{"enabled": true}' where key = 'subscriptions';`
+  (يُسجَّل وقت أول تشغيل تلقائيًا؛ الحسابات الأقدم منه هي «الأوائل».)
+- [ ] للإيقاف (إن احتجت): نفس الأمر مع `false`. الأوائل يبقون هم أنفسهم.
+- [ ] لاحقًا، في تحديث عادي: ابنِ بـ `FREE_LAUNCH=false` فيعمل الاشتراك من أول فتح دون الاعتماد على المفتاح.
 
 ## 1. Google Cloud (المشروع الحالي 769777388576)
 - [x] أُبقي المشروع القديم، ومالكه الآن studio.hamish@gmail.com. رقمه مكتوب في الكود، ومعرّف العميل والسر لا يتغيران.

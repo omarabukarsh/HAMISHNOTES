@@ -31,6 +31,8 @@ internal object Lic {
         val trial: Boolean,
         val renewing: Boolean,
         val iat: Long,
+        /** هدية المستخدمين الأوائل (حساب أُنشئ قبل تشغيل الاشتراك). */
+        val founder: Boolean = false,
     )
 
     // المفتاح العام (SPKI) مقسّمًا، فلا يظهر كسلسلة واحدة يسهل البحث عنها واستبدالها
@@ -58,6 +60,7 @@ internal object Lic {
                 sub = j.getString("sub"), dev = j.getString("dev"), pkg = j.getString("pkg"),
                 until = j.getLong("until"), exp = j.getLong("exp"),
                 trial = j.optBoolean("trial"), renewing = j.optBoolean("renew"), iat = j.getLong("iat"),
+                founder = j.optBoolean("founder"),
             )
         } catch (e: Throwable) {
             null

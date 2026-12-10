@@ -61,6 +61,12 @@ Google Play ──(تجديد / إلغاء / استرداد)──▶ Pub/Sub �
 supabase db push
 ```
 
+### مفتاح تشغيل الاشتراك وهدية الأوائل (`app_config`)
+- الملف `migrations/20261210120000_app_config.sql` ينشئ جدول `app_config` (قراءة عامة، كتابة من اللوحة فقط) وصف `subscriptions` قيمته `{"enabled": false}`.
+- نسخة المتجر (`FREE_LAUNCH`) تقرأه عند كل فتح: `false` ← كل شيء مجاني؛ `true` ← الاشتراك يعمل، دون تحديث التطبيق.
+- أول تشغيل يكتب `since` تلقائيًا. دالة `license` تعطي كل حساب أُنشئ قبل `since` قسيمة Premium مجانية للأبد (`founder`)، مع بقاء شرط Play Integrity.
+- التشغيل: `update public.app_config set value = value || '{"enabled": true}' where key = 'subscriptions';`
+
 ### 2. Google Cloud (المشروع 769777388576، مالكه studio.hamish@gmail.com)
 1. فعّل **Google Play Android Developer API** و **Play Integrity API**.
 2. IAM ← Service Accounts ← أنشئ حسابًا (مثل `hamish-play`)، ثم Keys ← Add key ← JSON.

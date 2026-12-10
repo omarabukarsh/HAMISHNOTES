@@ -362,7 +362,7 @@ private fun SettingsPane(
                     GroupLabel(L("حسابك", "Your account"))
                     AccountRow()
                     // الإطلاق المجاني: لا قسم اشتراك
-                    if (!BuildConfig.FREE_LAUNCH) {
+                    if (!Premium.free) {
                         GroupLabel(L("الاشتراك", "Subscription"))
                         SettingsGroup {
                             if (Premium.active && Premium.testMode && !PlayBilling.entitled) {
@@ -384,7 +384,8 @@ private fun SettingsPane(
                                     R.drawable.ph_star_fill, TileGold,
                                     L("Special notebook Premium", "Special notebook Premium"),
                                     when {
-                                        end == null -> L("كل المزايا مفتوحة", "Every feature unlocked")
+                                        g?.founder == true -> L("هدية للمستخدمين الأوائل · كل المزايا مفتوحة", "Early-user gift · every feature unlocked")
+                                    end == null -> L("كل المزايا مفتوحة", "Every feature unlocked")
                                         g?.trial == true -> L("فترة تجربة · تنتهي $end", "Free trial · ends $end")
                                         g?.renewing == true -> L("يتجدد في $end", "Renews on $end")
                                         else -> L("ينتهي في $end", "Ends on $end")

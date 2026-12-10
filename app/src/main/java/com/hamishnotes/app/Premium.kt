@@ -144,6 +144,15 @@ object Premium {
 
     val testMode: Boolean get() = BuildConfig.TEST_PREMIUM
 
+    /**
+     * الإطلاق المجاني: كل المزايا مفتوحة، بلا شاشة اشتراك. في نسخة FREE_LAUNCH يتبع مفتاح التشغيل عن بُعد
+     * (app_config في Supabase): حين يُشغَّل الاشتراك هناك يصبح false دون تحديث التطبيق. آخر قيمة تُحفظ،
+     * فيبقى الوضع كما هو دون إنترنت.
+     */
+    var free by mutableStateOf(BuildConfig.FREE_LAUNCH)
+        private set
+    private var storeStarted = false
+
     fun init(context: Context) {
         val c = context.applicationContext
         app = c
@@ -159,17 +168,49 @@ object Premium {
             }
         }
         if (BuildConfig.TEST_PREMIUM) testActive = p.getBoolean("test_active", false)
+        if (BuildConfig.FREE_LAUNCH) free = !p.getBoolean("subs_on", false)
         evaluate()
+        // مفتاح التشغيل عن بُعد: يُقرأ عند كل فتح (بعد ثوانٍ، فلا يبطئ الفتح)
+        if (BuildConfig.FREE_LAUNCH && Cloud.configured) AppController.scope.launch {
+            delay(3_000)
+            checkSwitch()
+        }
         // الإطلاق المجاني: كل شيء مفتوح، فلا RevenueCat ولا فحص اشتراك ولا طلبات إلى الخادم
-        if (BuildConfig.FREE_LAUNCH) return
+        if (free) return
+        startSubscriptions(c, first = false)
+    }
+
+    /** يقرأ مفتاح التشغيل من app_config ويطبّقه إن تغيّر. */
+    private suspend fun checkSwitch() {
+        val on = try {
+            val rows = Cloud.select("app_config?key=eq.subscriptions&select=value")
+            rows.optJSONObject(0)?.optJSONObject("value")?.optBoolean("enabled", false) ?: return
+        } catch (e: Throwable) {
+            // لا إنترنت: يبقى آخر وضع معروف
+            return
+        }
+        if (on == !free) return
+        sp?.edit()?.putBoolean("subs_on", on)?.apply()
+        free = !on
+        evaluate()
+        val c = app ?: return
+        // شُغِّل الاشتراك الآن: نبدأ فورًا، فيحصل المستخدمون الأوائل على هديتهم دون انتظار
+        if (on) startSubscriptions(c, first = true)
+    }
+
+    /** الاشتراك: RevenueCat، والتحقق الخلفي من الخادم، وفحص السلامة. مرة واحدة لكل تشغيل. */
+    private fun startSubscriptions(c: Context, first: Boolean) {
+        if (storeStarted) return
+        storeStarted = true
         // قبل إعداد RevenueCat: المستمع يرسل CustomerInfo المخزّنة لحظة الإعداد
         PlayBilling.onEntitlementChanged = { on -> if (BuildConfig.TEST_PREMIUM) evaluate() else entitlementChanged(on) }
         if (BuildConfig.TEST_PREMIUM) PlayBilling.init(c)
         if (!BuildConfig.TEST_PREMIUM && Cloud.configured) {
             PlayBilling.init(c)
-            // الفحص لا يحدث لحظة الفتح بل بعد وقت عشوائي، فيصعب تتبّعه
+            AppController.scope.launch { PlayBilling.syncUser(Cloud.userId) }
+            // الفحص لا يحدث لحظة الفتح بل بعد وقت عشوائي، فيصعب تتبّعه (وفورًا لحظة تشغيل الاشتراك عن بُعد)
             AppController.scope.launch {
-                delay(Random.nextLong(20_000, 75_000))
+                delay(if (first) 1_000 else Random.nextLong(20_000, 75_000))
                 background()
             }
             // تربّص متأخر مستقل: فحص سلامة طازج (يتجاوز المخزّن) من موضع وزمن مختلفين عن evaluate.
@@ -220,7 +261,7 @@ object Premium {
         val g = Lic.parse(p.getString("grant", null))
         val ok = g != null && valid(c, g, now) && now + CLOCK_SLACK > seen
         grant = if (ok) g else null
-        active = BuildConfig.FREE_LAUNCH || (BuildConfig.TEST_PREMIUM && (testActive || PlayBilling.entitled)) || ok
+        active = free || (BuildConfig.TEST_PREMIUM && (testActive || PlayBilling.entitled)) || ok
     }
 
     /**
@@ -237,7 +278,7 @@ object Premium {
      * فلا يكفي تغيير قيمة واحدة لفتح كل شيء. إن لم تصح يعود التطبيق بهدوء إلى المجاني.
      */
     internal fun confirm(): Boolean {
-        if (BuildConfig.FREE_LAUNCH) return true
+        if (free) return true
         if (BuildConfig.TEST_PREMIUM) return active
         val c = app ?: return false
         val g = Lic.parse(sp?.getString("grant", null))
@@ -257,7 +298,14 @@ object Premium {
         if (uid != null && g != null && g.sub != uid) sp?.edit()?.remove("grant")?.apply()
         evaluate()
         // RevenueCat يتبع الحساب نفسه (معرّف Supabase)، أو مستخدمًا مجهولًا بعد الخروج
-        AppController.scope.launch { PlayBilling.syncUser(uid) }
+        AppController.scope.launch {
+            PlayBilling.syncUser(uid)
+            // بعد الدخول: حساب من المستخدمين الأوائل، أو اشتراك من جهاز آخر
+            if (!BuildConfig.TEST_PREMIUM && !free && uid != null && grant == null && Cloud.configured) {
+                sp?.edit()?.putLong("refresh_try", System.currentTimeMillis())?.apply()
+                report(call("refresh", null), success = null)
+            }
+        }
     }
 
     /**
@@ -287,7 +335,7 @@ object Premium {
 
     /** هل يمكن إضافة n مستندات؟ وإلا تظهر نافذة الحد. */
     fun canAdd(n: Int = 1): Boolean {
-        if (BuildConfig.FREE_LAUNCH || active || AppController.library.size + n <= FREE_DOCS) return true
+        if (free || active || AppController.library.size + n <= FREE_DOCS) return true
         limitOpen = true
         return false
     }
@@ -374,7 +422,13 @@ object Premium {
         if (g != null) {
             if (grant == null || now - g.iat > DAY || g.until - now < 2 * DAY) report(call("refresh", null), success = null)
         } else if (Cloud.userId != null) {
-            PlayBilling.ownedToken()?.let { report(call("verify", it), success = null) }
+            val owned = PlayBilling.ownedToken()
+            if (owned != null) report(call("verify", owned), success = null)
+            // بلا شراء: قد يكون الحساب من المستخدمين الأوائل (هدية من الخادم)، أو اشترى من جهاز آخر. مرة يوميًا على الأكثر.
+            else if (now - (sp?.getLong("refresh_try", 0) ?: 0) > DAY) {
+                sp?.edit()?.putLong("refresh_try", now)?.apply()
+                report(call("refresh", null), success = null)
+            }
         }
         PlayBilling.load()
     }
@@ -531,7 +585,7 @@ private val PwGoldButton = Brush.horizontalGradient(listOf(Color(0xFF3B86F5), Co
 @Composable
 fun PremiumHost() {
     // الإطلاق المجاني: لا نوافذ اشتراك ولا أقفال
-    if (BuildConfig.FREE_LAUNCH) return
+    if (Premium.free) return
     Premium.lockedFeature?.let { f ->
         LockedFeatureSheet(f, onDismiss = { Premium.lockedFeature = null }) {
             Premium.lockedFeature = null

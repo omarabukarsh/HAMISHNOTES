@@ -4,7 +4,7 @@
 > - Play Console: app is **Free**; In-app purchases: **No**; do not create subscription products yet.
 > - Data safety: do **not** declare *Purchase history*; *Device or other IDs* only for ML Kit's installation ID.
 > - Trader status: not selling anything yet, so you can declare yourself a non-trader for now (update it before adding the subscription).
-> - When the subscription goes live: build with `FREE_LAUNCH=false` and `REVENUECAT_API_KEY` (goog_), then restore the In-app purchases and Data safety answers below.
+> - The subscription can be turned on later **without an app update** (Supabase `app_config.subscriptions.enabled`). Before turning it on, restore the In-app purchases and Data safety answers below and update the description. Accounts created before the first switch-on keep Premium for free (early-user gift).
 
 - App name on the store: **Special notebook** (same in Arabic; it must match the name the app shows, `app_name`). Max 30 characters.
 - Developer account: **studio.hamish@gmail.com** · Developer name: **Hamish Studio** · Package: `com.hamishnotes.app`.

@@ -67,8 +67,9 @@ android {
         val rcKey = setting("REVENUECAT_API_KEY").ifEmpty { if (storeBuild) "" else "test_scwkJaAlyHrpdXlyshmEcZjqRam" }
         buildConfigField("String", "REVENUECAT_API_KEY", "\"$rcKey\"")
         buildConfigField("String", "PREMIUM_PRODUCT", "\"${setting("PREMIUM_PRODUCT").ifEmpty { "hamish_premium" }}\"")
-        // الإطلاق المجاني: كل المزايا مفتوحة، بلا أقفال ولا شاشة اشتراك، ولا اتصال بـ RevenueCat أو التحقق من الاشتراك.
-        // مفعّل افتراضيًا في نسخة المتجر حتى يجهز الاشتراك؛ لتشغيل الاشتراك: FREE_LAUNCH=false (أو غيّر القيمة هنا).
+        // الإطلاق المجاني: يبدأ التطبيق وكل المزايا مفتوحة، بلا أقفال ولا شاشة اشتراك ولا RevenueCat.
+        // يتبع مفتاح التشغيل عن بُعد (Supabase ← app_config ← subscriptions.enabled): تشغيله يفعّل الاشتراك دون تحديث.
+        // مفعّل افتراضيًا في نسخة المتجر؛ FREE_LAUNCH=false يبني نسخة بالاشتراك مباشرة.
         // نسخ التجربة تبقى بالاشتراك التجريبي (Test Store) إلا إن مُرِّر FREE_LAUNCH=true.
         val freeLaunch = setting("FREE_LAUNCH").ifEmpty { storeBuild.toString() }.toBoolean()
         buildConfigField("boolean", "FREE_LAUNCH", freeLaunch.toString())

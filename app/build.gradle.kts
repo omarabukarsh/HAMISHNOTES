@@ -151,6 +151,8 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+    // أيقونات Material: لم تعد تأتي مع material3 منذ Compose 1.8 (آخر إصدار 1.7.8، خارج BOM)
+    implementation("androidx.compose.material:material-icons-core:1.7.8")
     implementation("androidx.activity:activity-compose:1.9.3")
     // يثبّت ملفات الأداء الجاهزة (Baseline Profiles) لمكتبات Compose: فتح أسرع وتمرير أنعم من أول تشغيل
     implementation("androidx.profileinstaller:profileinstaller:1.3.1")

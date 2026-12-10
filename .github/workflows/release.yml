@@ -7,7 +7,11 @@ name: Play Store bundle (AAB)
 #   PLAY_SIGNING_SHA256  (بصمة مفتاح Google من Play Console ← App signing؛ تظهر بعد أول رفع)
 #   REVENUECAT_API_KEY  (المفتاح العام لتطبيق Google Play في RevenueCat، يبدأ بـ goog_؛ اختياري لأول رفع)
 #   SUPABASE_ANON_KEY  (اختياري؛ له قيمة افتراضية)
+# أو بدفع وسم (tag): play-1000-first لأول رفع، ثم play-1001 و play-1002 ... (الرقم = versionCode).
+# الوسم يعمل من أي فرع؛ التشغيل اليدوي لا يظهر إلا بعد دمج هذا الملف في الفرع الافتراضي.
 on:
+  push:
+    tags: ["play-*"]
   workflow_dispatch:
     inputs:
       version_code:
@@ -35,19 +39,34 @@ jobs:
         with:
           gradle-version: 8.14.3
       - name: Check inputs and secrets
+        id: v
         shell: bash
         env:
-          VERSION_CODE: ${{ inputs.version_code }}
+          IN_CODE: ${{ inputs.version_code }}
+          IN_NAME: ${{ inputs.version_name }}
+          IN_FIRST: ${{ inputs.first_upload }}
           HAS_KEY: ${{ secrets.HAMISH_KEYSTORE_B64 != '' }}
         run: |
-          [[ "$VERSION_CODE" =~ ^[0-9]+$ ]] || { echo "::error::version_code يجب أن يكون رقمًا صحيحًا"; exit 1; }
+          VERSION_CODE="$IN_CODE"; VERSION_NAME="$IN_NAME"; FIRST="$IN_FIRST"
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            # play-1000-first ← 1000 و 1.0.0 وأول رفع؛ play-1003 ← 1003 و 1.0.3
+            t="${GITHUB_REF_NAME#play-}"
+            VERSION_CODE="${t%%-*}"
+            [[ "$t" == *-first ]] && FIRST=true || FIRST=false
+            [[ "$VERSION_CODE" =~ ^[0-9]+$ ]] && VERSION_NAME="1.0.$((VERSION_CODE >= 1000 ? VERSION_CODE - 1000 : VERSION_CODE))"
+          fi
+          [[ "$VERSION_CODE" =~ ^[0-9]+$ ]] || { echo "::error::version_code يجب أن يكون رقمًا صحيحًا (الوسم: play-1000-first أو play-1001)"; exit 1; }
+          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "first=${FIRST:-false}" >> "$GITHUB_OUTPUT"
+          echo "::notice::versionCode=$VERSION_CODE versionName=$VERSION_NAME first_upload=${FIRST:-false}"
           [[ "$HAS_KEY" == "true" ]] || { echo "::error::السر HAMISH_KEYSTORE_B64 غير موجود: نسخة المتجر تحتاج مفتاح الرفع"; exit 1; }
       - name: Build AAB
         shell: bash
         env:
-          VERSION_CODE: ${{ inputs.version_code }}
-          VERSION_NAME: ${{ inputs.version_name }}
-          ALLOW_UNVERIFIED_SIGNER: ${{ inputs.first_upload }}
+          VERSION_CODE: ${{ steps.v.outputs.code }}
+          VERSION_NAME: ${{ steps.v.outputs.name }}
+          ALLOW_UNVERIFIED_SIGNER: ${{ steps.v.outputs.first }}
           HAMISH_KEYSTORE_B64: ${{ secrets.HAMISH_KEYSTORE_B64 }}
           HAMISH_KEYSTORE_PASSWORD: ${{ secrets.HAMISH_KEYSTORE_PASSWORD }}
           HAMISH_KEY_ALIAS: ${{ secrets.HAMISH_KEY_ALIAS }}
@@ -75,7 +94,7 @@ jobs:
           ls -lh "$aab"
       - uses: actions/upload-artifact@v4
         with:
-          name: play-bundle-${{ inputs.version_code }}
+          name: play-bundle-${{ steps.v.outputs.code }}
           retention-days: 30
           # app-release.aab: يُرفع إلى Play Console. mapping.txt: يُرفع مع الإصدار (App bundle explorer ← Downloads ← ReTrace mapping) لقراءة تقارير الأعطال.
           path: |

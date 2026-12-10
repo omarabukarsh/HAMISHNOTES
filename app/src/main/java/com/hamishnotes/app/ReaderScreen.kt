@@ -646,14 +646,22 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
             // الحجم الصغير (الإعدادات ← المظهر): كل الأدوات في سطر واحد بلا تمرير، تصغر لتتسع.
             // وفي غيره: الأدوات الأساسية يسارًا و«⋮» يمينًا ثابتة، والوسط وحده يتمرر إن لم تتسع الشاشة.
             val fitAll = UiPrefs.toolbarScale < 0.9f
+            // شاشة ضيقة (الهاتف): الأدوات الثابتة وحدها أعرض من الشاشة، فتنضغط المنطقة المتمررة إلى شريط أسود
+            // وتختفي الأدوات بعد القلم. هنا يتمرر الوسط كله سطرًا واحدًا، وبلا تكبير الأدوات.
+            val compact = !fitAll && androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
+            val wholeScroll = rememberScrollState()
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
               val d0 = androidx.compose.ui.platform.LocalDensity.current
               androidx.compose.runtime.CompositionLocalProvider(
-                  androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d0.density * (if (fitAll) 1f else 1.14f), d0.fontScale)
+                  androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d0.density * (if (fitAll || compact) 1f else 1.14f), d0.fontScale)
               ) {
             // إن اتسعت الأدوات كلها: في منتصف الشريط؛ وإلا يتمرر الوسط وحده
             Row(
-                (if (fitAll) Modifier.fitWidth() else Modifier.fillMaxWidth()),
+                when {
+                    fitAll -> Modifier.fitWidth()
+                    compact -> Modifier.fillMaxWidth().scrollFade(wholeScroll).horizontalScroll(wholeScroll)
+                    else -> Modifier.fillMaxWidth()
+                },
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -829,11 +837,11 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                     }
                     ToolbarSep()
                 }
-                Box(if (fitAll) Modifier else Modifier.weight(1f, fill = s.searchOpen)) {
+                Box(if (fitAll || compact) Modifier else Modifier.weight(1f, fill = s.searchOpen)) {
                 // البحث: يحل محل وسط الشريط (الأدوات الأساسية و«⋮» تبقى)، فلا نافذة فوق الصفحة
-                if (s.searchOpen) ReaderSearchBar(s, if (fitAll) Modifier.width(520.dp) else Modifier.fillMaxWidth()) else
+                if (s.searchOpen) ReaderSearchBar(s, if (fitAll || compact) Modifier.width(if (compact) 280.dp else 520.dp) else Modifier.fillMaxWidth()) else
                 Row(
-                    (if (fitAll) Modifier else { val sc = rememberScrollState(); Modifier.scrollFade(sc).horizontalScroll(sc) }),
+                    (if (fitAll || compact) Modifier else { val sc = rememberScrollState(); Modifier.scrollFade(sc).horizontalScroll(sc) }),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
 

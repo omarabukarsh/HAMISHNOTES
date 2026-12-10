@@ -58,9 +58,9 @@ android {
         }
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnon\"")
-        // رقم مشروع Google Cloud لـ Play Integrity: مشروع حساب studio.hamish@gmail.com المربوط في Play Console.
-        // لا قيمة افتراضية (القيمة القديمة كانت لمشروع الحساب السابق). نسخة المتجر تفشل دونه (انظر أدناه).
-        buildConfigField("long", "CLOUD_PROJECT_NUMBER", setting("CLOUD_PROJECT_NUMBER").ifEmpty { "0" } + "L")
+        // رقم مشروع Google Cloud لـ Play Integrity (ليس سرًا): المشروع الحالي 769777388576، ومالكه studio.hamish@gmail.com،
+        // ويُربط في Play Console ← App integrity. يمكن تغييره بالمتغير CLOUD_PROJECT_NUMBER.
+        buildConfigField("long", "CLOUD_PROJECT_NUMBER", setting("CLOUD_PROJECT_NUMBER").ifEmpty { "769777388576" } + "L")
         // RevenueCat: المفتاح العام لتطبيق Google Play (يبدأ بـ goog_)؛ عام وليس سرًا. المفتاح السري (sk_) في Supabase فقط.
         // نسخ التجربة: مفتاح Test Store من RevenueCat (يبدأ بـ test_) افتراضيًا، فتعمل شاشة الاشتراك والشراء التجريبي
         // دون Google Play. نسخة المتجر لا تأخذ هذه القيمة أبدًا: تشترط مفتاح goog_ صريحًا (انظر أدناه).
@@ -99,15 +99,15 @@ android {
                 "ضع بصمة مفتاح Google من Play Console ← App signing، أو مرّر ALLOW_UNVERIFIED_SIGNER=true للتجربة فقط."
         )
     }
-    // نسخة المتجر مربوطة بحساب المطوّر الجديد (studio.hamish@gmail.com): لا تُبنى دون قيم مشروعه في Google Cloud،
-    // حتى لا تخرج نسخة بلا تسجيل دخول أو بفحص Play Integrity مربوط بمشروع آخر.
+    // نسخة المتجر لا تُبنى دون معرّف عميل Google (تسجيل الدخول).
     if (storeBuild) {
-        val missing = listOf("GOOGLE_WEB_CLIENT_ID", "CLOUD_PROJECT_NUMBER", "REVENUECAT_API_KEY").filter { setting(it).isEmpty() }
-        if (missing.isNotEmpty()) throw GradleException(
-            "نسخة المتجر تحتاج: ${missing.joinToString()} (من مشروع Google Cloud و RevenueCat لحساب studio.hamish@gmail.com). انظر CHECKLIST.md."
-        )
-        if (!setting("REVENUECAT_API_KEY").startsWith("goog_")) throw GradleException("REVENUECAT_API_KEY يجب أن يكون المفتاح العام لتطبيق Google Play في RevenueCat (يبدأ بـ goog_)، لا المفتاح السري")
-        if (setting("CLOUD_PROJECT_NUMBER").toLongOrNull() == null) throw GradleException("CLOUD_PROJECT_NUMBER يجب أن يكون رقم المشروع (Project number) لا اسمه")
+        if (setting("GOOGLE_WEB_CLIENT_ID").isEmpty()) throw GradleException("نسخة المتجر تحتاج GOOGLE_WEB_CLIENT_ID (معرّف عميل Web من Google Cloud). انظر CHECKLIST.md.")
+        if (setting("CLOUD_PROJECT_NUMBER").isNotEmpty() && setting("CLOUD_PROJECT_NUMBER").toLongOrNull() == null) throw GradleException("CLOUD_PROJECT_NUMBER يجب أن يكون رقم المشروع (Project number) لا اسمه")
+        // مفتاح RevenueCat: Google لا يسمح بإنشاء منتج الاشتراك قبل رفع أول نسخة، فأول نسخة تُبنى دونه
+        // (الاشتراك فيها غير متاح، والباقي يعمل). إن وُجد فيجب أن يكون مفتاح Google Play (goog_)، لا مفتاح Test Store.
+        val rc = setting("REVENUECAT_API_KEY")
+        if (rc.isEmpty()) logger.warn("REVENUECAT_API_KEY غير مضبوط: الاشتراك غير متاح في هذه النسخة (مناسب لأول رفع فقط)")
+        else if (!rc.startsWith("goog_")) throw GradleException("REVENUECAT_API_KEY في نسخة المتجر يجب أن يكون المفتاح العام لتطبيق Google Play في RevenueCat (يبدأ بـ goog_)، لا مفتاح test_ ولا المفتاح السري")
     }
     if (storeBuild && playSigners.isEmpty()) logger.warn("ALLOW_UNVERIFIED_SIGNER: فحص التوقيع وقت التشغيل معطّل في هذا البناء (للتجربة فقط)")
     val signers = if (storeBuild && playSigners.isEmpty()) ""

@@ -302,7 +302,8 @@ object Premium {
             return
         }
         AppController.scope.launch {
-            if (!Cloud.configured) {
+            // بلا خادم، أو بلا مفتاح RevenueCat (أول نسخة تُرفع إلى المتجر قبل إنشاء منتج الاشتراك)
+            if (!Cloud.configured || BuildConfig.REVENUECAT_API_KEY.isBlank()) {
                 AppController.say(MsgKind.ERROR, L("الاشتراك غير متاح في هذه النسخة", "Subscriptions aren’t available in this build"))
                 return@launch
             }

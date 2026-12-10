@@ -3,24 +3,23 @@
 الحساب: **studio.hamish@gmail.com** · المطوّر: **Hamish Studio** · الحزمة: `com.hamishnotes.app`
 التفاصيل الكاملة لكل خطوة: `supabase/README.md` (الخادم والحساب) و `STORE_LISTING.md` (نصوص المتجر ونموذج البيانات).
 
-## 1. Google Cloud (بحساب studio.hamish@gmail.com)
-- [ ] أنشئ مشروعًا جديدًا، وسجّل **Project number** (رقم).
-- [ ] فعّل **Google Play Android Developer API** و **Play Integrity API**.
-- [ ] Google Auth Platform ← Branding: الاسم `Special notebook`، بريد الدعم `studio.hamish@gmail.com`، رابط الخصوصية والشروط، النطاقات `openid` و `email` و `profile` فقط، ثم **Publish app**.
-- [ ] Clients ← Web application: انسخ **Client ID** و **Client secret**.
-- [ ] Clients ← Android (اسم الحزمة `com.hamishnotes.app`): عميل لكل بصمة SHA-1 (مفتاح الرفع، مفتاح Google من App signing، مفتاح التجربة).
-- [ ] IAM ← Service Accounts: أنشئ حساب خدمة ومفتاح JSON (يستخدمه الخادم، و RevenueCat في القسم 7).
+## 1. Google Cloud (المشروع الحالي 769777388576)
+- [x] أُبقي المشروع القديم، ومالكه الآن studio.hamish@gmail.com. رقمه مكتوب في الكود، ومعرّف العميل والسر لا يتغيران.
+- [ ] تأكد أن **Google Play Android Developer API** و **Play Integrity API** مفعّلتان.
+- [ ] Google Auth Platform ← Branding: الاسم `Special notebook`، بريد الدعم `studio.hamish@gmail.com`، رابط الخصوصية والشروط، النطاقات `openid` و `email` و `profile` فقط، والحالة **In production**.
+- [ ] Clients ← Android (اسم الحزمة `com.hamishnotes.app`): أضف عميلًا لبصمة SHA-1 لمفتاح الرفع الجديد، ولمفتاح Google من App signing (بعد أول رفع). عميل مفتاح التجربة موجود.
+- [ ] IAM ← Service Accounts: حساب الخدمة الموجود ومفتاحه (يستخدمه الخادم، و RevenueCat في القسم 7).
 - [ ] Pub/Sub: موضوع `play-rtdn`، وامنح `google-play-developer-notifications@system.gserviceaccount.com` دور Pub/Sub Publisher. (إن استخدمت RevenueCat فاستخدم موضوعه بدلًا من هذا، انظر القسم 7.)
 
-## 2. Supabase
-- [ ] Authentication ← Providers ← Google: ضع **Client ID الجديد** و **Client secret الجديد**، واحذف القديم بعد التأكد أن الدخول يعمل.
-- [ ] إن كان المشروع مسجّلًا بالحساب القديم: Organization ← Team ← ادعُ studio.hamish@gmail.com كـ Owner، ثم أزل القديم.
-- [ ] Edge Functions ← Secrets: `GOOGLE_SERVICE_ACCOUNT_JSON` الجديد، و `ENTITLEMENT_PRIVATE_KEY`، و `ANDROID_PACKAGE`، و `PREMIUM_PRODUCT`، و `RTDN_SECRET`.
-- [ ] SQL Editor: شغّل ملفات `supabase/migrations/` بالترتيب (منها حذف نتائج الفحص الفاشلة بعد 90 يومًا).
+## 2. Supabase (باقٍ كما هو)
+- [x] Authentication ← Providers ← Google: نفس معرّف العميل والسر، لا تغيير.
+- [ ] (اختياري) Organization ← Team: ادعُ studio.hamish@gmail.com بصلاحية Owner.
+- [ ] Edge Functions ← Secrets: `ENTITLEMENT_PRIVATE_KEY`، و `ANDROID_PACKAGE`، و `PREMIUM_PRODUCT`، و `RTDN_SECRET`، و `GOOGLE_SERVICE_ACCOUNT_JSON` (حساب الخدمة الموجود).
+- [ ] SQL Editor: شغّل ملفات `supabase/migrations/` التي لم تُشغَّل بعد، بالترتيب (منها حذف نتائج الفحص الفاشلة بعد 90 يومًا).
 - [ ] انشر الدوال: `license` و `play-rtdn` و `delete-account` (الأوامر في `supabase/README.md`).
 
 ## 3. GitHub
-- [ ] Settings ← Secrets ← Actions: حدّث `GOOGLE_WEB_CLIENT_ID`، وأضف `CLOUD_PROJECT_NUMBER` و `REVENUECAT_API_KEY` (القسم 7) ومفاتيح الرفع (القسم 5).
+- [ ] Settings ← Secrets ← Actions: `GOOGLE_WEB_CLIENT_ID` (موجود)، ومفاتيح الرفع (القسم 5)، و `REVENUECAT_API_KEY` (القسم 7، بعد أول رفع).
 - [x] مستودع الكود `HAMISHNOTES` خاص الآن، ولا أسرار في تاريخه. البناء يحتفظ بآخر نسخة APK فقط (3 أيام) كي لا تمتلئ مساحة 500 MB.
 - [ ] أبقِ مستودع `hamishnotes-site` **عامًا**: روابط الخصوصية والشروط والحذف يجب أن تفتح للجميع (شرط Google).
 - [x] الموقع العام (`hamishnotes-site`) محدّث: الخصوصية، والشروط، وحذف الحساب. تأكد أن الروابط تفتح:
@@ -34,7 +33,7 @@
 - [ ] **صفة التاجر (Trader status)**: بيع اشتراك = تاجر؛ جهّز عنوانًا وهاتفًا يظهران لمستخدمي الاتحاد الأوروبي.
 - [ ] أنشئ التطبيق باسم **Special notebook**.
 - [ ] Users and permissions: ادعُ بريد حساب الخدمة بصلاحيتي *View financial data* و *Manage orders and subscriptions* (وأضف *View app information* إن استخدمت RevenueCat).
-- [ ] App integrity: اربط مشروع Google Cloud الجديد بـ Play Integrity، وفعّل Automatic protection، وانسخ بصمة SHA-256 لمفتاح Google (← `PLAY_SIGNING_SHA256`).
+- [ ] App integrity: اربط مشروع Google Cloud (769777388576) بـ Play Integrity، وفعّل Automatic protection، وانسخ بصمة SHA-256 لمفتاح Google (← `PLAY_SIGNING_SHA256`).
 - [ ] Monetize ← Subscriptions: المنتج `hamish_premium`، خطة `yearly` سنوية، عرض `free-trial-7d` للعملاء الجدد.
 - [ ] Monetization setup ← Real-time developer notifications: اسم موضوع Pub/Sub (موضوعك أو موضوع RevenueCat، **واحد فقط**).
 - [ ] Settings ← License testing: أضف بريدك وبريد المختبرين.
@@ -69,7 +68,7 @@ Google Play لا يقبل APK للتطبيقات الجديدة؛ المطلوب
 
 ## 7. RevenueCat (إدارة الاشتراك)
 > **الكود مدمج** بـ RevenueCat 11.7.0 (`PlayBilling.kt`، و `RevenueCatUi.kt` لشاشة الاشتراك ومركز العملاء، و `supabase/functions/_shared/revenuecat.ts`، و `revenuecat-webhook`).
-> بدون المفاتيح يبقى الخادم على التحقق المباشر من Google، ولا تُبنى نسخة المتجر.
+> بدون المفاتيح يبقى الخادم على التحقق المباشر من Google. أول نسخة متجر تُبنى دون مفتاح `goog_` (لأن منتج الاشتراك لا يُنشأ قبل أول رفع)، والاشتراك فيها غير متاح؛ أضف المفتاح قبل النسخة التالية.
 > سياسة الخصوصية وصفحة الحذف ونموذج Data safety تذكر RevenueCat الآن.
 
 **في لوحة RevenueCat:**

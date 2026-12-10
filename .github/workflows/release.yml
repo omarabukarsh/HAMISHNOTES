@@ -3,9 +3,9 @@ name: Play Store bundle (AAB)
 # Actions ← Play Store bundle (AAB) ← Run workflow. الناتج يُرفع إلى Play Console (Internal testing أولًا).
 # الأسرار المطلوبة (Settings ← Secrets and variables ← Actions):
 #   HAMISH_KEYSTORE_B64, HAMISH_KEYSTORE_PASSWORD, HAMISH_KEY_ALIAS, HAMISH_KEY_PASSWORD  (مفتاح الرفع)
-#   GOOGLE_WEB_CLIENT_ID, CLOUD_PROJECT_NUMBER  (مشروع Google Cloud لحساب studio.hamish@gmail.com)
+#   GOOGLE_WEB_CLIENT_ID  (عميل Web في مشروع Google Cloud 769777388576؛ CLOUD_PROJECT_NUMBER اختياري)
 #   PLAY_SIGNING_SHA256  (بصمة مفتاح Google من Play Console ← App signing؛ تظهر بعد أول رفع)
-#   REVENUECAT_API_KEY  (المفتاح العام لتطبيق Google Play في RevenueCat، يبدأ بـ goog_)
+#   REVENUECAT_API_KEY  (المفتاح العام لتطبيق Google Play في RevenueCat، يبدأ بـ goog_؛ اختياري لأول رفع)
 #   SUPABASE_ANON_KEY  (اختياري؛ له قيمة افتراضية)
 on:
   workflow_dispatch:

@@ -8,10 +8,12 @@ name: Play Store bundle (AAB)
 #   REVENUECAT_API_KEY  (المفتاح العام لتطبيق Google Play في RevenueCat، يبدأ بـ goog_؛ اختياري لأول رفع)
 #   SUPABASE_ANON_KEY  (اختياري؛ له قيمة افتراضية)
 # أو بدفع وسم (tag): play-1000-first لأول رفع، ثم play-1001 و play-1002 ... (الرقم = versionCode).
-# الوسم يعمل من أي فرع؛ التشغيل اليدوي لا يظهر إلا بعد دمج هذا الملف في الفرع الافتراضي.
+# أو بدفع إلى google-play-app برسالة commit فيها [play-bundle 1000 first] أو [play-bundle 1001].
+# التشغيل اليدوي لا يظهر في GitHub إلا بعد دمج هذا الملف في الفرع الافتراضي (main).
 on:
   push:
     tags: ["play-*"]
+    branches: [google-play-app]
   workflow_dispatch:
     inputs:
       version_code:
@@ -28,6 +30,8 @@ on:
 
 jobs:
   bundle:
+    # الدفع العادي إلى الفرع لا يبني نسخة متجر: فقط الوسم، أو رسالة فيها [play-bundle ...]، أو التشغيل اليدوي
+    if: github.event_name != 'push' || github.ref_type == 'tag' || contains(github.event.head_commit.message, '[play-bundle')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -45,10 +49,17 @@ jobs:
           IN_CODE: ${{ inputs.version_code }}
           IN_NAME: ${{ inputs.version_name }}
           IN_FIRST: ${{ inputs.first_upload }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
           HAS_KEY: ${{ secrets.HAMISH_KEYSTORE_B64 != '' }}
         run: |
           VERSION_CODE="$IN_CODE"; VERSION_NAME="$IN_NAME"; FIRST="$IN_FIRST"
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF_TYPE" == "branch" ]]; then
+            # [play-bundle 1000 first] أو [play-bundle 1001] في رسالة الـ commit
+            m=$(grep -oE '\[play-bundle [0-9]+( first)?\]' <<<"$COMMIT_MSG" | head -1)
+            VERSION_CODE=$(grep -oE '[0-9]+' <<<"$m")
+            [[ "$m" == *first* ]] && FIRST=true || FIRST=false
+            [[ "$VERSION_CODE" =~ ^[0-9]+$ ]] && VERSION_NAME="1.0.$((VERSION_CODE >= 1000 ? VERSION_CODE - 1000 : VERSION_CODE))"
+          elif [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
             # play-1000-first ← 1000 و 1.0.0 وأول رفع؛ play-1003 ← 1003 و 1.0.3
             t="${GITHUB_REF_NAME#play-}"
             VERSION_CODE="${t%%-*}"

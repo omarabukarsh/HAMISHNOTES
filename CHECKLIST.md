@@ -55,6 +55,7 @@ Google Play لا يقبل APK للتطبيقات الجديدة؛ المطلوب
 - [ ] حوّله إلى base64 (`base64 -w0 upload.jks`) وضعه مع كلمات المرور في أسرار GitHub:
   `HAMISH_KEYSTORE_B64` و `HAMISH_KEYSTORE_PASSWORD` و `HAMISH_KEY_ALIAS` (= `upload`) و `HAMISH_KEY_PASSWORD`.
 - [ ] **أول رفع:** شغّل سير العمل بـ `version_code` = 1000 و `first_upload` = ✓ (بصمة مفتاح Google لا تُعرف قبل أول رفع).
+  طرق التشغيل: Actions ← Play Store bundle (AAB) ← Run workflow (بعد دمج الملف في `main`)، أو وسم `play-1000-first`، أو commit على `google-play-app` رسالته فيها `[play-bundle 1000 first]` (وبعدها `[play-bundle 1001]`...).
 - [ ] ارفع `app-release.aab` إلى **Internal testing**، ووافق على Play App Signing، وارفع `mapping.txt` لنفس الإصدار.
 - [ ] من Play Console ← Test and release ← App integrity ← App signing: انسخ **SHA-256** لمفتاح Google ← سر `PLAY_SIGNING_SHA256`، و **SHA-1** للمفتاحين (Google والرفع) ← عملاء Android في Google Cloud (القسم 1).
 - [ ] **كل رفع بعده:** `first_upload` = ✗، و `version_code` أكبر من السابق (1001، 1002...)، و `version_name` الجديد (1.0.1...).

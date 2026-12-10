@@ -1238,6 +1238,30 @@ private fun ResumeRow(resume: DocEntry?, wide: Boolean) {
         }
         return
     }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+    // جنبًا إلى جنب فقط إن اتسعت المساحة فعلًا (التابلت أفقيًا). في الأضيق (التابلت عموديًا) كانت البطاقة
+    // تنضغط إلى عمود طويل فارغ ويُقطع عنوانها: هنا تأخذ العرض كله، والمواد تحتها في صف يُسحب أفقيًا.
+    val sideBySide = wide && c.folders.isNotEmpty() && maxWidth >= 760.dp
+    if (!sideBySide) {
+        Column(Modifier.fillMaxWidth()) {
+            ResumeCard(resume, wide, Modifier.fillMaxWidth()) { c.openDocument(resume.id) }
+            if (wide && c.folders.isNotEmpty()) {
+                Text(
+                    L("المواد", "Subjects"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp, color = Lib.text, modifier = Modifier.padding(top = 16.dp, bottom = 10.dp)
+                )
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    c.folders.toList().forEach { f ->
+                        FolderTile(f, c.countIn(f), c.libraryFolder == f, Modifier.width(130.dp), sections = c.sectionsOf(f).size) {
+                            c.libraryFolder = f
+                            c.libraryFilter = LibraryFilter.ALL
+                        }
+                    }
+                }
+            }
+        }
+        return@BoxWithConstraints
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
         if (resume != null) {
             ResumeCard(resume, wide, Modifier.weight(if (wide && c.folders.isNotEmpty()) 1.25f else 1f)) { c.openDocument(resume.id) }
@@ -1253,6 +1277,7 @@ private fun ResumeRow(resume: DocEntry?, wide: Boolean) {
                 repeat((3 - c.folders.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
             }
         }
+    }
     }
 }
 

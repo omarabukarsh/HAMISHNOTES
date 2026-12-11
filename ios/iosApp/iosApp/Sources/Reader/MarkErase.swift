@@ -10,6 +10,8 @@ enum MarkErase {
         var out: [TextMark] = []
         for m in marks {
             if m.free { out.append(m); continue }
+            // تمييز بعيد عن الممحاة: لا حاجة لفحص كلماته
+            if !m.rects.contains(where: { near($0, p, radius + 0.01) }) { out.append(m); continue }
             let inside = TextLayout.wordsInside(words, m.rects)
             let touched = inside.filter { hits(words[$0], p, radius) }
             if touched.isEmpty { out.append(m); continue }
@@ -30,7 +32,9 @@ enum MarkErase {
                 if n > 0 { x.id = UUID().uuidString }
                 x.text = text
                 x.rects = rects
-                x.emphasis = m.emphasis.filter { e in !gone.contains { !$0.text.isEmpty && e.contains($0.text) } }
+                // التأكيد يبقى في الجزء الذي يحوي نصه كاملًا فقط (لا يتكرر، ويسقط إن مُسحت إحدى كلماته)
+                let flatText = text.replacingOccurrences(of: "\n", with: " ")
+                x.emphasis = m.emphasis.filter { e in !Summary.emphasisRanges(flatText, [e]).isEmpty }
                 if m.level >= 2 {
                     x.strongRects = rects
                 } else {
@@ -45,6 +49,10 @@ enum MarkErase {
             }
         }
         return changed ? out : nil
+    }
+
+    private static func near(_ r: MarkRect, _ p: RelPt, _ rad: CGFloat) -> Bool {
+        p.x >= r.l - rad && p.x <= r.r + rad && p.y >= r.t - rad && p.y <= r.b + rad
     }
 
     private static func hits(_ w: OcrWord, _ p: RelPt, _ r: CGFloat) -> Bool {

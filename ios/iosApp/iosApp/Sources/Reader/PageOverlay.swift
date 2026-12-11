@@ -660,6 +660,8 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
     private var pendingMarks: [TextMark]?
 
     private func eraseMarks(at p: CGPoint, radius r: CGFloat) {
+        // الممحاة مضبوطة على ألا تمسح الهايلايتر: التمييز الملتقط يبقى كذلك
+        guard AppController.shared.eraseHighlighter else { return }
         guard let s = session, let idx = s.index(of: pageId) else { return }
         let W = max(1, pageSize.width)
         let base = pendingMarks ?? s.marks(onPage: pageId)
@@ -852,7 +854,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         e.becomeFirstResponder()
     }
 
-    /// تحديد الكلمات المقروءة (صفحات ممسوحة ضوئيًا وخط اليد) يظهر مظللًا.
+    /// تظليل تحديد نص الكتاب على هذه الصفحة.
     func showTextSel() {
         guard let s = session, let sel = s.textSel, let pg = page else { textSelLayer.path = nil; return }
         let W = pageSize.width * k
@@ -864,6 +866,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         textSelLayer.path = p.isEmpty ? nil : p.cgPath
     }
 
+    /// تحديد الكلمات المقروءة (صفحات ممسوحة ضوئيًا وخط اليد) يظهر مظللًا.
     func showWordSel() {
         guard let s = session, let sel = s.wordSel, s.index(of: pageId) == sel.page else { wordSelLayer.path = nil; return }
         let W = pageSize.width * k

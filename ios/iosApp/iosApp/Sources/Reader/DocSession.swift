@@ -1009,6 +1009,26 @@ final class DocSession: ObservableObject, Identifiable {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: w)
     }
 
+    /// حفظ خفيف (التطبيق صار «غير نشط»: مبدّل التطبيقات أو مركز الإشعارات): الحبر والبيانات فقط في الخلفية،
+    /// دون إنهاء تحرير نص مفتوح ودون حفظ ملف الـPDF. يحمي آخر التعديلات إن أُغلق التطبيق من مبدّل التطبيقات
+    /// (يُقتل هناك دون المرور بالخلفية). الحفظ الكامل يبقى عند الذهاب للخلفية.
+    func quickSave() {
+        let inks = dirtyInk.map { ($0, drawings[$0] ?? InkDrawing()) }
+        guard !inks.isEmpty || dataDirty else { return }
+        saveWork?.cancel()
+        dirtyInk.removeAll()
+        dataDirty = false
+        let snapshot = data
+        let docId = id
+        let repo = self.repo
+        let inkChanged = !inks.isEmpty
+        Repository.io.async {
+            for (pid, d) in inks { repo.saveInk(docId, page: pid, d) }
+            repo.saveData(docId, snapshot)
+            if inkChanged { repo.invalidateThumb(docId) }
+        }
+    }
+
     /// يحفظ ما تغيّر. الكتابة على القرص في طابور خلفي؛ wait = ننتظرها (قبل التصدير والإغلاق والنسخ).
     func flush(wait: Bool = true) {
         saveWork?.cancel()

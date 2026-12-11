@@ -34,11 +34,18 @@ struct HamishApp: App {
             // الحفظ عند الذهاب للخلفية فقط (لا عند «غير نشط» العابر)، مع طلب وقت من النظام كي لا يُقتل أثناءه
             if p == .background {
                 var bg = UIBackgroundTaskIdentifier.invalid
-                bg = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(bg) }
+                bg = UIApplication.shared.beginBackgroundTask {
+                    UIApplication.shared.endBackgroundTask(bg); bg = .invalid
+                }
                 app.setVisible(false, save: true)
-                if bg != .invalid { UIApplication.shared.endBackgroundTask(bg) }
+                // المهمة تنتهي بعد أن يفرغ طابور الكتابة (قد تكون فيه كتابة سابقة غير منتظَرة)
+                Repository.io.async {
+                    DispatchQueue.main.async { if bg != .invalid { UIApplication.shared.endBackgroundTask(bg); bg = .invalid } }
+                }
             } else {
                 app.setVisible(p == .active)
+                // «غير نشط» (مبدّل التطبيقات قد يُغلق التطبيق من هنا دون المرور بالخلفية): حفظ خفيف
+                if p == .inactive { app.quickSave() }
             }
             if p != .active { WidgetBridge.update(force: true) }
         }

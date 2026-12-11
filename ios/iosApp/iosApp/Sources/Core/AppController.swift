@@ -1017,6 +1017,11 @@ final class AppController: ObservableObject {
         if save { flush() }
     }
 
+    /// حفظ خفيف عند «غير نشط» (انظر DocSession.quickSave).
+    func quickSave() {
+        tabs.forEach { $0.quickSave() }
+    }
+
     private func startReadTimer() {
         readTimer?.invalidate()
         readTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.tickReading() }

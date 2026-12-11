@@ -472,6 +472,7 @@ final class Repository {
     func delete(_ id: String) {
         try? fm.removeItem(at: dir(id))
         invalidateThumb(id)
+        ThumbStore.removeAll(id)
     }
 
     // ---------- الصور المصغّرة ----------

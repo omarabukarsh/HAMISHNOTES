@@ -203,8 +203,8 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
             l.actions = ["path": NSNull(), "opacity": NSNull(), "strokeColor": NSNull(), "fillColor": NSNull(), "lineWidth": NSNull()]
             layer.addSublayer(l)
         }
-        // الخروج من التطبيق والقلم على الشاشة قد لا يوصل «انتهت اللمسة»: نصفّر حالة الكتابة العالقة
-        NotificationCenter.default.addObserver(self, selector: #selector(resetInput), name: UIApplication.willResignActiveNotification, object: nil)
+        // الخروج من التطبيق والقلم على الشاشة قد لا يوصل «انتهت اللمسة»: نصفّر حالة الكتابة العالقة عند الرجوع
+        // (لا عند ترك التطبيق: سحب مركز الإشعارات أثناء الكتابة لا يلغي الخط)
         NotificationCenter.default.addObserver(self, selector: #selector(resetInput), name: UIApplication.didBecomeActiveNotification, object: nil)
         input.canvas = self
         input.delegate = self
@@ -231,7 +231,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
-    /// يلغي خطًّا عالقًا ويعيد التقاط القلم (يُستدعى عند ترك التطبيق أو الرجوع إليه).
+    /// يلغي خطًّا عالقًا ويعيد التقاط القلم (يُستدعى عند الرجوع إلى التطبيق).
     @objc func resetInput() {
         cancelStroke()
         input.isEnabled = false

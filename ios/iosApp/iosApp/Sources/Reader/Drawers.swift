@@ -90,8 +90,16 @@ enum ThumbStore {
         return j.unsaved ? "u\(j.inkVersion)-\(hash)" : hash
     }
 
+    /// بادئة صور الصفحة بهذا العرض: الصفحة نفسها بعرض آخر لا تُمسح صورتها.
+    private static func prefix(_ j: Job) -> String { "\(j.pid)-w\(Int(j.width))-" }
+
     private static func file(_ j: Job, _ sig: String) -> URL {
-        folder(j.docId).appendingPathComponent("\(j.pid)-\(sig).jpg")
+        folder(j.docId).appendingPathComponent(prefix(j) + "\(sig).jpg")
+    }
+
+    /// المستند حُذف: تُحذف صوره المصغّرة كلها.
+    static func removeAll(_ docId: String) {
+        try? FileManager.default.removeItem(at: folder(docId))
     }
 
     static func cached(_ j: Job) -> UIImage? {
@@ -121,9 +129,10 @@ enum ThumbStore {
         if !j.unsaved, let jpg = img.jpegData(compressionQuality: 0.85) {
             let dir = folder(j.docId)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            // الصور القديمة لنفس الصفحة تُحذف
+            // الصور القديمة لنفس الصفحة بنفس العرض تُحذف
+            let pre = prefix(j)
             if let old = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
-                for u in old where u.lastPathComponent.hasPrefix(j.pid + "-") { try? FileManager.default.removeItem(at: u) }
+                for u in old where u.lastPathComponent.hasPrefix(pre) { try? FileManager.default.removeItem(at: u) }
             }
             try? jpg.write(to: file(j, signature(j)), options: .atomic)
         }

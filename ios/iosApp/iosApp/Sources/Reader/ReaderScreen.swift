@@ -44,6 +44,38 @@ private struct ReaderContent: View {
     @State private var trayOrigins = OriginMemo()
     /// آخر نافذة صور/ملصقات فُتحت: تبقى في مكانها أثناء انثنائها بعد الإغلاق
     @State private var lastTray = "stickers"
+    /// إزاحة المستند بجانب درج الصفحات: أثناء الحركة بتحويل (offset، بلا إعادة تخطيط في كل إطار)،
+    /// وبعد انتهائها هامش (padding، إعادة تخطيط مرة واحدة) فتظهر الصفحة كاملة دون أن يُقصّ جانبها.
+    @State private var drawerShift: CGFloat = 0
+    @State private var drawerPad: CGFloat = 0
+    @State private var drawerToken = 0
+
+    private var drawerSpace: CGFloat {
+        UIScreen.main.bounds.width >= 1000 ? PagesDrawer.width + 24 : 0
+    }
+
+    private func drawerMoved(_ open: Bool) {
+        drawerToken += 1
+        let token = drawerToken
+        var still = Transaction()
+        still.disablesAnimations = true
+        if open {
+            let w = drawerSpace
+            guard w > 0 else { return }
+            withAnimation(Motion.shift) { drawerShift = w - drawerPad }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.26) {
+                guard token == drawerToken else { return }
+                withTransaction(still) { drawerShift = 0; drawerPad = w }
+            }
+        } else {
+            // الهامش يعود إزاحة في المكان نفسه، ثم تنزلق الإزاحة إلى الصفر
+            withTransaction(still) { drawerShift += drawerPad; drawerPad = 0 }
+            DispatchQueue.main.async {
+                guard token == drawerToken else { return }
+                withAnimation(Motion.shift) { drawerShift = 0 }
+            }
+        }
+    }
 
     var body: some View {
         let s = session
@@ -63,13 +95,14 @@ private struct ReaderContent: View {
                     }
                 }
                 ZStack {
-                    // على الشاشة العريضة: المستند ينزاح بجانب درج الصفحات بدل أن يُغطّى
-                    // إزاحة بتحويل واحد (لا إعادة تخطيط لـ PDFView في كل إطار): يُقصّ من الصفحة جانبها الأيمن فقط
+                    // على الشاشة العريضة: المستند ينزاح بجانب درج الصفحات بدل أن يُغطّى (انظر drawerMoved)
                     PDFReaderView(session: s)
-                        .offset(x: s.drawerOpen && UIScreen.main.bounds.width >= 1000 ? PagesDrawer.width + 24 : 0)
-                        .animation(Motion.shift, value: s.drawerOpen)
+                        .padding(.leading, drawerPad)
+                        .offset(x: drawerShift)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .clipped()
+                        .onChange(of: s.drawerOpen) { _, open in drawerMoved(open) }
+                        .onAppear { if s.drawerOpen { drawerPad = drawerSpace } }
                     if !s.summaryOpen && !s.pageMenuOpen {
                         PageScrubber(session: s).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     }
@@ -856,8 +889,16 @@ struct ColorSwatch: View {
 struct SizeSlots: View {
     @EnvironmentObject var app: AppController
     let tool: Tool
-    // وسيط -hamishSizePopup لقطات المحاكي في CI فقط: يفتح نافذة الحجم رقم 2 عند التشغيل
-    @State private var editing: Int? = CommandLine.arguments.contains("-hamishSizePopup") ? 1 : nil
+    @State private var editing: Int? = SizeSlots.ciPopup
+
+    /// وسيط -hamishSizePopup لقطات المحاكي في CI فقط (نسخة Debug): يفتح نافذة الحجم رقم 2 عند التشغيل.
+    private static var ciPopup: Int? {
+        #if DEBUG
+        return CommandLine.arguments.contains("-hamishSizePopup") ? 1 : nil
+        #else
+        return nil
+        #endif
+    }
 
     static func slots(_ t: Tool) -> [Int] {
         if let s = UserDefaults.standard.array(forKey: "slots_" + t.rawValue) as? [Int], s.count == 3 { return s }
@@ -902,8 +943,10 @@ struct SizeSlots: View {
                 }
             }
         }
+        #if DEBUG
         // لقطات المحاكي في CI فقط: يفتح نافذة الحجم ويغلقها بإشعار من Demo
         .onReceive(NotificationCenter.default.publisher(for: .demoSizePopup)) { n in editing = n.object as? Int }
+        #endif
     }
 }
 

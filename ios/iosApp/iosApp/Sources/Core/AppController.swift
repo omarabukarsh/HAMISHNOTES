@@ -34,6 +34,8 @@ final class AppController: ObservableObject {
     @Published var activeId: String? = nil
     @Published var splitId: String? = nil
     @Published var focusMode = false
+    /// وضع القراءة فقط: القلم لا يكتب ولا يمسح (يمرّر الصفحة كالإصبع)، وتُخفى الأشرطة كلها كوضع التركيز.
+    @Published var readOnly = false
     @Published var linkBack: (String, Int)? = nil
 
     // ---------- نوافذ عامة ----------
@@ -340,6 +342,36 @@ final class AppController: ObservableObject {
     }
 
     /// رسالة منبثقة حسب نوعها (لكل نوع مفتاح في الإعدادات، كما في أندرويد 1.0.271).
+    /// زر العين: وضع القراءة فقط يُفتح ويُغلق.
+    func toggleReadOnly() {
+        readOnly.toggle()
+        if readOnly {
+            penBarOpen = false
+            lassoActive = false
+            shapeActive = false
+            stickyActive = false
+            tapeActive = false
+            textActive = false
+            if let s = tabs.first(where: { $0.id == activeId }) {
+                s.trayMode = nil
+                s.pendingPlace = nil
+            }
+        }
+        focusMode = readOnly
+        say(.tip, readOnly
+            ? L("وضع القراءة فقط: أُخفيت الأدوات والقلم لا يكتب. اضغط زر الخروج في الأعلى للعودة", "Read-only mode: tools are hidden and the pen won’t write. Tap the exit button at the top to return")
+            : L("عادت الكتابة", "Writing is back on"))
+    }
+
+    /// الخروج من وضع التركيز، ومعه وضع القراءة فقط إن كان مفعّلًا.
+    func exitFocus() {
+        focusMode = false
+        if readOnly {
+            readOnly = false
+            say(.tip, L("عادت الكتابة", "Writing is back on"))
+        }
+    }
+
     func say(_ kind: MsgKind, _ s: String) {
         switch kind {
         case .tip: if !tipsOn { return }
@@ -788,7 +820,8 @@ final class AppController: ObservableObject {
     func activate(_ id: String?) {
         if let cur = activeId { tabs.first { $0.id == cur }?.flush() }
         withAnimation(Motion.enter) { activeId = id }
-        if id == nil { focusMode = false }
+        // الرجوع إلى المكتبة يُنهي وضع التركيز ووضع القراءة فقط
+        if id == nil { focusMode = false; readOnly = false }
         prefs.set(id, forKey: "active_tab")
     }
 

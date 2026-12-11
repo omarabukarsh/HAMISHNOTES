@@ -525,6 +525,15 @@ struct PageMenuDrawer: View {
 
                 section(L("الإعدادات", "Settings"))
                 group {
+                    // وضع التركيز: إخفاء كل الأشرطة (كان زر العين قبل أن يصبح للقراءة فقط)
+                    row(L("وضع التركيز: إخفاء كل الأشرطة", "Focus mode: hide all bars"), "ph_fit") {
+                        s.pageMenuOpen = false
+                        s.drawerOpen = false
+                        s.summaryOpen = false
+                        withAnimation(Motion.enter) { app.focusMode = true }
+                        app.say(.tip, L("وضع التركيز: اضغط أيقونة الخروج للعودة", "Focus mode: tap the exit icon to return"))
+                    }
+                    divider
                     row(L("كل الإعدادات وتخصيص الأدوات", "All settings and tool customization"), "ph_sliders") {
                         s.pageMenuOpen = false
                         app.settingsOpen = true

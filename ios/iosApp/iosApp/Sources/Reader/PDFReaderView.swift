@@ -206,7 +206,7 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
         let key = "\(c.tool)|\(c.colorFor(c.tool))|\(c.sizeFor(c.tool))|\(c.lassoActive)|\(c.shapeActive)|\(c.shapeKind)|\(c.textActive)|\(c.stickyActive)|\(c.fingerWrites)|\(c.eraserMode)|\(c.laserMode)"
             + "|\(c.arrowStart)|\(c.arrowEnd)|\(c.shapeStyle)|\(c.shapeSize)|\(c.shapeColor)|\(c.shapeRounded)|\(c.lassoRect)"
             + "|\(session.trayMode ?? "-")|\(session.pendingPlace != nil)"
-            + "|\(c.shapeFill)|\(c.shapeFillAlpha)|\(c.penStyle)|\(c.penPressure)|\(c.penSharpness)|\(c.penStabilize)|\(c.hlStabilize)|\(c.hlStraight)|\(c.tapeActive)"
+            + "|\(c.shapeFill)|\(c.shapeFillAlpha)|\(c.penStyle)|\(c.penPressure)|\(c.penSharpness)|\(c.penStabilize)|\(c.hlStabilize)|\(c.hlStraight)|\(c.tapeActive)|\(c.readOnly)"
         guard key != lastToolKey else { return }
         lastToolKey = key
         overlays.values.forEach { $0.applyTool() }
@@ -221,6 +221,12 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
         // القلم لا يحرّك الصفحة أبدًا (يكتب، أو يرسم الليزر، أو يحدد)؛ الإصبع يحرّكها،
         // وإن كان الإصبع يكتب فالتحريك بإصبعين
         let pan = sv.panGestureRecognizer
+        if c.readOnly {
+            // وضع القراءة فقط: القلم يمرّر الصفحة كالإصبع، والإصبع يمرّرها بإصبع واحدة
+            pan.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue), NSNumber(value: UITouch.TouchType.pencil.rawValue)]
+            pan.minimumNumberOfTouches = 1
+            return
+        }
         pan.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
         // الإصبع يكتب مع كل الأدوات (ومنها الملاحظة والنص)، فالتمرير بإصبعين
         pan.minimumNumberOfTouches = c.fingerWrites ? 2 : 1

@@ -171,7 +171,11 @@ private struct ReaderContent: View {
             if app.focusMode {
                 HStack(spacing: 4) {
                     PomodoroControl()
-                    Button { app.focusMode = false } label: { PhIcon("ph_focus_exit", Palette.textPrimary, 20, L("الخروج من وضع التركيز", "Exit focus mode")).frame(width: 40, height: 40) }
+                    Button { withAnimation(Motion.enter) { app.exitFocus() } } label: {
+                        PhIcon("ph_focus_exit", Palette.textPrimary, 20,
+                               app.readOnly ? L("الخروج من وضع القراءة فقط", "Exit read-only mode") : L("الخروج من وضع التركيز", "Exit focus mode"))
+                            .frame(width: 40, height: 40)
+                    }
                 }
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .background(Capsule().fill(Palette.surface))
@@ -633,11 +637,11 @@ private struct ReaderTopBar: View {
                     if v("fit") { TBtn(action: { s.fitHook?() }) { PhIcon("ph_fit", Palette.chromeFg) } }
                     if v("night") { TBtn(selected: app.nightPages, action: { app.nightPages.toggle() }) { PhIcon("ph_moon", chromeTint(app.nightPages)) } }
                     if v("focus") {
-                        TBtn(action: {
+                        // زر العين: وضع القراءة فقط (وضع التركيز انتقل إلى قائمة الصفحة)
+                        TBtn(selected: app.readOnly, action: {
                             s.drawerOpen = false; s.summaryOpen = false
-                            withAnimation(Motion.enter) { app.focusMode = true }
-                            app.say(.tip, L("وضع التركيز: اضغط أيقونة الخروج للعودة", "Focus mode: tap the exit icon to return"))
-                        }) { PhIcon("ph_eye", Palette.chromeFg) }
+                            withAnimation(Motion.enter) { app.toggleReadOnly() }
+                        }) { PhIcon("ph_eye", chromeTint(app.readOnly), 22, L("وضع القراءة فقط", "Read-only mode")) }
                     }
     }
     /// «⋮» خيارات الصفحة والإعدادات: ثابت دائمًا في آخر الشريط.

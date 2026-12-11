@@ -452,9 +452,10 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         if c.tool != .eraser { eraserCursor.path = nil }
         laser.fingerWrites = finger
         shapes.fingerWrites = finger
-        let laserOn = c.tool == .laser && !c.lassoActive
-        let shapeOn = c.shapeActive && !c.lassoActive && c.tool.isWriting
-        let tapeOn = c.tapeActive && !c.lassoActive
+        // وضع القراءة فقط: لا أداة تلتقط القلم، فيمرّر الصفحة كالإصبع
+        let laserOn = c.tool == .laser && !c.lassoActive && !c.readOnly
+        let shapeOn = c.shapeActive && !c.lassoActive && c.tool.isWriting && !c.readOnly
+        let tapeOn = c.tapeActive && !c.lassoActive && !c.readOnly
         tapeView.capturing = tapeOn
         tapeView.fingerWrites = finger
         laser.isHidden = !laserOn
@@ -462,7 +463,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         laser.width = Sizes.width(.laser, c.sizeFor(.laser)) * k
         laser.mode = c.laserMode
         shapes.isHidden = !shapeOn
-        canvas.isUserInteractionEnabled = !laserOn && !shapeOn && !tapeOn
+        canvas.isUserInteractionEnabled = !laserOn && !shapeOn && !tapeOn && !c.readOnly
         // أداة من القسم الأوسط (الدرج، النص، الملاحظة) نشطة: القلم لا يكتب، ونقرته تذهب لها
         canvas.writingEnabled = canvas.isUserInteractionEnabled && !c.lassoActive && !insertOn
 
@@ -924,6 +925,12 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         let p = g.location(in: content)
         let pp = CGPoint(x: p.x / k, y: p.y / k)
         if let idx = s.index(of: pageId) { s.setCurrent(idx) }
+        // وضع القراءة فقط: النقرة تغلق القوائم وتلغي التحديد فقط، ولا تضع شيئًا على الصفحة
+        if c.readOnly {
+            if s.pageMenuOpen { s.pageMenuOpen = false }
+            if !pressSelActive { s.textSel = nil; s.wordSel = nil }
+            return
+        }
         // نافذة الكتابة المكبّرة مفتوحة: النقر ينقل منطقتها إلى هنا
         if let zb = s.zoomBox, let idx = s.index(of: pageId) {
             var b = zb

@@ -96,6 +96,8 @@ internal object PlayBilling {
 
     fun init(context: Context) {
         if (BuildConfig.REVENUECAT_API_KEY.isBlank() || Purchases.isConfigured) return
+        // مفتاح Test Store (test_) يجعل RevenueCat يغلق التطبيق في نسخ release، فيُستخدم في نسخ debug فقط
+        if (BuildConfig.REVENUECAT_API_KEY.startsWith("test_") && !BuildConfig.DEBUG) return
         val c = context.applicationContext
         try {
             // سجلات مفصّلة في نسخ التجربة فقط

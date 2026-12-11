@@ -134,8 +134,8 @@ fun TemplatePickerDialog(
                     PickerTabs(
                         tab,
                         listOf(
-                            { CoverArt(coverStyle, Color(coverColor), null, Modifier.width(30.dp)) },
-                            { PaperPreview(choice.kind, choice.color, ratio, if (ratio > 1f) 42.dp else 30.dp, selected = false) }
+                            { CoverArt(coverStyle, Color(coverColor), null, Modifier.width(48.dp)) },
+                            { PaperPreview(choice.kind, choice.color, ratio, if (ratio > 1f) 66.dp else 46.dp, selected = false) }
                         ),
                         listOf(L("الغلاف", "Cover"), L("الورق", "Paper"))
                     ) { tab = it }
@@ -445,7 +445,7 @@ private fun PickerTabs(
                 Modifier
                     .zIndex(if (on) 1f else 0f)
                     .offset(x = if (i == 0) 0.dp else (-10).dp)
-                    .height(if (on) 56.dp else 50.dp)
+                    .height(if (on) 82.dp else 74.dp)
                     .drawBehind {
                         if (!on) return@drawBehind
                         val rp = r.toPx(); val h = size.height; val w = size.width
@@ -463,7 +463,7 @@ private fun PickerTabs(
                     .background(bg)
                     .semantics { contentDescription = descriptions[i] }
                     .clickable { onSelect(i) }
-                    .padding(horizontal = 30.dp),
+                    .padding(horizontal = 36.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Box(Modifier.graphicsLayer { alpha = if (on) 1f else 0.6f }) { icon() }

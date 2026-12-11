@@ -1591,13 +1591,13 @@ object AppController {
 
     // ---------- الصفحات والملاحظات ----------
 
-    fun createNote(name: String, choice: PaperChoice, coverStyle: Int = -1, coverColor: Int = 0) {
+    fun createNote(name: String, choice: PaperChoice, cover: CoverSpec = CoverSpec()) {
         if (!Premium.canAdd()) return
         scope.launch {
             try {
                 val (pw, ph) = choice.points()
                 val e = withContext(Dispatchers.IO) { repo.createNote(name, choice.kind, choice.color, pw, ph) }
-                    .copy(coverStyle = coverStyle, coverColor = coverColor)
+                    .withCover(cover)
                 library.add(0, e)
                 saveLibrary()
                 openDocument(e.id)
@@ -1679,7 +1679,7 @@ object AppController {
     }
 
     /** اسم الملف كما يظهر للمستخدم (بلا الامتداد). */
-    private fun displayNameOf(u: Uri): String = try {
+    fun displayNameOf(u: Uri): String = try {
         appContext.contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0) else null
         }
@@ -1813,84 +1813,91 @@ object AppController {
     var pptJob by mutableStateOf<Presentations.Job?>(null)
 
     fun openExternal(uri: Uri, mime: String? = null) {
-        scope.launch {
-            // ننتظر تحميل المكتبة حتى لا يتكرر الملف
-            while (!libraryLoaded) kotlinx.coroutines.delay(50)
-            val info = withContext(Dispatchers.IO) {
-                try {
-                    appContext.contentResolver.query(
-                        uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE),
-                        null, null, null
-                    )?.use { cur ->
-                        if (cur.moveToFirst()) {
-                            val n = cur.getString(0)
-                            val sz = if (cur.isNull(1)) -1L else cur.getLong(1)
-                            n to sz
-                        } else null
-                    }
-                } catch (t: Throwable) {
-                    null
+        scope.launch { openExternalNow(uri, mime) }
+    }
+
+    /** يستورد عروض PowerPoint من زر الاستيراد: تُحوَّل واحدًا بعد الآخر وتُضاف إلى المكتبة. */
+    fun importPresentations(uris: List<Uri>) {
+        scope.launch { for (u in uris) openExternalNow(u, null) }
+    }
+
+    private suspend fun openExternalNow(uri: Uri, mime: String?) {
+        // ننتظر تحميل المكتبة حتى لا يتكرر الملف
+        while (!libraryLoaded) kotlinx.coroutines.delay(50)
+        val info = withContext(Dispatchers.IO) {
+            try {
+                appContext.contentResolver.query(
+                    uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE),
+                    null, null, null
+                )?.use { cur ->
+                    if (cur.moveToFirst()) {
+                        val n = cur.getString(0)
+                        val sz = if (cur.isNull(1)) -1L else cur.getLong(1)
+                        n to sz
+                    } else null
                 }
-            }
-            val baseName = info?.first?.substringBeforeLast('.', info.first)
-            val size = info?.second ?: -1L
-            val realMime = mime ?: try {
-                appContext.contentResolver.getType(uri)
             } catch (t: Throwable) {
                 null
             }
-            // باوربوينت: نسخة مؤقتة تُرسل إلى أداة التحويل
-            if (Presentations.isPresentation(realMime, info?.first)) {
-                if (!Premium.canAdd()) return@launch
-                val name = info?.first ?: "presentation.pptx"
-                try {
-                    val f = withContext(Dispatchers.IO) {
-                        val dir = Presentations.dir(appContext)
-                        dir.listFiles()?.forEach { it.delete() }
-                        val out = File(dir, name.replace(Regex("[\\/:*?\"<>|]"), "-"))
-                        appContext.contentResolver.openInputStream(uri)!!.use { ins -> out.outputStream().use { ins.copyTo(it) } }
-                        out
-                    }
-                    // ملفات pptx الحديثة و ppt القديمة تُحوَّل داخل التطبيق مباشرة، بلا إنترنت ولا تطبيق آخر
-                    val pdf = if (PptxConverter.isConvertible(name) || PptConverter.isConvertible(name) || PptConverter.isPpt(f))
-                        convertPresentation(name, f) else null
-                    if (pdf != null) {
-                        openExternal(Presentations.shareUri(appContext, pdf), "application/pdf")
-                    } else if (!importCancel) {
-                        // تعذّر التحويل: نعرض نافذة التحويل بتطبيق خارجي كما كان
-                        pptJob = Presentations.Job(name, f, Presentations.mimeFor(name))
-                    }
-                } catch (t: Throwable) {
-                    say(MsgKind.ERROR, L("تعذر قراءة ملف العرض", "Could not read the presentation"))
-                }
-                return@launch
-            }
-            val existing = if (baseName != null && size > 0) {
-                library.firstOrNull { !it.isNote && it.name == baseName && it.sizeBytes == size }
-            } else null
-            if (existing != null) {
-                openDocument(existing.id)
-                return@launch
-            }
-            if (!Premium.canAdd()) return@launch
-            importing = true
-            importCancel = false
-            val name = displayNameOf(uri)
-            importProgress = ImportProgress(name, 0f, L("بدء الإضافة…", "Starting…"), 0, 1)
+        }
+        val baseName = info?.first?.substringBeforeLast('.', info.first)
+        val size = info?.second ?: -1L
+        val realMime = mime ?: try {
+            appContext.contentResolver.getType(uri)
+        } catch (t: Throwable) {
+            null
+        }
+        // باوربوينت: نسخة مؤقتة تُرسل إلى أداة التحويل
+        if (Presentations.isPresentation(realMime, info?.first)) {
+            if (!Premium.canAdd()) return
+            val name = info?.first ?: "presentation.pptx"
             try {
-                val e = withContext(Dispatchers.IO) {
-                    repo.importFile(uri, { f, ph -> scope.launch { importProgress = ImportProgress(name, f, ph, 0, 1) } }, { importCancel })
+                val f = withContext(Dispatchers.IO) {
+                    val dir = Presentations.dir(appContext)
+                    dir.listFiles()?.forEach { it.delete() }
+                    val out = File(dir, name.replace(Regex("[\\/:*?\"<>|]"), "-"))
+                    appContext.contentResolver.openInputStream(uri)!!.use { ins -> out.outputStream().use { ins.copyTo(it) } }
+                    out
                 }
-                library.add(0, e)
-                saveLibrary()
-                openDocument(e.id)
-                queueOcr(e)
+                // ملفات pptx الحديثة و ppt القديمة تُحوَّل داخل التطبيق مباشرة، بلا إنترنت ولا تطبيق آخر
+                val pdf = if (PptxConverter.isConvertible(name) || PptConverter.isConvertible(name) || PptConverter.isPpt(f))
+                    convertPresentation(name, f) else null
+                if (pdf != null) {
+                    openExternalNow(Presentations.shareUri(appContext, pdf), "application/pdf")
+                } else if (!importCancel) {
+                    // تعذّر التحويل: نعرض نافذة التحويل بتطبيق خارجي كما كان
+                    pptJob = Presentations.Job(name, f, Presentations.mimeFor(name))
+                }
             } catch (t: Throwable) {
-                if (!importCancel) say(MsgKind.ERROR, L("تعذر فتح الملف. تأكد أنه PDF سليم.", "Could not open the file. Make sure it is a valid PDF."))
-            } finally {
-                importing = false
-                importProgress = null
+                say(MsgKind.ERROR, L("تعذر قراءة ملف العرض", "Could not read the presentation"))
             }
+            return
+        }
+        val existing = if (baseName != null && size > 0) {
+            library.firstOrNull { !it.isNote && it.name == baseName && it.sizeBytes == size }
+        } else null
+        if (existing != null) {
+            openDocument(existing.id)
+            return
+        }
+        if (!Premium.canAdd()) return
+        importing = true
+        importCancel = false
+        val name = displayNameOf(uri)
+        importProgress = ImportProgress(name, 0f, L("بدء الإضافة…", "Starting…"), 0, 1)
+        try {
+            val e = withContext(Dispatchers.IO) {
+                repo.importFile(uri, { f, ph -> scope.launch { importProgress = ImportProgress(name, f, ph, 0, 1) } }, { importCancel })
+            }
+            library.add(0, e)
+            saveLibrary()
+            openDocument(e.id)
+            queueOcr(e)
+        } catch (t: Throwable) {
+            if (!importCancel) say(MsgKind.ERROR, L("تعذر فتح الملف. تأكد أنه PDF سليم.", "Could not open the file. Make sure it is a valid PDF."))
+        } finally {
+            importing = false
+            importProgress = null
         }
     }
 
@@ -1925,8 +1932,11 @@ object AppController {
     }
 
     /** غلاف الدفتر في المكتبة: اللون والملصق. */
-    fun setCover(id: String, color: Int, sticker: String, style: Int = -1) {
-        updateEntry(id) { it.copy(coverColor = color, sticker = sticker, coverStyle = style) }
+    fun setCover(id: String, cover: CoverSpec, sticker: String) {
+        val old = library.firstOrNull { it.id == id }?.coverImage ?: ""
+        // صورة الغلاف السابقة لم تعد مستعملة
+        if (old.isNotEmpty() && old != cover.image && library.none { it.id != id && it.coverImage == old }) CoverImages.delete(old)
+        updateEntry(id) { it.withCover(cover).copy(sticker = sticker) }
         saveLibrary()
     }
 

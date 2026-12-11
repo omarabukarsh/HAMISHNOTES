@@ -101,7 +101,7 @@ fun TemplatePickerDialog(
     sizeLocked: Boolean = false,
     onDismiss: () -> Unit,
     onPdf: ((Boolean) -> Unit)? = null,
-    onCover: ((Int, Int) -> Unit)? = null,
+    onCover: ((CoverSpec) -> Unit)? = null,
     onConfirm: (PaperChoice, String, Boolean) -> Unit
 ) {
     // ملاحظة جديدة: نافذة بنمط الإعدادات (قائمة جانبية للغلاف والورق ومحتوى في بطاقات)
@@ -347,12 +347,12 @@ private fun NewNoteDialog(
     initial: PaperChoice,
     sizeLocked: Boolean,
     onDismiss: () -> Unit,
-    onCover: ((Int, Int) -> Unit)?,
+    onCover: ((CoverSpec) -> Unit)?,
     onConfirm: (PaperChoice, String, Boolean) -> Unit
 ) {
     var choice by remember { mutableStateOf(initial) }
-    var coverStyle by remember { mutableStateOf(Covers.DEFAULT_STYLE) }
-    var coverColor by remember { mutableStateOf(Covers.colors[1]) }
+    val draft = remember { CoverDraft(CoverSpec(Covers.DEFAULT_STYLE, Covers.colors[1])) }
+    var confirmed by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf(0) }  // 0 الغلاف، 1 الورق
     var name by remember { mutableStateOf(L("ملاحظة جديدة", "New note")) }
     var makeDefault by remember { mutableStateOf(false) }
@@ -360,7 +360,7 @@ private fun NewNoteDialog(
     var picker by remember { mutableStateOf(false) }
     val ratio = choice.ratio()
 
-    OriginDialog(onDismiss = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) { close ->
+    OriginDialog(onDismiss = { if (!confirmed) draft.cleanup(""); onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) { close ->
         Surface(
             Modifier.fillMaxWidth(0.94f).widthIn(max = 1040.dp).fillMaxHeight(0.92f),
             shape = RoundedCornerShape(24.dp),
@@ -380,7 +380,7 @@ private fun NewNoteDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CoverArt(coverStyle, Color(coverColor), name, Modifier.width(minOf(maxWidth * 0.8f, maxHeight * 0.95f * 164f / 214f)))
+                            CoverArt(draft.toSpec(), name, Modifier.width(minOf(maxWidth * 0.8f, maxHeight * 0.95f * Covers.ASPECT)))
                         }
                     }
                     Spacer(Modifier.height(12.dp))
@@ -389,8 +389,8 @@ private fun NewNoteDialog(
                         label = { Text(L("الاسم", "Name")) }, modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(12.dp))
-                    NewNoteNavRow(page == 0, L("الغلاف", "Cover"), Covers.style(coverStyle).label(), { page = 0 }) {
-                        CoverArt(coverStyle, Color(coverColor), null, Modifier.width(22.dp))
+                    NewNoteNavRow(page == 0, L("الغلاف", "Cover"), draft.label(), { page = 0 }) {
+                        CoverArt(draft.toSpec(), null, Modifier.width(22.dp))
                     }
                     NewNoteNavRow(
                         page == 1, L("الورق", "Paper"),
@@ -402,7 +402,9 @@ private fun NewNoteDialog(
                     Button(
                         onClick = {
                             if (makeDefault) Templates.saveDefault(choice)
-                            onCover?.invoke(coverStyle, coverColor)
+                            confirmed = true
+                            onCover?.invoke(draft.toSpec())
+                            draft.cleanup(draft.toSpec().image)
                             onConfirm(choice, name, false)
                         },
                         modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -428,12 +430,15 @@ private fun NewNoteDialog(
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                             .padding(start = 24.dp, end = 24.dp, bottom = 28.dp)
                     ) {
-                        Text(
-                            if (page == 0) L("شكل الدفتر ولونه في المكتبة", "How the notebook looks in your library")
-                            else L("مقاس الصفحات ولونها وقالبها", "Page size, colour and template"),
+                        if (page != 0) Text(
+                            L("مقاس الصفحات ولونها وقالبها", "Page size, colour and template"),
                             fontSize = 13.sp, color = Palette.TextSecondary, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)
                         )
-                        if (page == 0) {
+                        if (page == 0) CoverSourceTabs(draft, showPage = false, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+                        if (page == 0 && draft.kind == Covers.KIND_IMAGE) {
+                            Spacer(Modifier.height(10.dp))
+                            CoverImageSection(draft, name)
+                        } else if (page == 0) {
                             GroupLabel(L("اللون", "Colour"))
                             SettingsGroup {
                                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { Covers.colors.chunked(8).forEach { colorRow -> Row(
@@ -441,13 +446,13 @@ private fun NewNoteDialog(
                                     horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     colorRow.forEach { c ->
-                                        val sel = c == coverColor
+                                        val sel = c == draft.color
                                         Box(
                                             Modifier.size(34.dp).clip(androidx.compose.foundation.shape.CircleShape)
                                                 .border(if (sel) 2.dp else 0.dp, if (sel) Palette.Gold else Color.Transparent, androidx.compose.foundation.shape.CircleShape)
                                                 .padding(if (sel) 4.dp else 0.dp)
                                                 .clip(androidx.compose.foundation.shape.CircleShape).background(Color(c))
-                                                .clickable { coverColor = c }
+                                                .clickable { draft.color = c }
                                         )
                                     }
                                 } } }
@@ -458,16 +463,16 @@ private fun NewNoteDialog(
                                     Covers.styles.chunked(6).forEach { rowStyles ->
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             rowStyles.forEach { cs ->
-                                                val sel = cs.id == coverStyle
+                                                val sel = cs.id == draft.style
                                                 Column(
                                                     Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
                                                         .background(if (sel) Palette.GoldSoft else Color.Transparent)
                                                         .border(if (sel) 2.dp else 0.dp, if (sel) Palette.Gold else Color.Transparent, RoundedCornerShape(12.dp))
-                                                        .clickable { coverStyle = cs.id }
+                                                        .clickable { draft.style = cs.id }
                                                         .padding(10.dp),
                                                     horizontalAlignment = Alignment.CenterHorizontally
                                                 ) {
-                                                    CoverArt(cs.id, Color(coverColor), null, Modifier.fillMaxWidth())
+                                                    CoverArt(cs.id, Color(draft.color), null, Modifier.fillMaxWidth())
                                                     Spacer(Modifier.height(8.dp))
                                                     Text(
                                                         cs.label(), fontSize = 13.sp, maxLines = 1,

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- قلب أفقي: مثلثان متقابلان وخط في الوسط -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="256" android:viewportHeight="256">
+    <path android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="16" android:strokeLineJoin="round"
+        android:pathData="M104,64 L24,192 H104 Z"/>
+    <path android:fillColor="#FF000000" android:strokeColor="#FF000000" android:strokeWidth="16" android:strokeLineJoin="round"
+        android:pathData="M152,64 L232,192 H152 Z"/>
+    <path android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="12" android:strokeLineCap="round"
+        android:pathData="M128,32 V56 M128,80 V104 M128,128 V152 M128,176 V200 M128,216 V224"/>
+</vector>

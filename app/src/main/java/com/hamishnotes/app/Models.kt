@@ -247,6 +247,14 @@ data class DocEntry(
     val sticker: String = "",
     /** تصميم الغلاف (Covers.styles)؛ -1 = التصميم الافتراضي. */
     val coverStyle: Int = -1,
+    /** مصدر الغلاف (Covers.KIND_*): تصميم، أو صورة، أو صفحة من الـ PDF. */
+    val coverKind: Int = 0,
+    /** اسم ملف صورة الغلاف في مجلد covers؛ فارغ = بلا صورة. */
+    val coverImage: String = "",
+    /** خيارات غلاف الصورة أو الصفحة (Covers.F_*). */
+    val coverFlags: Int = 7,
+    /** رقم الصفحة المستعملة غلافًا (من 0). */
+    val coverPage: Int = 0,
     /** خريطة ذهنية مستقلة (من «جديد»): تُفتح على الخريطة مباشرة، وكل عقدها نصوص حرة. */
     val isMap: Boolean = false
 )

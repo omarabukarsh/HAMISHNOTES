@@ -1848,7 +1848,14 @@ object AppController {
                         appContext.contentResolver.openInputStream(uri)!!.use { ins -> out.outputStream().use { ins.copyTo(it) } }
                         out
                     }
-                    pptJob = Presentations.Job(name, f, Presentations.mimeFor(name))
+                    // ملفات pptx الحديثة تُحوَّل داخل التطبيق مباشرة، بلا إنترنت ولا تطبيق آخر
+                    val pdf = if (PptxConverter.isConvertible(name)) convertPresentation(name, f) else null
+                    if (pdf != null) {
+                        openExternal(Presentations.shareUri(appContext, pdf), "application/pdf")
+                    } else if (!importCancel) {
+                        // ppt القديم، أو تعذّر التحويل: نعرض نافذة التحويل بتطبيق خارجي كما كان
+                        pptJob = Presentations.Job(name, f, Presentations.mimeFor(name))
+                    }
                 } catch (t: Throwable) {
                     say(MsgKind.ERROR, L("تعذر قراءة ملف العرض", "Could not read the presentation"))
                 }
@@ -1880,6 +1887,33 @@ object AppController {
                 importing = false
                 importProgress = null
             }
+        }
+    }
+
+    /** يحوّل عرض pptx إلى PDF بجانبه مع إظهار التقدّم. يعيد null عند الفشل أو الإلغاء. */
+    private suspend fun convertPresentation(name: String, src: File): File? {
+        importing = true
+        importCancel = false
+        val title = name.substringBeforeLast('.', name)
+        importProgress = ImportProgress(title, 0f, L("تحويل الشرائح…", "Converting slides…"), 0, 1)
+        val out = File(src.parentFile, title.replace(Regex("[\\/:*?\"<>|]"), "-") + ".pdf")
+        return try {
+            val pages = withContext(Dispatchers.Default) {
+                PptxConverter.convert(src, out) { i, n ->
+                    if (importCancel) throw kotlinx.coroutines.CancellationException()
+                    scope.launch {
+                        importProgress = ImportProgress(title, i / n.toFloat().coerceAtLeast(1f),
+                            L("تحويل الشريحة ${i + 1} من $n", "Converting slide ${i + 1} of $n"), 0, 1)
+                    }
+                }
+            }
+            if (pages > 0 && out.length() > 0) out else null.also { out.delete() }
+        } catch (t: Throwable) {
+            out.delete()
+            null
+        } finally {
+            importing = false
+            importProgress = null
         }
     }
 

@@ -452,8 +452,8 @@ private fun PickerTabs(
             Box(
                 Modifier
                     .zIndex(if (on) 1f else 0f)
-                    .offset(x = if (i == 0) 0.dp else (-10).dp)
-                    .height(if (on) 66.dp else 58.dp)
+                    .padding(start = if (i == 0) 0.dp else 6.dp)
+                    .size(width = 120.dp, height = 64.dp)
                     .drawBehind {
                         if (!on) return@drawBehind
                         val rp = r.toPx(); val h = size.height; val w = size.width
@@ -470,8 +470,7 @@ private fun PickerTabs(
                     .clip(RoundedCornerShape(topStart = r, topEnd = r))
                     .background(bg)
                     .semantics { contentDescription = descriptions[i] }
-                    .clickable { onSelect(i) }
-                    .padding(horizontal = 30.dp),
+                    .clickable { onSelect(i) },
                 contentAlignment = Alignment.Center
             ) {
                 Box(Modifier.graphicsLayer { alpha = if (on) 1f else 0.6f }) { icon() }

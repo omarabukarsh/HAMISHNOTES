@@ -678,7 +678,7 @@ private fun SettingsPane(
 }
 
 @Composable
-private fun CloseButton(onClick: () -> Unit) {
+internal fun CloseButton(onClick: () -> Unit) {
     Box(
         Modifier.size(34.dp).clip(CircleShape).background(Palette.SoftFill).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
@@ -695,7 +695,7 @@ private fun IconTile(icon: Int, color: Color, size: androidx.compose.ui.unit.Dp 
 }
 
 @Composable
-private fun GroupLabel(text: String) {
+internal fun GroupLabel(text: String) {
     Text(
         text.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Palette.GoldDeep,
         modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 6.dp)
@@ -704,7 +704,7 @@ private fun GroupLabel(text: String) {
 
 /** بطاقة بيضاء تجمع عدة صفوف بينها خطوط رفيعة. */
 @Composable
-private fun SettingsGroup(content: @Composable () -> Unit) {
+internal fun SettingsGroup(content: @Composable () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
     Column(Modifier.fillMaxWidth().clip(shape).background(Palette.Surface).border(1.dp, Palette.Divider, shape)) { content() }
 }

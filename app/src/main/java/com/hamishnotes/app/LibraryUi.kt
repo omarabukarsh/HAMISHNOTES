@@ -86,7 +86,6 @@ fun NotebookCover(entry: DocEntry, modifier: Modifier = Modifier, compact: Boole
             }
             val badge: Pair<String, Color>? = when {
                 entry.isMap -> L("خريطة", "Map") to Color(0xFF1E2A44)
-                entry.isNote -> L("ملاحظة", "Note") to Lib.accent
                 else -> null
             }
             badge?.let { (label, bg) ->

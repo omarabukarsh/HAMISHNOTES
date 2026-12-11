@@ -66,17 +66,22 @@ fun NotebookCover(entry: DocEntry, modifier: Modifier = Modifier, compact: Boole
     val locked = entry.locked && entry.id !in AppController.unlocked
     BoxWithConstraints(modifier) {
         val w = maxWidth
+        val k = Covers.scaleOf(entry.coverStyle)
         CoverArt(entry.coverStyle, col, entry.name, Modifier.fillMaxWidth())
+        // مركز الغلاف نفسه (المسطّح أصغر من مساحته ليتسع ظله)
+        val sh = Covers.shadowOf(entry.coverStyle) / 164f
+        val dx = -w * sh / 2f
+        val dy = -w * sh / 2f
         Box(Modifier.matchParentSize()) {
             when {
                 entry.isMap && !locked -> PhIcon(
                     R.drawable.ph_mindmap, Color.White.copy(alpha = 0.92f), if (compact) 26.dp else 44.dp,
-                    modifier = Modifier.align(Alignment.Center).offset(x = 6.dp)
+                    modifier = Modifier.align(Alignment.Center).offset(x = dx + 6.dp, y = dy)
                 )
-                locked -> PhIcon(R.drawable.ph_lock, Color.White, if (compact) 22.dp else 36.dp, modifier = Modifier.align(Alignment.Center).offset(x = 6.dp))
+                locked -> PhIcon(R.drawable.ph_lock, Color.White, if (compact) 22.dp else 36.dp, modifier = Modifier.align(Alignment.Center).offset(x = dx + 6.dp, y = dy))
                 entry.sticker.isNotEmpty() -> StickerIcon(
-                    entry.sticker, w * 0.42f,
-                    Modifier.align(Alignment.Center).offset(x = w * 0.05f, y = -w * 0.04f)
+                    entry.sticker, w * 0.42f * k,
+                    Modifier.align(Alignment.Center).offset(x = dx + w * 0.05f * k, y = dy - w * 0.04f * k)
                 )
             }
             val badge: Pair<String, Color>? = when {
@@ -86,8 +91,8 @@ fun NotebookCover(entry: DocEntry, modifier: Modifier = Modifier, compact: Boole
             }
             badge?.let { (label, bg) ->
                 Box(
-                    (if (Covers.style(entry.coverStyle).deco == Covers.Deco.RIBBON) Modifier.align(Alignment.TopStart).padding(top = w * 0.06f, start = w * 0.26f)
-                    else Modifier.align(Alignment.TopEnd).padding(top = w * 0.06f, end = w * 0.08f))
+                    (if (Covers.style(entry.coverStyle).deco == Covers.Deco.RIBBON) Modifier.align(Alignment.TopStart).padding(top = w * 0.06f * k, start = w * 0.26f * k)
+                    else Modifier.align(Alignment.TopEnd).padding(top = w * 0.06f * k, end = w * sh + w * 0.07f))
                         .clip(RoundedCornerShape(6.dp)).background(if (entry.isMap) Color.White else bg)
                         .padding(horizontal = 6.dp, vertical = 1.dp)
                 ) { Text(label, color = if (entry.isMap) bg else Color.White, fontSize = if (compact) 8.sp else 10.sp, fontWeight = FontWeight.Bold) }

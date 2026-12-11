@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -65,6 +66,12 @@ object Covers {
         0xFFFBBF2E, 0xFFE8523A, 0xFF2D5B8C, 0xFF353535
     ).map { it.toInt() }
 
+    /** نسبة الغلاف من مساحته: المسطّح أصغر قليلًا ليبقى ظله الطويل داخل حدوده (لا يُقص في المكتبة). */
+    fun scaleOf(id: Int) = 1f
+
+    /** هامش الظل الطويل للأغلفة المسطّحة (بوحدات عرض 164): الغلاف أضيق وأقصر بهذا القدر ليتسع ظله داخل حدوده. */
+    fun shadowOf(id: Int) = if (style(id).spine == Spine.FLAT) 22f else 0f
+
     fun style(id: Int) = styles.getOrElse(if (id < 0) DEFAULT_STYLE else id) { styles[DEFAULT_STYLE] }
 }
 
@@ -79,14 +86,15 @@ fun CoverArt(styleId: Int, color: Color, title: String?, modifier: Modifier = Mo
     val st = Covers.style(styleId)
     // وحدات الرسم بمقياس عرض 164 (الغلاف 164×206 والسُّمك 8)
     BoxWithConstraints(modifier.aspectRatio(164f / 214f)) {
-        val u = maxWidth / 164f
-        Canvas(Modifier.fillMaxSize()) {
-            val s = size.width / 164f
+        val k = Covers.scaleOf(styleId)
+        val u = maxWidth / 164f * k
+        Canvas(Modifier.fillMaxSize().clipToBounds()) {
+            val s = size.width / 164f * k
             drawCover(st, color, s)
         }
         if (!title.isNullOrBlank()) {
             val left = coverLeft(st)
-            val inset = if (st.deco == Covers.Deco.FRAME || st.deco == Covers.Deco.STITCH || st.deco == Covers.Deco.BAND) 30f else 18f
+            val inset = (if (st.deco == Covers.Deco.FRAME || st.deco == Covers.Deco.STITCH || st.deco == Covers.Deco.BAND) 30f else 18f) + Covers.shadowOf(styleId)
             val centerY = when (st.deco) {
                 Covers.Deco.TWO -> 206f - 48f
                 Covers.Deco.DOUBLE -> 206f - 35f
@@ -94,9 +102,9 @@ fun CoverArt(styleId: Int, color: Color, title: String?, modifier: Modifier = Mo
                 Covers.Deco.DIAMOND -> 206f - 35f
                 Covers.Deco.FRAME, Covers.Deco.STITCH -> 206f - 37f
                 Covers.Deco.LABEL -> 58f
-                Covers.Deco.NONE, Covers.Deco.BAND, Covers.Deco.RIBBON -> 206f - 34f
+                Covers.Deco.NONE, Covers.Deco.BAND, Covers.Deco.RIBBON -> 192f - 32f
             }
-            val fs = (if (title.length < 15) 14f else 11f) * u.value
+            val fs = (if (title.length < (if (Covers.shadowOf(styleId) > 0f) 11 else 15)) 14f else 11f) * u.value
             val onLabel = st.deco == Covers.Deco.LABEL
             Text(
                 title, color = if (onLabel) Color(0xFF1E2A44) else if (color.luminance() > 0.55f) Color(0xFF1E2A44) else Color.White, fontSize = fs.sp, lineHeight = (fs * 1.2f).sp,
@@ -227,8 +235,8 @@ private fun DrawScope.drawCover(st: Covers.Style, fill: Color, s: Float) {
  * الظل يُرسم خارج حدود الرسم قليلًا ويتلاشى.
  */
 private fun DrawScope.drawFlatCover(st: Covers.Style, fill: Color, s: Float) {
-    val w = 164f * s; val h = 210f * s
-    val rL = 3f * s; val rR = 12f * s
+    val w = (164f - 22f) * s; val h = (214f - 22f) * s
+    val rL = 3f * s; val rR = 11f * s
     val cover = Path().apply {
         addRoundRect(
             RoundRect(
@@ -239,7 +247,7 @@ private fun DrawScope.drawFlatCover(st: Covers.Style, fill: Color, s: Float) {
         )
     }
     // الظل الطويل بزاوية 45°
-    val len = 46f * s
+    val len = 22f * s
     val shadow = Path().apply {
         moveTo(w - rR * 0.3f, rR * 0.3f); lineTo(w + len, len); lineTo(w + len, h + len)
         lineTo(len, h + len); lineTo(0f, h); lineTo(w, h); close()

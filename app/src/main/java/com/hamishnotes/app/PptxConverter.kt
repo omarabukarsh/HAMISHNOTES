@@ -764,7 +764,7 @@ object PptxConverter {
 
     private fun isLineOnly(pr: Element?): Boolean {
         val p = pr?.kid("prstGeom")?.attr("prst") ?: return false
-        return p == "line" || p.contains("Connector") || p == "arc"
+        return p == "line" || p.contains("Connector") || isOpenPreset(p)
     }
 
     private fun arrowHeads(ctx: Ctx, s: Stroke, pr: Element?, xf: Xf) {
@@ -1489,9 +1489,41 @@ object PptxConverter {
             "wedgeEllipseCallout" -> p.addOval(0f, 0f, w, h, Path.Direction.CW)
             "arc", "blockArc", "pie", "chord" -> p.addArc(0f, 0f, w, h, 270f, 90f)
             "frame" -> { val d = ss * a("adj1", 12500f); p.addRect(0f, 0f, w, h, Path.Direction.CW); p.addRect(d, d, w - d, h - d, Path.Direction.CCW) }
+            "rightBracket", "leftBracket" -> {
+                val y1 = min(ss * a("adj", 8333f), h / 2)
+                p.moveTo(0f, 0f); p.quadTo(w, 0f, w, y1); p.lineTo(w, h - y1); p.quadTo(w, h, 0f, h)
+                if (prst == "leftBracket") mirrorX(p, w)
+            }
+            "rightBrace", "leftBrace" -> {
+                val y1 = min(ss * a("adj1", 8333f), h / 4); val ym = h * a("adj2", 50000f)
+                val m = w / 2
+                p.moveTo(0f, 0f); p.quadTo(m, 0f, m, y1); p.lineTo(m, ym - y1); p.quadTo(m, ym, w, ym)
+                p.quadTo(m, ym, m, ym + y1); p.lineTo(m, h - y1); p.quadTo(m, h, 0f, h)
+                if (prst == "leftBrace") mirrorX(p, w)
+            }
+            "bracketPair" -> {
+                val r = ss * a("adj", 16667f)
+                p.moveTo(r, 0f); p.quadTo(0f, 0f, 0f, r); p.lineTo(0f, h - r); p.quadTo(0f, h, r, h)
+                p.moveTo(w - r, 0f); p.quadTo(w, 0f, w, r); p.lineTo(w, h - r); p.quadTo(w, h, w - r, h)
+            }
+            "bracePair" -> {
+                val r = ss * a("adj", 8333f); val ym = h / 2
+                p.moveTo(2 * r, 0f); p.quadTo(r, 0f, r, r); p.lineTo(r, ym - r); p.quadTo(r, ym, 0f, ym)
+                p.quadTo(r, ym, r, ym + r); p.lineTo(r, h - r); p.quadTo(r, h, 2 * r, h)
+                p.moveTo(w - 2 * r, 0f); p.quadTo(w - r, 0f, w - r, r); p.lineTo(w - r, ym - r); p.quadTo(w - r, ym, w, ym)
+                p.quadTo(w - r, ym, w - r, ym + r); p.lineTo(w - r, h - r); p.quadTo(w - r, h, w - 2 * r, h)
+            }
             else -> p.addRect(0f, 0f, w, h, Path.Direction.CW)
         }
         return p
+    }
+
+    /** الأشكال المفتوحة (أقواس) تُرسم خطًا فقط بلا تعبئة. */
+    internal fun isOpenPreset(prst: String) = prst == "arc" || prst.endsWith("Bracket") || prst.endsWith("Brace") ||
+        prst == "bracketPair" || prst == "bracePair"
+
+    private fun mirrorX(p: Path, w: Float) {
+        p.transform(android.graphics.Matrix().apply { setScale(-1f, 1f); postTranslate(w, 0f) })
     }
 
     private fun polygon(p: Path, n: Int, w: Float, h: Float) {
@@ -1742,7 +1774,6 @@ object PptxConverter {
             // تباعد الأسطر
             val ln = lvlKid(pPr, srcs, "lnSpc")
             // ارتفاع السطر الطبيعي بحسب الخط الأصلي لا البديل (إلا مع تباعد بالنقاط)
-            if (lineK > 0f && lineK != 1f && ln?.kid("spcPts") == null) sb.setSpan(LineK(lineK), 0, sb.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
             var mult = 1f
             var add = 0f
             ln?.kid("spcPct")?.num("val")?.let { mult = it / 100000f }
@@ -1751,6 +1782,12 @@ object PptxConverter {
                 add = (pts / 100f - natural) * T
             }
             mult = max(0.5f, mult - spcRed)
+            // النسبة تُطبَّق على كل سطر (ومنه الأخير) عبر ارتفاع السطر نفسه، لا مضاعف StaticLayout
+            if (ln?.kid("spcPts") == null) {
+                val lk = (if (lineK > 0f) lineK else 1f) * mult
+                if (lk != 1f) sb.setSpan(LineK(lk), 0, sb.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+                mult = 1f
+            }
             val layout = StaticLayout.Builder.obtain(sb, 0, sb.length, paint, width.roundToInt().coerceAtLeast(1))
                 .setAlignment(align)
                 .setTextDirection(dir)
@@ -1835,9 +1872,13 @@ object PptxConverter {
 
     /** يضبط ارتفاع السطر ليقارب ارتفاعه بالخط الأصلي. */
     internal class LineK(val k: Float) : LineHeightSpan {
+        // StaticLayout يعيد تمرير نفس المقاييس للأسطر التالية من الفقرة؛ نتذكر الأصل حتى لا يتراكم التصغير
+        private var inA = 0; private var inD = 0; private var outA = Int.MIN_VALUE; private var outD = Int.MIN_VALUE
         override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, lineHeight: Int, fm: Paint.FontMetricsInt) {
-            fm.ascent = (fm.ascent * k).roundToInt(); fm.descent = (fm.descent * k).roundToInt()
+            if (fm.ascent != outA || fm.descent != outD) { inA = fm.ascent; inD = fm.descent }
+            fm.ascent = (inA * k).roundToInt(); fm.descent = (inD * k).roundToInt()
             fm.top = fm.ascent; fm.bottom = fm.descent
+            outA = fm.ascent; outD = fm.descent
         }
     }
 

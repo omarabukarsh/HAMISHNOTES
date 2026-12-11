@@ -177,6 +177,10 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
     private let liveFill = CAShapeLayer()
     private let livePredict = CAShapeLayer()
     private var livePath = CGMutablePath()
+    /// قلم الحبر والفرشاة: حدود الخط تُبنى تدريجيًا؛ ما اكتمل يُضاف إلى liveFill مرة واحدة، والذيل في livePredict.
+    private var outline: InkOutline.Builder?
+    /// أُضيف إلى الجزء المكتمل شيء منذ آخر عرض (لا يُعاد رسم الجزء المكتمل في كل حركة).
+    private var liveCommittedChanged = false
 
     private var pts: [InkPt] = []
     private var rawPts: [CGPoint] = []
@@ -304,8 +308,12 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         erasing = false
         speed = InkPen.SpeedWidth()
         smooth = p
-        pts = [InkPt(p, pressure(t, at: p))]
+        let first = InkPt(p, pressure(t, at: p))
+        pts = [first]
         livePath = CGMutablePath()
+        let variable = (config.tool == .fountain || config.tool == .brush) && config.style == .solid
+        outline = variable ? InkOutline.Builder(width: config.width, tool: config.tool) : nil
+        feedOutline(first)
         updateLive(predicted: [])
     }
 
@@ -328,7 +336,9 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
                 smooth = raw
             }
             guard let last = pts.last, hypot(smooth.x - last.x, smooth.y - last.y) >= minGap else { continue }
-            pts.append(InkPt(smooth, pressure(c, at: smooth)))
+            let q = InkPt(smooth, pressure(c, at: smooth))
+            pts.append(q)
+            feedOutline(q)
         }
         let predicted = (event.predictedTouches(for: t) ?? []).map { InkPt(pagePoint($0), pts.last?.p ?? 0.5) }
         updateLive(predicted: predicted)
@@ -409,6 +419,17 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         livePredict.path = nil
         CATransaction.commit()
         livePath = CGMutablePath()
+        outline = nil
+    }
+
+    /// نقطة جديدة لقلم الحبر/الفرشاة: ما اكتمل من حدود الخط يُضاف إلى المسار الحي الثابت (لا يُعاد حسابه).
+    private func feedOutline(_ q: InkPt) {
+        guard let b = outline else { return }
+        let done = b.add(q.cg, pressure: q.p)
+        if !done.isEmpty {
+            InkOutline.append(done, to: livePath, transform: toLayer)
+            liveCommittedChanged = true
+        }
     }
 
     private func updateLive(predicted: [InkPt]) {
@@ -420,46 +441,23 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         defer { CATransaction.commit() }
         let col = InkRender.cg(config.color)
         let variable = (tool == .fountain || tool == .brush) && config.style == .solid
-        if variable {
-            // قلم الحبر والفرشاة: كل مقطع بسماكته حسب الضغط، يُضاف إلى مسار مملوء (الجديد فقط في كل حركة)
-            let base: CGFloat = tool == .brush ? 0.15 : 0.4
-            let gain: CGFloat = tool == .brush ? 1.5 : 1
-            let done = livePathCount
-            if pts.count == 1 {
-                let a = pts[0]
-                let r = config.width * (base + gain * a.p) / 2 * k
-                livePath = CGMutablePath()
-                let c = a.cg.applying(scale)
-                livePath.addEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
-            } else {
-                for i in max(1, done)..<pts.count {
-                    let seg = CGMutablePath()
-                    seg.move(to: pts[i - 1].cg.applying(scale))
-                    seg.addLine(to: pts[i].cg.applying(scale))
-                    let w = max(0.05, config.width * (base + gain * pts[i].p) * k)
-                    livePath.addPath(seg.copy(strokingWithWidth: w, lineCap: .round, lineJoin: .round, miterLimit: 1))
-                }
-            }
-            livePathCount = pts.count
+        if variable, let b = outline {
+            // قلم الحبر والفرشاة: حد واحد مملوء. الجزء المكتمل ثابت في liveFill، والذيل (مع التنبؤ) يُبنى في كل حركة
             liveFill.fillColor = col
             liveFill.fillRule = .nonZero
-            liveFill.path = livePath
-            liveLine.path = nil
-            // التنبؤ: امتداد رفيع يقلل الإحساس بالتأخير
-            if let last = pts.last, !predicted.isEmpty {
-                let pp = CGMutablePath()
-                pp.move(to: last.cg.applying(scale))
-                for q in predicted { pp.addLine(to: q.cg.applying(scale)) }
-                livePredict.strokeColor = col
-                livePredict.lineWidth = max(0.5, config.width * (base + gain * last.p) * k)
-                livePredict.opacity = 1
-                livePredict.path = pp
-            } else {
-                livePredict.path = nil
+            if liveCommittedChanged || liveFill.path == nil {
+                liveFill.path = livePath.copy()
+                liveCommittedChanged = false
             }
+            liveLine.path = nil
+            livePredict.strokeColor = nil
+            livePredict.lineWidth = 0
+            livePredict.opacity = 1
+            livePredict.fillColor = col
+            livePredict.fillRule = .nonZero
+            livePredict.path = InkOutline.cgPath(b.tail(extra: predicted), transform: scale)
             return
         }
-        livePathCount = 0
         // أقلام بعرض ثابت: مسار ناعم واحد، والشفافية على الطبقة كلها (فلا تغمق التقاطعات)
         let showPts: [InkPt]
         if tool == .highlighter && config.straight, let f = pts.first {
@@ -479,7 +477,6 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         livePredict.path = nil
     }
 
-    private var livePathCount = 0
 
     // ---------------------------------------------------------------- الممحاة
 

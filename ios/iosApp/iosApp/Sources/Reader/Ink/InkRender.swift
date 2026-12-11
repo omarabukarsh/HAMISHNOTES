@@ -98,26 +98,14 @@ enum InkRender {
         }
         switch s.tool {
         case .fountain, .brush:
-            // السماكة تتبع الضغط نقطةً نقطة؛ الفرشاة أكثر تأثرًا بالضغط من قلم الحبر
-            let base: CGFloat = s.tool == .brush ? 0.15 : 0.4
-            let gain: CGFloat = s.tool == .brush ? 1.5 : 1
-            let col = cg(s.color)
-            func pt(_ i: Int) -> InkPt { i < s.pts.count ? s.pts[i] : extra[i - s.pts.count] }
-            if n == 1 {
-                let a = pt(0)
-                let r = s.width * (base + gain * max(0, a.p)) / 2
-                c.setFillColor(col)
-                c.fillEllipse(in: CGRect(x: a.x - r, y: a.y - r, width: r * 2, height: r * 2))
-                return
+            // حد واحد مملوء بحدود ناعمة، السماكة تتبع الضغط (InkOutline)؛ الخط المحفوظ يُبنى مرة ويُحفظ مساره
+            c.setFillColor(cg(s.color))
+            if extra.isEmpty {
+                c.addPath(InkOutline.path(for: s))
+            } else {
+                c.addPath(InkOutline.cgPath(InkOutline.polygons(s.pts + extra, width: s.width, tool: s.tool)))
             }
-            c.setStrokeColor(col)
-            for j in 1..<n {
-                let a = pt(j - 1), b = pt(j)
-                c.setLineWidth(max(0.05, s.width * (base + gain * max(0, b.p))))
-                c.move(to: a.cg)
-                c.addLine(to: b.cg)
-                c.strokePath()
-            }
+            c.fillPath(using: .winding)
         default:
             c.setLineJoin(.round)
             c.setStrokeColor(cg(s.color, alpha: alpha(s.tool)))

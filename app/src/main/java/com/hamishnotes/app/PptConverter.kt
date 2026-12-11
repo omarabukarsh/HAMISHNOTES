@@ -256,7 +256,7 @@ object PptConverter {
 
     // ================================================================== العرض المقروء
 
-    internal class TextBlock(val type: Int, val text: String, val style: ByteArray?, val ruler: ByteArray? = null)
+    internal class TextBlock(val type: Int, val text: String, val style: ByteArray?, val ruler: ByteArray? = null, val pp9: ByteArray? = null)
 
     internal class Sheet(
         val rec: Rec,
@@ -717,12 +717,12 @@ object PptConverter {
         51 to "wedgeRoundRectCallout", 52 to "wedgeRectCallout", 53 to "wedgeRectCallout", 55 to "chevron", 56 to "regularPentagon",
         61 to "wedgeRectCallout", 62 to "wedgeRoundRectCallout", 63 to "wedgeEllipseCallout", 65 to "rect",
         66 to "leftArrow", 67 to "downArrow", 68 to "upArrow", 69 to "rightArrow", 70 to "upArrow", 74 to "ellipse", 75 to "rect",
-        84 to "rect", 92 to "star6", 93 to "rightArrow", 94 to "rightArrow", 98 to "roundRect", 106 to "cloudCallout",
+        84 to "rect", 85 to "leftBracket", 86 to "rightBracket", 87 to "leftBrace", 88 to "rightBrace", 92 to "star6", 93 to "rightArrow", 94 to "rightArrow", 98 to "roundRect", 106 to "cloudCallout",
         109 to "flowChartProcess", 110 to "flowChartDecision", 111 to "flowChartInputOutput", 112 to "flowChartPredefinedProcess",
         113 to "rect", 114 to "rect", 115 to "rect", 116 to "roundRect", 117 to "hexagon", 118 to "rect", 119 to "trapezoid",
         120 to "ellipse", 121 to "rect", 122 to "rect", 123 to "ellipse", 124 to "ellipse", 127 to "triangle", 128 to "triangle",
         130 to "rect", 132 to "can", 133 to "can", 134 to "rect", 135 to "roundRect",
-        176 to "flowChartAlternateProcess", 177 to "homePlate", 183 to "star6", 184 to "ellipse", 187 to "star4", 202 to "rect"
+        176 to "flowChartAlternateProcess", 185 to "bracketPair", 186 to "bracePair", 177 to "homePlate", 183 to "star6", 184 to "ellipse", 187 to "star4", 202 to "rect"
     )
 
     /** قيم التعديل في ppt (من 21600) ← قيم DrawingML (من 100000). */
@@ -737,6 +737,10 @@ object PptConverter {
             "plus", "can", "donut" -> mapOf("adj" to v / 21600f * 100000f)
             "rightArrow", "leftArrow" -> mapOf("adj2" to (if (prst == "rightArrow") 21600 - v else v) / 21600f * 100000f * w / ss) +
                 (p.v[0x0148]?.let { mapOf("adj1" to (21600 - 2 * it) / 21600f * 100000f) } ?: emptyMap())
+            "leftBracket", "rightBracket" -> mapOf("adj" to v / 21600f * 100000f * h / ss)
+            "leftBrace", "rightBrace" -> mapOf("adj1" to v / 21600f * 100000f * h / ss) +
+                (p.v[0x0148]?.let { mapOf("adj2" to it / 21600f * 100000f) } ?: emptyMap())
+            "bracketPair", "bracePair" -> mapOf("adj" to v / 21600f * 100000f)
             "upArrow", "downArrow" -> mapOf("adj2" to (if (prst == "downArrow") 21600 - v else v) / 21600f * 100000f * h / ss) +
                 (p.v[0x0148]?.let { mapOf("adj1" to (21600 - 2 * it) / 21600f * 100000f) } ?: emptyMap())
             else -> emptyMap()
@@ -921,7 +925,7 @@ object PptConverter {
         if (s.flipH || s.flipV) c.scale(if (s.flipH) -1f else 1f, if (s.flipV) -1f else 1f, r.centerX(), r.centerY())
 
         val prst = SPT[s.type] ?: "rect"
-        val isLine = prst == "line" || prst.contains("Connector")
+        val isLine = prst == "line" || prst.contains("Connector") || PptxConverter.isOpenPreset(prst)
         val ff = (if (s.type == 0 || p.c.containsKey(0x0145)) freeform(p, w, h, s.type) else null)
             ?.takeIf { fp ->
                 // شكل حر بمعادلات دليل خرج كثيراً عن إطاره = معادلات لم نفهمها؛ نرجع للشكل القياسي
@@ -1080,15 +1084,84 @@ object PptConverter {
     private fun textOf(ctx: Ctx, s: Shape): TextBlock? {
         val tb = s.sp.kid(F_TEXTBOX) ?: return null
         var type = 4; var text: String? = null; var style: ByteArray? = null; var ruler: ByteArray? = null
+        // امتداد PowerPoint 2000 (___PPT9) في ClientData: الترقيم التلقائي (1. 2. 3. …)
+        val pp9 = pp9Of(s.sp.kid(F_CLIENT_DATA))
         for (r in tb.kids()) when (r.type) {
             RT_TEXT_RULER -> ruler = r.bytes()
             RT_TEXT_HEADER -> type = r.i32(0)
             RT_TEXT_CHARS -> text = String(r.b, r.start, r.len, Charsets.UTF_16LE)
             RT_TEXT_BYTES -> text = String(r.b, r.start, r.len, Charsets.ISO_8859_1)
             RT_STYLE_TEXT -> style = r.bytes()
-            RT_OUTLINE_REF -> return ctx.texts.getOrNull(r.i32(0))
+            RT_OUTLINE_REF -> return ctx.texts.getOrNull(r.i32(0))?.let { t -> if (pp9 != null && t.pp9 == null) TextBlock(t.type, t.text, t.style, t.ruler, pp9) else t }
         }
-        return text?.let { TextBlock(type, it, style, ruler) }
+        return text?.let { TextBlock(type, it, style, ruler, pp9) }
+    }
+
+    /** StyleTextProp9Atom من ProgTags ← ProgBinaryTag باسم ___PPT9. */
+    private fun pp9Of(cd: Rec?): ByteArray? {
+        val tags = cd?.kid(0x1388) ?: return null
+        for (bt in tags.kidsOf(0x138A)) {
+            val name = bt.kid(0x0FBA)?.let { String(it.b, it.start, it.len, Charsets.UTF_16LE) } ?: continue
+            if (name != "___PPT9") continue
+            // BinaryTagData ليست حاوية في ترويستها لكنها تضم سجلات
+            val d = bt.kid(0x138B) ?: continue
+            return parseRecs(d.b, d.start, d.end).firstOrNull { it.type == 0x0FAC }?.bytes()
+        }
+        return null
+    }
+
+    /** ترقيم تلقائي: (له ترقيم، النمط، رقم البداية) لكل سجل في StyleTextProp9Atom. */
+    /** null = غير محدد في السجل، يُورث من الفقرة المرقّمة السابقة في المستوى نفسه. */
+    private class AutoNum(val on: Boolean?, val scheme: Int?, val start: Int?)
+
+    private fun parsePp9(b: ByteArray): List<AutoNum> {
+        val out = ArrayList<AutoNum>()
+        var o = 0
+        try {
+            while (o + 12 <= b.size) {
+                val m = i32(b, o); o += 4
+                var on: Boolean? = null; var scheme: Int? = null; var startAt: Int? = null
+                if (m and (1 shl 23) != 0) o += 2
+                // البت 25: هل للفقرة ترقيم تلقائي، والبت 24: نمط الترقيم ورقم البداية
+                if (m and (1 shl 25) != 0) { on = u16(b, o) != 0; o += 2 }
+                if (m and (1 shl 24) != 0) { scheme = u16(b, o); startAt = s16(b, o + 2); o += 4 }
+                val cm = i32(b, o); o += 4
+                if (cm and (1 shl 20) != 0) o += 4
+                val si = i32(b, o); o += 4
+                for (bitN in listOf(0, 1, 2, 6)) if (si and (1 shl bitN) != 0) o += 2
+                if (si and (1 shl 9) != 0) { val n = i32(b, o); o += 4 + 4 * n }
+                out.add(AutoNum(on, scheme, startAt?.let { max(1, it) }))
+            }
+        } catch (t: Throwable) {
+        }
+        return out
+    }
+
+    private fun autoNumLabel(scheme: Int, n: Int): String {
+        fun roman(v: Int): String {
+            val vals = intArrayOf(1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1)
+            val syms = arrayOf("m", "cm", "d", "cd", "c", "xc", "l", "xl", "x", "ix", "v", "iv", "i")
+            var x = v; val sb = StringBuilder()
+            for (k in vals.indices) while (x >= vals[k]) { sb.append(syms[k]); x -= vals[k] }
+            return sb.toString()
+        }
+        fun alpha(v: Int): String { var x = v; val sb = StringBuilder(); while (x > 0) { x--; sb.insert(0, ('a' + x % 26)); x /= 26 }; return sb.toString() }
+        return when (scheme) {
+            0 -> alpha(n) + "."
+            1 -> alpha(n).uppercase() + "."
+            2 -> "$n)"
+            4 -> "(" + roman(n) + ")"
+            5 -> roman(n) + ")"
+            6 -> roman(n) + "."
+            7 -> roman(n).uppercase() + "."
+            8 -> "(" + alpha(n) + ")"
+            9 -> alpha(n) + ")"
+            10 -> "(" + alpha(n).uppercase() + ")"
+            11 -> alpha(n).uppercase() + ")"
+            12 -> "($n)"
+            13 -> "$n"
+            else -> "$n."
+        }
     }
 
     /** خصائص الفقرة (TextPFException). */
@@ -1117,11 +1190,13 @@ object PptConverter {
         var bold: Boolean? = null; var italic: Boolean? = null; var underline: Boolean? = null
         var font: Int? = null; var size: Int? = null; var color: Int? = null; var position: Int? = null
         var symFont: Int? = null
+        /** فهرس سجل StyleTextProp9 (الترقيم التلقائي). */
+        var pp9rt: Int? = null
         fun over(o: CF?): CF {
             if (o == null) return this
             val r = CF()
             r.bold = o.bold ?: bold; r.italic = o.italic ?: italic; r.underline = o.underline ?: underline
-            r.symFont = o.symFont ?: symFont
+            r.symFont = o.symFont ?: symFont; r.pp9rt = o.pp9rt ?: pp9rt
             r.font = o.font ?: font; r.size = o.size ?: size; r.color = o.color ?: color; r.position = o.position ?: position
             return r
         }
@@ -1166,6 +1241,7 @@ object PptConverter {
             if (bit(0)) cf.bold = f and 0x1 != 0
             if (bit(1)) cf.italic = f and 0x2 != 0
             if (bit(2)) cf.underline = f and 0x4 != 0
+            if (m and 0x3C00 != 0) cf.pp9rt = (f shr 10) and 0xF
         }
         if (bit(16)) { cf.font = u16(b, o); o += 2 }
         if (bit(21)) o += 2
@@ -1258,9 +1334,13 @@ object PptConverter {
         val anchor = p.int(0x0087, 0)
         val innerW = max(1f, tr.width() - insL - insR)
 
+        fun build(fs: Float): ArrayList<Triple<StaticLayout, Float, Float>> {
         val layouts = ArrayList<Triple<StaticLayout, Float, Float>>()   // تخطيط، قبل، بعد
         var start = 0
         val pieces = text.split('\r')
+        val autoNums = tb.pp9?.let { parsePp9(it) } ?: emptyList()
+        val numCounters = IntArray(9)
+        val numSchemes = IntArray(9) { 3 }
         for ((pi, piece0) in pieces.withIndex()) {
             val pStart = start
             start += piece0.length + 1
@@ -1289,7 +1369,7 @@ object PptConverter {
                     val sym = cf.symFont?.let { ctx.deck.fonts.getOrNull(it) } ?: "Wingdings"
                     for (k in i until j) { val ch = piece[k]; sb.append(if (ch.code in 0xF020..0xF0FF) PptxConverter.mapBulletChar(ch.toString(), sym) else ch.toString()) }
                 } else sb.append(piece, i, j)
-                val size = (cf.size ?: 18).toFloat()
+                val size = (cf.size ?: 18).toFloat() * fs
                 if (firstSize == 0f) firstSize = size
                 val col = cf.color?.let { colorIndex(ctx, it) } ?: if (baseType == 0) ctx.scheme[3] else ctx.scheme[1]
                 if (st == 0) firstColor = col
@@ -1305,7 +1385,7 @@ object PptConverter {
             val empty = sb.isEmpty()
             if (empty) {
                 val cf = cfAt(pStart)
-                firstSize = (cf.size ?: 18).toFloat()
+                firstSize = (cf.size ?: 18).toFloat() * fs
                 sb.append("​")
                 sb.setSpan(AbsoluteSizeSpan((firstSize * T).roundToInt()), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
@@ -1313,12 +1393,23 @@ object PptConverter {
             val leftMargin = (rl?.first ?: pf.leftMargin ?: 0) / MU
             val indent = (rl?.second ?: pf.indent ?: 0) / MU
             // التعداد
+            val rec = if (!empty && pf.bulletOn == true) cfAt(pStart).pp9rt?.let { autoNums.getOrNull(it) } else null
+            // الحقول الغائبة في السجل تُورث من الفقرة المرقّمة السابقة في المستوى نفسه
+            val auto = rec?.takeIf { it.on ?: (numCounters[lvl] > 0) }
+            if (!empty) {
+                // العدّاد يستمر عبر المستويات الأعمق، ويبدأ من جديد بعد فقرة غير مرقّمة في المستوى نفسه
+                for (l in lvl + 1 until 9) numCounters[l] = 0
+                if (auto != null) {
+                    auto.scheme?.let { numSchemes[lvl] = it }
+                    numCounters[lvl] = if (numCounters[lvl] == 0) (auto.start ?: 1) else numCounters[lvl] + 1
+                } else numCounters[lvl] = 0
+            }
             if (!empty && pf.bulletOn == true) {
                 val ch = pf.bulletChar?.let { if (it == 0) null else it.toChar().toString() } ?: "•"
                 val bFont = if (pf.bulletHasFont == true) ctx.deck.fonts.getOrNull(pf.bulletFont ?: -1) else null
-                val glyph = PptxConverter.mapBulletChar(ch, bFont)
+                val glyph = if (auto != null) autoNumLabel(numSchemes[lvl], numCounters[lvl]) else PptxConverter.mapBulletChar(ch, bFont)
                 val bs = pf.bulletSize ?: 100
-                val bSize = if (pf.bulletHasSize == true) (if (bs > 0) firstSize * bs / 100f else -bs.toFloat()) else firstSize
+                val bSize = if (pf.bulletHasSize == true) (if (bs > 0) firstSize * bs / 100f else -bs.toFloat() * fs) else firstSize
                 val bCol = if (pf.bulletHasColor == true) pf.bulletColor?.let { colorIndex(ctx, it) } ?: firstColor else firstColor
                 val width = max(leftMargin - indent, 0f)
                 sb.insert(0, "￼")
@@ -1330,7 +1421,10 @@ object PptConverter {
                 sb.setSpan(LeadingMarginSpan.Standard((indent * T).roundToInt(), (leftMargin * T).roundToInt()), 0, sb.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
             }
             val ls = pf.lineSpacing ?: 100
-            if (lineK > 0f && lineK != 1f && ls >= 0) sb.setSpan(PptxConverter.LineK(lineK), 0, sb.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+            // تباعد الأسطر بالنسبة يُطبَّق على كل سطر (ومنه الأخير والفقرة الفارغة) كما في PowerPoint،
+            // لا عبر مضاعف StaticLayout الذي يتجاهل السطر الأخير
+            val lk = (if (lineK > 0f) lineK else 1f) * (if (ls >= 0) max(0.5f, ls / 100f) else 1f)
+            if (ls >= 0 && lk != 1f) sb.setSpan(PptxConverter.LineK(lk), 0, sb.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
             val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply { textSize = firstSize * T; color = Color.BLACK }
             val rtl = pf.rtl == true || (!empty && PptxConverter.startsRtl(sb))
             val dir = if (rtl) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR
@@ -1342,15 +1436,18 @@ object PptConverter {
             val desired = Layout.getDesiredWidth(sb, paint)
             val width = if (wrap) innerW * T else max(innerW * T, desired + 2f)
             var mult = 1f; var add = 0f
-            if (ls >= 0) mult = max(0.5f, ls / 100f) else {
+            if (ls < 0) {
                 val natural = paint.fontMetrics.let { it.descent - it.ascent }
-                add = (-ls / MU) * T - natural
+                add = (-ls / MU) * fs * T - natural
             }
             val layout = StaticLayout.Builder.obtain(sb, 0, sb.length, paint, width.roundToInt().coerceAtLeast(1))
                 .setAlignment(align).setTextDirection(dir).setLineSpacing(add, mult).setIncludePad(false).build()
-            fun spc(v: Int?): Float = when { v == null -> 0f; v >= 0 -> firstSize * 1.2f * v / 100f; else -> -v / MU }
+            fun spc(v: Int?): Float = when { v == null -> 0f; v >= 0 -> firstSize * 1.2f * v / 100f; else -> -v / MU * fs }
             layouts.add(Triple(layout, if (pi == 0) 0f else spc(pf.spaceBefore), spc(pf.spaceAfter)))
         }
+        return layouts
+        }
+        val layouts = build(1f)
         if (layouts.isEmpty()) return
         val total = layouts.sumOf { (it.second + it.first.height / T + it.third).toDouble() }.toFloat()
         val innerH = tr.height() - insT - insB

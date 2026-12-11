@@ -143,8 +143,9 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
                 val x = p.xDirAdj
                 // بعض الخطوط المضمّنة (مثل ملفات العروض المحوّلة) تعطي ارتفاعًا مبالغًا فيه،
                 // فيُحصر الارتفاع بحجم الخط حتى يطابق التظليل النص
-                val fs = p.fontSizeInPt
-                val h = if (fs > 2f) p.heightDir.coerceIn(fs * 0.62f, fs * 0.78f) else p.heightDir
+                // الحجم الفعلي من مصفوفة الرسم (تشمل تصغير cm)، لا حجم Tf وحده
+                val fs = kotlin.math.abs(p.textMatrix.scalingFactorY).takeIf { it > 0f } ?: p.fontSizeInPt
+                val h = if (fs > 2f) p.heightDir.coerceIn(fs * 0.62f, fs * 0.78f) else p.heightDir.coerceAtMost(fs)
                 val below = if (fs > 2f) fs * 0.2f else h * 0.22f
                 val base = p.yDirAdj
                 l = minOf(l, x)

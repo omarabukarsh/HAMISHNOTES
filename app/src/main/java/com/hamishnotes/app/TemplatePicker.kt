@@ -146,13 +146,12 @@ fun TemplatePickerDialog(
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     if (withCover) {
                     // العمود الجانبي مقسوم بين الغلاف والورق فوق بعض، والمختار يتصل باللوحة
-                    Column(Modifier.width(280.dp).fillMaxHeight().background(Palette.Ivory).padding(vertical = 18.dp)) {
-                        SideTile(tab == 0, L("الغلاف", "Cover"), Covers.style(coverStyle).label(), Modifier.weight(1f), { tab = 0 }) { w, h ->
+                    Column(Modifier.width(280.dp).fillMaxHeight().background(Palette.Ivory)) {
+                        SideTile(tab == 0, true, L("الغلاف", "Cover"), Covers.style(coverStyle).label(), Modifier.weight(1f), { tab = 0 }) { w, h ->
                             CoverArt(coverStyle, Color(coverColor), name, Modifier.width(minOf(w * 0.62f, h * 0.9f * 164f / 214f)))
                         }
-                        Spacer(Modifier.height(10.dp))
                         SideTile(
-                            tab == 1, L("الورق", "Paper"),
+                            tab == 1, false, L("الورق", "Paper"),
                             Templates.labelOf(choice.kind) + " · " + Templates.sizeOf(choice.size).label,
                             Modifier.weight(1f), { tab = 1 }
                         ) { w, h ->
@@ -432,7 +431,7 @@ private fun OrientationButton(portrait: Boolean, selected: Boolean, onClick: () 
 /** نصف العمود الجانبي: معاينة كبيرة وعنوان؛ المختار بلون اللوحة ويمتد فيها بزاويتين مقعّرتين كتبويبات المحرر. */
 @Composable
 private fun SideTile(
-    on: Boolean, label: String, value: String, modifier: Modifier, onClick: () -> Unit,
+    on: Boolean, first: Boolean, label: String, value: String, modifier: Modifier, onClick: () -> Unit,
     preview: @Composable (Dp, Dp) -> Unit
 ) {
     val bg = Palette.DrawerBg
@@ -450,9 +449,10 @@ private fun SideTile(
                     moveTo(w - rp, h); lineTo(w, h); lineTo(w, h + rp)
                     arcTo(androidx.compose.ui.geometry.Rect(w - 2 * rp, h, w, h + 2 * rp), 0f, -90f, false); close()
                 }
-                drawPath(top, bg); drawPath(bottom, bg)
+                // الزاوية المقعّرة فقط في الجهة الملاصقة للنصف الآخر؛ الطرف الآخر ملتصق بحافة النافذة
+                if (first) drawPath(bottom, bg) else drawPath(top, bg)
             }
-            .clip(RoundedCornerShape(topStart = r, bottomStart = r))
+            .clip(RoundedCornerShape(topStart = if (first) 0.dp else r, bottomStart = if (first) r else 0.dp))
             .background(if (on) bg else Color.Transparent)
             .semantics { contentDescription = label }
             .clickable(onClick = onClick)

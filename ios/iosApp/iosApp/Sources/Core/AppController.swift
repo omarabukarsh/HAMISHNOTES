@@ -102,6 +102,20 @@ final class AppController: ObservableObject {
     /// ملاحظة منسوخة أو مقصوصة تنتظر اللصق.
     @Published var noteClipboard: StickyNote? = nil
     @Published var penBarOpen = false
+    /// شريط الإدراج العائم (الصورة … المشاركة)، يفتحه السهم في شريط الأدوات.
+    /// شريط عائم واحد فقط يظهر: فتحه يغلق الأقلام والأشكال والملاحظات والشريط اللاصق (وفتح أي منها يغلقه، في ReaderContent).
+    @Published var insertBarOpen = false {
+        didSet {
+            guard insertBarOpen, !oldValue else { return }
+            penBarOpen = false
+            shapeActive = false
+            stickyActive = false
+            tapeActive = false
+            tapeMenuOpen = false
+        }
+    }
+    /// كُتب بقلم Apple مرة على هذا الجهاز: زر «الإصبع يكتب» يختفي من شريط الأدوات (يبقى في الإعدادات).
+    @Published var pencilSeen = false { didSet { prefs.set(pencilSeen, forKey: "pencil_seen") } }
     @Published var fingerWrites = false { didSet { prefs.set(fingerWrites, forKey: "finger_writes") } }
     @Published var toolbarStyle: ToolbarStyle = .penBar { didSet { prefs.set(toolbarStyle.rawValue, forKey: "toolbar_style") } }
     @Published var hiddenTools: [String] = [] { didSet { prefs.set(hiddenTools, forKey: "hidden_tools") } }
@@ -293,6 +307,7 @@ final class AppController: ObservableObject {
         fingerUndo = p.object(forKey: "finger_undo") as? Bool ?? true
         wordAlts = p.object(forKey: "word_alts") as? Bool ?? true
         fingerWrites = p.bool(forKey: "finger_writes")
+        pencilSeen = p.bool(forKey: "pencil_seen")
         nightPages = p.bool(forKey: "night_pages")
         toolbarStyle = ToolbarStyle(rawValue: p.string(forKey: "toolbar_style") ?? "") ?? .penBar
         hiddenTools = p.stringArray(forKey: "hidden_tools") ?? Self.defaultHiddenTools
@@ -360,6 +375,7 @@ final class AppController: ObservableObject {
     func toggleReadOnly() {
         readOnly.toggle()
         if readOnly {
+            insertBarOpen = false
             penBarOpen = false
             lassoActive = false
             shapeActive = false
@@ -375,6 +391,11 @@ final class AppController: ObservableObject {
         say(.tip, readOnly
             ? L("وضع القراءة فقط: أُخفيت الأدوات والقلم لا يكتب. اضغط زر الخروج في الأعلى للعودة", "Read-only mode: tools are hidden and the pen won’t write. Tap the exit button at the top to return")
             : L("عادت الكتابة", "Writing is back on"))
+    }
+
+    /// أول لمسة بقلم Apple (مرة واحدة لكل جهاز).
+    static func notePencil() {
+        if !shared.pencilSeen { shared.pencilSeen = true }
     }
 
     /// الخروج من وضع التركيز، ومعه وضع القراءة فقط إن كان مفعّلًا.

@@ -49,6 +49,17 @@ private struct ReaderContent: View {
     @State private var drawerShift: CGFloat = 0
     @State private var drawerPad: CGFloat = 0
     @State private var drawerToken = 0
+    /// نافذة تسجيل المحاضرة (زرها في شريط الإدراج، وعدّادها في شريط الأدوات).
+    @State private var recordOpen = false
+
+    /// شريط الأقلام الثاني ظاهر الآن.
+    private var penBarShown: Bool {
+        app.toolbarStyle == .penBar && app.penBarOpen && !app.lassoActive && !app.shapeActive && !app.tapeActive && app.tool.isWriting
+    }
+    /// شريط عائم آخر غير شريط الإدراج ظاهر: يُغلق شريط الإدراج (شريط عائم واحد في كل مرة).
+    private var otherBarShown: Bool {
+        penBarShown || (app.shapeActive && !app.lassoActive) || app.stickyActive || app.tapeActive
+    }
 
     private var drawerSpace: CGFloat {
         UIScreen.main.bounds.width >= 1000 ? PagesDrawer.width + 24 : 0
@@ -82,7 +93,7 @@ private struct ReaderContent: View {
         ZStack {
             VStack(spacing: 0) {
                 if !app.focusMode {
-                    ReaderTopBar(session: s, sheet: $sheet)
+                    ReaderTopBar(session: s, sheet: $sheet, recordOpen: $recordOpen)
                         .scaleEffect(app.toolbarScale, anchor: .top)
                     if s.ocrRunning {
                         VStack(spacing: 0) {
@@ -137,7 +148,10 @@ private struct ReaderContent: View {
                     // الأشرطة العائمة فوق الصفحة: لا تدفعها للأسفل، ولا تحجب منها إلا حدودها
                     if !app.focusMode {
                         VStack(spacing: 0) {
-                            if app.toolbarStyle == .penBar && app.penBarOpen && !app.lassoActive && !app.shapeActive && !app.tapeActive && app.tool.isWriting {
+                            if app.insertBarOpen && !otherBarShown {
+                                InsertBar(session: s, sheet: $sheet, recordOpen: $recordOpen).padding(.top, 10).transition(.barExpand)
+                            }
+                            if penBarShown {
                                 PenBar(sheet: $sheet).padding(.top, 10).transition(.barExpand)
                             }
                             // كل شريط يتمدد من الأعلى ويدفع ما تحته بنعومة (Motion.barEnter/barExit في أندرويد)
@@ -159,12 +173,27 @@ private struct ReaderContent: View {
                         .animation(Motion.shift, value: s.summaryOpen)
                         .animation(Motion.shift, value: s.pageMenuOpen)
                         .animation(Motion.enter, value: app.penBarOpen)
+                        .animation(Motion.enter, value: app.insertBarOpen)
                         .animation(Motion.enter, value: app.shapeActive)
                         .animation(Motion.enter, value: app.stickyActive)
                         .animation(Motion.enter, value: app.tapeActive)
                         .animation(Motion.enter, value: app.tool)
                         .animation(Motion.enter, value: app.lassoActive)
+                        .onChange(of: otherBarShown) { _, shown in if shown && app.insertBarOpen { app.insertBarOpen = false } }
                     }
+                    // التراجع والإعادة: نافذة عائمة في أقصى يسار الصفحة دائمًا، تختفي مع درج الصفحات
+                    ZStack {
+                        if !app.focusMode && app.toolVisible("undo") && !s.drawerOpen {
+                            UndoRedoWindow(session: s)
+                                .environment(\.layoutDirection, .leftToRight)
+                                .padding(.leading, 12).padding(.top, 10)
+                                .scaleEffect(app.toolbarScale, anchor: .topLeading)
+                                .transition(.opacity)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .environment(\.layoutDirection, .leftToRight)
+                    .animation(Motion.enter, value: s.drawerOpen)
                 }
                 if s.zoomBox != nil && !app.focusMode { ZoomPanel(session: s) }
             }
@@ -249,6 +278,8 @@ private struct ReaderContent: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }
         }
+        // تسجيل المحاضرة: نافذة مثل أندرويد
+        .appDialog(isPresented: $recordOpen) { close in AudioDialog(session: s, dismiss: close) }
         // القوائم المنسدلة تحت أزرار الأدوات (إعدادات الأداة، الأحجام، التحديد، الأشكال)
         .dropdownHost()
         .background(Palette.readerDesk)
@@ -323,8 +354,7 @@ private struct ReaderTopBar: View {
     @State private var settingsFor: String? = nil
     @State private var lassoMenu = false
     @State private var autoFont = false
-    @State private var audioOpen = false
-    @State private var textMenu = false
+    @Binding var recordOpen: Bool
 
     var body: some View {
         // بطاقة الأدوات (B6): بيضاء بعرض الشاشة وحواف ناعمة، يتصل بها التبويب النشط من الأعلى.
@@ -339,8 +369,7 @@ private struct ReaderTopBar: View {
                 FitToWidth {
                     HStack(spacing: 0) {
                         navGroup; coreGroup
-                        if s.searchOpen { ReaderSearchBar(session: s).frame(width: 520) } else { insertGroupA; insertGroupB; viewGroup }
-                        ToolbarSep(); moreButton
+                        if s.searchOpen { ReaderSearchBar(session: s).frame(width: 520) } else { insertArrow; viewGroup }
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -352,9 +381,8 @@ private struct ReaderTopBar: View {
                         HStack(spacing: 0) {
                             navGroup
                             coreGroup
-                            HStack(spacing: 0) { insertGroupA; insertGroupB; viewGroup }
-                            ToolbarSep()
-                            moreButton
+                            insertArrow
+                            viewGroup
                         }
                         .fixedSize()
                         .frame(maxWidth: .infinity)
@@ -362,12 +390,13 @@ private struct ReaderTopBar: View {
                 HStack(spacing: 0) {
                     navGroup
                     coreGroup
+                    insertArrow
                     if s.searchOpen {
                         // البحث يحل محل وسط الشريط (الأدوات الأساسية و«⋮» تبقى)، فلا نافذة فوق الصفحة
                         ReaderSearchBar(session: s).frame(maxWidth: .infinity)
                     } else {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 0) { insertGroupA; insertGroupB; viewGroup }
+                        HStack(spacing: 0) { viewGroup }
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     .mask(HStack(spacing: 0) {
@@ -376,13 +405,14 @@ private struct ReaderTopBar: View {
                         LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 18)
                     })
                     }
-                    ToolbarSep()
-                    moreButton
                 }
                 }
                 .environment(\.chromeScale, 1.14)
                 .frame(maxWidth: .infinity)
             }
+            // «⋮» خيارات الصفحة والإعدادات: ثابت عند الطرف بجوار زر الملخصات
+            ToolbarSep()
+            moreButton
             if app.summariesOn {
                 ToolbarSep()
                 ZStack(alignment: .topTrailing) {
@@ -399,8 +429,8 @@ private struct ReaderTopBar: View {
                     }
                     let n = s.data.marks.count
                     if n > 0 {
-                        Text(n > 99 ? "99" : "\(n)").font(Fonts.sans(9, .bold)).foregroundColor(.white)
-                            .frame(width: 18, height: 18).background(Circle().fill(Palette.goldDeep))
+                        Text(n > 99 ? "99" : "\(n)").font(Fonts.sans(9, .bold)).foregroundColor(Palette.chromeOnChip)
+                            .frame(width: 18, height: 18).background(Circle().fill(Palette.chromeChip))
                             .overlay(Circle().stroke(Palette.chromeBg, lineWidth: 2))
                             .offset(x: 4, y: -4)
                     }
@@ -410,12 +440,9 @@ private struct ReaderTopBar: View {
         .padding(.horizontal, 2).padding(.vertical, 4)
         .background(RoundedRectangle(cornerRadius: Chrome.toolbarRadius, style: .continuous).fill(Palette.chromeBg))
         .padding(.horizontal, 12).padding(.bottom, 8)
-        // تسجيل المحاضرة: نافذة مثل أندرويد، والعدّاد يبقى في زر الميكروفون بشريط الأدوات
-        .appDialog(isPresented: $audioOpen) { close in AudioDialog(session: s, dismiss: close) }
         // أداة من اليسار: الدرج ومربع النص المفتوح يُغلقان (النص والملاحظة أطفأهما AppController)
         .onChange(of: app.leftToolPick) { _, _ in
             if s.trayMode != nil { s.trayMode = nil }
-            textMenu = false
             if s.inlineEditId != nil { s.finishInlineEdit() }
         }
     }
@@ -424,16 +451,6 @@ private struct ReaderTopBar: View {
     /// أداة من القسم الأوسط نشطة (الدرج، النص، الملاحظة): أدوات اليسار لا تظهر مختارة معها.
     private var insertOn: Bool { app.textActive || app.stickyActive || s.trayMode != nil || s.inlineEditId != nil }
 
-    /// تفعيل أداة من القسم الأوسط: التحديد والأشكال وشريط القلم تُغلق، فيبقى زرها وحده مختارًا.
-    private func enterInsert() {
-        app.lassoActive = false
-        s.lassoSel = nil
-        app.shapeActive = false
-        app.tapeActive = false
-        app.penBarOpen = false
-        settingsFor = nil
-        lassoMenu = false
-    }
     private var cur: Int { session.currentPage }
     private func v(_ id: String) -> Bool { app.toolVisible(id) }
     private var dim: Color { Palette.chromeMuted.opacity(0.35) }
@@ -528,105 +545,45 @@ private struct ReaderTopBar: View {
                             PhIcon("ph_beautify", af.on ? Palette.chromeFg : Palette.chromeMuted, 22, L("تجميل الخط", "Beautify handwriting"))
                         }
                     }
-                    TBtn(selected: app.fingerWrites, toggle: true, action: {
-                        app.fingerWrites.toggle()
-                        app.message(app.fingerWrites ? L("صار الإصبع يكتب · اسحب بإصبعين للتمرير", "Your finger now writes · drag with two fingers to scroll")
-                                    : L("القلم يكتب، والإصبع للتمرير", "The pen writes; your finger scrolls"))
-                    }) {
-                        PhIcon(app.fingerWrites ? "ph_hand_pointing_fill" : "ph_hand_pointing", app.fingerWrites ? Palette.chromeFg : Palette.chromeMuted)
+                    // الإصبع يكتب: يظهر فقط ما لم يُستخدم قلم Apple على الجهاز (ويبقى ما دام مفعّلًا كي يمكن إطفاؤه)،
+                    // وهو في الإعدادات دائمًا
+                    if !app.pencilSeen || app.fingerWrites {
+                        TBtn(selected: app.fingerWrites, toggle: true, action: {
+                            app.fingerWrites.toggle()
+                            app.message(app.fingerWrites ? L("صار الإصبع يكتب · اسحب بإصبعين للتمرير", "Your finger now writes · drag with two fingers to scroll")
+                                        : L("القلم يكتب، والإصبع للتمرير", "The pen writes; your finger scrolls"))
+                        }) {
+                            PhIcon(app.fingerWrites ? "ph_hand_pointing_fill" : "ph_hand_pointing", app.fingerWrites ? Palette.chromeFg : Palette.chromeMuted,
+                                   22, L("الكتابة بالإصبع", "Write with finger"))
+                        }
                     }
     }
-    @ViewBuilder private var insertGroupA: some View {
-                    if ["image", "stickers", "text", "sticky", "zoomwin", "addpage", "ocr", "search", "export"].contains(where: v) { ToolbarSep() }
-                    if v("image") {
-                        TBtn(selected: s.trayMode == "photos", action: { openTray("photos") }) {
-                            PhIcon("ph_image", chromeTint(s.trayMode == "photos"))
-                        }
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { TrayAnchors.rects["photos"] = $0 }
-                    }
-                    if v("stickers") {
-                        TBtn(selected: s.trayMode == "stickers", action: { openTray("stickers") }) {
-                            PhIcon("ph_sticker", chromeTint(s.trayMode == "stickers"))
-                        }
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { TrayAnchors.rects["stickers"] = $0 }
-                    }
-                    if v("text") {
-                        // نقرة تفعّل أداة النص، ونقرة ثانية (أو أثناء الكتابة في مربع) تفتح نافذة مربع النص
-                        let on = app.textActive || s.inlineEditId != nil
-                        TBtn(selected: on, action: {
-                            if on { textMenu = true } else {
-                                s.finishInlineEdit()
-                                enterInsert()
-                                s.trayMode = nil
-                                app.stickyActive = false
-                                app.textActive = true
-                                app.say(.tip, L("انقر على الصفحة حيث تريد الكتابة، ونقرة ثانية على الزر لإعدادات النص", "Tap the page where you want to type; tap the button again for text options"))
-                            }
-                        }) { PhIcon("ph_text", chromeTint(on)) }
-                        .dropdown(isPresented: $textMenu, fromEdge: true) {
-                            TextToolWindow(session: s, onTurnOff: { textMenu = false; app.textActive = false; s.finishInlineEdit() })
-                                .environmentObject(app)
-                        }
-                    }
-                    if v("sticky") {
-                        TBtn(selected: app.stickyActive, action: {
-                            if app.stickyActive { app.stickyActive = false } else {
-                                enterInsert()
-                                s.trayMode = nil
-                                app.textActive = false
-                                textMenu = false
-                                if s.inlineEditId != nil { s.finishInlineEdit() }
-                                app.stickyActive = true
-                                app.say(.tip, L("اختر لونًا ثم انقر على الصفحة", "Pick a color and tap the page"))
-                            }
-                        }) { PhIcon("ph_sticky_note", chromeTint(app.stickyActive)) }
-                    }
-                    if v("zoomwin") {
-                        TBtn(selected: s.zoomBox != nil, action: {
-                            if s.zoomBox != nil { s.zoomBox = nil } else {
-                                let size = s.pageSize(s.currentPage)
-                                let w = size.width * 0.4
-                                s.zoomBox = ZoomBox(page: s.currentPage, x: size.width * (I18n.english ? 0.04 : 0.56), y: size.width * 0.12, w: w, h: w * 0.3)
-                            }
-                        }) { PhIcon("ph_zoom_write", chromeTint(s.zoomBox != nil)) }
-                    }
-    }
-    @ViewBuilder private var insertGroupB: some View {
-                    if v("link") { TBtn(action: { sheet = .link }) { PhIcon("ph_link", Palette.chromeMuted) } }
-                    if v("split") {
-                        let on = app.splitId != nil
-                        TBtn(selected: on, locked: !pm.active, action: { if on { app.closeSplit() } else if pm.require(.split) { sheet = .split } }) {
-                            PhIcon("ph_split", chromeTint(on))
-                        }
-                    }
-                    if v("record") {
-                        let recHere = audio.recordingDoc == s.id
-                        TBtn(selected: recHere, locked: !pm.active && !recHere, action: { if recHere || pm.require(.record) { audioOpen = true } }) {
-                            if recHere { Text(mmss(audio.elapsed)).font(Fonts.sans(12, .bold)).foregroundColor(Palette.danger) }
-                            else { PhIcon("ph_mic", Palette.chromeMuted) }
-                        }
-                    }
-                    if v("addpage") { TBtn(action: { sheet = .addPage }) { PhIcon("ph_add_page", Palette.chromeMuted) } }
-                    if v("ocr") {
-                        TBtn(selected: s.ocrRunning, locked: !pm.active, action: { if s.ocrRunning { s.stopOcr() } else if pm.require(.ocr) { s.startOcr() } }) {
-                            PhIcon("ph_scan", chromeTint(s.ocrRunning))
-                        }
-                    }
-                    if v("search") {
-                        TBtn(selected: s.searchOpen, action: {
-                            s.searchOpen.toggle()
-                            if !s.searchOpen { s.searchHits = []; s.searchQuery = "" }
-                        }) { PhIcon("ph_search", chromeTint(s.searchOpen)) }
-                    }
-                    if v("export") { TBtn(action: { s.flush(); sheet = .export }) { PhIcon("ph_export", Palette.chromeMuted) } }
+    /// أدوات الإدراج (الصورة … المشاركة) في شريط عائم ثانٍ يفتحه هذا السهم.
+    @ViewBuilder private var insertArrow: some View {
+        if InsertBar.keys.contains(where: v) {
+            ToolbarSep()
+            TBtn(selected: app.insertBarOpen, toggle: true, action: {
+                withAnimation(Motion.enter) { app.insertBarOpen.toggle() }
+            }) { PhIcon(app.insertBarOpen ? "ph_caret_up" : "ph_caret_down", Palette.chromeFg, 20, L("أدوات الإدراج", "Insert tools")) }
+        }
+        // التسجيل جارٍ في هذا المستند: العدّاد يبقى ظاهرًا في الشريط حتى لو أُغلق شريط الإدراج
+        if audio.recordingDoc == s.id {
+            Button { recordOpen = true } label: {
+                HStack(spacing: 5) {
+                    Circle().fill(Palette.danger).frame(width: 8, height: 8)
+                    Text(mmss(audio.elapsed)).font(Fonts.sans(12, .bold)).foregroundColor(Palette.chromeOnChip).monospacedDigit()
+                }
+                .padding(.horizontal, 10).modifier(BarHeight())
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.chromeChip))
+                .padding(.horizontal, 2)
+            }
+            .buttonStyle(PressScale())
+            .accessibilityLabel(L("التسجيل جارٍ", "Recording"))
+        }
     }
     @ViewBuilder private var viewGroup: some View {
-                    if v("undo") {
-                        ToolbarSep()
-                        TBtn(enabled: !s.undoStack.isEmpty, action: { s.undo() }) { PhIcon("ph_undo", s.undoStack.isEmpty ? dim : Palette.chromeFg) }
-                        TBtn(enabled: !s.redoStack.isEmpty, action: { s.redo() }) { PhIcon("ph_redo", s.redoStack.isEmpty ? dim : Palette.chromeFg) }
-                    }
-                    ToolbarSep()
+                    // التراجع والإعادة في نافذة عائمة يسار الصفحة (UndoRedoWindow)
+                    if ["zoom", "fit", "night", "focus"].contains(where: v) { ToolbarSep() }
                     if v("zoom") {
                         TBtn(action: { s.zoomHook?(1 / 1.25) }) { PhIcon("ph_zoom_out", Palette.chromeFg) }
                         Button { s.fitHook?() } label: {
@@ -663,18 +620,6 @@ private struct ReaderTopBar: View {
                 .animation(Motion.enter, value: on)
         }
         .buttonStyle(PressScale(scale: 0.92))
-    }
-
-    /// زر الصور أو الملصقات: يفتح الدرج (ويطفئ النص والملاحظة)، ونقرة ثانية تغلقه.
-    private func openTray(_ mode: String) {
-        s.summaryOpen = false
-        if s.trayMode == mode { s.trayMode = nil; return }
-        enterInsert()
-        app.textActive = false
-        app.stickyActive = false
-        textMenu = false
-        if s.inlineEditId != nil { s.finishInlineEdit() }
-        s.trayMode = mode
     }
 
     /// زر أداة: نقرة تختارها، ونقرة ثانية على الأداة المختارة تفتح إعداداتها.
@@ -723,7 +668,8 @@ private struct PenBar: View {
             ScrollView(.horizontal, showsIndicators: false) { row }.modifier(BarCapsule())
         }
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 64)
+        // بعيدًا عن نافذة التراجع في أقصى اليسار
+        .padding(.horizontal, 116)
         .frame(maxWidth: .infinity)
     }
 
@@ -768,6 +714,162 @@ private struct PenBar: View {
             TBtn(action: { app.penBarOpen = false }) { PhIcon("ph_caret_up", Palette.barMuted, 20, L("إخفاء شريط الأقلام", "Hide pen bar")) }
         }
         .padding(.horizontal, 2).padding(.vertical, 4)
+    }
+}
+
+// ---------------------------------------------------------------- شريط الإدراج
+
+/// شريط الإدراج العائم: الصورة والملصقات والنص والملاحظات … والمشاركة، يفتحه السهم في شريط الأدوات.
+/// بنفس شكل شريط الأقلام وحركته، وشريط عائم واحد فقط يظهر في كل مرة.
+private struct InsertBar: View {
+    /// الأدوات التي تنتقل إلى هذا الشريط (إن أُخفيت كلها من «تخصيص الشريط» يختفي السهم).
+    static let keys = ["image", "stickers", "text", "sticky", "link", "split", "record", "zoomwin", "addpage", "ocr", "search", "export"]
+
+    @ObservedObject var session: DocSession
+    @EnvironmentObject var app: AppController
+    @ObservedObject var pm = Premium.shared
+    @ObservedObject var audio = AudioNotes.shared
+    @Binding var sheet: ReaderSheet?
+    @Binding var recordOpen: Bool
+    @State private var textMenu = false
+
+    private var s: DocSession { session }
+    private func v(_ id: String) -> Bool { app.toolVisible(id) }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row.fixedSize().modifier(BarCapsule())
+            ScrollView(.horizontal, showsIndicators: false) { row }.modifier(BarCapsule())
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        // بعيدًا عن نافذة التراجع في أقصى اليسار
+        .padding(.horizontal, 116)
+        .frame(maxWidth: .infinity)
+        // أداة من اليسار: نافذة النص المفتوحة تُغلق
+        .onChange(of: app.leftToolPick) { _, _ in textMenu = false }
+    }
+
+    /// أداة إدراج نشطة: التحديد والأشكال والشريط اللاصق تتوقف، فيبقى زرها وحده مختارًا.
+    private func enterInsert() {
+        app.lassoActive = false
+        s.lassoSel = nil
+        app.shapeActive = false
+        app.tapeActive = false
+        app.penBarOpen = false
+    }
+
+    /// الصور أو الملصقات: يفتح الدرج (ويطفئ النص والملاحظة)، ونقرة ثانية تغلقه.
+    private func openTray(_ mode: String) {
+        s.summaryOpen = false
+        if s.trayMode == mode { s.trayMode = nil; return }
+        enterInsert()
+        app.textActive = false
+        app.stickyActive = false
+        textMenu = false
+        if s.inlineEditId != nil { s.finishInlineEdit() }
+        s.trayMode = mode
+    }
+
+    private var row: some View {
+        HStack(spacing: 0) {
+            if v("image") {
+                TBtn(selected: s.trayMode == "photos", action: { openTray("photos") }) {
+                    PhIcon("ph_image", barTint(s.trayMode == "photos"), 22, L("صورة", "Image"))
+                }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { TrayAnchors.rects["photos"] = $0 }
+            }
+            if v("stickers") {
+                TBtn(selected: s.trayMode == "stickers", action: { openTray("stickers") }) {
+                    PhIcon("ph_sticker", barTint(s.trayMode == "stickers"), 22, L("ملصقات", "Stickers"))
+                }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { TrayAnchors.rects["stickers"] = $0 }
+            }
+            if v("text") {
+                // نقرة تفعّل أداة النص، ونقرة ثانية (أو أثناء الكتابة في مربع) تفتح نافذة مربع النص
+                let on = app.textActive || s.inlineEditId != nil
+                TBtn(selected: on, action: {
+                    if on { textMenu = true } else {
+                        s.finishInlineEdit()
+                        enterInsert()
+                        s.trayMode = nil
+                        app.stickyActive = false
+                        app.textActive = true
+                        app.say(.tip, L("انقر على الصفحة حيث تريد الكتابة، ونقرة ثانية على الزر لإعدادات النص", "Tap the page where you want to type; tap the button again for text options"))
+                    }
+                }) { PhIcon("ph_text", barTint(on), 22, L("نص", "Text")) }
+                .dropdown(isPresented: $textMenu, fromEdge: true) {
+                    TextToolWindow(session: s, onTurnOff: { textMenu = false; app.textActive = false; s.finishInlineEdit() })
+                        .environmentObject(app)
+                }
+            }
+            if v("sticky") {
+                // يفتح شريط الملاحظات مكان هذا الشريط (شريط عائم واحد في كل مرة)
+                TBtn(selected: app.stickyActive, action: {
+                    if app.stickyActive { app.stickyActive = false } else {
+                        enterInsert()
+                        s.trayMode = nil
+                        app.textActive = false
+                        textMenu = false
+                        if s.inlineEditId != nil { s.finishInlineEdit() }
+                        app.stickyActive = true
+                        app.say(.tip, L("اختر لونًا ثم انقر على الصفحة", "Pick a color and tap the page"))
+                    }
+                }) { PhIcon("ph_sticky_note", barTint(app.stickyActive), 22, L("ملاحظة لاصقة", "Sticky note")) }
+            }
+            if v("link") { TBtn(action: { sheet = .link }) { PhIcon("ph_link", Palette.barMuted, 22, L("رابط", "Link")) } }
+            if v("split") {
+                let on = app.splitId != nil
+                TBtn(selected: on, locked: !pm.active, action: { if on { app.closeSplit() } else if pm.require(.split) { sheet = .split } }) {
+                    PhIcon("ph_split", barTint(on), 22, L("عرض مستندين", "Split view"))
+                }
+            }
+            if v("record") {
+                let recHere = audio.recordingDoc == s.id
+                TBtn(selected: recHere, locked: !pm.active && !recHere, action: { if recHere || pm.require(.record) { recordOpen = true } }) {
+                    if recHere { Text(mmss(audio.elapsed)).font(Fonts.sans(12, .bold)).foregroundColor(Palette.ctxDanger) }
+                    else { PhIcon("ph_mic", Palette.barMuted, 22, L("تسجيل", "Record")) }
+                }
+            }
+            if v("zoomwin") {
+                TBtn(selected: s.zoomBox != nil, action: {
+                    if s.zoomBox != nil { s.zoomBox = nil } else {
+                        let size = s.pageSize(s.currentPage)
+                        let w = size.width * 0.4
+                        s.zoomBox = ZoomBox(page: s.currentPage, x: size.width * (I18n.english ? 0.04 : 0.56), y: size.width * 0.12, w: w, h: w * 0.3)
+                    }
+                }) { PhIcon("ph_zoom_write", barTint(s.zoomBox != nil), 22, L("نافذة الكتابة المكبّرة", "Zoom window")) }
+            }
+            if v("addpage") { TBtn(action: { sheet = .addPage }) { PhIcon("ph_add_page", Palette.barMuted, 22, L("إضافة صفحة", "Add page")) } }
+            if v("ocr") {
+                TBtn(selected: s.ocrRunning, locked: !pm.active, action: { if s.ocrRunning { s.stopOcr() } else if pm.require(.ocr) { s.startOcr() } }) {
+                    PhIcon("ph_scan", barTint(s.ocrRunning), 22, L("قراءة النص", "Recognize text"))
+                }
+            }
+            if v("search") {
+                TBtn(selected: s.searchOpen, action: {
+                    s.searchOpen.toggle()
+                    if !s.searchOpen { s.searchHits = []; s.searchQuery = "" }
+                }) { PhIcon("ph_search", barTint(s.searchOpen), 22, L("بحث", "Search")) }
+            }
+            if v("export") { TBtn(action: { s.flush(); sheet = .export }) { PhIcon("ph_export", Palette.barMuted, 22, L("مشاركة", "Share")) } }
+        }
+        .padding(.horizontal, 2).padding(.vertical, 4)
+    }
+}
+
+/// نافذة عائمة صغيرة للتراجع والإعادة في أقصى يسار الصفحة (في العربية والإنجليزية)، تختفي مع درج الصفحات.
+private struct UndoRedoWindow: View {
+    @ObservedObject var session: DocSession
+    var body: some View {
+        let canUndo = !session.undoStack.isEmpty
+        let canRedo = !session.redoStack.isEmpty
+        let dim = Palette.barMuted.opacity(0.35)
+        HStack(spacing: 0) {
+            TBtn(enabled: canUndo, action: { session.undo() }) { PhIcon("ph_undo", canUndo ? Palette.barFg : dim, 22, L("تراجع", "Undo")) }
+            TBtn(enabled: canRedo, action: { session.redo() }) { PhIcon("ph_redo", canRedo ? Palette.barFg : dim, 22, L("إعادة", "Redo")) }
+        }
+        .padding(2)
+        .modifier(BarCapsule())
     }
 }
 

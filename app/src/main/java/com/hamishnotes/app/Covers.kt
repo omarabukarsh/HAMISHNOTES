@@ -26,6 +26,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -136,8 +138,11 @@ fun CoverArt(spec: CoverSpec, title: String?, modifier: Modifier = Modifier) {
     val flags = spec.flags
     BoxWithConstraints(modifier.aspectRatio(Covers.ASPECT)) {
         val u = maxWidth / Covers.BOX_W
+        val light = ThemeState.light
         Canvas(Modifier.fillMaxSize()) {
             val s = size.width / Covers.BOX_W
+            val flat = kind != Covers.KIND_DESIGN || spec.kind != Covers.KIND_DESIGN || st.spine == Covers.Spine.FLAT
+            drawSoftShadow(s, if (flat) 11f else 18f, light)
             when {
                 img != null && kind != Covers.KIND_DESIGN -> drawImageCover(st, img, s, flags, kind == Covers.KIND_PAGE)
                 else -> drawCover(if (spec.kind != Covers.KIND_DESIGN) Covers.style(Covers.DEFAULT_STYLE) else st, color, s)
@@ -200,7 +205,6 @@ private fun DrawScope.drawCover(st: Covers.Style, fill: Color, s: Float) {
     }
     val sp = fill.darker()
     // ظل ناعم تحت الدفتر
-    drawPath(shape(2f * s, 10f * s, w - 4f * s, h), Color(0x220B1020))
     // الغلاف الخلفي ثم حافة الأوراق
     drawPath(shape(0f, 8f * s, w, h), sp.darker(0.82f))
     drawPath(shape(0f, 5f * s, w - 2f * s, h), Color(0xFFF4EFE3))
@@ -297,7 +301,6 @@ private fun DrawScope.drawCover(st: Covers.Style, fill: Color, s: Float) {
 private fun DrawScope.drawFlatCover(st: Covers.Style, fill: Color, s: Float) {
     val w = 164f * s; val h = 214f * s
     val cover = flatFace(s)
-    drawLongShadow(s, fill.darker(0.42f))
     drawPath(cover, fill)
     val dark = fill.darker(0.84f)
     val sw = 16f * s
@@ -328,29 +331,23 @@ private fun flatFace(s: Float) = Path().apply {
 }
 
 /**
- * الظل الطويل بزاوية 45° في الهامش يمين الغلاف وأسفله. لونه درجة داكنة من لون الغلاف
- * فيظهر على الخلفية الفاتحة والسوداء معًا.
+ * ظل خفيف جدًا تحت الغلاف ويمينه قليلًا، لكل أنواع الأغلفة. ناعم ورمادي في الوضع النهاري،
+ * ولا يكاد يُرى في الليلي. يُرسم داخل هامش الغلاف فلا يغيّر مقاسه.
  */
-private fun DrawScope.drawLongShadow(s: Float, shade: Color) {
-    val w = 164f * s; val h = 214f * s; val rR = 11f * s
-    val len = Covers.M * s
-    val shadow = Path().apply {
-        moveTo(w - rR * 0.3f, rR * 0.3f); lineTo(w + len, len); lineTo(w + len, h + len)
-        lineTo(len, h + len); lineTo(0f, h); lineTo(w, h); close()
+private fun DrawScope.drawSoftShadow(s: Float, radius: Float, light: Boolean) {
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (light) 0x2E0F192D else 0x55000000
+        maskFilter = android.graphics.BlurMaskFilter(7f * s, android.graphics.BlurMaskFilter.Blur.NORMAL)
     }
-    drawPath(
-        shadow, Brush.linearGradient(
-            0f to shade.copy(alpha = 0.7f), 1f to shade.copy(alpha = 0.06f),
-            start = Offset(w * 0.6f, h * 0.6f), end = Offset(w + len, h + len)
-        )
-    )
+    drawIntoCanvas {
+        it.nativeCanvas.drawRoundRect(2f * s, 4f * s, 164f * s + 2f * s, 214f * s + 4f * s, radius * s, radius * s, paint)
+    }
 }
 
 /** غلاف من صورة (مقصوصة مسبقًا بمقاس الوجه) أو من صفحة PDF. */
 private fun DrawScope.drawImageCover(st: Covers.Style, img: ImageBitmap, s: Float, flags: Int, page: Boolean) {
     val w = 164f * s; val h = 214f * s
     val face = flatFace(s)
-    drawLongShadow(s, Color(0xFF3A4150))
     clipPath(face) {
         val iw = img.width.toFloat(); val ih = img.height.toFloat()
         if (page) {

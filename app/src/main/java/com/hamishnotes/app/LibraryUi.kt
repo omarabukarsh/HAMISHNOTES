@@ -258,7 +258,7 @@ fun NewMenuButton(onNewNote: () -> Unit, onImport: () -> Unit, onNewMap: () -> U
                 onClick = { open = false; ComposeImport.photoPick = true }
             )
             DropdownMenuItem(
-                text = { Text(L("استيراد PDF", "Import PDF"), color = Lib.text) },
+                text = { Text(L("استيراد", "Import"), color = Lib.text) },
                 leadingIcon = { PhIcon(R.drawable.ph_export, Lib.text, 20.dp, modifier = Modifier.rotate(180f)) },
                 onClick = { open = false; onImport() }
             )

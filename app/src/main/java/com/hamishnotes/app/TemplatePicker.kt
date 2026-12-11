@@ -125,12 +125,19 @@ fun TemplatePickerDialog(
         Surface(
             Modifier.fillMaxWidth(0.92f).widthIn(max = 1040.dp).fillMaxHeight(0.9f),
             shape = RoundedCornerShape(22.dp),
-            color = Palette.DrawerBg,
+            // نافذة الملاحظة الجديدة: إطار واحد بلون شريط المحرر، واللوحة بطاقة فاتحة داخله
+            color = if (withCover) Palette.ChromeRail else Palette.DrawerBg,
             shadowElevation = 18.dp
         ) {
             Column(Modifier.fillMaxWidth()) {
                 // العنوان
-                run {
+                if (withCover) {
+                    Text(
+                        L("ملاحظة جديدة", "New note"),
+                        fontFamily = Fonts.Display, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Palette.ChromeFg,
+                        modifier = Modifier.padding(start = 26.dp, end = 26.dp, top = 18.dp, bottom = 14.dp)
+                    )
+                } else {
                 Text(
                     when (mode) {
                         PickerMode.NEW_NOTE -> L("ملاحظة جديدة", "New note")
@@ -143,10 +150,10 @@ fun TemplatePickerDialog(
                 )
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Gold.copy(alpha = 0.45f)))
                 }
-                Row(Modifier.weight(1f).fillMaxWidth()) {
+                Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = if (withCover) 14.dp else 0.dp)) {
                     if (withCover) {
                     // العمود الجانبي مقسوم بين الغلاف والورق فوق بعض، والمختار يتصل باللوحة
-                    Column(Modifier.width(280.dp).fillMaxHeight().background(Palette.Ivory)) {
+                    Column(Modifier.width(268.dp).fillMaxHeight()) {
                         SideTile(tab == 0, true, L("الغلاف", "Cover"), Covers.style(coverStyle).label(), Modifier.weight(1f), { tab = 0 }) { w, h ->
                             CoverArt(coverStyle, Color(coverColor), name, Modifier.width(minOf(w * 0.62f, h * 0.9f * 164f / 214f)))
                         }
@@ -206,7 +213,18 @@ fun TemplatePickerDialog(
                     Box(Modifier.width(1.dp).fillMaxHeight().background(Palette.Divider))
                     }
                     // الخيارات والأقسام
-                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                    val cr = 22.dp
+                    Column(
+                        Modifier.weight(1f).fillMaxHeight().then(
+                            if (withCover) Modifier.clip(
+                                // الزاوية الملاصقة للنصف المختار مستقيمة كي يتصلا بلا فاصل
+                                RoundedCornerShape(
+                                    topStart = if (tab == 0) 0.dp else cr, bottomStart = if (tab == 1) 0.dp else cr,
+                                    topEnd = cr, bottomEnd = cr
+                                )
+                            ).background(Palette.DrawerBg) else Modifier
+                        )
+                    ) {
                         if (withCover && tab == 0) {
                             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 18.dp)) {
                                 SectionTitle(L("اللون", "Color"))
@@ -351,7 +369,7 @@ fun TemplatePickerDialog(
                 // الشريط السفلي بلون شريط أدوات المحرر
                 val fg = Palette.ChromeFg
                 Row(
-                    Modifier.fillMaxWidth().background(Palette.ChromeRail).padding(horizontal = 18.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().background(Palette.ChromeRail).padding(horizontal = 26.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (withCover) {
@@ -439,31 +457,43 @@ private fun OrientationButton(portrait: Boolean, selected: Boolean, onClick: () 
     }
 }
 
-/** نصف العمود الجانبي: معاينة كبيرة وعنوان؛ المختار بلون اللوحة ويمتد فيها بزاويتين مقعّرتين كتبويبات المحرر. */
+/**
+ * نصف العمود الجانبي على إطار النافذة الداكن: المختار بطاقة فاتحة بلون اللوحة تتصل بها
+ * بزاوية مقعّرة ناعمة كتبويبات المحرر، وغير المختار يبقى على الإطار نفسه.
+ */
 @Composable
 private fun SideTile(
     on: Boolean, first: Boolean, label: String, value: String, modifier: Modifier, onClick: () -> Unit,
     preview: @Composable (Dp, Dp) -> Unit
 ) {
     val bg = Palette.DrawerBg
-    val r = 18.dp
+    val r = 22.dp
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     androidx.compose.foundation.layout.BoxWithConstraints(
         modifier.fillMaxWidth()
             .drawBehind {
                 if (!on) return@drawBehind
                 val rp = r.toPx(); val w = size.width; val h = size.height
-                val top = Path().apply {
-                    moveTo(w - rp, 0f); lineTo(w, 0f); lineTo(w, -rp)
-                    arcTo(androidx.compose.ui.geometry.Rect(w - 2 * rp, -2 * rp, w, 0f), 0f, 90f, false); close()
+                // الحافة الملاصقة للوحة (يمين في LTR، يسار في RTL)
+                val x = if (rtl) 0f else w
+                val d = if (rtl) 1f else -1f   // اتجاه الدخول نحو البطاقة
+                val y = if (first) h else 0f
+                val dy = if (first) 1f else -1f
+                val fillet = Path().apply {
+                    moveTo(x, y); lineTo(x, y + dy * rp); lineTo(x + d * 0f, y + dy * rp)
+                    // ربع دائرة مقعّرة: من (x, y+dy·r) إلى (x+d·r, y)
+                    val cx = x + d * rp; val cy = y + dy * rp
+                    reset(); moveTo(x, y); lineTo(x, cy)
+                    quadraticBezierTo(x, y, cx, y)
+                    close()
                 }
-                val bottom = Path().apply {
-                    moveTo(w - rp, h); lineTo(w, h); lineTo(w, h + rp)
-                    arcTo(androidx.compose.ui.geometry.Rect(w - 2 * rp, h, w, h + 2 * rp), 0f, -90f, false); close()
-                }
-                // الزاوية المقعّرة فقط في الجهة الملاصقة للنصف الآخر؛ الطرف الآخر ملتصق بحافة النافذة
-                if (first) drawPath(bottom, bg) else drawPath(top, bg)
+                drawPath(fillet, bg)
             }
-                        .background(if (on) bg else Color.Transparent)
+            .clip(
+                if (!on) RoundedCornerShape(0.dp)
+                else RoundedCornerShape(topStart = r, bottomStart = r)
+            )
+            .background(if (on) bg else Color.Transparent)
             .semantics { contentDescription = label }
             .clickable(onClick = onClick)
     ) {
@@ -472,14 +502,14 @@ private fun SideTile(
         Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 Modifier.fillMaxWidth().height(ph)
-                    .graphicsLayer { alpha = if (on) 1f else 0.7f },
+                    .graphicsLayer { alpha = if (on) 1f else 0.75f },
                 contentAlignment = Alignment.Center
             ) { preview(pw, ph) }
             Column(Modifier.height(labelH), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Text(label, fontSize = 13.sp, color = Palette.TextSecondary)
+                Text(label, fontSize = 13.sp, color = if (on) Palette.TextSecondary else Palette.ChromeMuted)
                 Text(
                     value, fontSize = 14.sp, maxLines = 1,
-                    fontWeight = FontWeight.Bold, color = if (on) Palette.NavyText else Palette.TextPrimary
+                    fontWeight = FontWeight.Bold, color = if (on) Palette.NavyText else Palette.ChromeFg
                 )
             }
         }

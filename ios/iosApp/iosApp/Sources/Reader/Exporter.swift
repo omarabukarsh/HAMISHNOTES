@@ -184,7 +184,7 @@ enum Exporter {
         app.tabs.forEach { $0.flush() }
         var body = "<h1>\(esc(L("ملخص مادة", "Subject summary"))): \(esc(folder))</h1>"
         var any = false
-        for e in app.library.filter({ $0.folder == folder && !$0.isMap && !$0.locked }).sorted(by: { $0.name < $1.name }) {
+        for e in app.library.filter({ inFolder($0.folder, folder) && !$0.isMap && !$0.locked }).sorted(by: { $0.name < $1.name }) {
             let blocks = summaryBlocks(e.id, tidy: app.summaryTidy)
             if blocks.isEmpty { continue }
             any = true

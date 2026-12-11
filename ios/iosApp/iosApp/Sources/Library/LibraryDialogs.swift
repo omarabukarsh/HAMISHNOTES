@@ -64,6 +64,18 @@ struct MoveToFolderSheet: View {
                         ForEach(app.folders, id: \.self) { f in ChoiceChip(label: f, selected: cur == f) { move(f) } }
                     }
                 }
+                // أقسام كل مادة تحت اسمها
+                ForEach(app.folders.filter { !app.sectionsOf($0).isEmpty }, id: \.self) { f in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            Text(f + " ›").font(Fonts.sans(13)).foregroundColor(Lib.muted).lineLimit(1)
+                            ForEach(app.sectionsOf(f), id: \.self) { path in
+                                ChoiceChip(label: sectionOf(path), selected: cur == path) { move(path) }
+                            }
+                        }
+                        .padding(.leading, 12)
+                    }
+                }
                 FieldBox(placeholder: L("أو اكتب اسم مادة جديدة", "or type a new subject name"), text: $newName)
                 HStack {
                     Spacer()
@@ -73,7 +85,7 @@ struct MoveToFolderSheet: View {
             }
             .padding(.horizontal, 22)
         }
-        .presentationDetents([.height(300)])
+        .presentationDetents([.height(300 + CGFloat(min(4, app.folders.filter { !app.sectionsOf($0).isEmpty }.count)) * 44)])
     }
 
     private func move(_ f: String) {

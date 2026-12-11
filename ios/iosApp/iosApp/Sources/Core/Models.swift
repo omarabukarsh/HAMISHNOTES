@@ -476,3 +476,25 @@ extension PenPreset {
         size = c.opt(.size, 2)
     }
 }
+
+// ---------- أقسام المواد: حقل folder = «المادة» أو «المادة/القسم» ----------
+
+/// المادة من مسار المجلد («PH343/Practical exam» ← «PH343»).
+func subjectOf(_ folder: String) -> String {
+    folder.firstIndex(of: "/").map { String(folder[..<$0]) } ?? folder
+}
+
+/// القسم من مسار المجلد، أو "" إن كان المستند في المادة مباشرة.
+func sectionOf(_ folder: String) -> String {
+    folder.firstIndex(of: "/").map { String(folder[folder.index(after: $0)...]) } ?? ""
+}
+
+/// هل المستند (مجلده docFolder) داخل target؟ المادة تشمل أقسامها، والقسم نفسه فقط.
+func inFolder(_ docFolder: String, _ target: String) -> Bool {
+    docFolder == target || (!target.contains("/") && docFolder.hasPrefix(target + "/"))
+}
+
+/// اسم يُعرض للمستخدم: «PH343 › Practical exam».
+func folderLabel(_ folder: String) -> String {
+    folder.contains("/") ? subjectOf(folder) + " › " + sectionOf(folder) : folder
+}

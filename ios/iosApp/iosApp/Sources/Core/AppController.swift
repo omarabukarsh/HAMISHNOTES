@@ -26,6 +26,13 @@ final class AppController: ObservableObject {
     @Published var libraryFilter: LibraryFilter = .recent
     @Published var libraryFolder: String? = nil
     @Published var folders: [String] = []
+    /// أقسام المواد (مستوى واحد): كل قسم مسار «المادة/القسم»، وحقل folder في المستند يحمل المسار نفسه
+    /// حين يكون داخل قسم. المستندات القديمة (اسم المادة فقط) تبقى كما هي.
+    @Published var sections: [String] = []
+    /// المواد المفتوحة أقسامها في الشريط الجانبي.
+    @Published var expandedSubjects: [String] = []
+    /// داخل مجلد المادة: true = كل مستنداتها مع الأقسام، false = التي بلا قسم فقط.
+    @Published var subjectShowAll = false
     @Published var librarySort: SortMode = .lastOpened { didSet { prefs.set(librarySort.rawValue, forKey: "lib_sort") } }
     @Published var libraryQuery = ""
 
@@ -293,6 +300,8 @@ final class AppController: ObservableObject {
         eraserMode = EraserMode(rawValue: p.string(forKey: "eraser_mode") ?? "") ?? .stroke
         librarySort = SortMode(rawValue: p.string(forKey: "lib_sort") ?? "") ?? .lastOpened
         folders = p.stringArray(forKey: "folders") ?? []
+        sections = p.stringArray(forKey: "sections") ?? []
+        expandedSubjects = p.stringArray(forKey: "expanded_subjects") ?? []
         examDates = p.dictionary(forKey: "exam_dates") as? [String: Int] ?? [:]
         goalMinutes = p.object(forKey: "goal_min") as? Int ?? 60
         studyMin = p.object(forKey: "pomo_study") as? Int ?? 25
@@ -315,6 +324,11 @@ final class AppController: ObservableObject {
         pruneStats()
 
         library = repo.loadLibrary()
+        // مستندات في أقسام لم تُسجَّل هنا (مثلًا من نسخة احتياطية أو جهاز آخر): تظهر أقسامها
+        for f in Set(library.map { $0.folder }) where f.contains("/") && !sections.contains(f) {
+            if !folders.contains(subjectOf(f)) { folders.append(subjectOf(f)) }
+            sections.append(f)
+        }
         libraryLoaded = true
         if repo.libraryRepaired {
             // الفهرس كان تالفًا أو ناقصًا وأُصلح: يُحفظ الآن كي لا يتكرر الإصلاح في كل تشغيل
@@ -459,24 +473,91 @@ final class AppController: ObservableObject {
 
     // ======================================================== المواد
 
+    private func saveFolders() {
+        prefs.set(folders, forKey: "folders")
+        prefs.set(sections, forKey: "sections")
+        prefs.set(expandedSubjects, forKey: "expanded_subjects")
+    }
+
+    /// اسم مادة أو قسم: «/» تفصل المادة عن القسم فلا تكون جزءًا من الاسم.
+    private static func cleanName(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "/", with: "-")
+    }
+
     @discardableResult
     func addFolder(_ name: String) -> String? {
-        let n = name.trimmingCharacters(in: .whitespaces)
+        let n = Self.cleanName(name)
         guard !n.isEmpty else { return nil }
-        if !folders.contains(n) { folders.append(n); prefs.set(folders, forKey: "folders") }
+        if !folders.contains(n) { folders.append(n); saveFolders() }
         return n
     }
 
+    /// يضيف قسمًا داخل المادة ويعيد مساره «المادة/القسم».
+    @discardableResult
+    func addSection(_ subject: String, _ name: String) -> String? {
+        let n = Self.cleanName(name)
+        guard !n.isEmpty, !subject.isEmpty else { return nil }
+        addFolder(subject)
+        let path = subject + "/" + n
+        if !sections.contains(path) { sections.append(path) }
+        if !expandedSubjects.contains(subject) { expandedSubjects.append(subject) }
+        saveFolders()
+        return path
+    }
+
+    /// مجلد وصل من استيراد أو نقل: مادة أو «مادة/قسم»، يُسجَّل إن لم يكن موجودًا.
+    func registerFolder(_ folder: String) {
+        guard !folder.isEmpty else { return }
+        if folder.contains("/") { addSection(subjectOf(folder), sectionOf(folder)) } else { addFolder(folder) }
+    }
+
+    func sectionsOf(_ subject: String) -> [String] { sections.filter { subjectOf($0) == subject } }
+
+    func toggleSubjectExpanded(_ subject: String) {
+        if let i = expandedSubjects.firstIndex(of: subject) { expandedSubjects.remove(at: i) } else { expandedSubjects.append(subject) }
+        saveFolders()
+    }
+
+    /// عدد مستندات المادة مع أقسامها، أو مستندات القسم وحده.
+    func countIn(_ folder: String) -> Int { library.filter { inFolder($0.folder, folder) }.count }
+
     func renameFolder(_ old: String, _ new: String) {
-        let n = new.trimmingCharacters(in: .whitespaces)
+        let n = Self.cleanName(new)
+        // قسم: يتغير اسمه داخل المادة نفسها
+        if old.contains("/") {
+            let path = subjectOf(old) + "/" + n
+            guard !n.isEmpty, path != old, let i = sections.firstIndex(of: old) else { return }
+            if sections.contains(path) { sections.remove(at: i) } else { sections[i] = path }
+            for k in library.indices where library[k].folder == old { library[k].folder = path }
+            if libraryFolder == old { libraryFolder = path }
+            saveFolders()
+            saveLibrary()
+            return
+        }
         guard !n.isEmpty, n != old, let i = folders.firstIndex(of: old) else { return }
         // الاسم الجديد موجود: تُدمج المادتان في واحدة بدل ظهور مادتين بالاسم نفسه
         let merging = folders.contains(n)
         if merging { folders.remove(at: i) } else { folders[i] = n }
-        prefs.set(folders, forKey: "folders")
-        for k in library.indices where library[k].folder == old { library[k].folder = n }
+        // أقسام المادة ومستنداتها تنتقل معها
+        var moved: [String] = []
+        for p in sections {
+            let q = subjectOf(p) == old ? n + "/" + sectionOf(p) : p
+            if !moved.contains(q) { moved.append(q) }
+        }
+        sections = moved
+        if let j = expandedSubjects.firstIndex(of: old) {
+            expandedSubjects.remove(at: j)
+            if !expandedSubjects.contains(n) { expandedSubjects.append(n) }
+        }
+        saveFolders()
+        for k in library.indices {
+            let f = library[k].folder
+            if f == old { library[k].folder = n } else if f.hasPrefix(old + "/") { library[k].folder = n + f.dropFirst(old.count) }
+        }
         if let d = examDates.removeValue(forKey: old), examDates[n] == nil { examDates[n] = d }
-        if libraryFolder == old { libraryFolder = n }
+        if let lf = libraryFolder {
+            if lf == old { libraryFolder = n } else if lf.hasPrefix(old + "/") { libraryFolder = n + lf.dropFirst(old.count) }
+        }
         for k in cards.indices where cards[k].folder == old { cards[k].folder = n }
         saveLibrary()
     }
@@ -485,7 +566,17 @@ final class AppController: ObservableObject {
     func folderCardCount(_ name: String) -> Int { cards.filter { $0.folder == name }.count }
 
     /// deleteCards: تُحذف بطاقات المادة معها؛ وإلا تبقى البطاقات بلا مادة.
+    /// القسم: مستنداته ترجع إلى المادة نفسها ولا تُحذف.
     func deleteFolder(_ name: String, deleteCards: Bool = false) {
+        if name.contains("/") {
+            let subject = subjectOf(name)
+            sections.removeAll { $0 == name }
+            for k in library.indices where library[k].folder == name { library[k].folder = subject }
+            if libraryFolder == name { libraryFolder = subject }
+            saveFolders()
+            saveLibrary()
+            return
+        }
         if cards.contains(where: { $0.folder == name }) {
             if deleteCards {
                 cards.removeAll { $0.folder == name }
@@ -496,18 +587,20 @@ final class AppController: ObservableObject {
             }
         }
         folders.removeAll { $0 == name }
-        prefs.set(folders, forKey: "folders")
-        for k in library.indices where library[k].folder == name { library[k].folder = "" }
+        sections.removeAll { subjectOf($0) == name }
+        expandedSubjects.removeAll { $0 == name }
+        saveFolders()
+        for k in library.indices where inFolder(library[k].folder, name) { library[k].folder = "" }
         examDates.removeValue(forKey: name)
-        if libraryFolder == name { libraryFolder = nil }
+        if let lf = libraryFolder, inFolder(lf, name) { libraryFolder = nil }
         saveLibrary()
     }
 
     func moveToFolder(_ id: String, _ folder: String) {
-        if !folder.isEmpty { addFolder(folder) }
+        registerFolder(folder)
         update(id) { $0.folder = folder }
         say(.done, folder.isEmpty ? L("أُزيل المستند من المادة", "Document removed from the subject")
-                                  : L("نُقل المستند إلى «\(folder)»", "Document moved to “\(folder)”"))
+                                  : L("نُقل المستند إلى «\(folderLabel(folder))»", "Document moved to “\(folderLabel(folder))”"))
     }
 
     // ======================================================== المستندات
@@ -666,7 +759,7 @@ final class AppController: ObservableObject {
                     else { self.say(.error, L("تعذر الاستيراد. تأكد أن الملفات PDF سليمة.", "Import failed. Make sure the files are valid PDFs.")) }
                     return
                 }
-                if !folder.isEmpty { self.addFolder(folder) }
+                self.registerFolder(folder)
                 self.library.append(e)
                 self.saveLibrary()
                 self.openDocument(e.id)
@@ -700,7 +793,7 @@ final class AppController: ObservableObject {
                     else { self.say(.error, L("تعذر إنشاء الملاحظة من الصور", "Could not create the note from the photos")) }
                     return
                 }
-                if !folder.isEmpty { self.addFolder(folder) }
+                self.registerFolder(folder)
                 self.library.append(e)
                 self.saveLibrary()
                 self.openDocument(e.id)
@@ -745,7 +838,7 @@ final class AppController: ObservableObject {
     func createMap(_ name: String, folder: String) {
         guard Premium.shared.canAdd() else { return }
         let e = repo.createMap(name: name, folder: folder)
-        if !folder.isEmpty { addFolder(folder) }
+        registerFolder(folder)
         library.append(e)
         saveLibrary()
         openDocument(e.id)
@@ -1166,7 +1259,7 @@ final class AppController: ObservableObject {
     func examPassed(_ folder: String) -> Bool { examDate(folder) != nil && daysToExam(folder) == nil }
 
     func pagesLeft(_ folder: String) -> Int {
-        library.filter { $0.folder == folder && !$0.isMap }.reduce(0) { $0 + max(0, $1.pageCount - ($1.lastPage + 1)) }
+        library.filter { inFolder($0.folder, folder) && !$0.isMap }.reduce(0) { $0 + max(0, $1.pageCount - ($1.lastPage + 1)) }
     }
 
     // ======================================================== مؤقت الدراسة

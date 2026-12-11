@@ -79,7 +79,7 @@ private object PreviewCache {
 
 /** صورة مصغّرة لورقة بقالبها ولونها ونسبتها. */
 @Composable
-fun PaperPreview(kind: String, color: Int, ratio: Float, width: Dp, selected: Boolean, modifier: Modifier = Modifier) {
+fun PaperPreview(kind: String, color: Int, ratio: Float, width: Dp, selected: Boolean, modifier: Modifier = Modifier, accent: Color = Palette.Gold) {
     val img = remember(kind, color, ratio) { PreviewCache.get(kind, color, ratio) }
     val shape = RoundedCornerShape(6.dp)
     Box(
@@ -87,7 +87,7 @@ fun PaperPreview(kind: String, color: Int, ratio: Float, width: Dp, selected: Bo
             .shadow(if (selected) 6.dp else 2.dp, shape)
             .clip(shape)
             .background(Color(color))
-            .border(if (selected) 3.dp else 1.dp, if (selected) Palette.Gold else Palette.Divider, shape)
+            .border(if (selected) 3.dp else 1.dp, if (selected) accent else Palette.Divider, shape)
     ) {
         Image(img, contentDescription = null, modifier = Modifier.fillMaxWidth().aspectRatio(ratio.coerceIn(0.4f, 2.5f)))
     }
@@ -120,13 +120,22 @@ fun TemplatePickerDialog(
     var picker by remember { mutableStateOf(false) }
     val collapsed = remember { mutableStateMapOf<Int, Boolean>() }
     val ratio = choice.ratio()
+    // نافذة الملاحظة الجديدة: إطار أسود، والمختار (اللوحة ونصف العمود) أزرق شريط المحرر
+    val frame = Color(0xFF0F1013)
+    val card = if (withCover) Palette.ChromeRail else Palette.DrawerBg
+    val cText = if (withCover) Palette.ChromeFg else Palette.TextPrimary
+    val cTitle = if (withCover) Palette.ChromeFg else Palette.NavyText
+    val cSel = if (withCover) Palette.ChromeFg else Palette.GoldDeep
+    val cAccent = if (withCover) Color(0xFF8DBBFF) else Palette.Gold
+    val cLine = if (withCover) Palette.ChromeFg.copy(alpha = 0.18f) else Palette.Divider
+    val cSelBg = if (withCover) Color.White.copy(alpha = 0.12f) else Palette.GoldSoft
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             Modifier.fillMaxWidth(0.92f).widthIn(max = 1040.dp).fillMaxHeight(0.9f),
             shape = RoundedCornerShape(22.dp),
             // نافذة الملاحظة الجديدة: إطار واحد بلون شريط المحرر، واللوحة بطاقة فاتحة داخله
-            color = if (withCover) Palette.ChromeRail else Palette.DrawerBg,
+            color = if (withCover) frame else Palette.DrawerBg,
             shadowElevation = 18.dp
         ) {
             Column(Modifier.fillMaxWidth()) {
@@ -222,12 +231,12 @@ fun TemplatePickerDialog(
                                     topStart = if (tab == 0) 0.dp else cr, bottomStart = if (tab == 1) 0.dp else cr,
                                     topEnd = cr, bottomEnd = cr
                                 )
-                            ).background(Palette.DrawerBg) else Modifier
+                            ).background(card) else Modifier
                         )
                     ) {
                         if (withCover && tab == 0) {
                             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 18.dp)) {
-                                SectionTitle(L("اللون", "Color"))
+                                SectionTitle(L("اللون", "Color"), cTitle)
                                 Row(
                                     Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 26.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
@@ -236,14 +245,14 @@ fun TemplatePickerDialog(
                                         val sel = c == coverColor
                                         Box(
                                             Modifier.size(34.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                                                .border(if (sel) 2.dp else 0.dp, if (sel) Palette.Gold else Color.Transparent, androidx.compose.foundation.shape.CircleShape)
+                                                .border(if (sel) 2.dp else 0.dp, if (sel) cAccent else Color.Transparent, androidx.compose.foundation.shape.CircleShape)
                                                 .padding(if (sel) 4.dp else 0.dp)
                                                 .clip(androidx.compose.foundation.shape.CircleShape).background(Color(c))
                                                 .clickable { coverColor = c }
                                         )
                                     }
                                 }
-                                SectionTitle(L("التصميم", "Design"))
+                                SectionTitle(L("التصميم", "Design"), cTitle)
                                 Spacer(Modifier.height(12.dp))
                                 Covers.styles.chunked(6).forEach { rowStyles ->
                                     Row(
@@ -254,8 +263,8 @@ fun TemplatePickerDialog(
                                             val sel = cs.id == coverStyle
                                             Column(
                                                 Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
-                                                    .background(if (sel) Palette.GoldSoft else Color.Transparent)
-                                                    .border(if (sel) 2.dp else 0.dp, if (sel) Palette.Gold else Color.Transparent, RoundedCornerShape(14.dp))
+                                                    .background(if (sel) cSelBg else Color.Transparent)
+                                                    .border(if (sel) 2.dp else 0.dp, if (sel) cAccent else Color.Transparent, RoundedCornerShape(14.dp))
                                                     .clickable { coverStyle = cs.id }
                                                     .padding(horizontal = 10.dp, vertical = 10.dp),
                                                 horizontalAlignment = Alignment.CenterHorizontally
@@ -265,7 +274,7 @@ fun TemplatePickerDialog(
                                                 Text(
                                                     cs.label(), fontSize = 13.sp, textAlign = TextAlign.Center, maxLines = 1,
                                                     fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                                                    color = if (sel) Palette.GoldDeep else Palette.TextPrimary
+                                                    color = if (sel) cSel else cText
                                                 )
                                             }
                                         }
@@ -303,7 +312,7 @@ fun TemplatePickerDialog(
                                 // الاتجاه
                                 Row(
                                     Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White)
-                                        .border(1.dp, Palette.Divider, RoundedCornerShape(12.dp))
+                                        .border(1.dp, cLine, RoundedCornerShape(12.dp))
                                 ) {
                                     OrientationButton(portrait = true, selected = !choice.landscape) { choice = choice.copy(landscape = false) }
                                     OrientationButton(portrait = false, selected = choice.landscape) { choice = choice.copy(landscape = true) }
@@ -311,10 +320,10 @@ fun TemplatePickerDialog(
                             }
                             // لون الورقة
                             Box(Modifier.weight(1f)) {
-                                PaperColorRow(choice.color, { choice = choice.copy(color = it) }, { picker = true })
+                                PaperColorRow(choice.color, { choice = choice.copy(color = it) }, { picker = true }, cAccent)
                             }
                         }
-                        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Divider))
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(cLine))
                         Column(
                             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
                                 .padding(vertical = 8.dp)
@@ -326,9 +335,9 @@ fun TemplatePickerDialog(
                                         .padding(horizontal = 18.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(if (closed) "▸" else "▾", fontSize = 14.sp, color = Palette.GoldDeep)
+                                    Text(if (closed) "▸" else "▾", fontSize = 14.sp, color = cSel)
                                     Spacer(Modifier.width(8.dp))
-                                    Text(cat.title(), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
+                                    Text(cat.title(), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = cTitle)
                                 }
                                 if (!closed) {
                                     Row(
@@ -348,14 +357,14 @@ fun TemplatePickerDialog(
                                                 Box(Modifier.height(150.dp), contentAlignment = Alignment.Center) {
                                                     PaperPreview(
                                                         k.id, choice.color, ratio,
-                                                        if (ratio > 1f) 108.dp else (140.dp * ratio).coerceAtMost(108.dp), sel
+                                                        if (ratio > 1f) 108.dp else (140.dp * ratio).coerceAtMost(108.dp), sel, accent = cAccent
                                                     )
                                                 }
                                                 Spacer(Modifier.height(6.dp))
                                                 Text(
                                                     k.label(), fontSize = 13.sp, textAlign = TextAlign.Center,
                                                     fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                                                    color = if (sel) Palette.GoldDeep else Palette.TextPrimary
+                                                    color = if (sel) cSel else cText
                                                 )
                                             }
                                         }
@@ -369,7 +378,7 @@ fun TemplatePickerDialog(
                 // الشريط السفلي بلون شريط أدوات المحرر
                 val fg = Palette.ChromeFg
                 Row(
-                    Modifier.fillMaxWidth().background(Palette.ChromeRail).padding(horizontal = 26.dp, vertical = 14.dp),
+                    Modifier.fillMaxWidth().background(if (withCover) frame else Palette.ChromeRail).padding(horizontal = 26.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (withCover) {
@@ -466,7 +475,7 @@ private fun SideTile(
     on: Boolean, first: Boolean, label: String, value: String, modifier: Modifier, onClick: () -> Unit,
     preview: @Composable (Dp, Dp) -> Unit
 ) {
-    val bg = Palette.DrawerBg
+    val bg = Palette.ChromeRail
     val r = 22.dp
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     androidx.compose.foundation.layout.BoxWithConstraints(
@@ -506,10 +515,10 @@ private fun SideTile(
                 contentAlignment = Alignment.Center
             ) { preview(pw, ph) }
             Column(Modifier.height(labelH), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Text(label, fontSize = 13.sp, color = if (on) Palette.TextSecondary else Palette.ChromeMuted)
+                Text(label, fontSize = 13.sp, color = Palette.ChromeMuted)
                 Text(
                     value, fontSize = 14.sp, maxLines = 1,
-                    fontWeight = FontWeight.Bold, color = if (on) Palette.NavyText else Palette.ChromeFg
+                    fontWeight = FontWeight.Bold, color = Palette.ChromeFg
                 )
             }
         }
@@ -517,8 +526,8 @@ private fun SideTile(
 }
 
 @Composable
-private fun SectionTitle(text: String) {
-    Text(text, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
+private fun SectionTitle(text: String, color: Color = Palette.NavyText) {
+    Text(text, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = color)
 }
 
 @Composable

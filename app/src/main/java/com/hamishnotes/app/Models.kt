@@ -245,6 +245,8 @@ data class DocEntry(
     val coverColor: Int = 0,
     /** ملصق على الغلاف (رمز تعبيري)؛ فارغ = بدون. */
     val sticker: String = "",
+    /** تصميم الغلاف (Covers.styles)؛ -1 = التصميم الافتراضي. */
+    val coverStyle: Int = -1,
     /** خريطة ذهنية مستقلة (من «جديد»): تُفتح على الخريطة مباشرة، وكل عقدها نصوص حرة. */
     val isMap: Boolean = false
 )

@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -32,8 +33,8 @@ import androidx.compose.ui.unit.sp
 
 /** أشكال أغلفة الدفاتر: الكعب والزخرفة حول الاسم. */
 object Covers {
-    enum class Spine { FULL, NONE, GROOVE, SOFT, CLOTH, CORNERS }
-    enum class Deco { DOUBLE, SHORT, DIAMOND, FRAME, TWO, STITCH }
+    enum class Spine { FULL, NONE, GROOVE, SOFT, CLOTH, CORNERS, FLAT }
+    enum class Deco { DOUBLE, SHORT, DIAMOND, FRAME, TWO, STITCH, NONE, LABEL, BAND, RIBBON }
     class Style(val id: Int, val spine: Spine, val deco: Deco, val label: () -> String)
 
     val styles = listOf(
@@ -47,16 +48,24 @@ object Covers {
         Style(7, Spine.GROOVE, Deco.TWO) { L("أخدود", "Groove") },
         Style(8, Spine.SOFT, Deco.TWO) { L("ظل", "Shadow") },
         Style(9, Spine.CLOTH, Deco.TWO) { L("قماشي", "Cloth") },
-        Style(10, Spine.CORNERS, Deco.TWO) { L("قماشي بزوايا", "Cloth & corners") }
+        Style(10, Spine.CORNERS, Deco.TWO) { L("قماشي بزوايا", "Cloth & corners") },
+        Style(11, Spine.FLAT, Deco.NONE) { L("مسطّح", "Flat") },
+        Style(12, Spine.FLAT, Deco.LABEL) { L("بملصق", "Label") },
+        Style(13, Spine.FLAT, Deco.BAND) { L("بشريط مطاطي", "Elastic band") },
+        Style(14, Spine.FLAT, Deco.RIBBON) { L("بفاصل", "Bookmark") }
     )
+
+    /** التصميم الافتراضي للمستندات التي لم يُختر لها غلاف. */
+    const val DEFAULT_STYLE = 11
 
     /** ألوان الأغلفة. */
     val colors = listOf(
         0xFF1265DB, 0xFF24406E, 0xFF33373F, 0xFF2F5D50, 0xFF5E7D63, 0xFF2F7A7A,
-        0xFF7A2E3B, 0xFF6B4A7A, 0xFFC8664A, 0xFFE8806C, 0xFFD9A53A, 0xFFC9B48E
+        0xFF7A2E3B, 0xFF6B4A7A, 0xFFC8664A, 0xFFE8806C, 0xFFD9A53A, 0xFFC9B48E,
+        0xFFFBBF2E, 0xFFE8523A, 0xFF2D5B8C, 0xFF353535
     ).map { it.toInt() }
 
-    fun style(id: Int) = styles.getOrElse(id) { styles[0] }
+    fun style(id: Int) = styles.getOrElse(if (id < 0) DEFAULT_STYLE else id) { styles[DEFAULT_STYLE] }
 }
 
 private fun Color.darker(f: Float = 0.86f) = Color(red * f, green * f, blue * f, alpha)
@@ -76,29 +85,40 @@ fun CoverArt(styleId: Int, color: Color, title: String?, modifier: Modifier = Mo
             drawCover(st, color, s)
         }
         if (!title.isNullOrBlank()) {
-            val left = when (st.spine) { Covers.Spine.NONE, Covers.Spine.SOFT -> 22f; Covers.Spine.CLOTH, Covers.Spine.CORNERS -> 52f; else -> 38f }
-            val inset = if (st.deco == Covers.Deco.FRAME || st.deco == Covers.Deco.STITCH) 26f else 18f
+            val left = coverLeft(st)
+            val inset = if (st.deco == Covers.Deco.FRAME || st.deco == Covers.Deco.STITCH || st.deco == Covers.Deco.BAND) 30f else 18f
             val centerY = when (st.deco) {
                 Covers.Deco.TWO -> 206f - 48f
                 Covers.Deco.DOUBLE -> 206f - 35f
                 Covers.Deco.SHORT -> 206f - 45f
                 Covers.Deco.DIAMOND -> 206f - 35f
                 Covers.Deco.FRAME, Covers.Deco.STITCH -> 206f - 37f
+                Covers.Deco.LABEL -> 58f
+                Covers.Deco.NONE, Covers.Deco.BAND, Covers.Deco.RIBBON -> 206f - 34f
             }
             val fs = (if (title.length < 15) 14f else 11f) * u.value
+            val onLabel = st.deco == Covers.Deco.LABEL
             Text(
-                title, color = Color.White, fontSize = fs.sp, lineHeight = (fs * 1.2f).sp,
+                title, color = if (onLabel) Color(0xFF1E2A44) else if (color.luminance() > 0.55f) Color(0xFF1E2A44) else Color.White, fontSize = fs.sp, lineHeight = (fs * 1.2f).sp,
                 fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                textAlign = if (st.deco == Covers.Deco.DIAMOND) TextAlign.Center else TextAlign.End,
+                textAlign = if (st.deco == Covers.Deco.DIAMOND || onLabel) TextAlign.Center else TextAlign.End,
                 modifier = Modifier.align(Alignment.TopStart)
-                    .offset(x = u * left, y = u * centerY - (fs * 0.62f).dp)
-                    .width(u * (164f - left - inset))
+                    .offset(x = u * (if (onLabel) left + 6f else left), y = u * centerY - (fs * 0.62f).dp)
+                    .width(u * (164f - left - inset - if (onLabel) 12f else 0f))
             )
         }
     }
 }
 
+private fun coverLeft(st: Covers.Style) = when (st.spine) {
+    Covers.Spine.NONE, Covers.Spine.SOFT -> 22f
+    Covers.Spine.CLOTH, Covers.Spine.CORNERS -> 52f
+    Covers.Spine.FLAT -> 34f
+    else -> 38f
+}
+
 private fun DrawScope.drawCover(st: Covers.Style, fill: Color, s: Float) {
+    if (st.spine == Covers.Spine.FLAT) { drawFlatCover(st, fill, s); return }
     val w = 164f * s; val h = 206f * s
     val rL = 7f * s; val rR = 22f * s
     fun shape(x: Float, y: Float, ww: Float, hh: Float) = Path().apply {
@@ -161,13 +181,13 @@ private fun DrawScope.drawCover(st: Covers.Style, fill: Color, s: Float) {
                     drawPath(Path().apply { moveTo(w, h); lineTo(w, h - 34f * s); lineTo(w - 34f * s, h); close() }, cloth)
                 }
             }
-            Covers.Spine.NONE -> {}
+            Covers.Spine.NONE, Covers.Spine.FLAT -> {}
         }
     }
     drawPath(cover, Color(0x1F000000), style = Stroke(s))
     // الزخرفة حول الاسم
     val ink = Color.White
-    val left = when (st.spine) { Covers.Spine.NONE, Covers.Spine.SOFT -> 22f; Covers.Spine.CLOTH, Covers.Spine.CORNERS -> 52f; else -> 38f } * s
+    val left = coverLeft(st) * s
     val right = w - 18f * s
     fun line(y: Float, a: Float, x0: Float = left, x1: Float = right, width: Float = s) =
         drawLine(ink.copy(alpha = a), Offset(x0, y), Offset(x1, y), strokeWidth = width, cap = StrokeCap.Round)
@@ -197,6 +217,75 @@ private fun DrawScope.drawCover(st: Covers.Style, fill: Color, s: Float) {
             }
             drawPath(p, ink.copy(alpha = 0.6f), style = Stroke(1.3f * s, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f * s, 4f * s))))
             line(h - 56f * s, 0.5f, 44f * s, right - 8f * s)
+        }
+        else -> {}
+    }
+}
+
+/**
+ * غلاف مسطّح: لون واحد، وكعب أغمق على اليسار، وظل طويل مائل نحو الأسفل واليمين.
+ * الظل يُرسم خارج حدود الرسم قليلًا ويتلاشى.
+ */
+private fun DrawScope.drawFlatCover(st: Covers.Style, fill: Color, s: Float) {
+    val w = 164f * s; val h = 210f * s
+    val rL = 3f * s; val rR = 12f * s
+    val cover = Path().apply {
+        addRoundRect(
+            RoundRect(
+                0f, 0f, w, h,
+                topLeftCornerRadius = CornerRadius(rL), topRightCornerRadius = CornerRadius(rR),
+                bottomRightCornerRadius = CornerRadius(rR), bottomLeftCornerRadius = CornerRadius(rL)
+            )
+        )
+    }
+    // الظل الطويل بزاوية 45°
+    val len = 46f * s
+    val shadow = Path().apply {
+        moveTo(w - rR * 0.3f, rR * 0.3f); lineTo(w + len, len); lineTo(w + len, h + len)
+        lineTo(len, h + len); lineTo(0f, h); lineTo(w, h); close()
+    }
+    drawPath(
+        shadow, Brush.linearGradient(
+            0f to Color(0x33000000), 1f to Color.Transparent,
+            start = Offset(w * 0.5f, h * 0.5f), end = Offset(w * 0.5f + len * 1.1f, h * 0.5f + len * 1.1f)
+        )
+    )
+    drawPath(cover, fill)
+    val dark = fill.darker(0.84f)
+    val sw = 16f * s
+    clipPath(cover) {
+        drawRect(dark, size = Size(sw, h))
+        drawLine(Color.White.copy(alpha = 0.18f), Offset(sw + 0.8f * s, 0f), Offset(sw + 0.8f * s, h), strokeWidth = 1.2f * s)
+        // ظل خفيف داخل الغلاف يكمل الظل الطويل
+        drawRect(
+            Brush.linearGradient(
+                0f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.08f),
+                start = Offset(w * 0.3f, h * 0.3f), end = Offset(w, h)
+            ), size = Size(w, h)
+        )
+        when (st.deco) {
+            Covers.Deco.LABEL -> {
+                drawRoundRect(Color(0xFFF7F3EA), Offset(sw + 18f * s, 34f * s), Size(w - sw - 36f * s, 48f * s), CornerRadius(5f * s))
+                drawRoundRect(
+                    Color(0x22000000), Offset(sw + 22f * s, 38f * s), Size(w - sw - 44f * s, 40f * s),
+                    CornerRadius(3f * s), style = Stroke(0.8f * s)
+                )
+            }
+            Covers.Deco.BAND -> {
+                val x = w - 22f * s
+                drawRect(dark.darker(0.8f), Offset(x, 0f), Size(7f * s, h))
+                drawRect(Color.White.copy(alpha = 0.12f), Offset(x, 0f), Size(1.4f * s, h))
+            }
+            Covers.Deco.RIBBON -> {
+                val x = w - 46f * s
+                val rib = Path().apply {
+                    moveTo(x, 0f); lineTo(x + 14f * s, 0f); lineTo(x + 14f * s, 52f * s)
+                    lineTo(x + 7f * s, 45f * s); lineTo(x, 52f * s); close()
+                }
+                drawPath(rib, Color(0xFFE8523A).takeIf { fill.red < 0.8f || fill.green > 0.6f } ?: Color(0xFF2D5B8C))
+                drawPath(rib, Color.Black.copy(alpha = 0.12f), style = Stroke(0.8f * s))
+            }
+            else -> {}
         }
     }
 }

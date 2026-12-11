@@ -351,7 +351,7 @@ private fun NewNoteDialog(
     onConfirm: (PaperChoice, String, Boolean) -> Unit
 ) {
     var choice by remember { mutableStateOf(initial) }
-    var coverStyle by remember { mutableStateOf(0) }
+    var coverStyle by remember { mutableStateOf(Covers.DEFAULT_STYLE) }
     var coverColor by remember { mutableStateOf(Covers.colors[1]) }
     var page by remember { mutableStateOf(0) }  // 0 الغلاف، 1 الورق
     var name by remember { mutableStateOf(L("ملاحظة جديدة", "New note")) }
@@ -436,11 +436,11 @@ private fun NewNoteDialog(
                         if (page == 0) {
                             GroupLabel(L("اللون", "Colour"))
                             SettingsGroup {
-                                Row(
-                                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { Covers.colors.chunked(8).forEach { colorRow -> Row(
+                                    Modifier.fillMaxWidth().padding(vertical = 6.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Covers.colors.forEach { c ->
+                                    colorRow.forEach { c ->
                                         val sel = c == coverColor
                                         Box(
                                             Modifier.size(34.dp).clip(androidx.compose.foundation.shape.CircleShape)
@@ -450,7 +450,7 @@ private fun NewNoteDialog(
                                                 .clickable { coverColor = c }
                                         )
                                     }
-                                }
+                                } } }
                             }
                             GroupLabel(L("التصميم", "Design"))
                             SettingsGroup {

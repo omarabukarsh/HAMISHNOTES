@@ -54,76 +54,43 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 
-/** ألوان أغلفة الدفاتر التي يختار منها المستخدم. */
-val CoverColors = listOf(
-    0xFF2F4B7C, 0xFF1F6F6B, 0xFF7A3E48, 0xFF5B4B8A, 0xFF8A5A2B,
-    0xFF2E2E2E, 0xFF3F6E3A, 0xFFB5651D, 0xFF9C2F2F, 0xFF486581
-).map { it.toInt() }
 
-fun DocEntry.coverColorOrDefault(): Color = if (coverColor != 0) Color(coverColor) else Lib.cover
-
-/** غلاف دفتر: كعب داكن، وملصق أبيض باسم المستند، وملصق مرسوم اختياري، وأوراق خلفه. */
+/** غلاف المستند في المكتبة: التصميم واللون المختاران، مع الملصق أو القفل وشارة النوع. */
 @Composable
 fun NotebookCover(entry: DocEntry, modifier: Modifier = Modifier, compact: Boolean = false) {
-    val col = entry.coverColorOrDefault()
+    val col = if (entry.coverColor != 0) Color(entry.coverColor) else Color(Covers.colors[1])
     val locked = entry.locked && entry.id !in AppController.unlocked
-    BoxWithConstraints(modifier.aspectRatio(0.8f)) {
+    BoxWithConstraints(modifier) {
         val w = maxWidth
-        val h = maxHeight
-        // أوراق تطل من الجانب
-        if (entry.pageCount > 1) {
-            Box(
-                Modifier.fillMaxSize().padding(top = 5.dp, bottom = 5.dp).offset(x = 5.dp)
-                    .clip(RoundedCornerShape(topEnd = 8.dp, bottomEnd = 8.dp))
-                    .background(Color(0xFFF4EFE4)).border(1.dp, Color(0xFFE2D8C3), RoundedCornerShape(topEnd = 8.dp, bottomEnd = 8.dp))
-            )
-        }
-        Box(
-            Modifier.fillMaxSize().shadow(5.dp, RoundedCornerShape(10.dp)).clip(RoundedCornerShape(10.dp)).background(col)
-                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
-                .drawBehind {
-                    // الكعب: شريط أغمق مع خط خياطة رفيع (لون الغلاف موحّد بلا تظليل)
-                    val sw = size.width * 0.085f
-                    drawRect(Color.Black.copy(alpha = 0.24f), size = Size(sw, size.height))
-                    drawLine(Color.White.copy(alpha = 0.16f), Offset(sw * 1.3f, 0f), Offset(sw * 1.3f, size.height), strokeWidth = 2f)
-                }
-        ) {
-            // ملصق الاسم
-            Box(
-                Modifier.align(Alignment.TopCenter).padding(top = if (compact) 8.dp else 14.dp, start = if (compact) 14.dp else 22.dp, end = if (compact) 6.dp else 10.dp)
-                    .fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color.White)
-                    .padding(horizontal = if (compact) 6.dp else 9.dp, vertical = if (compact) 4.dp else 7.dp)
-            ) {
-                Text(
-                    entry.name, fontSize = if (compact) 9.sp else 13.sp, lineHeight = if (compact) 11.sp else 16.sp,
-                    fontWeight = FontWeight.Bold, color = Color(0xFF1E2A44),
-                    maxLines = 3, overflow = TextOverflow.Ellipsis
-                )
-            }
+        CoverArt(entry.coverStyle, col, entry.name, Modifier.fillMaxWidth())
+        Box(Modifier.matchParentSize()) {
             when {
                 entry.isMap && !locked -> PhIcon(
                     R.drawable.ph_mindmap, Color.White.copy(alpha = 0.92f), if (compact) 26.dp else 44.dp,
-                    modifier = Modifier.align(Alignment.Center).offset(x = 6.dp, y = 14.dp)
+                    modifier = Modifier.align(Alignment.Center).offset(x = 6.dp)
                 )
-                locked -> PhIcon(R.drawable.ph_lock, Lib.accent, if (compact) 22.dp else 36.dp, modifier = Modifier.align(Alignment.Center).offset(x = 6.dp, y = 14.dp))
+                locked -> PhIcon(R.drawable.ph_lock, Color.White, if (compact) 22.dp else 36.dp, modifier = Modifier.align(Alignment.Center).offset(x = 6.dp))
                 entry.sticker.isNotEmpty() -> StickerIcon(
-                    entry.sticker, w * 0.5f,
-                    Modifier.align(Alignment.Center).offset(x = w * 0.05f, y = h * 0.15f)
+                    entry.sticker, w * 0.42f,
+                    Modifier.align(Alignment.Center).offset(x = w * 0.05f, y = -w * 0.04f)
                 )
             }
-            if (entry.isMap) {
+            val badge: Pair<String, Color>? = when {
+                entry.isMap -> L("خريطة", "Map") to Color(0xFF1E2A44)
+                entry.isNote -> L("ملاحظة", "Note") to Lib.accent
+                else -> null
+            }
+            badge?.let { (label, bg) ->
                 Box(
-                    Modifier.align(Alignment.BottomEnd).padding(8.dp)
-                        .clip(RoundedCornerShape(6.dp)).background(Color.White)
+                    (if (Covers.style(entry.coverStyle).deco == Covers.Deco.RIBBON) Modifier.align(Alignment.TopStart).padding(top = w * 0.06f, start = w * 0.26f)
+                    else Modifier.align(Alignment.TopEnd).padding(top = w * 0.06f, end = w * 0.08f))
+                        .clip(RoundedCornerShape(6.dp)).background(if (entry.isMap) Color.White else bg)
                         .padding(horizontal = 6.dp, vertical = 1.dp)
-                ) { Text(L("خريطة", "Map"), color = Color(0xFF1E2A44), fontSize = 10.sp, fontWeight = FontWeight.Bold) }
-            } else if (entry.isNote) {
-                Box(
-                    Modifier.align(Alignment.BottomEnd).padding(8.dp)
-                        .clip(RoundedCornerShape(6.dp)).background(Lib.accent)
-                        .padding(horizontal = 6.dp, vertical = 1.dp)
-                ) { Text(L("ملاحظة", "Note"), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                ) { Text(label, color = if (entry.isMap) bg else Color.White, fontSize = if (compact) 8.sp else 10.sp, fontWeight = FontWeight.Bold) }
             }
         }
     }
@@ -276,32 +243,49 @@ fun NewMenuButton(onNewNote: () -> Unit, onImport: () -> Unit, onNewMap: () -> U
     }
 }
 
-/** تخصيص غلاف الدفتر: اللون والملصق. */
+/** تخصيص غلاف الدفتر: التصميم واللون والملصق. */
 @Composable
 fun CoverDialog(entry: DocEntry, onDismiss: () -> Unit) {
-    var color by remember { mutableStateOf(entry.coverColorOrDefault().toArgb()) }
+    var color by remember { mutableStateOf(if (entry.coverColor != 0) entry.coverColor else Covers.colors[1]) }
     var sticker by remember { mutableStateOf(entry.sticker) }
+    var style by remember { mutableStateOf(Covers.style(entry.coverStyle).id) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(L("غلاف الدفتر", "Notebook cover")) },
         text = {
-            Column {
-                Box(Modifier.width(120.dp).align(Alignment.CenterHorizontally)) {
-                    NotebookCover(entry.copy(coverColor = color, sticker = sticker), Modifier.fillMaxWidth())
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Box(Modifier.width(110.dp).align(Alignment.CenterHorizontally)) {
+                    NotebookCover(entry.copy(coverColor = color, sticker = sticker, coverStyle = style), Modifier.fillMaxWidth())
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(L("التصميم", "Design"), fontSize = 13.sp, color = Palette.TextSecondary)
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Covers.styles.forEach { cs ->
+                        Box(
+                            Modifier.width(46.dp).clip(RoundedCornerShape(8.dp))
+                                .background(if (cs.id == style) Lib.accentSoft else Color.Transparent)
+                                .border(if (cs.id == style) 2.dp else 0.dp, if (cs.id == style) Lib.accent else Color.Transparent, RoundedCornerShape(8.dp))
+                                .clickable { style = cs.id }.padding(6.dp)
+                        ) { CoverArt(cs.id, Color(color), null, Modifier.fillMaxWidth()) }
+                    }
                 }
                 Spacer(Modifier.height(14.dp))
                 Text(L("اللون", "Color"), fontSize = 13.sp, color = Palette.TextSecondary)
                 Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    CoverColors.forEach { c ->
-                        Box(
-                            Modifier.weight(1f).aspectRatio(1f).clip(CircleShape).background(Color(c))
-                                .border(if (c == color) 3.dp else 0.dp, Lib.accent, CircleShape)
-                                .clickable { color = c }
-                        )
+                Covers.colors.chunked(8).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                        row.forEach { c ->
+                            Box(
+                                Modifier.weight(1f).aspectRatio(1f).clip(CircleShape).background(Color(c))
+                                    .border(if (c == color) 3.dp else 0.dp, Lib.accent, CircleShape)
+                                    .clickable { color = c }
+                            )
+                        }
+                        repeat(8 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(L("الملصق", "Sticker"), fontSize = 13.sp, color = Palette.TextSecondary)
                 Spacer(Modifier.height(6.dp))
                 (listOf("") + CoverStickers).chunked(7).forEach { row ->
@@ -323,7 +307,7 @@ fun CoverDialog(entry: DocEntry, onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(onClick = { AppController.setCover(entry.id, color, sticker); onDismiss() }) { Text(L("حفظ", "Save")) }
+            TextButton(onClick = { AppController.setCover(entry.id, color, sticker, style); onDismiss() }) { Text(L("حفظ", "Save")) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(L("إلغاء", "Cancel")) } }
     )

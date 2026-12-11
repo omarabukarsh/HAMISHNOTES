@@ -43,7 +43,7 @@ fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
 
 /** صف ألوان الورقة. selected و الألوان بصيغة ARGB. */
 @Composable
-fun PaperColorRow(selected: Int, onSelect: (Int) -> Unit, onCustom: () -> Unit, accent: Color = Palette.Gold) {
+fun PaperColorRow(selected: Int, onSelect: (Int) -> Unit, onCustom: () -> Unit) {
     val presets = Templates.paperColors.map { it.first }
     Row(
         Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
@@ -55,7 +55,7 @@ fun PaperColorRow(selected: Int, onSelect: (Int) -> Unit, onCustom: () -> Unit, 
             val sel = argb == selected
             Box(
                 Modifier.size(36.dp).clip(CircleShape).background(Color(argb))
-                    .border(if (sel) 3.dp else 1.dp, if (sel) accent else Palette.Divider, CircleShape)
+                    .border(if (sel) 3.dp else 1.dp, if (sel) Palette.Gold else Palette.Divider, CircleShape)
                     .clickable { onSelect(argb) }
             )
         }

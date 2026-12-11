@@ -1890,12 +1890,43 @@ object PptxConverter {
             italic -> Typeface.ITALIC
             else -> Typeface.NORMAL
         }
+        // خطوط مضمّنة بنفس مقاسات خطوط Office، حتى لا يتغير التفاف الأسطر حين يستبدل الجهاز خطوط النظام
+        val office = when {
+            f.contains("times") || f.contains("serif") && !f.contains("sans") -> "LiberationSerif"
+            f.contains("arial") || f.contains("helvetica") -> "LiberationSans"
+            f.contains("calibri") -> "Carlito"
+            f.contains("cambria") -> "Caladea"
+            else -> null
+        }
         return faceCache.getOrPut("$f/$style") {
-            val tf = Typeface.create(m.family, style)
+            val otf = office?.let { officeFace(it, bold, italic) }
+            val tf = otf ?: Typeface.create(m.family, style)
+            val w = if (otf != null) 1f else if (bold) m.wb else m.w
             // الارتفاع الطبيعي للخط البديل كما يقيسه النظام فعلاً
             val fm = TextPaint().apply { typeface = tf; textSize = 100f }.fontMetrics
             val natural = ((fm.descent - fm.ascent) / 100f).takeIf { it > 0.5f } ?: 1.17f
-            FaceInfo(tf, if (bold) m.wb else m.w, m.lh / natural)
+            FaceInfo(tf, w, m.lh / natural)
+        }
+    }
+
+    private val officeFaces = HashMap<String, Typeface?>()
+
+    private fun officeFace(name: String, bold: Boolean, italic: Boolean): Typeface? {
+        val sfx = when {
+            bold && italic -> "BoldItalic"
+            bold -> "Bold"
+            italic -> "Italic"
+            else -> "Regular"
+        }
+        val key = "$name-$sfx"
+        return synchronized(officeFaces) {
+            officeFaces.getOrPut(key) {
+                try {
+                    Typeface.createFromAsset(AppController.appContext.assets, "fonts/office/$key.ttf")
+                } catch (t: Throwable) {
+                    null
+                }
+            }
         }
     }
 }

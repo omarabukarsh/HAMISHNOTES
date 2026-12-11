@@ -141,12 +141,16 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
             for (p in ps) {
                 // إحداثيات PDFBox نسبية لصندوق القص أصلًا
                 val x = p.xDirAdj
-                val h = p.heightDir.coerceAtLeast(p.fontSizeInPt * 0.6f)
+                // بعض الخطوط المضمّنة (مثل ملفات العروض المحوّلة) تعطي ارتفاعًا مبالغًا فيه،
+                // فيُحصر الارتفاع بحجم الخط حتى يطابق التظليل النص
+                val fs = p.fontSizeInPt
+                val h = if (fs > 2f) p.heightDir.coerceIn(fs * 0.62f, fs * 0.78f) else p.heightDir
+                val below = if (fs > 2f) fs * 0.2f else h * 0.22f
                 val base = p.yDirAdj
                 l = minOf(l, x)
                 r = maxOf(r, x + p.widthDirAdj)
                 t = minOf(t, base - h)
-                b = maxOf(b, base + h * 0.22f)
+                b = maxOf(b, base + below)
             }
             if (r <= l || b <= t) return
             out.add(OcrWord(word, l / pageW, t / pageW, r / pageW, b / pageW, line))

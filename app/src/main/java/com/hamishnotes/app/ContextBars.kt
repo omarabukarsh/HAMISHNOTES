@@ -74,7 +74,7 @@ internal fun CtxBar(content: @Composable RowScope.() -> Unit) {
 }
 
 /** شريط محايد: أبيض في الوضع النهاري وأسود في الداكن (بدل لون الثيم الأزرق)، مثل شريط الملاحظة اللاصقة. */
-internal val LocalCtxNeutral = androidx.compose.runtime.staticCompositionLocalOf { false }
+internal val LocalCtxNeutral = androidx.compose.runtime.staticCompositionLocalOf { true }
 
 internal fun ctxBg(neutral: Boolean): Color = if (neutral) Palette.BarBg else Palette.ChromeBg
 
@@ -181,7 +181,7 @@ internal fun AnchoredBar(
     /** false: الشريط يرجع قطرةً ويختفي (أثناء السحب، أو قبل اكتمال التحديد). */
     visible: Boolean = true,
     /** true: شريط أبيض/أسود حسب الوضع بدل الأزرق. */
-    neutral: Boolean = false,
+    neutral: Boolean = true,
     bar: @Composable () -> Unit
 ) {
     var host by remember { mutableStateOf(Offset.Zero) }

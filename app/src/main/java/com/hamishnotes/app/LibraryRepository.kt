@@ -151,6 +151,7 @@ class LibraryRepository(context: Context) {
                         locked = o.optBoolean("lock", false),
                         coverColor = o.optInt("cover", 0),
                         sticker = o.optString("sticker", ""),
+                        coverStyle = o.optInt("coverStyle", -1),
                         isMap = o.optBoolean("map", false)
                     )
                 } catch (e: Throwable) {
@@ -189,6 +190,7 @@ class LibraryRepository(context: Context) {
                             .put("lock", e.locked)
                             .put("cover", e.coverColor)
                             .put("sticker", e.sticker)
+                            .put("coverStyle", e.coverStyle)
                             .put("map", e.isMap)
                     )
                 }

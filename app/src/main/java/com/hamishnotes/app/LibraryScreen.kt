@@ -312,12 +312,14 @@ fun LibraryScreen() {
     if (showNewCard) NewLooseCardDialog(initialFolder = c.libraryFolder.orEmpty()) { showNewCard = false }
     CardDeck.openDeck?.let { d -> DeckDialog(if (d == CardDeck.ALL) null else d) { CardDeck.openDeck = null } }
     if (showNewNote) {
+        var cover by remember { mutableStateOf(-1 to 0) }
         TemplatePickerDialog(
             mode = PickerMode.NEW_NOTE,
             onDismiss = { showNewNote = false },
+            onCover = { st, col -> cover = st to col },
             onConfirm = { choice, n, _ ->
                 showNewNote = false
-                c.createNote(n, choice)
+                c.createNote(n, choice, cover.first, cover.second)
             }
         )
     }

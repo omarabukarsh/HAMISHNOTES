@@ -754,7 +754,7 @@ fun AutoFontChip(s: DocSession) {
                     fontSize = 13.sp, color = Palette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.widthIn(max = 260.dp).padding(horizontal = 7.dp)
                 )
-                CtxBtn(L("إبقاء بخط يدي", "Keep handwriting"), color = Palette.Danger) { AutoFont.cancelPreview() }
+                CtxBtn(L("إبقاء بخط يدي", "Keep handwriting"), color = CtxDanger) { AutoFont.cancelPreview() }
             }
             ins != null -> {
                 Text("∧ " + L("اكتب الإضافة في المربع المنقط", "Write the addition in the dotted box"), fontSize = 13.sp, color = Palette.NavyText,

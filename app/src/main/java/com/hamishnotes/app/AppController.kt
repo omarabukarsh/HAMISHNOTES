@@ -1589,12 +1589,13 @@ object AppController {
 
     // ---------- الصفحات والملاحظات ----------
 
-    fun createNote(name: String, choice: PaperChoice) {
+    fun createNote(name: String, choice: PaperChoice, coverStyle: Int = -1, coverColor: Int = 0) {
         if (!Premium.canAdd()) return
         scope.launch {
             try {
                 val (pw, ph) = choice.points()
                 val e = withContext(Dispatchers.IO) { repo.createNote(name, choice.kind, choice.color, pw, ph) }
+                    .copy(coverStyle = coverStyle, coverColor = coverColor)
                 library.add(0, e)
                 saveLibrary()
                 openDocument(e.id)
@@ -1922,8 +1923,8 @@ object AppController {
     }
 
     /** غلاف الدفتر في المكتبة: اللون والملصق. */
-    fun setCover(id: String, color: Int, sticker: String) {
-        updateEntry(id) { it.copy(coverColor = color, sticker = sticker) }
+    fun setCover(id: String, color: Int, sticker: String, style: Int = -1) {
+        updateEntry(id) { it.copy(coverColor = color, sticker = sticker, coverStyle = style) }
         saveLibrary()
     }
 

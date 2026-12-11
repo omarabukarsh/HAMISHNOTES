@@ -236,7 +236,7 @@ fun TemplatePickerDialog(
                                             val sel = cs.id == coverStyle
                                             Column(
                                                 Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
-                                                    .background(if (sel) Color.White.copy(alpha = 0.55f) else Color.Transparent)
+                                                    .background(if (sel) Palette.GoldSoft else Color.Transparent)
                                                     .border(if (sel) 2.dp else 0.dp, if (sel) Palette.Gold else Color.Transparent, RoundedCornerShape(14.dp))
                                                     .clickable { coverStyle = cs.id }
                                                     .padding(horizontal = 10.dp, vertical = 10.dp),
@@ -348,30 +348,41 @@ fun TemplatePickerDialog(
                         }
                     }
                 }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Divider))
+                // الشريط السفلي بلون شريط أدوات المحرر
+                val fg = Palette.ChromeFg
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().background(Palette.ChromeRail).padding(horizontal = 18.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (withCover) {
                         OutlinedTextField(
                             value = name, onValueChange = { name = it }, singleLine = true,
-                            label = { Text(L("الاسم", "Name")) }, modifier = Modifier.width(300.dp)
+                            label = { Text(L("الاسم", "Name")) }, modifier = Modifier.width(300.dp),
+                            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = fg, unfocusedTextColor = fg, cursorColor = fg,
+                                focusedBorderColor = fg, unfocusedBorderColor = Palette.ChromeMuted,
+                                focusedLabelColor = fg, unfocusedLabelColor = Palette.ChromeMuted
+                            )
                         )
                         Spacer(Modifier.width(12.dp))
                         Row(
                             Modifier.clip(RoundedCornerShape(8.dp)).clickable { makeDefault = !makeDefault }.padding(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            androidx.compose.material3.Checkbox(checked = makeDefault, onCheckedChange = { makeDefault = it })
-                            Text(L("اجعل الورق افتراضيًا", "Make paper the default"), fontSize = 13.sp, color = Palette.TextPrimary)
+                            androidx.compose.material3.Checkbox(
+                                checked = makeDefault, onCheckedChange = { makeDefault = it },
+                                colors = androidx.compose.material3.CheckboxDefaults.colors(
+                                    checkedColor = Palette.ChromeChip, checkmarkColor = Palette.ChromeOnChip, uncheckedColor = Palette.ChromeMuted
+                                )
+                            )
+                            Text(L("اجعل الورق افتراضيًا", "Make paper the default"), fontSize = 13.sp, color = fg)
                         }
                     }
                     if (onPdf != null) {
-                        TextButton(onClick = { onPdf(atEnd) }) { Text(L("إضافة ملف PDF…", "Add PDF file…"), color = Palette.NavyText) }
+                        TextButton(onClick = { onPdf(atEnd) }) { Text(L("إضافة ملف PDF…", "Add PDF file…"), color = fg) }
                     }
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onDismiss) { Text(L("إلغاء", "Cancel"), color = Palette.TextSecondary) }
+                    TextButton(onClick = onDismiss) { Text(L("إلغاء", "Cancel"), color = Palette.ChromeMuted) }
                     Spacer(Modifier.width(8.dp))
                     Button(
                         onClick = {
@@ -379,7 +390,7 @@ fun TemplatePickerDialog(
                             if (withCover) onCover?.invoke(coverStyle, coverColor)
                             onConfirm(choice, name, atEnd)
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Palette.Navy)
+                        colors = ButtonDefaults.buttonColors(containerColor = Palette.ChromeChip, contentColor = Palette.ChromeOnChip)
                     ) {
                         Text(
                             when (mode) {

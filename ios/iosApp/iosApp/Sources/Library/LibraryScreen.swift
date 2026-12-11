@@ -395,6 +395,9 @@ private struct Spine: View {
     @EnvironmentObject var app: AppController
     @ObservedObject var pm = Premium.shared
     @Binding var sheet: LibrarySheet?
+    /// أسفل قائمة المواد وارتفاع المساحة الظاهرة منها (للتلاشي حين يبقى تحتها المزيد).
+    @State private var subjectsBottom: CGFloat = 0
+    @State private var subjectsHeight: CGFloat = 0
 
     var body: some View {
         let favCount = app.library.filter { $0.favorite }.count
@@ -425,7 +428,26 @@ private struct Spine: View {
             SpineItem(label: L("الإعدادات", "Settings"), icon: "ph_sliders", count: nil, selected: false) { app.settingsOpen = true }
             }
 
-            ScrollView(showsIndicators: false) { FolderSection(sheet: $sheet) }
+            // قائمة المواد تتمرر وحدها؛ حين يبقى تحتها مواد يتلاشى أسفلها تدريجيًا ليعرف المستخدم أن هناك المزيد
+            ScrollView(showsIndicators: false) {
+                FolderSection(sheet: $sheet)
+                    .padding(.bottom, 12)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("spineSubjects")).maxY } action: { subjectsBottom = $0 }
+            }
+            .coordinateSpace(.named("spineSubjects"))
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { subjectsHeight = $0 }
+            .overlay(alignment: .bottom) {
+                if subjectsBottom > subjectsHeight + 4 {
+                    LinearGradient(stops: [.init(color: Lib.side.opacity(0), location: 0),
+                                           .init(color: Lib.side.opacity(0.6), location: 0.55),
+                                           .init(color: Lib.side.opacity(0.95), location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: min(80, subjectsHeight * 0.6))
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: subjectsBottom > subjectsHeight + 4)
 
             if !pm.active {
                 PremiumTeaser(title: L("Special notes Premium", "Special notes Premium"), desc: L("\(Premium.trialDays) أيام مجانًا", "\(Premium.trialDays) days free"))
@@ -767,6 +789,24 @@ private struct ResumeRow: View {
     let resume: DocEntry?
     let wide: Bool
     var body: some View {
+        if resume == nil {
+            // بدون «تابع من حيث توقفت» (كل المستندات): كل المواد بحجم صغير، وتلتف على أسطر
+            FlowRow(spacing: 12, lineSpacing: 10) {
+                ForEach(app.folders, id: \.self) { f in
+                    FolderTile(name: f, count: app.countIn(f), selected: app.libraryFolder == f, sections: app.sectionsOf(f).count) {
+                        app.libraryFolder = f
+                        app.libraryFilter = .all
+                    }
+                    .frame(width: (wide ? 150 : 120) * Fonts.base)
+                }
+            }
+            .padding(.bottom, 4)
+        } else {
+            withResume
+        }
+    }
+
+    private var withResume: some View {
         WeightedRow(spacing: 18, weights: resume != nil && wide && !app.folders.isEmpty ? [1.25, 1] : [1]) {
             if let r = resume {
                 ResumeCard(entry: r, wide: wide) { app.openDocument(r.id) }
@@ -784,6 +824,27 @@ private struct ResumeRow: View {
             }
         }
         .padding(.bottom, 4)
+    }
+}
+
+/// صف يلتف على أسطر (FlowRow في أندرويد): كل عنصر بمقاسه، وما لا يتسع ينتقل إلى السطر التالي.
+struct FlowRow: Layout {
+    var spacing: CGFloat = 12
+    var lineSpacing: CGFloat = 10
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let maxW = proposal.width ?? sizes.reduce(0) { $0 + $1.width + spacing }
+        return FlowMath.arrange(sizes, maxWidth: maxW, spacing: spacing, lineSpacing: lineSpacing).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let r = FlowMath.arrange(sizes, maxWidth: bounds.width, spacing: spacing, lineSpacing: lineSpacing)
+        for (i, v) in subviews.enumerated() {
+            let f = r.frames[i]
+            v.place(at: CGPoint(x: bounds.minX + f.minX, y: bounds.minY + f.minY), proposal: ProposedViewSize(f.size))
+        }
     }
 }
 

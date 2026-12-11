@@ -726,19 +726,26 @@ fun PaywallDialog(onDismiss: () -> Unit) {
         ) {
             BoxWithConstraints {
                 val wide = maxWidth >= 640.dp
-                val plans: @Composable (Modifier) -> Unit = { m ->
-                    PlanSide(m, close, onTerms = { termsOpen = true }, onPrivacy = { privacyOpen = true })
+                val plans: @Composable (Modifier, Boolean) -> Unit = { m, scroll ->
+                    PlanSide(m, scroll, close, onTerms = { termsOpen = true }, onPrivacy = { privacyOpen = true })
                 }
                 if (wide) {
                     Row(Modifier.fillMaxSize()) {
                         BenefitsSide(Modifier.weight(0.48f).fillMaxHeight())
-                        plans(Modifier.weight(0.52f).fillMaxHeight())
+                        plans(Modifier.weight(0.52f).fillMaxHeight(), true)
                     }
                 } else {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         BenefitsSide(Modifier.fillMaxWidth())
-                        plans(Modifier.fillMaxWidth())
+                        // في الهاتف الصفحة كلها تتمرر، فلا تمرير داخلي (التمرير المتداخل كان يُغلق التطبيق)
+                        plans(Modifier.fillMaxWidth(), false)
                     }
+                    // زر الإغلاق ظاهر دائمًا في أعلى النافذة
+                    Box(
+                        Modifier.align(Alignment.TopEnd).padding(14.dp).size(36.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f))
+                            .clickable(onClick = close),
+                        contentAlignment = Alignment.Center
+                    ) { PhIcon(R.drawable.ph_close, Color.White, 18.dp, L("إغلاق", "Close")) }
                 }
             }
         }
@@ -793,9 +800,10 @@ private fun BenefitsSide(modifier: Modifier) {
 }
 
 @Composable
-private fun PlanSide(modifier: Modifier, close: () -> Unit, onTerms: () -> Unit, onPrivacy: () -> Unit) {
+private fun PlanSide(modifier: Modifier, scroll: Boolean, close: () -> Unit, onTerms: () -> Unit, onPrivacy: () -> Unit) {
     Box(modifier) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 30.dp, vertical = 28.dp)) {
+        val inner = if (scroll) Modifier.fillMaxSize().verticalScroll(rememberScrollState()) else Modifier.fillMaxWidth()
+        Column(inner.padding(horizontal = 30.dp, vertical = 28.dp)) {
             if (Premium.active) {
                 Text(L("أنت مشترك في Premium", "You’re on Premium"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = PwInk)
                 Spacer(Modifier.height(6.dp))
@@ -868,7 +876,7 @@ private fun PlanSide(modifier: Modifier, close: () -> Unit, onTerms: () -> Unit,
                 LinkText(L("الخصوصية", "Privacy"), onPrivacy)
             }
         }
-        Box(
+        if (scroll) Box(
             Modifier.align(Alignment.TopEnd).padding(16.dp).size(36.dp).clip(CircleShape).background(Color(0xFFF1EDE3))
                 .clickable(onClick = close),
             contentAlignment = Alignment.Center

@@ -79,7 +79,7 @@ struct ToolbarCustomizeSheet: View {
                     Spacer()
                     Button { app.resetToolbar() } label: {
                         Text(L("↺ استعادة الافتراضي", "↺ Restore default")).font(Fonts.sans(13, .bold)).foregroundColor(Palette.goldDeep)
-                            .padding(.horizontal, 14).padding(.vertical, 8).background(Capsule().fill(Color(hex: 0xFFFBF4E2)))
+                            .padding(.horizontal, 14).padding(.vertical, 8).background(Capsule().fill(Palette.goldSoft))
                     }
                     CloseButton { dismiss() }.padding(.leading, 10)
                 }
@@ -193,6 +193,58 @@ struct ToolbarCustomizeSheet: View {
             Text(L("معاينة حية · \(shown.count) أداة في شريطك", "Live preview · \(shown.count) tools in your toolbar")).font(Fonts.sans(12)).foregroundColor(Palette.textSecondary)
         }
         .padding(.vertical, 20).padding(.horizontal, 16)
+    }
+
+    private func styleOption(_ s: ToolbarStyle, _ t: String, _ d: String) -> some View {
+        let sel = app.toolbarStyle == s
+        return Button { app.toolbarStyle = s } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                StylePreview(style: s).frame(height: 70)
+                HStack {
+                    Text(t).font(Fonts.sans(15, .bold)).foregroundColor(sel ? Palette.navy : Palette.textPrimary)
+                    Spacer()
+                    Circle().stroke(sel ? Palette.navy : Color(hex: 0xFFCDD2DA), lineWidth: sel ? 6 : 2).frame(width: 20, height: 20)
+                }
+                Text(d).font(Fonts.sans(12)).foregroundColor(Palette.textSecondary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 16).fill(Palette.surface))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(sel ? Palette.navy : Palette.divider, lineWidth: sel ? 2 : 1))
+        }
+    }
+
+    private func toolGrid(_ tools: [ToolInfo], cols: Int, essential: Bool) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: cols), spacing: 10) {
+            ForEach(tools) { t in
+                let on = essential || app.toolVisible(t.id)
+                HStack(spacing: 11) {
+                    PhIcon(t.icon, on ? Palette.navy : Color(hex: 0xFF9AA1AD), 20).frame(width: 38, height: 38)
+                        .background(RoundedRectangle(cornerRadius: 11).fill(on ? Palette.navySoft : Color(hex: 0xFFF3F4F6)))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(t.name).font(Fonts.sans(13.5, .bold)).foregroundColor(Palette.textPrimary).lineLimit(2)
+                        Button {
+                            if let i = ToolCatalog.all.firstIndex(where: { $0.id == t.id }) { learnIndex = i; learn = true }
+                        } label: { Text(L("ⓘ كيف تعمل", "ⓘ How it works")).font(Fonts.sans(11)).foregroundColor(Palette.textSecondary) }
+                    }
+                    Spacer(minLength: 4)
+                    if essential {
+                        Text(L("دائمًا ظاهرة", "Always on")).font(Fonts.sans(10.5, .bold)).foregroundColor(Palette.goldDeep)
+                            .padding(.horizontal, 7).padding(.vertical, 3).background(RoundedRectangle(cornerRadius: 8).fill(Palette.goldSoft))
+                    } else {
+                        ZStack {
+                            if on { Circle().fill(Palette.navy); PhIcon("ph_check", .white, 14) } else { Circle().stroke(Color(hex: 0xFFCDD2DA), lineWidth: 2) }
+                        }
+                        .frame(width: 24, height: 24)
+                    }
+                }
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 16).fill(Palette.surface))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Palette.divider, lineWidth: 1))
+                .contentShape(Rectangle())
+                .onTapGesture { if !essential { app.setToolVisible(t.id, !on) } }
+            }
+        }
     }
 }
 

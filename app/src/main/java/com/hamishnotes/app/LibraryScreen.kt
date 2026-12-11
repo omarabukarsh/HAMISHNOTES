@@ -1128,7 +1128,7 @@ private fun ImportButton(onClick: () -> Unit) {
     ) {
         PhIcon(R.drawable.ph_plus, Color.White, 18.dp)
         Spacer(Modifier.width(6.dp))
-        Text(L("استيراد PDF", "Import PDF"), fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+        Text(L("استيراد", "Import"), fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
     }
 }
 

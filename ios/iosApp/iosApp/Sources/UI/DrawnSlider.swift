@@ -74,7 +74,7 @@ struct DrawnSlider: View {
                     .contentShape(Rectangle())
                     .offset(x: x - (grip - thumb) / 2)
                     .gesture(
-                        DragGesture(minimumDistance: 0, coordinateSpace: .named("drawnSlider"))
+                        DragGesture(minimumDistance: 0)
                             .onChanged { d in
                                 guard total > 0 else { return }
                                 let start = dragStart ?? x
@@ -86,7 +86,6 @@ struct DrawnSlider: View {
                     )
             }
             .frame(width: g.size.width, height: g.size.height)
-            .coordinateSpace(name: "drawnSlider")
         }
         .frame(height: 32)
         .environment(\.layoutDirection, .leftToRight)

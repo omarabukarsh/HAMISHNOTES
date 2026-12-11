@@ -31,7 +31,7 @@ struct HamishApp: App {
                 }
         }
         .onChange(of: phase) { _, p in
-            // الحفظ عند الذهاب للخلفية فقط (لا عند «غير نشط» العابر)، مع طلب وقت من النظام كي لا يُقتل أثناءه
+            // الحفظ الكامل عند الذهاب للخلفية، مع طلب وقت من النظام كي لا يُقتل أثناءه
             if p == .background {
                 var bg = UIBackgroundTaskIdentifier.invalid
                 bg = UIApplication.shared.beginBackgroundTask {

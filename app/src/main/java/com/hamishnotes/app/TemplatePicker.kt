@@ -134,8 +134,8 @@ fun TemplatePickerDialog(
                     PickerTabs(
                         tab,
                         listOf(
-                            { CoverArt(coverStyle, Color(coverColor), null, Modifier.width(48.dp)) },
-                            { PaperPreview(choice.kind, choice.color, ratio, if (ratio > 1f) 66.dp else 46.dp, selected = false) }
+                            { CoverArt(coverStyle, Color(coverColor), null, Modifier.width(40.dp)) },
+                            { PaperPreview(choice.kind, choice.color, ratio, if (ratio > 1f) 54.dp else 38.dp, selected = false) }
                         ),
                         listOf(L("الغلاف", "Cover"), L("الورق", "Paper"))
                     ) { tab = it }
@@ -173,23 +173,23 @@ fun TemplatePickerDialog(
                             }
                         }
                         if (withCover) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Bottom) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    CoverArt(coverStyle, Color(coverColor), name, Modifier.width(118.dp))
-                                    Spacer(Modifier.height(6.dp))
-                                    Text(L("الغلاف", "Cover"), fontSize = 13.sp, color = Palette.TextSecondary)
-                                }
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    PaperPreview(choice.kind, choice.color, ratio, if (ratio > 1f) 120.dp else 96.dp, selected = false)
-                                    Spacer(Modifier.height(6.dp))
-                                    Text(L("الورقة", "Paper"), fontSize = 13.sp, color = Palette.TextSecondary)
-                                }
+                            Spacer(Modifier.height(4.dp))
+                            // معاينة واحدة كبيرة لما في التبويب المختار
+                            Box(Modifier.fillMaxWidth().height(250.dp), contentAlignment = Alignment.Center) {
+                                if (tab == 0) CoverArt(coverStyle, Color(coverColor), name, Modifier.width(178.dp))
+                                else PaperPreview(
+                                    choice.kind, choice.color, ratio,
+                                    if (ratio > 1f) 220.dp else (240.dp * ratio).coerceAtMost(176.dp), selected = true
+                                )
                             }
-                            Text(
-                                Covers.style(coverStyle).label(),
-                                fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText,
-                                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
+                            Spacer(Modifier.height(4.dp))
+                            SummaryLine(L("الغلاف", "Cover"), Covers.style(coverStyle).label())
+                            SummaryLine(
+                                L("الورق", "Paper"),
+                                Templates.labelOf(choice.kind) + " · " + Templates.sizeOf(choice.size).label +
+                                    if (choice.landscape) L(" · أفقي", " · landscape") else ""
                             )
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Divider))
                         } else {
                         Text(L("الورقة", "Paper"), fontSize = 13.sp, color = Palette.TextSecondary)
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -198,13 +198,13 @@ fun TemplatePickerDialog(
                                 if (ratio > 1f) 220.dp else (220.dp * ratio).coerceAtLeast(130.dp), selected = true
                             )
                         }
-                        }
                         Text(
                             Templates.labelOf(choice.kind) + " · " + Templates.sizeOf(choice.size).label +
                                 if (choice.landscape) L(" · أفقي", " · landscape") else "",
                             fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText,
                             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
                         )
+                        }
                         if (mode == PickerMode.NEW_NOTE || mode == PickerMode.ADD_PAGE) {
                             Row(
                                 Modifier.clip(RoundedCornerShape(8.dp)).clickable { makeDefault = !makeDefault }.padding(4.dp),
@@ -219,20 +219,54 @@ fun TemplatePickerDialog(
                     // الخيارات والأقسام
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         if (withCover && tab == 0) {
-                            Row(
-                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Covers.colors.forEach { c ->
-                                    val sel = c == coverColor
-                                    Box(
-                                        Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(c))
-                                            .border(if (sel) 3.dp else 1.dp, if (sel) Palette.Gold else Palette.Divider, androidx.compose.foundation.shape.CircleShape)
-                                            .clickable { coverColor = c }
-                                    )
+                            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 18.dp)) {
+                                SectionTitle(L("اللون", "Color"))
+                                Row(
+                                    Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 26.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Covers.colors.forEach { c ->
+                                        val sel = c == coverColor
+                                        Box(
+                                            Modifier.size(34.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                                .border(if (sel) 2.dp else 0.dp, if (sel) Palette.Gold else Color.Transparent, androidx.compose.foundation.shape.CircleShape)
+                                                .padding(if (sel) 4.dp else 0.dp)
+                                                .clip(androidx.compose.foundation.shape.CircleShape).background(Color(c))
+                                                .clickable { coverColor = c }
+                                        )
+                                    }
+                                }
+                                SectionTitle(L("التصميم", "Design"))
+                                Spacer(Modifier.height(12.dp))
+                                Covers.styles.chunked(6).forEach { rowStyles ->
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top
+                                    ) {
+                                        rowStyles.forEach { cs ->
+                                            val sel = cs.id == coverStyle
+                                            Column(
+                                                Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                                                    .background(if (sel) Color.White.copy(alpha = 0.55f) else Color.Transparent)
+                                                    .border(if (sel) 2.dp else 0.dp, if (sel) Palette.Gold else Color.Transparent, RoundedCornerShape(14.dp))
+                                                    .clickable { coverStyle = cs.id }
+                                                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally
+                                            ) {
+                                                CoverArt(cs.id, Color(coverColor), null, Modifier.fillMaxWidth())
+                                                Spacer(Modifier.height(8.dp))
+                                                Text(
+                                                    cs.label(), fontSize = 13.sp, textAlign = TextAlign.Center, maxLines = 1,
+                                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                                    color = if (sel) Palette.GoldDeep else Palette.TextPrimary
+                                                )
+                                            }
+                                        }
+                                        repeat(6 - rowStyles.size) { Spacer(Modifier.weight(1f)) }
+                                    }
                                 }
                             }
-                        } else
+                        } else {
                         // بلا تمرير أفقي هنا: صف الألوان نفسه يتمرر داخل عرض محدد (تمريران متداخلان يسببان إغلاق التطبيق)
                         Row(
                             Modifier.fillMaxWidth()
@@ -278,33 +312,6 @@ fun TemplatePickerDialog(
                             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
                                 .padding(vertical = 8.dp)
                         ) {
-                            if (withCover && tab == 0) {
-                                Covers.styles.chunked(6).forEach { rowStyles ->
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(top = 6.dp, bottom = 8.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top
-                                    ) {
-                                        rowStyles.forEach { cs ->
-                                            val sel = cs.id == coverStyle
-                                            Column(
-                                                Modifier.width(112.dp).clip(RoundedCornerShape(12.dp))
-                                                    .border(if (sel) 3.dp else 0.dp, if (sel) Palette.Gold else Color.Transparent, RoundedCornerShape(12.dp))
-                                                    .clickable { coverStyle = cs.id }
-                                                    .padding(8.dp),
-                                                horizontalAlignment = Alignment.CenterHorizontally
-                                            ) {
-                                                CoverArt(cs.id, Color(coverColor), null, Modifier.fillMaxWidth())
-                                                Spacer(Modifier.height(6.dp))
-                                                Text(
-                                                    cs.label(), fontSize = 13.sp, textAlign = TextAlign.Center, maxLines = 1,
-                                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                                                    color = if (sel) Palette.GoldDeep else Palette.TextPrimary
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            } else
                             Templates.categories.forEachIndexed { ci, cat ->
                                 val closed = collapsed[ci] == true
                                 Row(
@@ -347,6 +354,7 @@ fun TemplatePickerDialog(
                                         }
                                     }
                                 }
+                        }
                             }
                         }
                     }
@@ -435,7 +443,7 @@ private fun PickerTabs(
     val r = 18.dp
     Row(
         // يبدأ التبويبان فوق لوحة الخيارات (بعد العمود الجانبي) كي يتصل النشط بها
-        Modifier.fillMaxWidth().background(rail).padding(start = 281.dp + 18.dp, end = 22.dp, top = 12.dp),
+        Modifier.fillMaxWidth().background(rail).padding(start = 281.dp + 24.dp, end = 24.dp, top = 10.dp),
         verticalAlignment = Alignment.Bottom
     ) {
         icons.forEachIndexed { i, icon ->
@@ -445,7 +453,7 @@ private fun PickerTabs(
                 Modifier
                     .zIndex(if (on) 1f else 0f)
                     .offset(x = if (i == 0) 0.dp else (-10).dp)
-                    .height(if (on) 82.dp else 74.dp)
+                    .height(if (on) 66.dp else 58.dp)
                     .drawBehind {
                         if (!on) return@drawBehind
                         val rp = r.toPx(); val h = size.height; val w = size.width
@@ -463,7 +471,7 @@ private fun PickerTabs(
                     .background(bg)
                     .semantics { contentDescription = descriptions[i] }
                     .clickable { onSelect(i) }
-                    .padding(horizontal = 36.dp),
+                    .padding(horizontal = 30.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Box(Modifier.graphicsLayer { alpha = if (on) 1f else 0.6f }) { icon() }
@@ -472,7 +480,21 @@ private fun PickerTabs(
         Spacer(Modifier.weight(1f))
         Text(
             title, fontFamily = Fonts.Display, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White,
-            modifier = Modifier.padding(bottom = 12.dp)
+            modifier = Modifier.align(Alignment.CenterVertically).padding(bottom = 4.dp)
         )
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(text, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
+}
+
+@Composable
+private fun SummaryLine(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, fontSize = 13.sp, color = Palette.TextSecondary)
+        Spacer(Modifier.weight(1f))
+        Text(value, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText, maxLines = 1)
     }
 }

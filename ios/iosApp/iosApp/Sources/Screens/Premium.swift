@@ -317,7 +317,7 @@ struct PaywallView: View {
                 AppLogo(size: 52).background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: 0xFFFFFDF7)))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L("Special notes", "Special notes")).font(Fonts.display(20)).foregroundColor(.white)
-                    Text("PREMIUM").font(Fonts.sans(11, .bold)).kerning(1).foregroundColor(Pw.ink)
+                    Text("PREMIUM").font(Fonts.sans(11, .bold)).kerning(1).foregroundColor(.white)
                         .padding(.horizontal, 8).padding(.vertical, 2)
                         .background(RoundedRectangle(cornerRadius: 7).fill(Pw.gold))
                 }
@@ -466,8 +466,8 @@ struct PremiumTeaser: View {
                 Spacer(minLength: 0)
             }
             .padding(16)
-            .background(RoundedRectangle(cornerRadius: 20).fill(LinearGradient(colors: [Color(hex: 0xFFFFF8E4), Color(hex: 0xFFFCEBC2)], startPoint: .topLeading, endPoint: .bottomTrailing)))
-            .roundedBorder(Color(hex: 0xFFF1DFAE), radius: 20)
+            .background(RoundedRectangle(cornerRadius: 20).fill(LinearGradient(colors: [Color(hex: 0xFFF5F9FF), Color(hex: 0xFFE3EDFC)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+            .roundedBorder(Color(hex: 0xFFC9DBF7), radius: 20)
         }
         .buttonStyle(PressScale(scale: 0.97))
     }

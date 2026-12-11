@@ -551,7 +551,7 @@ struct LassoBar: View {
             CtxBtn(label: "Aa " + L("تغيير الخط", "Change font"), primary: true) { if pm.require(.toText) { sheet = .changeFont } }
             CtxBtn(label: L("إلى نص", "To text")) { if pm.require(.toText) { sheet = .lassoToText } }
             CtxBtn(label: L("نسخ", "Copy")) { session.lassoCopy() }
-            CtxBtn(label: L("حذف", "Delete"), color: Palette.danger) { session.lassoDelete() }
+            CtxBtn(label: L("حذف", "Delete"), color: Palette.ctxDanger) { session.lassoDelete() }
             CtxMore { close in
                 CtxItem(label: L("تكرار", "Duplicate")) { close(); session.lassoDuplicate() }
                 CtxItem(label: "☺ " + L("ملصق", "Sticker")) {

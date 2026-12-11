@@ -708,9 +708,9 @@ struct NewMenuButton: View {
             Button(action: onNewCard) { Label { Text(L("بطاقة جديدة", "New card")) } icon: { Image("ph_cards") } }
         } label: {
             HStack(spacing: 6) {
-                PhIcon("ph_plus", Color(hex: 0xFF1E2A44), 18)
-                Text(L("جديد", "New")).font(Fonts.sans(15, .bold)).foregroundColor(Color(hex: 0xFF1E2A44))
-                PhIcon("ph_caret_down", Color(hex: 0xFF1E2A44), 14)
+                PhIcon("ph_plus", .white, 18)
+                Text(L("جديد", "New")).font(Fonts.sans(15, .bold)).foregroundColor(.white)
+                PhIcon("ph_caret_down", .white, 14)
             }
             .padding(.horizontal, 18).frame(height: 46)
             .background(Capsule().fill(Lib.accent))
@@ -1122,7 +1122,7 @@ struct NotebookCover: View {
                     .offset(x: w * 0.05, y: h * 0.15)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     if entry.isMap || entry.isNote {
-                        Text(entry.isMap ? L("خريطة", "Map") : L("ملاحظة", "Note")).font(Fonts.sans(10, .bold)).foregroundColor(Color(hex: 0xFF1E2A44))
+                        Text(entry.isMap ? L("خريطة", "Map") : L("ملاحظة", "Note")).font(Fonts.sans(10, .bold)).foregroundColor(entry.isMap ? Color(hex: 0xFF1E2A44) : .white)
                             .padding(.horizontal, 6).padding(.vertical, 1)
                             .background(RoundedRectangle(cornerRadius: 6).fill(entry.isMap ? Color.white : Lib.accent))
                             .padding(8)

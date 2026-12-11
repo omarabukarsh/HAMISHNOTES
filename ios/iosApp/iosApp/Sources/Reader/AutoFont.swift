@@ -652,7 +652,7 @@ struct AutoFontChip: View {
                     ProgressView().scaleEffect(0.7).tint(Palette.navy).padding(.leading, 8)
                     Text("«\(pv.1)» ← " + L("يتحول…", "converting…")).font(Fonts.sans(13)).foregroundColor(Palette.textSecondary)
                         .lineLimit(1).frame(maxWidth: 260).padding(.horizontal, 7)
-                    CtxBtn(label: L("إبقاء بخط يدي", "Keep handwriting"), color: Palette.danger) { af.cancelPreview() }
+                    CtxBtn(label: L("إبقاء بخط يدي", "Keep handwriting"), color: Palette.ctxDanger) { af.cancelPreview() }
                 } else if ins != nil {
                     Text("∧ " + L("اكتب الإضافة في المربع المنقط", "Write the addition in the dotted box")).font(Fonts.sans(13)).foregroundColor(Palette.navy)
                         .padding(.horizontal, 11)
@@ -1025,7 +1025,7 @@ struct AltWordBar: View {
             ForEach(Array(popup.alts.prefix(4).enumerated()), id: \.offset) { i, a in
                 CtxBtn(label: a, primary: i == 0) { session.applyAlt(popup, a) }
             }
-            CtxBtn(label: "✕", color: Palette.textSecondary) { session.altPopup = nil }
+            CtxBtn(label: "✕", color: Palette.barMuted) { session.altPopup = nil }
         }
     }
 }

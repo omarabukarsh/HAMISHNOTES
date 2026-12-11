@@ -59,82 +59,117 @@ func markColor(_ argb: UInt32, strong: Bool = false) -> UIColor {
     return UIColor(red: 1 - k + k * r, green: 1 - k + k * g, blue: 1 - k + k * b, alpha: 1)
 }
 
-/// هوية هامش: مجلد دراسة فاخر. كحلي داكن، ذهبي كختم رقيق، وورق عاجي.
-enum Palette {
-    private static var dk: Bool { !ThemeState.light }
-    /// الكحلي: في الداكن أفتح قليلًا كي يُقرأ على الخلفيات الداكنة.
-    static var navy: Color { dk ? Color(hex: 0xFF4B6FA8) : Color(hex: 0xFF1B365D) }
-    static var ink: Color { ThemeState.light ? Color(hex: 0xFFE4E9F0) : Color(hex: 0xFF000000) }
-    static var spine: Color { ThemeState.light ? .white : Color(hex: 0xFF0A0A0A) }
-    static var inkRaised: Color { ThemeState.light ? Color(hex: 0xFFE8EDF5) : Color(hex: 0xFF1C1C1C) }
-    static var inkLine: Color { ThemeState.light ? Color(hex: 0xFFE2E6EC) : Color(hex: 0xFF262626) }
-    static var navySoft: Color { dk ? Color(hex: 0xFF283245) : Color(hex: 0xFFE8EDF5) }
-
-    static let gold = Color(hex: 0xFFC9A44C)
-    static var goldDeep: Color { dk ? Color(hex: 0xFFE0B84A) : Color(hex: 0xFF8C6A1F) }
-    static var goldSoft: Color { dk ? Color(hex: 0xFF3A3220) : Color(hex: 0xFFF4E9CB) }
-
-    static var background: Color { ThemeState.light ? Color(hex: 0xFFF3F5F8) : Color(hex: 0xFF15171C) }
-    /// سطح النوافذ والبطاقات (الإعدادات، الأدراج، القوائم): أبيض في الفاتح، فحمي في الداكن.
-    static var surface: Color { dk ? Color(hex: 0xFF1E2128) : .white }
-    static var ivory: Color { dk ? Color(hex: 0xFF1A1D23) : Color(hex: 0xFFFFFBF2) }
-    static var drawerBg: Color { dk ? Color(hex: 0xFF17191E) : Color(hex: 0xFFF9F6EF) }
-    static var divider: Color { dk ? Color(hex: 0xFF30343D) : Color(hex: 0xFFE4DFD3) }
-
-    /// مكتب القراءة: رمادي أزرق هادئ يُظهر بياض الصفحات.
-    static var desk: Color { ThemeState.light ? Color(hex: 0xFFEBEEF2) : Color(hex: 0xFFDCE1E8) }
-    static var tabRail: Color { ThemeState.light ? Color(hex: 0xFFD3DAE4) : Color(hex: 0xFF000000) }
-    static var tabIdle: Color { ThemeState.light ? Color(hex: 0xFFB9C4D3) : Color(hex: 0xFF1F1F1F) }
-
-    static var textPrimary: Color { dk ? Color(hex: 0xFFE8EAEF) : Color(hex: 0xFF1A2230) }
-    static var textSecondary: Color { dk ? Color(hex: 0xFF9AA3B2) : Color(hex: 0xFF667085) }
-    static var onInk: Color { ThemeState.light ? Color(hex: 0xFF1A2230) : Color(hex: 0xFFF2F2F2) }
-    static var onInkMuted: Color { ThemeState.light ? Color(hex: 0xFF667085) : Color(hex: 0xFF9A9A9A) }
-
-    static let danger = Color(hex: 0xFFB3261E)
-
-    // واجهة المحرر (التبويبات، بطاقة الأدوات، الأشرطة العائمة): فاتحة في المظهر الفاتح، وفحمية داكنة في الكحلي
-    static var chromeBg: Color { ThemeState.light ? .white : Color(hex: 0xFF1C1C1C) }
-    static var chromeFg: Color { ThemeState.light ? Color(hex: 0xFF1A2230) : Color(hex: 0xFFECECEC) }
-    static var chromeMuted: Color { ThemeState.light ? Color(hex: 0xFF667085) : Color(hex: 0xFFB4B4B4) }
-    /// الأداة المختارة: كحلي في الفاتح، وذهبي فاتح في الداكن.
-    static var chromeAccent: Color { ThemeState.light ? navy : Color(hex: 0xFFF0D58E) }
-    static var chromeSel: Color { ThemeState.light ? navySoft : Color(hex: 0xFF2E2E2E) }
-    static var chromeLine: Color { ThemeState.light ? divider : Color(hex: 0xFF333333) }
-    /// شريط التبويبات ومكتب القراءة خلف الصفحات.
-    static var chromeRail: Color { ThemeState.light ? desk : Color(hex: 0xFF000000) }
-    static var readerDesk: Color { ThemeState.light ? desk : Color(hex: 0xFF121212) }
+/// ألوان الواجهة المشتقة (SchemeHex) كألوان SwiftUI.
+enum Scheme {
+    static let hex = SchemeHex.hamish
+    static let deep = Color(hex: hex.deep), rail = Color(hex: hex.rail), strong = Color(hex: hex.strong)
+    static let soft = Color(hex: hex.soft), raised = Color(hex: hex.raised), line = Color(hex: hex.line)
+    static let drawer = Color(hex: hex.drawer), desk = Color(hex: hex.desk)
+    static let textPri = Color(hex: hex.textPri), textSec = Color(hex: hex.textSec)
+    static let onDeep = Color(hex: hex.onDeep), onDeepMuted = Color(hex: hex.onDeepMuted)
+    static let chip = Color(hex: hex.chip), onChip = Color(hex: ColorMath.bestOn(hex.chip))
+    static let sel = Color(hex: hex.sel), chromeLine = Color(hex: hex.chromeLine)
 }
 
-/// ألوان المكتبة: فاتح كريمي دافئ، أو داكن أسود تمامًا (يوفّر البطارية في شاشات OLED).
+/// هوية هامش: أزرق #1265DB للأشرطة والتبويبات بأيقونات بيضاء، ونص #111111.
+/// الأشرطة العائمة فوق الصفحة بيضاء في الفاتح وفحمية في الداكن.
+enum Palette {
+    private static var dk: Bool { !ThemeState.light }
+    /// تعبئة عليها نص أبيض (أزرار، شارات).
+    static var navy: Color { dk ? Scheme.sel : Scheme.deep }
+    /// نص وأيقونات بلون الهوية على الأسطح (يبقى مقروءًا في الداكن).
+    static var navyText: Color { dk ? Scheme.chip : Scheme.strong }
+    static var ink: Color { ThemeState.light ? Scheme.deep : Color(hex: 0xFF000000) }
+    static var spine: Color { ThemeState.light ? Scheme.soft : Color(hex: 0xFF0A0A0A) }
+    static var inkRaised: Color { ThemeState.light ? Scheme.raised : Color(hex: 0xFF1C1C1C) }
+    static var inkLine: Color { ThemeState.light ? Scheme.line : Color(hex: 0xFF262626) }
+    static var navySoft: Color { dk ? Color(hex: ColorMath.lerp(Scheme.hex.rail, 0xFFFF_FFFF, 0.14)) : Scheme.soft }
+
+    /// لون التمييز (كان ذهبيًا): أزرق الهوية.
+    static var gold: Color { dk ? Color(hex: 0xFF4D8EF5) : Color(hex: 0xFF1265DB) }
+    static var goldDeep: Color { dk ? Color(hex: 0xFF7FB0FF) : Color(hex: 0xFF0E52B4) }
+    static var goldSoft: Color { dk ? Color(hex: 0xFF12264A) : Color(hex: 0xFFE3EDFC) }
+
+    static var background: Color { ThemeState.light ? Color(hex: 0xFFF5F7F8) : Color(hex: 0xFF15171C) }
+    /// سطح النوافذ والبطاقات (الإعدادات، الأدراج، القوائم): أبيض مائل للرمادي في الفاتح، فحمي في الداكن.
+    static var surface: Color { dk ? Color(hex: 0xFF1E2128) : Color(hex: 0xFFFAFBFC) }
+    static var ivory: Color { dk ? Color(hex: 0xFF1A1D23) : Color(hex: 0xFFFCFBF4) }
+    static var drawerBg: Color { dk ? Color(hex: 0xFF17191E) : Scheme.drawer }
+    static var divider: Color { dk ? Color(hex: 0xFF30343D) : Scheme.line }
+
+    /// مكتب القراءة: يُظهر بياض الصفحات.
+    static var desk: Color { ThemeState.light ? Scheme.desk : Color(hex: 0xFFDCE1E8) }
+    static var tabRail: Color { Scheme.rail }
+    static var tabIdle: Color { ThemeState.light ? Color(hex: 0xFFB9C4D3) : Color(hex: 0xFF1F1F1F) }
+
+    static var textPrimary: Color { dk ? Color(hex: 0xFFE8EAEF) : Scheme.textPri }
+    static var textSecondary: Color { dk ? Color(hex: 0xFF9AA3B2) : Scheme.textSec }
+    static var onInk: Color { ThemeState.light ? Scheme.onDeep : Color(hex: 0xFFF2F2F2) }
+    static var onInkMuted: Color { ThemeState.light ? Scheme.onDeepMuted : Color(hex: 0xFF9A9A9A) }
+
+    static let danger = Color(hex: 0xFFB3261E)
+    /// الحذف على الأشرطة العائمة: الأحمر الداكن لا يُقرأ على الفحمي، فيُفتَّح في الداكن.
+    static var ctxDanger: Color { ThemeState.light ? danger : Color(hex: 0xFFFF8A80) }
+
+    // واجهة المحرر (التبويبات وبطاقة الأدوات): أزرق الهوية في المظهرين، بأيقونات بيضاء
+    static var chromeBg: Color { Scheme.deep }
+    static var chromeFg: Color { Scheme.onDeep }
+    static var chromeMuted: Color { Scheme.onDeepMuted }
+    /// تمييز على الشريط الأزرق (نص «اقرأ الكل»، أيقونة مفعّلة): أبيض.
+    static var chromeAccent: Color { Scheme.chip }
+    /// الأداة المختارة: شريحة بيضاء بأيقونة داكنة.
+    static var chromeChip: Color { Scheme.chip }
+    static var chromeOnChip: Color { Scheme.onChip }
+    /// خلفية حقل أو عنصر مضغوط على الشريط (أفتح قليلًا من الأزرق).
+    static var chromeSel: Color { Scheme.sel }
+    static var chromeLine: Color { Scheme.chromeLine }
+    /// شريط التبويبات خلف التبويب النشط.
+    static var chromeRail: Color { Scheme.rail }
+    static var readerDesk: Color { ThemeState.light ? desk : Color(hex: 0xFF121212) }
+
+    // الأشرطة العائمة فوق الصفحة (القلم، الأشكال، الملاحظات، الشريط اللاصق، الإدراج، التراجع):
+    // بيضاء بأيقونات سوداء في الفاتح، وفحمية بأيقونات بيضاء في الداكن
+    static var barBg: Color { ThemeState.light ? .white : Color(hex: 0xFF1C1C1C) }
+    static var barFg: Color { ThemeState.light ? Color(hex: 0xFF111111) : Color(hex: 0xFFF2F2F2) }
+    static var barMuted: Color { ThemeState.light ? Color(hex: 0xFF3A3A3A) : Color(hex: 0xFFC8C8C8) }
+    static var barLine: Color { ThemeState.light ? Color(hex: 0xFFD5D8DD) : Color(hex: 0xFF333333) }
+    /// الأداة المختارة في الأشرطة العائمة: سوداء بأيقونة بيضاء في الفاتح (الشريحة البيضاء لا تظهر على الأبيض)، وبيضاء في الداكن.
+    static var barChip: Color { ThemeState.light ? Color(hex: 0xFF111111) : Scheme.chip }
+    static var barOnChip: Color { ThemeState.light ? .white : Scheme.onChip }
+    /// القلم المفضل النشط: رمادي هادئ كي يبقى لون القلم نفسه ظاهرًا.
+    static var barPresetChip: Color { ThemeState.light ? Color(hex: 0xFFE6E8EC) : Color(hex: 0xFF3A3A3A) }
+}
+
+/// ألوان المكتبة: فاتح بأزرق الهوية، أو داكن أسود تمامًا (يوفّر البطارية في شاشات OLED).
 enum Lib {
     private static var L: Bool { ThemeState.light }
-    static var bg: Color { L ? Color(hex: 0xFFFAF4E6) : Color(hex: 0xFF000000) }
-    static var side: Color { L ? Color(hex: 0xFFFFFEFB) : Color(hex: 0xFF0A0A0A) }
-    static var card: Color { L ? .white : Color(hex: 0xFF141414) }
-    static var text: Color { L ? Color(hex: 0xFF1E2A44) : Color(hex: 0xFFF2F2F2) }
-    static var muted: Color { L ? Color(hex: 0xFF6B7280) : Color(hex: 0xFF9A9A9A) }
-    static var line: Color { L ? Color(hex: 0xFFEADFC8) : Color(hex: 0xFF262626) }
-    static let accent = Color(hex: 0xFFF4C95D)
-    static let accentDeep = Color(hex: 0xFFB8860B)
-    static var accentSoft: Color { L ? Color(hex: 0xFFFCEBC2) : Color(hex: 0xFF2B2410) }
-    static var resume: Color { L ? Color(hex: 0xFFFCEBBE) : Color(hex: 0xFF17140A) }
-    static var strong: Color { L ? Color(hex: 0xFF1E2A44) : Color(hex: 0xFFF2F2F2) }
+    static var bg: Color { L ? Color(hex: 0xFFF5F7F8) : Color(hex: 0xFF000000) }
+    static var side: Color { L ? Scheme.soft : Color(hex: 0xFF0A0A0A) }
+    static var card: Color { L ? Color(hex: 0xFFFAFBFC) : Color(hex: 0xFF141414) }
+    static var text: Color { L ? Scheme.textPri : Color(hex: 0xFFF2F2F2) }
+    static var muted: Color { L ? Scheme.textSec : Color(hex: 0xFF9A9A9A) }
+    static var line: Color { L ? Scheme.line : Color(hex: 0xFF262626) }
+    static var accent: Color { L ? Color(hex: 0xFF1265DB) : Color(hex: 0xFF4D8EF5) }
+    static var accentDeep: Color { L ? Scheme.strong : Color(hex: 0xFF7FB0FF) }
+    static var accentSoft: Color { L ? Scheme.soft : Color(hex: 0xFF12264A) }
+    static var resume: Color { L ? Scheme.raised : Color(hex: 0xFF0C1626) }
+    /// الزر الرئيسي الداكن (في الوضع الداكن يصبح فاتحًا).
+    static var strong: Color { L ? Scheme.strong : Color(hex: 0xFFF2F2F2) }
     static var onStrong: Color { L ? .white : Color(hex: 0xFF000000) }
     static let exam = Color(hex: 0xFFB0413E)
-    static var iconBlue: Color { L ? Color(hex: 0xFF2F4B7C) : Color(hex: 0xFF8FA8D6) }
-    static var study: Color { L ? Color(hex: 0xFFEEF2F9) : Color(hex: 0xFF10141C) }
+    static var iconBlue: Color { L ? Scheme.sel : Color(hex: 0xFF8FA8D6) }
+    static var study: Color { L ? Scheme.raised : Color(hex: 0xFF10141C) }
     static let cover = Color(hex: 0xFF2F4B7C)
 }
 
 /// ألوان شاشات Premium.
 enum Pw {
-    static let gold = Color(hex: 0xFFF4C95D)
-    static let goldDeep = Color(hex: 0xFFB8860B)
+    static let gold = Color(hex: 0xFF4D8EF5)
+    static let goldDeep = Color(hex: 0xFF0E52B4)
     static let ink = Color(hex: 0xFF1E2A44)
     static let muted = Color(hex: 0xFF6B7280)
-    static let line = Color(hex: 0xFFEFE7D4)
-    static let goldButton = LinearGradient(colors: [Color(hex: 0xFFF4C95D), Color(hex: 0xFFE9B73E)], startPoint: .leading, endPoint: .trailing)
+    static let line = Color(hex: 0xFFDCE6F5)
+    static let goldButton = LinearGradient(colors: [Color(hex: 0xFF3B86F5), Color(hex: 0xFF1265DB)], startPoint: .leading, endPoint: .trailing)
 }
 
 let CardTeal = Color(hex: 0xFF0F766E)

@@ -1,10 +1,21 @@
 import SwiftUI
 
-/// زر أداة في شريط الأدوات: خلفية عند الاختيار، ومؤشر ذهبي صغير أسفلها، وقفل ذهبي للأدوات المدفوعة.
+/// true داخل الأشرطة العائمة فوق الصفحة (القلم، الأشكال، الملاحظات، الشريط اللاصق، الإدراج، التراجع).
+/// الأزرار تقرؤه لتختار لون الاختيار: شريحة بيضاء على الشريط الأزرق، وسوداء على الشريط الأبيض.
+private struct OnFloatingBarKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var onFloatingBar: Bool {
+        get { self[OnFloatingBarKey.self] }
+        set { self[OnFloatingBarKey.self] = newValue }
+    }
+}
+
+/// زر أداة في شريط الأدوات: شريحة عند الاختيار مع مؤشر صغير أسفلها، ونقطة للخصائص المفعّلة، وقفل للأدوات المدفوعة.
 struct TBtn<Content: View>: View {
     @Environment(\.chromeScale) private var chromeScale
+    @Environment(\.onFloatingBar) private var onBar
     var selected = false
-    /// خاصية تعمل أو تتوقف (مثل تجميل الخط) لا أداة: المفعّل بنقطة ذهبية بلا خلفية، فلا يلتصق بأداة مختارة بجانبه.
+    /// خاصية تعمل أو تتوقف (مثل تجميل الخط) لا أداة: المفعّل بنقطة بلا خلفية، فلا يلتصق بأداة مختارة بجانبه.
     var toggle = false
     var enabled = true
     var locked = false
@@ -12,21 +23,26 @@ struct TBtn<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
+        let chip = onBar ? Palette.barChip : Palette.chromeChip
+        let barBg = onBar ? Palette.barBg : Palette.chromeBg
+        // المؤشر: أزرق على الشريحة البيضاء، وأبيض على الشريحة السوداء (الشريط العائم في الفاتح)
+        let indicator = onBar && ThemeState.light ? Color.white : Palette.gold
         Button(action: action) {
             ZStack {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(selected && !toggle ? Palette.chromeSel : Color.clear)
+                    .fill(selected && !toggle ? chip : Color.clear)
                 content()
                 if locked {
                     PremiumBadge(size: 13).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(3)
                 }
                 if selected && toggle && !locked {
-                    Circle().fill(Palette.gold).frame(width: 8, height: 8)
-                        .overlay(Circle().stroke(Palette.chromeBg, lineWidth: 1.5))
+                    // نقطة الخاصية المفعّلة: زرقاء على الشريط العائم، وبيضاء على الشريط الأزرق
+                    Circle().fill(onBar ? Palette.gold : Palette.chromeChip).frame(width: 8, height: 8)
+                        .overlay(Circle().stroke(barBg, lineWidth: 1.5))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(5)
                 }
                 if selected && !toggle {
-                    RoundedRectangle(cornerRadius: 2).fill(Palette.gold).frame(width: 14, height: 3)
+                    RoundedRectangle(cornerRadius: 2).fill(indicator).frame(width: 14, height: 3)
                         .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 3)
                         .transition(.toolIndicator)
                 }
@@ -55,11 +71,14 @@ struct BarHeight: ViewModifier {
 }
 
 func tintFor(_ selected: Bool) -> Color { selected ? Palette.navy : Palette.textSecondary }
-/// لون أيقونة في واجهة المحرر (يتبع المظهر الداكن).
-func chromeTint(_ selected: Bool) -> Color { selected ? Palette.chromeAccent : Palette.chromeMuted }
+/// لون أيقونة على الشريط الأزرق: داكنة على الشريحة البيضاء عند الاختيار، وبيضاء خافتة دونها.
+func chromeTint(_ selected: Bool) -> Color { selected ? Palette.chromeOnChip : Palette.chromeMuted }
+/// لون أيقونة على الأشرطة العائمة (تتبع الوضع الليلي لا لون الهوية).
+func barTint(_ selected: Bool) -> Color { selected ? Palette.barOnChip : Palette.barMuted }
 
 struct ToolbarSep: View {
-    var body: some View { Rectangle().fill(Palette.chromeLine).frame(width: 1, height: 26).padding(.horizontal, 2) }
+    @Environment(\.onFloatingBar) private var onBar
+    var body: some View { Rectangle().fill(onBar ? Palette.barLine : Palette.chromeLine).frame(width: 1, height: 26).padding(.horizontal, 2) }
 }
 
 /// شريحة اختيار.
@@ -81,13 +100,13 @@ struct ChoiceChip: View {
     }
 }
 
-/// قفل ذهبي صغير على زاوية زر أداة مدفوعة.
+/// قفل صغير على زاوية زر أداة مدفوعة.
 struct PremiumBadge: View {
     var size: CGFloat = 14
     var body: some View {
         ZStack {
             Circle().fill(Pw.gold)
-            PhIcon("ph_lock", Pw.ink, size * 0.62)
+            PhIcon("ph_lock", .white, size * 0.62)
         }
         .frame(width: size, height: size)
     }

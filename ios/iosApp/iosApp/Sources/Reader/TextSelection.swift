@@ -63,11 +63,11 @@ struct TextSelectionBar: View {
             let words = flat.split(whereSeparator: { $0 == " " }).count
             let head = flat.count > 70 ? String(flat.prefix(70)) + "…" : flat
             Text("\(head)  ·  " + L("\(words) كلمة", "\(words) words"))
-                .font(Fonts.sans(12.5)).foregroundColor(Palette.textPrimary).lineLimit(2)
+                .font(Fonts.sans(12.5)).foregroundColor(Palette.barFg).lineLimit(2)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 12).padding(.vertical, 6)
                 .frame(maxWidth: 360)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.chromeBg)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.barBg)
                     .shadow(color: .black.opacity(0.15), radius: 6, y: 2))
                 .fixedSize(horizontal: false, vertical: true)
         }

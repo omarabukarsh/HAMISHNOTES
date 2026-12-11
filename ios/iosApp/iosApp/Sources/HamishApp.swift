@@ -109,7 +109,18 @@ struct RootView: View {
                 }
                 .animation(.easeOut(duration: 0.16), value: app.activeId)
             }
-            .background((app.tabs.isEmpty ? Lib.bg : Palette.tabRail).ignoresSafeArea())
+            .background {
+                // شريط التبويبات أزرق داكن في المظهرين، أما نص شريط الحالة فيتبع المظهر (داكن في الفاتح):
+                // في الفاتح تبقى المنطقة خلف شريط الحالة فاتحة كي تُقرأ الساعة والبطارية
+                let base = app.tabs.isEmpty ? Lib.bg : Palette.tabRail
+                GeometryReader { g in
+                    VStack(spacing: 0) {
+                        (ThemeState.light ? Lib.bg : base).frame(height: g.safeAreaInsets.top)
+                        base
+                    }
+                    .ignoresSafeArea()
+                }
+            }
             .simultaneousGesture(TapGesture().onEnded { app.noteInteraction() })
             if let t = app.toast { ToastView(text: t, action: app.toastAction) }
             PremiumHost()
@@ -238,15 +249,17 @@ private struct TabItem: View {
     var body: some View {
         let under = active ? activeBg : (activeBg == Palette.spine ? Palette.tabRail : Palette.chromeRail)
         let dark = under.luminance < 0.4
-        let fg = dark ? Color(hex: 0xFFEDE6D4) : Palette.navy
-        let muted = dark ? Color(hex: 0xFFB4BFD0) : Palette.textSecondary
+        let fg = dark ? Color.white : Palette.navyText
+        let muted = dark ? Palette.chromeMuted : Palette.textSecondary
+        // علامة التبويب النشط: زرقاء على الفاتح، وبيضاء على الأزرق
+        let mark = dark ? Color.white : Palette.gold
         Button(action: onTap) {
             HStack(spacing: 0) {
                 if home {
-                    PhIcon(active ? "ph_books_fill" : "ph_books", active ? Palette.gold : muted, 18)
+                    PhIcon(active ? "ph_books_fill" : "ph_books", active ? mark : muted, 18)
                     Spacer().frame(width: 7)
                 } else if active {
-                    Circle().fill(Palette.gold).frame(width: 6, height: 6)
+                    Circle().fill(mark).frame(width: 6, height: 6)
                     Spacer().frame(width: 8)
                 }
                 if fixedWidth != nil {
@@ -314,7 +327,7 @@ private struct SplitReaders: View {
                 ReaderScreen(session: first).id(first.id).frame(width: w * f - 5)
                 ZStack {
                     Palette.tabRail
-                    Capsule().fill(Palette.gold).frame(width: 4, height: 44)
+                    Capsule().fill(Color.white.opacity(0.85)).frame(width: 4, height: 44)
                     VStack {
                         Button { app.closeSplit() } label: { PhIcon("ph_close", .white, 12).frame(width: 22, height: 22).background(Circle().fill(Palette.navy)) }
                             .padding(.top, 8)

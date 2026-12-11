@@ -330,7 +330,7 @@ private struct ReaderTopBar: View {
         // بطاقة الأدوات (B6): بيضاء بعرض الشاشة وحواف ناعمة، يتصل بها التبويب النشط من الأعلى.
         // زر درج الصفحات وزر الملخصات داخلها على الطرفين، والأدوات في الوسط بحجم أكبر قليلًا.
         HStack(spacing: 0) {
-            chromeButton(on: s.drawerOpen, bg: Palette.chromeSel) { s.drawerOpen.toggle() } content: {
+            chromeButton(on: s.drawerOpen, bg: Palette.chromeChip) { s.drawerOpen.toggle() } content: {
                 PhIcon(s.drawerOpen ? "ph_pages_fill" : "ph_pages", chromeTint(s.drawerOpen), 24)
             }
             ToolbarSep()
@@ -386,14 +386,14 @@ private struct ReaderTopBar: View {
             if app.summariesOn {
                 ToolbarSep()
                 ZStack(alignment: .topTrailing) {
-                    chromeButton(on: s.summaryOpen, bg: Palette.goldSoft) {
+                    chromeButton(on: s.summaryOpen, bg: Palette.chromeChip) {
                         if s.summaryOpen || pm.require(.summaries) {
                             s.summaryOpen.toggle()
                             if s.summaryOpen { s.pageMenuOpen = false; s.trayMode = nil }
                         }
                     } content: {
                         ZStack(alignment: .topTrailing) {
-                            PhIcon(s.summaryOpen ? "ph_summary_fill" : "ph_summary", s.summaryOpen ? Palette.goldDeep : Palette.chromeMuted, 24)
+                            PhIcon(s.summaryOpen ? "ph_summary_fill" : "ph_summary", chromeTint(s.summaryOpen), 24)
                             if !pm.active { PremiumBadge(size: 13).offset(x: 8, y: -8) }
                         }
                     }
@@ -451,7 +451,7 @@ private struct ReaderTopBar: View {
                     if v("bookmark") {
                         let marked = s.isBookmarked(cur)
                         TBtn(selected: marked, action: { s.toggleBookmark(cur) }) {
-                            PhIcon(marked ? "ph_bookmark_fill" : "ph_bookmark", marked ? Palette.goldDeep : Palette.chromeMuted)
+                            PhIcon(marked ? "ph_bookmark_fill" : "ph_bookmark", chromeTint(marked))
                         }
                     }
                     if v("timer") { PomodoroControl(showStartLabel: false) }
@@ -525,7 +525,7 @@ private struct ReaderTopBar: View {
                     // في نمط «شريط الأقلام» ينتقل إلى شريط القلم
                     if v("autofont") && app.toolbarStyle != .penBar {
                         TBtn(selected: af.on, toggle: true, locked: !pm.active, action: { if pm.require(.toText) { sheet = .autoFont } }) {
-                            PhIcon("ph_beautify", af.on ? Palette.goldDeep : Palette.chromeMuted, 22, L("تجميل الخط", "Beautify handwriting"))
+                            PhIcon("ph_beautify", af.on ? Palette.chromeFg : Palette.chromeMuted, 22, L("تجميل الخط", "Beautify handwriting"))
                         }
                     }
                     TBtn(selected: app.fingerWrites, toggle: true, action: {
@@ -533,7 +533,7 @@ private struct ReaderTopBar: View {
                         app.message(app.fingerWrites ? L("صار الإصبع يكتب · اسحب بإصبعين للتمرير", "Your finger now writes · drag with two fingers to scroll")
                                     : L("القلم يكتب، والإصبع للتمرير", "The pen writes; your finger scrolls"))
                     }) {
-                        PhIcon(app.fingerWrites ? "ph_hand_pointing_fill" : "ph_hand_pointing", app.fingerWrites ? Palette.goldDeep : Palette.chromeMuted)
+                        PhIcon(app.fingerWrites ? "ph_hand_pointing_fill" : "ph_hand_pointing", app.fingerWrites ? Palette.chromeFg : Palette.chromeMuted)
                     }
     }
     @ViewBuilder private var insertGroupA: some View {
@@ -592,7 +592,7 @@ private struct ReaderTopBar: View {
                     }
     }
     @ViewBuilder private var insertGroupB: some View {
-                    if v("link") { TBtn(action: { sheet = .link }) { PhIcon("ph_link") } }
+                    if v("link") { TBtn(action: { sheet = .link }) { PhIcon("ph_link", Palette.chromeMuted) } }
                     if v("split") {
                         let on = app.splitId != nil
                         TBtn(selected: on, locked: !pm.active, action: { if on { app.closeSplit() } else if pm.require(.split) { sheet = .split } }) {
@@ -603,10 +603,10 @@ private struct ReaderTopBar: View {
                         let recHere = audio.recordingDoc == s.id
                         TBtn(selected: recHere, locked: !pm.active && !recHere, action: { if recHere || pm.require(.record) { audioOpen = true } }) {
                             if recHere { Text(mmss(audio.elapsed)).font(Fonts.sans(12, .bold)).foregroundColor(Palette.danger) }
-                            else { PhIcon("ph_mic") }
+                            else { PhIcon("ph_mic", Palette.chromeMuted) }
                         }
                     }
-                    if v("addpage") { TBtn(action: { sheet = .addPage }) { PhIcon("ph_add_page") } }
+                    if v("addpage") { TBtn(action: { sheet = .addPage }) { PhIcon("ph_add_page", Palette.chromeMuted) } }
                     if v("ocr") {
                         TBtn(selected: s.ocrRunning, locked: !pm.active, action: { if s.ocrRunning { s.stopOcr() } else if pm.require(.ocr) { s.startOcr() } }) {
                             PhIcon("ph_scan", chromeTint(s.ocrRunning))
@@ -618,7 +618,7 @@ private struct ReaderTopBar: View {
                             if !s.searchOpen { s.searchHits = []; s.searchQuery = "" }
                         }) { PhIcon("ph_search", chromeTint(s.searchOpen)) }
                     }
-                    if v("export") { TBtn(action: { s.flush(); sheet = .export }) { PhIcon("ph_export") } }
+                    if v("export") { TBtn(action: { s.flush(); sheet = .export }) { PhIcon("ph_export", Palette.chromeMuted) } }
     }
     @ViewBuilder private var viewGroup: some View {
                     if v("undo") {
@@ -692,11 +692,12 @@ private struct ReaderTopBar: View {
 /// أيقونة الأداة: مملوءة عند الاختيار، مع نقطة بلونها.
 struct ToolGlyph: View {
     @EnvironmentObject var app: AppController
+    @Environment(\.onFloatingBar) private var onBar
     let tool: Tool
     let selected: Bool
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            PhIcon(selected ? filledIcon(tool.icon) : tool.icon, tintFor(selected), 22)
+            PhIcon(selected ? filledIcon(tool.icon) : tool.icon, onBar ? barTint(selected) : chromeTint(selected), 22)
             if tool != .eraser {
                 Circle().fill(Color(hex: app.colorFor(tool))).frame(width: 8, height: 8)
                     .overlay(Circle().stroke(Color.white, lineWidth: 1.5)).offset(x: 3, y: 2)
@@ -747,7 +748,7 @@ private struct PenBar: View {
                         PhIcon(filledIcon(p.tool.icon), Color(hex: p.color), 20).frame(width: 42, height: 42)
                         RoundedRectangle(cornerRadius: 2).fill(Color(hex: p.color)).frame(width: CGFloat(6 + p.size * 2), height: 3).padding(.bottom, 4)
                     }
-                    .background(RoundedRectangle(cornerRadius: 12).fill(active ? Palette.navySoft : Color.clear))
+                    .background(RoundedRectangle(cornerRadius: 12).fill(active ? Palette.barPresetChip : Color.clear))
                     .padding(.horizontal, 2)
                 }
                 .contextMenu { Button(role: .destructive) { app.presets.removeAll { $0.id == p.id } } label: { Text(L("حذف القلم المفضل", "Remove favorite pen")) } }
@@ -756,7 +757,7 @@ private struct PenBar: View {
             // تجميل الخط: خاصية للكتابة بالقلم (تعمل أو تتوقف)، والنقر يفتح إعداداتها
             if app.toolVisible("autofont") {
                 TBtn(selected: af.on, toggle: true, locked: !pm.active, action: { if pm.require(.toText) { sheet = .autoFont } }) {
-                    PhIcon("ph_beautify", af.on ? Palette.goldDeep : Palette.chromeMuted, 20, L("تجميل الخط", "Beautify handwriting"))
+                    PhIcon("ph_beautify", af.on ? Palette.navyText : Palette.barMuted, 20, L("تجميل الخط", "Beautify handwriting"))
                 }
             }
             ToolbarSep()
@@ -764,7 +765,7 @@ private struct PenBar: View {
             ToolbarSep()
             SizeSlots(tool: t)
             ToolbarSep()
-            TBtn(action: { app.penBarOpen = false }) { PhIcon("ph_caret_up", Palette.chromeMuted, 20, L("إخفاء شريط الأقلام", "Hide pen bar")) }
+            TBtn(action: { app.penBarOpen = false }) { PhIcon("ph_caret_up", Palette.barMuted, 20, L("إخفاء شريط الأقلام", "Hide pen bar")) }
         }
         .padding(.horizontal, 2).padding(.vertical, 4)
     }
@@ -816,15 +817,17 @@ struct ChromeCard: ViewModifier {
     }
 }
 
-/// شكل الأشرطة العائمة فوق الصفحة (القلم، الأشكال، الملاحظات، الشريط اللاصق): مستطيل بحواف ناعمة وظل خفيف.
+/// شكل الأشرطة العائمة فوق الصفحة (القلم، الأشكال، الملاحظات، الشريط اللاصق): مستطيل بحواف ناعمة وظل خفيف،
+/// أبيض في الفاتح وفحمي في الداكن، وأزرارها تعرف أنها عليه (onFloatingBar) فتختار ألوان الاختيار المناسبة.
 struct BarCapsule: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: Chrome.barRadius, style: .continuous)
         content
-            .background(shape.fill(Palette.chromeBg))
-            .overlay(shape.stroke(Palette.chromeLine, lineWidth: 1))
+            .environment(\.onFloatingBar, true)
+            .background(shape.fill(Palette.barBg))
+            .overlay(shape.stroke(Palette.barLine, lineWidth: 1))
             .clipShape(shape)
-            .shadow(color: Palette.ink.opacity(0.15), radius: 6, y: 2)
+            .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
             .contentShape(shape)
     }
 }
@@ -846,7 +849,7 @@ struct ColorDots: View {
                 ColorSwatch(color: col, selected: col == current) { app.setColor(col); app.noteRecentColor(col) }
                     .barItem()
             }
-            Button { allOpen = true } label: { PhIcon("ph_plus", Palette.chromeMuted, 18, L("كل الألوان", "All colors")).frame(width: 42, height: 42).contentShape(Rectangle()) }
+            Button { allOpen = true } label: { PhIcon("ph_plus", Palette.barMuted, 18, L("كل الألوان", "All colors")).frame(width: 42, height: 42).contentShape(Rectangle()) }
                 .padding(.horizontal, 2)
                 .dropdown(isPresented: $allOpen, fromEdge: true) {
                     VStack(alignment: .leading, spacing: 12) {
@@ -993,10 +996,10 @@ private struct ShapeBar: View {
                                             (.circle, "ph_shape_circle"), (.triangle, "ph_shape_triangle"), (.diamond, "ph_shape_diamond"), (.ellipse, "ph_shape_ellipse")]
         HStack(spacing: 0) {
             // «ارسم وأبقِ»: التعرف على الشكل المرسوم بالقلم عند إبقائه ثابتًا
-            TBtn(selected: app.drawAndHold, action: { app.drawAndHold.toggle() }) { PhIcon("ph_shape_detect", chromeTint(app.drawAndHold)) }
+            TBtn(selected: app.drawAndHold, action: { app.drawAndHold.toggle() }) { PhIcon("ph_shape_detect", barTint(app.drawAndHold)) }
             ToolbarSep()
             ForEach(kinds, id: \.0) { item in
-                TBtn(selected: app.shapeKind == item.0, action: { app.shapeKind = item.0 }) { PhIcon(item.1, chromeTint(app.shapeKind == item.0)) }
+                TBtn(selected: app.shapeKind == item.0, action: { app.shapeKind = item.0 }) { PhIcon(item.1, barTint(app.shapeKind == item.0)) }
             }
             ToolbarSep()
             // زر واحد (كبسولة): نمط الخط ولونه، ويفتح نافذة إعدادات الشكل كلها
@@ -1016,7 +1019,7 @@ private struct ShapeBar: View {
                 ShapeSettingsWindow(onClose: { settings = false }, onCustom: { settings = false; picker = true }).environmentObject(app)
             }
             ToolbarSep()
-            TBtn(action: { app.shapeActive = false }) { PhIcon("ph_close", Palette.chromeMuted, 18, L("إغلاق الأشكال", "Close shapes")) }
+            TBtn(action: { app.shapeActive = false }) { PhIcon("ph_close", Palette.barMuted, 18, L("إغلاق الأشكال", "Close shapes")) }
         }
         .padding(.horizontal, 2).padding(.vertical, 4)
         .modifier(BarCapsule())
@@ -1200,7 +1203,7 @@ private struct StickyBar: View {
                 Button { app.stickyStyle = st } label: {
                     VStack(spacing: 2) {
                         StickyStyleSample(style: st, color: app.stickyColor).frame(width: 26, height: 22)
-                        Text(name).font(Fonts.sans(10)).foregroundColor(sel ? Palette.navy : Palette.chromeMuted)
+                        Text(name).font(Fonts.sans(10)).foregroundColor(sel ? Palette.navy : Palette.barMuted)
                     }
                     .padding(.horizontal, 4).padding(.vertical, 3)
                     .background(RoundedRectangle(cornerRadius: 10).fill(sel ? Palette.navySoft : Color.clear))
@@ -1224,7 +1227,7 @@ private struct StickyBar: View {
             Button { naming = true } label: {
                 Text(L("الاسم على الملاحظات…", "Name on notes…")).font(Fonts.sans(13)).foregroundColor(Palette.navy).padding(.horizontal, 11).frame(height: 42).padding(.horizontal, 2)
             }
-            TBtn(action: { app.stickyActive = false }) { PhIcon("ph_close", Palette.chromeMuted, 18) }
+            TBtn(action: { app.stickyActive = false }) { PhIcon("ph_close", Palette.barMuted, 18) }
         }
         .padding(.horizontal, 2).padding(.vertical, 4)
         .modifier(BarCapsule())
@@ -1274,7 +1277,7 @@ private struct NoteBar: View {
                     var m = n; m.collapsed.toggle(); session.upsertNote(m); session.selectedNote = nil
                 }
                 CtxBtn(label: L("نسخ", "Copy")) { app.noteClipboard = n; session.copyItem(note: n) }
-                CtxBtn(label: L("حذف", "Delete"), color: Palette.danger) { session.deleteNote(id); session.selectedNote = nil }
+                CtxBtn(label: L("حذف", "Delete"), color: Palette.ctxDanger) { session.deleteNote(id); session.selectedNote = nil }
                 CtxMore { close in
                     CtxItem(label: L("قص", "Cut")) {
                         close()
@@ -1577,7 +1580,7 @@ private struct ImageBar: View {
             CtxBtn(label: L("نسخ", "Copy")) {
                 if let id = session.selectedImage, let im = session.data.images.first(where: { $0.id == id }) { session.copyItem(image: im) }
             }
-            CtxBtn(label: L("حذف", "Delete"), color: Palette.danger) {
+            CtxBtn(label: L("حذف", "Delete"), color: Palette.ctxDanger) {
                 if let id = session.selectedImage { session.deleteImage(id); session.selectedImage = nil }
             }
             CtxBtn(label: L("تم", "Done")) { session.selectedImage = nil }

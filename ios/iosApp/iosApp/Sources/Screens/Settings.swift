@@ -125,7 +125,7 @@ struct SettingsView: View {
                     Spacer(minLength: 0)
                 }
                 .padding(10)
-                .background(RoundedRectangle(cornerRadius: 14).fill(LinearGradient(colors: [Color(hex: 0xFFFFFDF7), Color(hex: 0xFFFCEBC2)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+                .background(RoundedRectangle(cornerRadius: 14).fill(LinearGradient(colors: [Color(hex: 0xFFFAFBFC), Color(hex: 0xFFE3EDFC)], startPoint: .topLeading, endPoint: .bottomTrailing)))
             }
             Spacer().frame(height: 12)
             ScrollView {
@@ -436,7 +436,7 @@ private struct AccountPane: View {
             } else {
                 GroupRow(icon: "ph_star", color: TileGold, title: L("الخطة المجانية", "Free plan"),
                          desc: L("\(app.library.count) من \(Premium.freeDocs) مستندات", "\(app.library.count) of \(Premium.freeDocs) documents"), action: { pm.paywallOpen = true }) {
-                    Text(L("اشترك", "Upgrade")).font(Fonts.sans(13, .bold)).foregroundColor(Color(hex: 0xFF1E2A44))
+                    Text(L("اشترك", "Upgrade")).font(Fonts.sans(13, .bold)).foregroundColor(.white)
                         .padding(.horizontal, 14).padding(.vertical, 7).background(Capsule().fill(Lib.accent))
                 }
             }
@@ -593,7 +593,7 @@ private struct ThemeCard: View {
     private func preview(_ t: AppTheme) -> some View {
         HStack(spacing: 0) {
             Rectangle().fill(t == .navy ? Color(hex: 0xFF0A0A0A) : Color.white).frame(width: 38)
-            Rectangle().fill(t == .navy ? Color.black : Color(hex: 0xFFFAF4E6))
+            Rectangle().fill(t == .navy ? Color.black : Color(hex: 0xFFF5F7F8))
                 .overlay(RoundedRectangle(cornerRadius: 4).fill(Lib.accent).frame(width: 30, height: 38).padding(10), alignment: .topLeading)
         }
     }

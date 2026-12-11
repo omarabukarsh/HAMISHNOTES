@@ -34,7 +34,8 @@ struct CtxBar<Content: View>: View {
             .opacity(reveal).offset(y: (1 - reveal) * 4)
             .padding(4)
             .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.chromeBg)
+                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.barBg)
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Palette.barLine, lineWidth: 1))
                     .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
             )
             .fixedSize()
@@ -93,11 +94,13 @@ private struct DropEffect: ViewModifier, Animatable {
     }
 }
 
-/// زر في الشريط: عادي، أو أساسي بخلفية كحلية — بنفس المقاس في الحالتين.
+/// الأشرطة فوق العناصر محايدة (بيضاء في الفاتح وفحمية في الداكن) كبقية الأشرطة العائمة،
+/// فيظهر عليها الزر الأساسي الأزرق ولون الحذف بوضوح.
+/// زر في الشريط: عادي، أو أساسي بخلفية زرقاء — بنفس المقاس في الحالتين.
 struct CtxBtn: View {
     let label: String
     var primary = false
-    var color: Color = Palette.chromeFg
+    var color: Color = Palette.barFg
     let action: () -> Void
 
     var body: some View {
@@ -196,7 +199,7 @@ struct AnchoredBar<Bar: View>: View {
                         .modifier(DropEffect(p: prog, anchor: UnitPoint(x: ox, y: spot.down ? 1 : 0), below: !spot.down))
                         .offset(x: spot.x, y: spot.y)
                         .allowsHitTesting(prog > 0.5)
-                    BarArrow(down: spot.down).fill(Palette.chromeBg)
+                    BarArrow(down: spot.down).fill(Palette.barBg)
                         .frame(width: 16, height: 8)
                         .scaleEffect(x: 1, y: 0.4 + 0.6 * dropArrow(prog), anchor: spot.down ? .top : .bottom)
                         .opacity(dropArrow(prog))

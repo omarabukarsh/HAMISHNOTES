@@ -380,7 +380,7 @@ struct TextBoxBar: View {
                     }
                 }
                 CtxBtn(label: L("نسخ", "Copy")) { session.copyItem(box: b) }
-                CtxBtn(label: L("حذف", "Delete"), color: Palette.danger) {
+                CtxBtn(label: L("حذف", "Delete"), color: Palette.ctxDanger) {
                     session.selectedBox = nil
                     session.edit { d in d.boxes.removeAll { $0.id == id } }
                 }

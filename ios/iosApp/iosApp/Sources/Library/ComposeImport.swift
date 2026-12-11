@@ -48,7 +48,7 @@ struct ComposeReviewView: View {
     private var totalPages: Int { items.reduce(0) { $0 + max(0, info[$1.id]?.pages ?? 0) } }
     /// لون العناوين الصغيرة: ذهبي غامق في الفاتح، وأصفر المكتبة في الداكن.
     private var labelGold: Color { ThemeState.light ? Lib.accentDeep : Lib.accent }
-    private let onAccent = Color(hex: 0xFF1E2A44)
+    private let onAccent = Color.white
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

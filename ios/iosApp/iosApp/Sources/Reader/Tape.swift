@@ -431,7 +431,7 @@ struct TapeBar: View {
         HStack(spacing: 0) {
             // أيقونة الأداة: تفتح نافذة الإعدادات تحتها
             TBtn(selected: true, action: { app.tapeMenuOpen = true }) {
-                PhIcon("ph_tape", Palette.chromeAccent, 22, L("إعدادات الشريط اللاصق", "Tape settings"))
+                PhIcon("ph_tape", Palette.navyText, 22, L("إعدادات الشريط اللاصق", "Tape settings"))
             }
             // نافذة الإعدادات تخرج من حافة الزر وتنثني إليه (مثل باقي نوافذ الشريط)
             .dropdown(isPresented: $app.tapeMenuOpen, fromEdge: true) {
@@ -442,7 +442,7 @@ struct TapeBar: View {
                 let sel = app.tapeSize == i
                 TBtn(selected: sel, action: { app.tapeSize = i }) {
                     RoundedRectangle(cornerRadius: 2)
-                        .fill(sel ? Color(hex: app.tapeColor) : Palette.chromeMuted.opacity(0.55))
+                        .fill(sel ? Color(hex: app.tapeColor) : Palette.barMuted.opacity(0.55))
                         .frame(width: 22, height: CGFloat(5 + i * 4))
                 }
             }
@@ -452,14 +452,14 @@ struct TapeBar: View {
                 Button { app.tapeColor = col } label: {
                     Circle().fill(Color(hex: col))
                         .frame(width: sel ? 26 : 22, height: sel ? 26 : 22)
-                        .overlay(Circle().stroke(sel ? Palette.chromeAccent : Palette.chromeLine, lineWidth: sel ? 2.5 : 1))
+                        .overlay(Circle().stroke(sel ? Palette.barFg : Palette.barLine, lineWidth: sel ? 2.5 : 1))
                         .barItem()
                         .contentShape(Circle())
                 }
                 .buttonStyle(PressScale(scale: 0.9))
             }
             ToolbarSep()
-            TBtn(action: { app.tapeActive = false; app.tapeMenuOpen = false }) { PhIcon("ph_close", Palette.chromeMuted, 18, L("إغلاق الشريط اللاصق", "Close tape")) }
+            TBtn(action: { app.tapeActive = false; app.tapeMenuOpen = false }) { PhIcon("ph_close", Palette.barMuted, 18, L("إغلاق الشريط اللاصق", "Close tape")) }
         }
         .padding(.horizontal, 2).padding(.vertical, 4)
         .modifier(BarCapsule())

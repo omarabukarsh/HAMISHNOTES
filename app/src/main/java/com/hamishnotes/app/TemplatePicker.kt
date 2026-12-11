@@ -53,6 +53,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.offset
 
 /** لماذا فُتح منتقي الورق. */
@@ -128,7 +131,14 @@ fun TemplatePickerDialog(
             Column(Modifier.fillMaxWidth()) {
                 // العنوان (أو تبويبا الغلاف والورق كتبويبات المحرر)
                 if (withCover) {
-                    PickerTabs(tab, listOf(L("الغلاف", "Cover"), L("الورق", "Paper"))) { tab = it }
+                    PickerTabs(
+                        tab,
+                        listOf(
+                            { CoverArt(coverStyle, Color(coverColor), null, Modifier.width(30.dp)) },
+                            { PaperPreview(choice.kind, choice.color, ratio, if (ratio > 1f) 42.dp else 30.dp, selected = false) }
+                        ),
+                        listOf(L("الغلاف", "Cover"), L("الورق", "Paper"))
+                    ) { tab = it }
                 } else {
                 Text(
                     when (mode) {
@@ -412,7 +422,13 @@ private fun OrientationButton(portrait: Boolean, selected: Boolean, onClick: () 
  * وغير النشط أغمق وأقصر قليلًا كأنه خلفه.
  */
 @Composable
-private fun PickerTabs(selected: Int, labels: List<String>, title: String = L("ملاحظة جديدة", "New note"), onSelect: (Int) -> Unit) {
+private fun PickerTabs(
+    selected: Int,
+    icons: List<@Composable () -> Unit>,
+    descriptions: List<String>,
+    title: String = L("ملاحظة جديدة", "New note"),
+    onSelect: (Int) -> Unit
+) {
     val rail = Palette.TabRail
     val active = Palette.DrawerBg
     val behind = androidx.compose.ui.graphics.lerp(active, rail, 0.45f)
@@ -422,15 +438,14 @@ private fun PickerTabs(selected: Int, labels: List<String>, title: String = L("�
         Modifier.fillMaxWidth().background(rail).padding(start = 281.dp + 18.dp, end = 22.dp, top = 12.dp),
         verticalAlignment = Alignment.Bottom
     ) {
-        labels.forEachIndexed { i, label ->
+        icons.forEachIndexed { i, icon ->
             val on = i == selected
             val bg = if (on) active else behind
-            val fg = if (on) Palette.NavyText else Color.White.copy(alpha = 0.85f)
             Box(
                 Modifier
                     .zIndex(if (on) 1f else 0f)
                     .offset(x = if (i == 0) 0.dp else (-10).dp)
-                    .height(if (on) 46.dp else 40.dp)
+                    .height(if (on) 56.dp else 50.dp)
                     .drawBehind {
                         if (!on) return@drawBehind
                         val rp = r.toPx(); val h = size.height; val w = size.width
@@ -446,11 +461,12 @@ private fun PickerTabs(selected: Int, labels: List<String>, title: String = L("�
                     }
                     .clip(RoundedCornerShape(topStart = r, topEnd = r))
                     .background(bg)
+                    .semantics { contentDescription = descriptions[i] }
                     .clickable { onSelect(i) }
-                    .padding(horizontal = 34.dp),
+                    .padding(horizontal = 30.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(label, fontSize = 16.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, color = fg)
+                Box(Modifier.graphicsLayer { alpha = if (on) 1f else 0.6f }) { icon() }
             }
         }
         Spacer(Modifier.weight(1f))

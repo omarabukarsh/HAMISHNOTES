@@ -24,8 +24,8 @@ enum ToolCatalog {
         ToolInfo(id: "nosummary", name: L("تمييز بدون ملخص", "Highlight without summary"), benefit: L("خيار في الهايلايتر: ظلّل للتذكير على الصفحة فقط دون أن يدخل النص في الملخص.", "A highlighter option: highlight on the page as a reminder without adding the text to the summary."), icon: "ph_highlighter", demo: .noSummary, tourOnly: true),
         ToolInfo(id: "shapes", name: L("الأشكال", "Shapes"), benefit: L("ارسم خطًا أو سهمًا أو مستطيلًا أو دائرة باليد فيصبح شكلًا مرتبًا. يُفعّل من إعدادات القلم.", "Draw a line, arrow, rectangle or circle by hand and it becomes a neat shape. Enable it in pen settings."), icon: "ph_shapes", demo: .shapes, tourOnly: true),
         ToolInfo(id: "nav", name: L("التنقل بين الصفحات", "Page navigation"), benefit: L("السهمان ورقم الصفحة: اضغط الرقم لتنتقل مباشرة إلى أي صفحة.", "Arrows and page number: tap the number to jump to any page."), icon: "ph_pages", demo: .nav),
-        ToolInfo(id: "bookmark", name: L("العلامة المرجعية", "Bookmark"), benefit: L("علّم الصفحات المهمة بشريط ذهبي، وتجدها في «العلامات» داخل درج الصفحات.", "Mark important pages with a gold ribbon; find them under “Bookmarks” in the pages drawer."), icon: "ph_bookmark", demo: .bookmark),
-        ToolInfo(id: "timer", name: L("مؤقت الدراسة", "Study timer"), benefit: L("جلسة دراسة ثم راحة بالمدة التي تختارها في الإعدادات. أوقفه مؤقتًا أو أنهه متى شئت، ووقته يُحسب في إحصاءاتك.", "A study session then a break, with durations you choose in Settings. Pause or stop it anytime; its time counts in your stats."), icon: "ph_timer", demo: .timer),
+        ToolInfo(id: "bookmark", name: L("العلامة المرجعية", "Bookmark"), benefit: L("علّم الصفحات المهمة بشريط، وتجدها في «العلامات» داخل درج الصفحات.", "Mark important pages with a ribbon; find them under “Bookmarks” in the pages drawer."), icon: "ph_bookmark", demo: .bookmark),
+        ToolInfo(id: "timer", name: L("مؤقت الدراسة", "Study timer"), benefit: L("جلسة دراسة ثم راحة بالمدة التي تختارها في الإعدادات، في نافذة عائمة تسحبها إلى أي مكان وتطويها إلى شريحة صغيرة. أوقفه مؤقتًا أو أنهه متى شئت، ووقته يُحسب في إحصاءاتك.", "A study session then a break, with durations you choose in Settings, in a floating window you can drag anywhere and fold into a small chip. Pause or stop it anytime; its time counts in your stats."), icon: "ph_timer", demo: .timer),
         ToolInfo(id: "image", name: L("إضافة صورة", "Add image"), benefit: L("أضف صورة فوق الصفحة، ثم حرّكها وغيّر حجمها.", "Place an image on the page, then move and resize it."), icon: "ph_image", demo: .image),
         ToolInfo(id: "stickers", name: L("الملصقات", "Stickers"), benefit: L("ضع ملصقًا جاهزًا على الصفحة، أو اصنع ملصقاتك من صورة أو من رسمك فتبقى محفوظة في التطبيق.", "Put a ready-made sticker on the page, or make your own from a photo or your drawing; they stay saved in the app."), icon: "ph_sticker", demo: .image),
         ToolInfo(id: "lasso", name: L("التحديد الحر", "Lasso"), benefit: L("أحِط بالقلم حول كتابتك لتحديدها، ثم اسحبها أو كبّرها بالمقبض أو غيّر لونها أو انسخها أو حوّلها إلى نص مكتوب أو احذفها.", "Loop around your writing to select it, then drag it, resize with the handle, recolor, duplicate, convert to typed text or delete."), icon: "ph_lasso", demo: .lasso),
@@ -43,7 +43,7 @@ enum ToolCatalog {
         ToolInfo(id: "ocr", name: L("قراءة النص", "Read text"), benefit: L("يقرأ نص الصفحات الممسوحة ليعمل البحث والتقاط النص.", "Reads the text of scanned pages so search and text snap work."), icon: "ph_scan", demo: .ocr),
         ToolInfo(id: "search", name: L("البحث", "Search"), benefit: L("ابحث عن كلمة داخل المستند، حتى في خط يدك، وتنقّل بين النتائج.", "Find a word in the document, even in your handwriting, and move between results."), icon: "ph_search", demo: .search),
         ToolInfo(id: "export", name: L("الحفظ PDF", "Save as PDF"), benefit: L("احفظ المستند مع كتابتك وتظليلك، أو احفظ الملخص وحده كملف PDF.", "Save the document with your writing and highlights, or save the summary alone as a PDF."), icon: "ph_export", demo: .export),
-        ToolInfo(id: "undo", name: L("التراجع والإعادة", "Undo and redo"), benefit: L("تراجع عن آخر تعديل أو أعده. أو انقر الصفحة بإصبعين للتراجع وبثلاثة للإعادة.", "Undo or redo the last change. Or tap the page with two fingers to undo and three to redo."), icon: "ph_undo", demo: .undo),
+        ToolInfo(id: "undo", name: L("التراجع والإعادة", "Undo and redo"), benefit: L("نافذة صغيرة عائمة في أقصى يسار الصفحة تتراجع عن آخر تعديل أو تعيده. أو انقر الصفحة بإصبعين للتراجع وبثلاثة للإعادة.", "A small floating window at the far left of the page that undoes or redoes the last change. Or tap the page with two fingers to undo and three to redo."), icon: "ph_undo", demo: .undo),
         ToolInfo(id: "zoom", name: L("التكبير والتصغير", "Zoom"), benefit: L("كبّر الصفحة لقراءة التفاصيل أو صغّرها لرؤية أكثر. يعمل أيضًا بإصبعين.", "Zoom in for details or out to see more. Also works with two fingers."), icon: "ph_zoom_in", demo: .zoom),
         ToolInfo(id: "fit", name: L("ملاءمة الصفحة", "Fit page"), benefit: L("اعرض الصفحة كاملة على الشاشة، ونقرة ثانية تعيد ملء العرض.", "Show the whole page on screen; tap again to fill the width."), icon: "ph_fit", demo: .fit),
         ToolInfo(id: "focus", name: L("وضع القراءة فقط", "Read-only mode"), benefit: L("زر العين يوقف الكتابة ويخفي الأشرطة: القلم يمرّر الصفحة ولا يكتب ولا يمسح، فتقرأ دون أن تخطّ شيئًا بالخطأ. زر الخروج في الأعلى يعيد الأدوات. وضع التركيز (إخفاء الأشرطة فقط) في قائمة «⋮».", "The eye button stops writing and hides the bars: the pen scrolls the page and never writes or erases, so you can read without stray marks. The exit button at the top brings the tools back. Focus mode (hide bars only) is in the “⋮” menu."), icon: "ph_eye", demo: .focus),
@@ -58,6 +58,8 @@ enum ToolCatalog {
     ] }
     static var essentials: [ToolInfo] { all.filter { $0.essential } }
     static var optional: [ToolInfo] { all.filter { !$0.essential && !$0.tourOnly } }
+    /// أدوات الإدراج: في شريط عائم ثانٍ يفتحه سهم في شريط الأدوات.
+    static let insertKeys = ["image", "stickers", "text", "sticky", "link", "split", "record", "zoomwin", "addpage", "ocr", "search", "export"]
 }
 
 struct ToolbarCustomizeSheet: View {
@@ -131,77 +133,66 @@ struct ToolbarCustomizeSheet: View {
         Text(t).font(Fonts.sans(13, .bold)).foregroundColor(Palette.goldDeep).padding(.top, 22).padding(.bottom, 10)
     }
 
+    /// شريط مصغّر يطابق شريط القارئ الحقيقي: أزرق بأيقونات بيضاء والأداة المختارة على شريحة بيضاء،
+    /// وأدوات الإدراج خلف السهم، ويتغيّر فورًا مع الاختيار. في نمط «شريط الأقلام» يظهر تحته شريط الأقلام والألوان والأحجام.
     private var livePreview: some View {
         let shown = ToolCatalog.essentials + ToolCatalog.optional.filter { app.toolVisible($0.id) }
+        let penBar = app.toolbarStyle == .penBar
+        // في نمط شريط الأقلام يدخل الهايلايتر في الشريط الثاني؛ والتراجع في نافذته العائمة
+        let onBar = shown.filter { !(penBar && $0.id == "highlighter") && $0.id != "undo" && !ToolCatalog.insertKeys.contains($0.id) }
+        let essentialsOnBar = onBar.filter { $0.essential }.count
+        let hasInsert = shown.contains { ToolCatalog.insertKeys.contains($0.id) }
+        let light = ThemeState.light
+        let stage = light ? [Color(hex: 0xFFE9EDF3), Color(hex: 0xFFDDE3EC)] : [Color(hex: 0xFF15171C), Color(hex: 0xFF101114)]
+        let stageShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         return VStack(spacing: 10) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(Array(shown.enumerated()), id: \.element.id) { i, t in
-                        if i == ToolCatalog.essentials.count { Rectangle().fill(Color(hex: 0xFFE3E6EC)).frame(width: 1, height: 24).padding(.horizontal, 4) }
-                        PhIcon(t.icon, i == 0 ? .white : Palette.navy, 20).frame(width: 38, height: 38)
-                            .background(RoundedRectangle(cornerRadius: 11).fill(i == 0 ? Palette.navy : Color.clear))
+            VStack(spacing: 8) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(Array(onBar.enumerated()), id: \.element.id) { i, t in
+                            if i == essentialsOnBar { Rectangle().fill(Palette.chromeLine).frame(width: 1, height: 24).padding(.horizontal, 4) }
+                            PhIcon(t.icon, i == 0 ? Palette.chromeOnChip : Palette.chromeFg, 20).frame(width: 38, height: 38)
+                                .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(i == 0 ? Palette.chromeChip : Color.clear))
+                        }
+                        if hasInsert {
+                            Rectangle().fill(Palette.chromeLine).frame(width: 1, height: 24).padding(.horizontal, 4)
+                            PhIcon("ph_caret_down", Palette.chromeFg, 18).frame(width: 38, height: 38)
+                        }
                     }
+                    .padding(.horizontal, 8).padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Palette.chromeBg).shadow(color: .black.opacity(0.12), radius: 6, y: 2))
+                    .padding(4)
                 }
-                .padding(.horizontal, 8).padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 16).fill(Palette.surface).shadow(color: .black.opacity(0.12), radius: 6, y: 2))
+                .fixedSize(horizontal: false, vertical: true)
+                if penBar {
+                    let sub = RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    HStack(spacing: 4) {
+                        ForEach(Array(["ph_pen_nib", "ph_pencil", "ph_highlighter"].enumerated()), id: \.offset) { i, ic in
+                            PhIcon(ic, i == 0 ? Palette.barOnChip : Palette.barFg, 18).frame(width: 32, height: 32)
+                                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(i == 0 ? Palette.barChip : Color.clear))
+                        }
+                        Rectangle().fill(Palette.barLine).frame(width: 1, height: 20).padding(.horizontal, 4)
+                        ForEach(Array(([0xFF111111, 0xFF1565C0, 0xFFC62828, 0xFF2E7D32, 0xFF6A1B9A] as [UInt32]).enumerated()), id: \.offset) { i, col in
+                            Circle().fill(Color(hex: col)).padding(3).frame(width: 26, height: 26)
+                                .overlay(Circle().stroke(i == 0 ? Palette.barFg : Color.clear, lineWidth: 2))
+                        }
+                        Rectangle().fill(Palette.barLine).frame(width: 1, height: 20).padding(.horizontal, 4)
+                        ForEach([2, 4, 7] as [CGFloat], id: \.self) { h in
+                            RoundedRectangle(cornerRadius: 4).fill(Palette.barFg).frame(width: 26, height: h)
+                        }
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 5)
+                    .background(sub.fill(Palette.barBg).shadow(color: .black.opacity(0.12), radius: 4, y: 1))
+                    .overlay(sub.stroke(Palette.barLine, lineWidth: 1))
+                }
             }
+            .padding(.vertical, 14).padding(.horizontal, 10)
+            .frame(maxWidth: .infinity)
+            .background(stageShape.fill(LinearGradient(colors: stage, startPoint: .top, endPoint: .bottom)))
+            .overlay(stageShape.stroke(Palette.divider, lineWidth: 1))
             Text(L("معاينة حية · \(shown.count) أداة في شريطك", "Live preview · \(shown.count) tools in your toolbar")).font(Fonts.sans(12)).foregroundColor(Palette.textSecondary)
         }
         .padding(.vertical, 20).padding(.horizontal, 16)
-        .frame(maxWidth: .infinity)
-        .background(RoundedRectangle(cornerRadius: 20).fill(LinearGradient(colors: [Color(hex: 0xFFE9EDF3), Color(hex: 0xFFDDE3EC)], startPoint: .top, endPoint: .bottom)))
-    }
-
-    private func styleOption(_ s: ToolbarStyle, _ t: String, _ d: String) -> some View {
-        let sel = app.toolbarStyle == s
-        return Button { app.toolbarStyle = s } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                StylePreview(style: s).frame(height: 70)
-                HStack {
-                    Text(t).font(Fonts.sans(15, .bold)).foregroundColor(sel ? Palette.navy : Palette.textPrimary)
-                    Spacer()
-                    Circle().stroke(sel ? Palette.navy : Color(hex: 0xFFCDD2DA), lineWidth: sel ? 6 : 2).frame(width: 20, height: 20)
-                }
-                Text(d).font(Fonts.sans(12)).foregroundColor(Palette.textSecondary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 16).fill(Palette.surface))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(sel ? Palette.navy : Palette.divider, lineWidth: sel ? 2 : 1))
-        }
-    }
-
-    private func toolGrid(_ tools: [ToolInfo], cols: Int, essential: Bool) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: cols), spacing: 10) {
-            ForEach(tools) { t in
-                let on = essential || app.toolVisible(t.id)
-                HStack(spacing: 11) {
-                    PhIcon(t.icon, on ? Palette.navy : Color(hex: 0xFF9AA1AD), 20).frame(width: 38, height: 38)
-                        .background(RoundedRectangle(cornerRadius: 11).fill(on ? Palette.navySoft : Color(hex: 0xFFF3F4F6)))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(t.name).font(Fonts.sans(13.5, .bold)).foregroundColor(Palette.textPrimary).lineLimit(2)
-                        Button {
-                            if let i = ToolCatalog.all.firstIndex(where: { $0.id == t.id }) { learnIndex = i; learn = true }
-                        } label: { Text(L("ⓘ كيف تعمل", "ⓘ How it works")).font(Fonts.sans(11)).foregroundColor(Palette.textSecondary) }
-                    }
-                    Spacer(minLength: 4)
-                    if essential {
-                        Text(L("دائمًا ظاهرة", "Always on")).font(Fonts.sans(10.5, .bold)).foregroundColor(Palette.goldDeep)
-                            .padding(.horizontal, 7).padding(.vertical, 3).background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: 0xFFFBF4E2)))
-                    } else {
-                        ZStack {
-                            if on { Circle().fill(Palette.navy); PhIcon("ph_check", .white, 14) } else { Circle().stroke(Color(hex: 0xFFCDD2DA), lineWidth: 2) }
-                        }
-                        .frame(width: 24, height: 24)
-                    }
-                }
-                .padding(12)
-                .background(RoundedRectangle(cornerRadius: 16).fill(Palette.surface))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Palette.divider, lineWidth: 1))
-                .contentShape(Rectangle())
-                .onTapGesture { if !essential { app.setToolVisible(t.id, !on) } }
-            }
-        }
     }
 }
 
@@ -212,19 +203,19 @@ private struct StylePreview: View {
         VStack(spacing: 6) {
             HStack(spacing: 6) {
                 ForEach(0..<(style == .penBar ? 5 : 6), id: \.self) { i in
-                    RoundedRectangle(cornerRadius: 6).fill(i == 0 ? Palette.navy : Color(hex: 0xFFE3E6EC)).frame(width: 22, height: 22)
+                    RoundedRectangle(cornerRadius: 6).fill(i == 0 ? Palette.chromeChip : Palette.chromeFg.opacity(0.3)).frame(width: 22, height: 22)
                 }
             }
-            .padding(6).background(Capsule().fill(Palette.surface).shadow(color: .black.opacity(0.1), radius: 3, y: 1))
+            .padding(6).background(Capsule().fill(Palette.chromeBg).shadow(color: .black.opacity(0.1), radius: 3, y: 1))
             if style == .penBar {
                 HStack(spacing: 5) {
                     ForEach([0xFF000000, 0xFF1565C0, 0xFFC62828, 0xFF2E7D32, 0xFFFFEB3B] as [UInt32], id: \.self) { c in Circle().fill(Color(hex: c)).frame(width: 14, height: 14) }
                 }
-                .padding(5).background(Capsule().fill(Palette.surface).shadow(color: .black.opacity(0.1), radius: 3, y: 1))
+                .padding(5).background(Capsule().fill(Palette.barBg).shadow(color: .black.opacity(0.1), radius: 3, y: 1))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color(hex: 0xFFEDF0F5)))
+        .background(RoundedRectangle(cornerRadius: 12).fill(ThemeState.light ? Color(hex: 0xFFEDF0F5) : Color(hex: 0xFF15171C)))
     }
 }
 

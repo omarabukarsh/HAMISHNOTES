@@ -726,7 +726,7 @@ private struct PenBar: View {
 /// بنفس شكل شريط الأقلام وحركته، وشريط عائم واحد فقط يظهر في كل مرة.
 private struct InsertBar: View {
     /// الأدوات التي تنتقل إلى هذا الشريط (إن أُخفيت كلها من «تخصيص الشريط» يختفي السهم).
-    static let keys = ["image", "stickers", "text", "sticky", "link", "split", "record", "zoomwin", "addpage", "ocr", "search", "export"]
+    static let keys = ToolCatalog.insertKeys
 
     @ObservedObject var session: DocSession
     @EnvironmentObject var app: AppController

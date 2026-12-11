@@ -31,6 +31,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.TextStyle
+import kotlin.math.roundToInt
 
 /** أشكال أغلفة الدفاتر: الكعب والزخرفة حول الاسم. */
 object Covers {
@@ -66,14 +74,47 @@ object Covers {
         0xFFFBBF2E, 0xFFE8523A, 0xFF2D5B8C, 0xFF353535
     ).map { it.toInt() }
 
-    /** نسبة الغلاف من مساحته: المسطّح أصغر قليلًا ليبقى ظله الطويل داخل حدوده (لا يُقص في المكتبة). */
-    fun scaleOf(id: Int) = 1f
+    /**
+     * كل الأغلفة بالمقاس نفسه: وجه الغلاف 164×214 وحدة (مع حافة الأوراق في التصاميم الكلاسيكية)،
+     * وهامش M يمينه وأسفله يُرسم فيه ظل الغلاف المسطّح. فلا يختلف حجم غلاف عن آخر.
+     */
+    const val M = 16f
+    const val BOX_W = 164f + M
+    const val BOX_H = 214f + M
+    const val ASPECT = BOX_W / BOX_H
 
-    /** هامش الظل الطويل للأغلفة المسطّحة (بوحدات عرض 164): الغلاف أضيق وأقصر بهذا القدر ليتسع ظله داخل حدوده. */
-    fun shadowOf(id: Int) = if (style(id).spine == Spine.FLAT) 22f else 0f
+    /** مصدر الغلاف. */
+    const val KIND_DESIGN = 0
+    const val KIND_IMAGE = 1
+    const val KIND_PAGE = 2
+
+    /** خيارات غلاف الصورة والصفحة. */
+    const val F_TITLE = 1
+    const val F_SPINE = 2
+    const val F_DARKEN = 4
+    const val F_WHOLE = 8
+    const val DEFAULT_FLAGS = F_TITLE or F_SPINE or F_DARKEN
+
+    /** التصاميم المتاحة فوق الصورة: سادة، شريط مطاطي، فاصل. */
+    val imageStyles = listOf(11, 13, 14)
 
     fun style(id: Int) = styles.getOrElse(if (id < 0) DEFAULT_STYLE else id) { styles[DEFAULT_STYLE] }
 }
+
+/** غلاف المستند كاملًا: التصميم واللون، أو صورة، أو صفحة من الـ PDF. */
+data class CoverSpec(
+    val style: Int = -1,
+    val color: Int = 0,
+    val kind: Int = Covers.KIND_DESIGN,
+    val image: String = "",
+    val flags: Int = Covers.DEFAULT_FLAGS,
+    val page: Int = 0
+)
+
+fun DocEntry.coverSpec() = CoverSpec(coverStyle, coverColor, coverKind, coverImage, coverFlags, coverPage)
+
+fun DocEntry.withCover(c: CoverSpec) =
+    copy(coverStyle = c.style, coverColor = c.color, coverKind = c.kind, coverImage = c.image, coverFlags = c.flags, coverPage = c.page)
 
 private fun Color.darker(f: Float = 0.86f) = Color(red * f, green * f, blue * f, alpha)
 
@@ -82,34 +123,53 @@ private fun Color.darker(f: Float = 0.86f) = Color(red * f, green * f, blue * f,
  * الكعب على اليسار بزوايا مستديرة قليلًا، وجهة الفتح أكثر استدارة. title = null للمعاينات الصغيرة.
  */
 @Composable
-fun CoverArt(styleId: Int, color: Color, title: String?, modifier: Modifier = Modifier) {
-    val st = Covers.style(styleId)
-    // وحدات الرسم بمقياس عرض 164 (الغلاف 164×206 والسُّمك 8)
-    BoxWithConstraints(modifier.aspectRatio(164f / 214f)) {
-        val k = Covers.scaleOf(styleId)
-        val u = maxWidth / 164f * k
-        Canvas(Modifier.fillMaxSize().clipToBounds()) {
-            val s = size.width / 164f * k
-            drawCover(st, color, s)
+fun CoverArt(styleId: Int, color: Color, title: String?, modifier: Modifier = Modifier) =
+    CoverArt(CoverSpec(styleId, color.toArgb()), title, modifier)
+
+@Composable
+fun CoverArt(spec: CoverSpec, title: String?, modifier: Modifier = Modifier) {
+    val st = Covers.style(spec.style)
+    val img = if (spec.kind != Covers.KIND_DESIGN) rememberCoverImage(spec.image) else null
+    // صورة لم تُحمَّل بعد أو حُذفت: يظهر الغلاف المسطّح بلونه
+    val kind = if (img == null) Covers.KIND_DESIGN else spec.kind
+    val color = if (spec.color != 0) Color(spec.color) else Color(Covers.colors[1])
+    val flags = spec.flags
+    BoxWithConstraints(modifier.aspectRatio(Covers.ASPECT)) {
+        val u = maxWidth / Covers.BOX_W
+        Canvas(Modifier.fillMaxSize()) {
+            val s = size.width / Covers.BOX_W
+            when {
+                img != null && kind != Covers.KIND_DESIGN -> drawImageCover(st, img, s, flags, kind == Covers.KIND_PAGE)
+                else -> drawCover(if (spec.kind != Covers.KIND_DESIGN) Covers.style(Covers.DEFAULT_STYLE) else st, color, s)
+            }
         }
-        if (!title.isNullOrBlank()) {
-            val left = coverLeft(st)
-            val inset = (if (st.deco == Covers.Deco.FRAME || st.deco == Covers.Deco.STITCH || st.deco == Covers.Deco.BAND) 30f else 18f) + Covers.shadowOf(styleId)
-            val centerY = when (st.deco) {
+        val showTitle = !title.isNullOrBlank() && when (kind) {
+            Covers.KIND_DESIGN -> true
+            Covers.KIND_IMAGE -> flags and Covers.F_TITLE != 0
+            else -> false
+        }
+        if (showTitle) {
+            val onImage = kind == Covers.KIND_IMAGE
+            val left = if (onImage) (if (flags and Covers.F_SPINE != 0) 34f else 18f) else coverLeft(st)
+            val inset = if (st.deco == Covers.Deco.FRAME || st.deco == Covers.Deco.STITCH || st.deco == Covers.Deco.BAND) 30f else 18f
+            val deco = if (onImage && st.deco == Covers.Deco.LABEL) Covers.Deco.NONE else st.deco
+            val centerY = when (deco) {
                 Covers.Deco.TWO -> 206f - 48f
                 Covers.Deco.DOUBLE -> 206f - 35f
                 Covers.Deco.SHORT -> 206f - 45f
                 Covers.Deco.DIAMOND -> 206f - 35f
                 Covers.Deco.FRAME, Covers.Deco.STITCH -> 206f - 37f
                 Covers.Deco.LABEL -> 58f
-                Covers.Deco.NONE, Covers.Deco.BAND, Covers.Deco.RIBBON -> 192f - 32f
+                Covers.Deco.NONE, Covers.Deco.BAND, Covers.Deco.RIBBON -> 214f - 36f
             }
-            val fs = (if (title.length < (if (Covers.shadowOf(styleId) > 0f) 11 else 15)) 14f else 11f) * u.value
-            val onLabel = st.deco == Covers.Deco.LABEL
+            val fs = (if (title!!.length < 15) 14f else 11f) * u.value
+            val onLabel = deco == Covers.Deco.LABEL
+            val dark = !onImage && (onLabel || color.luminance() > 0.55f)
             Text(
-                title, color = if (onLabel) Color(0xFF1E2A44) else if (color.luminance() > 0.55f) Color(0xFF1E2A44) else Color.White, fontSize = fs.sp, lineHeight = (fs * 1.2f).sp,
+                title, color = if (dark) Color(0xFF1E2A44) else Color.White, fontSize = fs.sp, lineHeight = (fs * 1.2f).sp,
                 fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                textAlign = if (st.deco == Covers.Deco.DIAMOND || onLabel) TextAlign.Center else TextAlign.End,
+                textAlign = if (deco == Covers.Deco.DIAMOND || onLabel) TextAlign.Center else TextAlign.End,
+                style = if (onImage) TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1f), 6f)) else TextStyle.Default,
                 modifier = Modifier.align(Alignment.TopStart)
                     .offset(x = u * (if (onLabel) left + 6f else left), y = u * centerY - (fs * 0.62f).dp)
                     .width(u * (164f - left - inset - if (onLabel) 12f else 0f))
@@ -235,29 +295,9 @@ private fun DrawScope.drawCover(st: Covers.Style, fill: Color, s: Float) {
  * الظل يُرسم خارج حدود الرسم قليلًا ويتلاشى.
  */
 private fun DrawScope.drawFlatCover(st: Covers.Style, fill: Color, s: Float) {
-    val w = (164f - 22f) * s; val h = (214f - 22f) * s
-    val rL = 3f * s; val rR = 11f * s
-    val cover = Path().apply {
-        addRoundRect(
-            RoundRect(
-                0f, 0f, w, h,
-                topLeftCornerRadius = CornerRadius(rL), topRightCornerRadius = CornerRadius(rR),
-                bottomRightCornerRadius = CornerRadius(rR), bottomLeftCornerRadius = CornerRadius(rL)
-            )
-        )
-    }
-    // الظل الطويل بزاوية 45°
-    val len = 22f * s
-    val shadow = Path().apply {
-        moveTo(w - rR * 0.3f, rR * 0.3f); lineTo(w + len, len); lineTo(w + len, h + len)
-        lineTo(len, h + len); lineTo(0f, h); lineTo(w, h); close()
-    }
-    drawPath(
-        shadow, Brush.linearGradient(
-            0f to Color(0x33000000), 1f to Color.Transparent,
-            start = Offset(w * 0.5f, h * 0.5f), end = Offset(w * 0.5f + len * 1.1f, h * 0.5f + len * 1.1f)
-        )
-    )
+    val w = 164f * s; val h = 214f * s
+    val cover = flatFace(s)
+    drawLongShadow(s, fill.darker(0.42f))
     drawPath(cover, fill)
     val dark = fill.darker(0.84f)
     val sw = 16f * s
@@ -271,6 +311,83 @@ private fun DrawScope.drawFlatCover(st: Covers.Style, fill: Color, s: Float) {
                 start = Offset(w * 0.3f, h * 0.3f), end = Offset(w, h)
             ), size = Size(w, h)
         )
+        drawFlatDeco(st, fill, dark, w, h, s)
+    }
+}
+
+/** وجه الغلاف المسطّح: الكعب على اليسار بزوايا صغيرة، وجهة الفتح أكثر استدارة. */
+private fun flatFace(s: Float) = Path().apply {
+    val rL = 3f * s; val rR = 11f * s
+    addRoundRect(
+        RoundRect(
+            0f, 0f, 164f * s, 214f * s,
+            topLeftCornerRadius = CornerRadius(rL), topRightCornerRadius = CornerRadius(rR),
+            bottomRightCornerRadius = CornerRadius(rR), bottomLeftCornerRadius = CornerRadius(rL)
+        )
+    )
+}
+
+/**
+ * الظل الطويل بزاوية 45° في الهامش يمين الغلاف وأسفله. لونه درجة داكنة من لون الغلاف
+ * فيظهر على الخلفية الفاتحة والسوداء معًا.
+ */
+private fun DrawScope.drawLongShadow(s: Float, shade: Color) {
+    val w = 164f * s; val h = 214f * s; val rR = 11f * s
+    val len = Covers.M * s
+    val shadow = Path().apply {
+        moveTo(w - rR * 0.3f, rR * 0.3f); lineTo(w + len, len); lineTo(w + len, h + len)
+        lineTo(len, h + len); lineTo(0f, h); lineTo(w, h); close()
+    }
+    drawPath(
+        shadow, Brush.linearGradient(
+            0f to shade.copy(alpha = 0.7f), 1f to shade.copy(alpha = 0.06f),
+            start = Offset(w * 0.6f, h * 0.6f), end = Offset(w + len, h + len)
+        )
+    )
+}
+
+/** غلاف من صورة (مقصوصة مسبقًا بمقاس الوجه) أو من صفحة PDF. */
+private fun DrawScope.drawImageCover(st: Covers.Style, img: ImageBitmap, s: Float, flags: Int, page: Boolean) {
+    val w = 164f * s; val h = 214f * s
+    val face = flatFace(s)
+    drawLongShadow(s, Color(0xFF3A4150))
+    clipPath(face) {
+        val iw = img.width.toFloat(); val ih = img.height.toFloat()
+        if (page) {
+            drawRect(Color.White, size = Size(w, h))
+            if (flags and Covers.F_WHOLE != 0) {
+                // الصفحة كاملة في الوسط
+                val k = minOf(w / iw, h / ih)
+                val dw = iw * k; val dh = ih * k
+                drawImage(img, IntOffset.Zero, IntSize(img.width, img.height),
+                    IntOffset(((w - dw) / 2).roundToInt(), ((h - dh) / 2).roundToInt()), IntSize(dw.roundToInt(), dh.roundToInt()),
+                    filterQuality = FilterQuality.High)
+            } else {
+                // تملأ الغلاف: يبقى أعلى الصفحة ويسارها (حيث العنوان غالبًا)، ويُقص الباقي
+                val k = maxOf(w / iw, h / ih)
+                val sw = (w / k).coerceAtMost(iw); val sh = (h / k).coerceAtMost(ih)
+                drawImage(img, IntOffset.Zero, IntSize(sw.roundToInt(), sh.roundToInt()),
+                    IntOffset.Zero, IntSize(w.roundToInt(), h.roundToInt()), filterQuality = FilterQuality.High)
+            }
+        } else {
+            drawImage(img, IntOffset.Zero, IntSize(img.width, img.height), IntOffset.Zero, IntSize(w.roundToInt(), h.roundToInt()),
+                filterQuality = FilterQuality.High)
+            if (flags and Covers.F_DARKEN != 0 && flags and Covers.F_TITLE != 0) {
+                drawRect(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f), startY = 0f, endY = h), size = Size(w, h))
+            }
+        }
+        if (flags and Covers.F_SPINE != 0) {
+            val sw = 16f * s
+            drawRect(Color.Black.copy(alpha = 0.24f), size = Size(sw, h))
+            drawLine(Color.White.copy(alpha = 0.3f), Offset(sw + 0.8f * s, 0f), Offset(sw + 0.8f * s, h), strokeWidth = 1.2f * s)
+        }
+        if (!page && st.deco != Covers.Deco.LABEL) drawFlatDeco(st, Color(0xFF2D5B8C), Color(0xFF1E2430), w, h, s)
+    }
+    drawPath(face, Color(0x1F000000), style = Stroke(s))
+}
+
+private fun DrawScope.drawFlatDeco(st: Covers.Style, fill: Color, dark: Color, w: Float, h: Float, s: Float) {
+    val sw = 16f * s
         when (st.deco) {
             Covers.Deco.LABEL -> {
                 drawRoundRect(Color(0xFFF7F3EA), Offset(sw + 18f * s, 34f * s), Size(w - sw - 36f * s, 48f * s), CornerRadius(5f * s))
@@ -296,4 +413,3 @@ private fun DrawScope.drawFlatCover(st: Covers.Style, fill: Color, s: Float) {
             else -> {}
         }
     }
-}

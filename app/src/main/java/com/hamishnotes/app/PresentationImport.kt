@@ -51,7 +51,7 @@ import java.io.File
  * (مثل «Export as PDF» من هواوي أو WPS)، ثم يفتح قائمة ملفات PDF لتختار الملف الناتج فيُضاف ويُفتح.
  */
 object Presentations {
-    private val mimes = setOf(
+    val mimes = setOf(
         "application/vnd.ms-powerpoint",
         "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         "application/vnd.openxmlformats-officedocument.presentationml.slideshow",

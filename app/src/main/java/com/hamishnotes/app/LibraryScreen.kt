@@ -103,9 +103,15 @@ import kotlin.math.roundToInt
 fun LibraryScreen() {
     val c = AppController
 
+    val pickCtx = androidx.compose.ui.platform.LocalContext.current
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris: List<Uri> ->
+    ) { picked: List<Uri> ->
+        // عروض PowerPoint تُحوَّل إلى PDF داخل التطبيق وتُضاف إلى المكتبة
+        val (pres, uris) = picked.partition { u ->
+            Presentations.isPresentation(runCatching { pickCtx.contentResolver.getType(u) }.getOrNull(), c.displayNameOf(u))
+        }
+        if (pres.isNotEmpty()) c.importPresentations(pres)
         // ملف واحد يُستورد مباشرة؛ عدة ملفات تفتح نافذة: مستند واحد أم كل ملف وحده
         when {
             uris.size > 1 -> ComposeImport.pdfs = uris
@@ -113,7 +119,7 @@ fun LibraryScreen() {
         }
     }
     val mimes = remember {
-        DocType.values().filter { it.supported }.map { it.mime }.toTypedArray()
+        (DocType.values().filter { it.supported }.map { it.mime } + Presentations.mimes).distinct().toTypedArray()
     }
     val startImport: () -> Unit = { picker.launch(mimes) }
 
@@ -312,14 +318,14 @@ fun LibraryScreen() {
     if (showNewCard) NewLooseCardDialog(initialFolder = c.libraryFolder.orEmpty()) { showNewCard = false }
     CardDeck.openDeck?.let { d -> DeckDialog(if (d == CardDeck.ALL) null else d) { CardDeck.openDeck = null } }
     if (showNewNote) {
-        var cover by remember { mutableStateOf(-1 to 0) }
+        var cover by remember { mutableStateOf(CoverSpec()) }
         TemplatePickerDialog(
             mode = PickerMode.NEW_NOTE,
             onDismiss = { showNewNote = false },
-            onCover = { st, col -> cover = st to col },
+            onCover = { cover = it },
             onConfirm = { choice, n, _ ->
                 showNewNote = false
-                c.createNote(n, choice, cover.first, cover.second)
+                c.createNote(n, choice, cover)
             }
         )
     }
@@ -1361,9 +1367,9 @@ private fun DocCard(
         if (selected) Lib.accentSoft else Color.Transparent, androidx.compose.animation.core.tween(Motion.ENTER), label = "doc"
     )
     // في وضع التحديد: النقر يحدد، والضغط المطول يبدأ التحديد
+    // بلا قص للبطاقة: القص المستدير كان يقطع زاوية الغلاف العليا
     Column(
-        modifier.clip(RoundedCornerShape(12.dp))
-            .background(bg)
+        modifier.background(bg, RoundedCornerShape(12.dp))
             .combinedClickable(onClick = { if (selecting) onToggleSelect() else onOpen() }, onLongClick = onToggleSelect)
     ) {
         Box(Modifier.fillMaxWidth().padding(end = 6.dp).pressScale(0.96f)) {

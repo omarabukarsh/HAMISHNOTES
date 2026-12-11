@@ -152,6 +152,10 @@ class LibraryRepository(context: Context) {
                         coverColor = o.optInt("cover", 0),
                         sticker = o.optString("sticker", ""),
                         coverStyle = o.optInt("coverStyle", -1),
+                        coverKind = o.optInt("coverKind", 0),
+                        coverImage = o.optString("coverImage", ""),
+                        coverFlags = o.optInt("coverFlags", 7),
+                        coverPage = o.optInt("coverPage", 0),
                         isMap = o.optBoolean("map", false)
                     )
                 } catch (e: Throwable) {
@@ -191,6 +195,10 @@ class LibraryRepository(context: Context) {
                             .put("cover", e.coverColor)
                             .put("sticker", e.sticker)
                             .put("coverStyle", e.coverStyle)
+                            .put("coverKind", e.coverKind)
+                            .put("coverImage", e.coverImage)
+                            .put("coverFlags", e.coverFlags)
+                            .put("coverPage", e.coverPage)
                             .put("map", e.isMap)
                     )
                 }
@@ -368,6 +376,7 @@ class LibraryRepository(context: Context) {
         File(partsRoot, entry.id).deleteRecursively()
         File(extrasRoot, entry.id).deleteRecursively()
         File(srsDir, "${entry.id}.json").delete()
+        if (entry.coverImage.isNotEmpty()) CoverImages.delete(entry.coverImage)
         thumbCache.remove(entry.id)
         PageCache.removePrefix("${entry.id}:")
     }

@@ -437,7 +437,7 @@ private fun SideTile(
     val bg = Palette.DrawerBg
     val r = 18.dp
     androidx.compose.foundation.layout.BoxWithConstraints(
-        modifier.fillMaxWidth().padding(start = 14.dp)
+        modifier.fillMaxWidth()
             .drawBehind {
                 if (!on) return@drawBehind
                 val rp = r.toPx(); val w = size.width; val h = size.height
@@ -452,8 +452,7 @@ private fun SideTile(
                 // الزاوية المقعّرة فقط في الجهة الملاصقة للنصف الآخر؛ الطرف الآخر ملتصق بحافة النافذة
                 if (first) drawPath(bottom, bg) else drawPath(top, bg)
             }
-            .clip(RoundedCornerShape(topStart = if (first) 0.dp else r, bottomStart = if (first) r else 0.dp))
-            .background(if (on) bg else Color.Transparent)
+                        .background(if (on) bg else Color.Transparent)
             .semantics { contentDescription = label }
             .clickable(onClick = onClick)
     ) {

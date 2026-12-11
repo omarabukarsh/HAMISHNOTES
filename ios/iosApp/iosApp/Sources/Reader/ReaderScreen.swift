@@ -194,6 +194,8 @@ private struct ReaderContent: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .environment(\.layoutDirection, .leftToRight)
                     .animation(Motion.enter, value: s.drawerOpen)
+                    // نافذة مؤقت الدراسة العائمة (تُسحب إلى أي مكان فوق الصفحة)
+                    if !app.focusMode { FloatingTimerWindow() }
                 }
                 if s.zoomBox != nil && !app.focusMode { ZoomPanel(session: s) }
             }
@@ -471,7 +473,8 @@ private struct ReaderTopBar: View {
                             PhIcon(marked ? "ph_bookmark_fill" : "ph_bookmark", chromeTint(marked))
                         }
                     }
-                    if v("timer") { PomodoroControl(showStartLabel: false) }
+                    // مؤقت الدراسة: زر يبدأه ويُظهر نافذته العائمة فوق الصفحة
+                    if v("timer") { TimerToolbarButton() }
                     if v("nav") || v("bookmark") || v("timer") { ToolbarSep() }
     }
     @ViewBuilder private var coreGroup: some View {

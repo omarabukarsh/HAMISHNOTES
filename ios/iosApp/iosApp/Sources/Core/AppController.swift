@@ -226,6 +226,12 @@ final class AppController: ObservableObject {
     @Published private(set) var pomoPaused = false
     @Published private(set) var studyMin = 25
     @Published private(set) var breakMin = 5
+    /// رقم جلسة الدراسة الحالية (يبدأ من 1 مع كل تشغيل للمؤقت).
+    @Published private(set) var pomoSession = 0
+    /// نافذة المؤقت العائمة مطويّة إلى شريحة صغيرة فيها الوقت فقط.
+    @Published var pomoCollapsed = false
+    /// مكان نافذة المؤقت العائمة (من أعلى يسار مساحة الصفحة)؛ nil = مكانها الافتراضي أعلى اليمين.
+    @Published var pomoWindowPos: CGPoint? = nil
     private var pomoEndsAt: Int64 = 0
     private var pomoTimer: Timer?
 
@@ -1294,6 +1300,8 @@ final class AppController: ObservableObject {
 
     func startPomodoro() {
         pomoPhase = 1
+        pomoSession = 1
+        pomoCollapsed = false
         pomoPaused = false
         pomoLeftMs = Int64(studyMin) * 60_000
         runPomodoro()
@@ -1362,6 +1370,7 @@ final class AppController: ObservableObject {
                     self.say(.done, L("انتهت جلسة الدراسة. استرح \(self.breakMin) دقائق", "Study session finished. Take a \(self.breakMin)-minute break"))
                 } else {
                     self.pomoPhase = 1
+                    self.pomoSession += 1
                     self.pomoEndsAt = now + Int64(self.studyMin) * 60_000
                     self.say(.done, L("انتهت الراحة. جلسة دراسة جديدة \(self.studyMin) دقيقة", "Break over. New \(self.studyMin)-minute study session"))
                 }

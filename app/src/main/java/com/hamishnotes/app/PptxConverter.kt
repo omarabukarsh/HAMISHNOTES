@@ -601,6 +601,7 @@ object PptxConverter {
         val e = deck.zip.getEntry(path) ?: return@getOrPut null
         try {
             val bytes = deck.zip.getInputStream(e).use { it.readBytes() }
+            if (Metafile.isEmf(bytes) || Metafile.isWmf(bytes)) return@getOrPut Metafile.toBitmap(bytes, 1600)
             val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
             if (o.outWidth <= 0) return@getOrPut null
@@ -1403,9 +1404,13 @@ object PptxConverter {
             val f = gd.attr("fmla") ?: return@forEach
             if (f.startsWith("val ")) f.removePrefix("val ").trim().toFloatOrNull()?.let { adj[gd.attr("name") ?: ""] = it }
         }
+        return presetTextRect(pg.attr("prst") ?: "rect", adj, w, h)
+    }
+
+    internal fun presetTextRect(prst: String, adj: Map<String, Float>, w: Float, h: Float): RectF {
         fun a(n: String, d: Float) = (adj[n] ?: d) / 100000f
         val ss = min(w, h)
-        return when (pg.attr("prst")) {
+        return when (prst) {
             "ellipse", "flowChartConnector" -> { val k = 0.14645f; RectF(w * k, h * k, w * (1 - k), h * (1 - k)) }
             "roundRect", "flowChartAlternateProcess" -> { val d = ss * a("adj", 16667f) * 0.29289f; RectF(d, d, w - d, h - d) }
             "diamond", "flowChartDecision" -> RectF(w / 4, h / 4, w * 3 / 4, h * 3 / 4)
@@ -1440,6 +1445,11 @@ object PptxConverter {
             val f = gd.attr("fmla") ?: return@forEach
             if (f.startsWith("val ")) f.removePrefix("val ").trim().toFloatOrNull()?.let { adj[gd.attr("name") ?: ""] = it }
         }
+        return presetPath(prst, adj, w, h)
+    }
+
+    /** مسار شكل جاهز باسمه في DrawingML (يستعمله أيضًا محوّل ppt). */
+    internal fun presetPath(prst: String, adj: Map<String, Float>, w: Float, h: Float): Path {
         fun a(n: String, d: Float) = (adj[n] ?: d) / 100000f
         val ss = min(w, h)
         val p = Path()
@@ -1758,7 +1768,7 @@ object PptxConverter {
         return out
     }
 
-    private fun startsRtl(s: CharSequence): Boolean {
+    internal fun startsRtl(s: CharSequence): Boolean {
         for (ch in s) {
             val d = Character.getDirectionality(ch)
             if (d == Character.DIRECTIONALITY_RIGHT_TO_LEFT || d == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC) return true
@@ -1799,31 +1809,39 @@ object PptxConverter {
     }
 
     /** رموز Wingdings/Symbol الشائعة إلى مقابلها في يونيكود. */
-    private fun mapBulletChar(ch: String?, font: String?): String {
-        val c = ch ?: "•"
+    internal fun mapBulletChar(ch: String?, font: String?): String {
+        var c = ch ?: "•"
+        // خطوط الرموز تُخزَّن أحياناً في منطقة الاستخدام الخاص (U+F020..U+F0FF)
+        if (c.length == 1 && c[0].code in 0xF020..0xF0FF) c = (c[0].code - 0xF000).toChar().toString()
         val f = font?.lowercase() ?: ""
         if (f.contains("wingdings")) return when (c) {
-            "§" -> "▪"; "Ø" -> "➢"; "ü" -> "✔"; "q" -> "❑"; "v" -> "❖"; "n" -> "■"; "l" -> "●"; "Ú" -> "➤"; "o" -> "□"; "à" -> "→"
+            "§" -> "▪"; "Ø" -> "➢"; "ü" -> "✔"; "û" -> "✘"; "q" -> "❑"; "v" -> "❖"; "n" -> "■"; "l" -> "●"; "Ú" -> "➤"; "o" -> "□"
+            "à" -> "→"; "è" -> "➔"; "ð" -> "⇨"; "u" -> "◆"; "w" -> "⬥"; "Ÿ" -> "•"; "¨" -> "◻"; "¡" -> "○"; "J" -> "☺"
+            "F" -> "☞"; "«" -> "★"; "²" -> "✦"; "Þ" -> "➢"; "ß" -> "⇦"; "ä" -> "⮚"; "Ü" -> "➤"
             else -> "•"
         }
-        if (f.contains("symbol")) return if (c == "·") "•" else c
+        if (f.contains("sorts") || f.contains("dingbats")) return when (c) {
+            "u" -> "◆"; "l" -> "●"; "n" -> "■"; "H" -> "★"; "4" -> "✔"; "o" -> "❏"; "q" -> "❑"; "v" -> "❖"; "Ø" -> "➘"
+            else -> "•"
+        }
+        if (f.contains("symbol")) return when (c) { "·" -> "•"; "Ø" -> "⇒"; "®" -> "→"; "¨" -> "♦"; else -> c }
         return c
     }
 
-    private class FaceSpan(val tf: Typeface, val sx: Float) : MetricAffectingSpan() {
+    internal class FaceSpan(val tf: Typeface, val sx: Float) : MetricAffectingSpan() {
         override fun updateDrawState(tp: TextPaint) { tp.typeface = tf; if (sx != 1f) tp.textScaleX = sx }
         override fun updateMeasureState(tp: TextPaint) { tp.typeface = tf; if (sx != 1f) tp.textScaleX = sx }
     }
 
     /** يضبط ارتفاع السطر ليقارب ارتفاعه بالخط الأصلي. */
-    private class LineK(val k: Float) : LineHeightSpan {
+    internal class LineK(val k: Float) : LineHeightSpan {
         override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, lineHeight: Int, fm: Paint.FontMetricsInt) {
             fm.ascent = (fm.ascent * k).roundToInt(); fm.descent = (fm.descent * k).roundToInt()
             fm.top = fm.ascent; fm.bottom = fm.descent
         }
     }
 
-    private class FaceInfo(val tf: Typeface, val scaleX: Float, val lineK: Float)
+    internal class FaceInfo(val tf: Typeface, val scaleX: Float, val lineK: Float)
 
     private val faceCache = HashMap<String, FaceInfo>()
 
@@ -1839,6 +1857,11 @@ object PptxConverter {
             "+mn-cs" -> ctx.fonts?.kid("minorFont")?.kid("cs")?.attr("typeface") ?: "sans-serif"
             else -> face0
         }
+        return faceFor(face, bold, italic)
+    }
+
+    /** أقرب خط نظام لاسم خط أصلي، مع تصحيح العرض وارتفاع السطر. */
+    internal fun faceFor(face: String, bold: Boolean, italic: Boolean): FaceInfo {
         val f = face.lowercase()
         // العائلة البديلة، عرض الخط الأصلي نسبةً للبديل (عادي، عريض)، وارتفاع سطره الطبيعي نسبةً لحجمه
         class M(val family: String, val w: Float, val wb: Float, val lh: Float)

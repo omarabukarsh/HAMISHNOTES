@@ -1850,12 +1850,13 @@ object AppController {
                         appContext.contentResolver.openInputStream(uri)!!.use { ins -> out.outputStream().use { ins.copyTo(it) } }
                         out
                     }
-                    // ملفات pptx الحديثة تُحوَّل داخل التطبيق مباشرة، بلا إنترنت ولا تطبيق آخر
-                    val pdf = if (PptxConverter.isConvertible(name)) convertPresentation(name, f) else null
+                    // ملفات pptx الحديثة و ppt القديمة تُحوَّل داخل التطبيق مباشرة، بلا إنترنت ولا تطبيق آخر
+                    val pdf = if (PptxConverter.isConvertible(name) || PptConverter.isConvertible(name) || PptConverter.isPpt(f))
+                        convertPresentation(name, f) else null
                     if (pdf != null) {
                         openExternal(Presentations.shareUri(appContext, pdf), "application/pdf")
                     } else if (!importCancel) {
-                        // ppt القديم، أو تعذّر التحويل: نعرض نافذة التحويل بتطبيق خارجي كما كان
+                        // تعذّر التحويل: نعرض نافذة التحويل بتطبيق خارجي كما كان
                         pptJob = Presentations.Job(name, f, Presentations.mimeFor(name))
                     }
                 } catch (t: Throwable) {
@@ -1892,7 +1893,7 @@ object AppController {
         }
     }
 
-    /** يحوّل عرض pptx إلى PDF بجانبه مع إظهار التقدّم. يعيد null عند الفشل أو الإلغاء. */
+    /** يحوّل عرض pptx أو ppt إلى PDF بجانبه مع إظهار التقدّم. يعيد null عند الفشل أو الإلغاء. */
     private suspend fun convertPresentation(name: String, src: File): File? {
         importing = true
         importCancel = false
@@ -1900,14 +1901,17 @@ object AppController {
         importProgress = ImportProgress(title, 0f, L("تحويل الشرائح…", "Converting slides…"), 0, 1)
         val out = File(src.parentFile, title.replace(Regex("[\\/:*?\"<>|]"), "-") + ".pdf")
         return try {
-            val pages = withContext(Dispatchers.Default) {
-                PptxConverter.convert(src, out) { i, n ->
-                    if (importCancel) throw kotlinx.coroutines.CancellationException()
-                    scope.launch {
-                        importProgress = ImportProgress(title, i / n.toFloat().coerceAtLeast(1f),
-                            L("تحويل الشريحة ${i + 1} من $n", "Converting slide ${i + 1} of $n"), 0, 1)
-                    }
+            val progress: (Int, Int) -> Unit = { i, n ->
+                if (importCancel) throw kotlinx.coroutines.CancellationException()
+                scope.launch {
+                    importProgress = ImportProgress(title, i / n.toFloat().coerceAtLeast(1f),
+                        L("تحويل الشريحة ${i + 1} من $n", "Converting slide ${i + 1} of $n"), 0, 1)
                 }
+            }
+            val pages = withContext(Dispatchers.Default) {
+                // نختار المحوّل حسب محتوى الملف لا امتداده (ملف ppt قد يحمل اسم pptx والعكس)
+                if (PptConverter.isPpt(src)) PptConverter.convert(src, out, progress)
+                else PptxConverter.convert(src, out, progress)
             }
             if (pages > 0 && out.length() > 0) out else null.also { out.delete() }
         } catch (t: Throwable) {

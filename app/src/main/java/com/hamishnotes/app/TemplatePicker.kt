@@ -129,17 +129,8 @@ fun TemplatePickerDialog(
             shadowElevation = 18.dp
         ) {
             Column(Modifier.fillMaxWidth()) {
-                // العنوان (أو تبويبا الغلاف والورق كتبويبات المحرر)
-                if (withCover) {
-                    PickerTabs(
-                        tab,
-                        listOf(
-                            { CoverArt(coverStyle, Color(coverColor), null, Modifier.width(40.dp)) },
-                            { PaperPreview(choice.kind, choice.color, ratio, if (ratio > 1f) 54.dp else 38.dp, selected = false) }
-                        ),
-                        listOf(L("الغلاف", "Cover"), L("الورق", "Paper"))
-                    ) { tab = it }
-                } else {
+                // العنوان
+                run {
                 Text(
                     when (mode) {
                         PickerMode.NEW_NOTE -> L("ملاحظة جديدة", "New note")
@@ -153,6 +144,22 @@ fun TemplatePickerDialog(
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Gold.copy(alpha = 0.45f)))
                 }
                 Row(Modifier.weight(1f).fillMaxWidth()) {
+                    if (withCover) {
+                    // العمود الجانبي مقسوم بين الغلاف والورق فوق بعض، والمختار يتصل باللوحة
+                    Column(Modifier.width(280.dp).fillMaxHeight().background(Palette.Ivory).padding(vertical = 18.dp)) {
+                        SideTile(tab == 0, L("الغلاف", "Cover"), Covers.style(coverStyle).label(), Modifier.weight(1f), { tab = 0 }) { w, h ->
+                            CoverArt(coverStyle, Color(coverColor), name, Modifier.width(minOf(w * 0.62f, h * 0.9f * 164f / 214f)))
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        SideTile(
+                            tab == 1, L("الورق", "Paper"),
+                            Templates.labelOf(choice.kind) + " · " + Templates.sizeOf(choice.size).label,
+                            Modifier.weight(1f), { tab = 1 }
+                        ) { w, h ->
+                            PaperPreview(choice.kind, choice.color, ratio, minOf(w * if (ratio > 1f) 0.78f else 0.55f, h * 0.9f * ratio), selected = false)
+                        }
+                    }
+                    } else {
                     // العمود الجانبي: الورقة المختارة كبيرة
                     Column(
                         Modifier.width(280.dp).fillMaxHeight().background(Palette.Ivory)
@@ -172,25 +179,7 @@ fun TemplatePickerDialog(
                                 ChoiceChip(L("في النهاية", "At the end"), atEnd) { atEnd = true }
                             }
                         }
-                        if (withCover) {
-                            Spacer(Modifier.height(4.dp))
-                            // معاينة واحدة كبيرة لما في التبويب المختار
-                            Box(Modifier.fillMaxWidth().height(250.dp), contentAlignment = Alignment.Center) {
-                                if (tab == 0) CoverArt(coverStyle, Color(coverColor), name, Modifier.width(178.dp))
-                                else PaperPreview(
-                                    choice.kind, choice.color, ratio,
-                                    if (ratio > 1f) 220.dp else (240.dp * ratio).coerceAtMost(176.dp), selected = true
-                                )
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            SummaryLine(L("الغلاف", "Cover"), Covers.style(coverStyle).label())
-                            SummaryLine(
-                                L("الورق", "Paper"),
-                                Templates.labelOf(choice.kind) + " · " + Templates.sizeOf(choice.size).label +
-                                    if (choice.landscape) L(" · أفقي", " · landscape") else ""
-                            )
-                            Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Divider))
-                        } else {
+                        run {
                         Text(L("الورقة", "Paper"), fontSize = 13.sp, color = Palette.TextSecondary)
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             PaperPreview(
@@ -216,6 +205,7 @@ fun TemplatePickerDialog(
                         }
                     }
                     Box(Modifier.width(1.dp).fillMaxHeight().background(Palette.Divider))
+                    }
                     // الخيارات والأقسام
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         if (withCover && tab == 0) {
@@ -364,6 +354,20 @@ fun TemplatePickerDialog(
                     Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (withCover) {
+                        OutlinedTextField(
+                            value = name, onValueChange = { name = it }, singleLine = true,
+                            label = { Text(L("الاسم", "Name")) }, modifier = Modifier.width(300.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Row(
+                            Modifier.clip(RoundedCornerShape(8.dp)).clickable { makeDefault = !makeDefault }.padding(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            androidx.compose.material3.Checkbox(checked = makeDefault, onCheckedChange = { makeDefault = it })
+                            Text(L("اجعل الورق افتراضيًا", "Make paper the default"), fontSize = 13.sp, color = Palette.TextPrimary)
+                        }
+                    }
                     if (onPdf != null) {
                         TextButton(onClick = { onPdf(atEnd) }) { Text(L("إضافة ملف PDF…", "Add PDF file…"), color = Palette.NavyText) }
                     }
@@ -425,62 +429,50 @@ private fun OrientationButton(portrait: Boolean, selected: Boolean, onClick: () 
     }
 }
 
-/**
- * تبويبان أعلى النافذة بشكل تبويبات المحرر: النشط بلون ما تحته ويمتد فيه بزاويتين مقعّرتين،
- * وغير النشط أغمق وأقصر قليلًا كأنه خلفه.
- */
+/** نصف العمود الجانبي: معاينة كبيرة وعنوان؛ المختار بلون اللوحة ويمتد فيها بزاويتين مقعّرتين كتبويبات المحرر. */
 @Composable
-private fun PickerTabs(
-    selected: Int,
-    icons: List<@Composable () -> Unit>,
-    descriptions: List<String>,
-    title: String = L("ملاحظة جديدة", "New note"),
-    onSelect: (Int) -> Unit
+private fun SideTile(
+    on: Boolean, label: String, value: String, modifier: Modifier, onClick: () -> Unit,
+    preview: @Composable (Dp, Dp) -> Unit
 ) {
-    val rail = Palette.TabRail
-    val active = Palette.DrawerBg
-    val behind = androidx.compose.ui.graphics.lerp(active, rail, 0.45f)
+    val bg = Palette.DrawerBg
     val r = 18.dp
-    Row(
-        // يبدأ التبويبان فوق لوحة الخيارات (بعد العمود الجانبي) كي يتصل النشط بها
-        Modifier.fillMaxWidth().background(rail).padding(start = 281.dp + 24.dp, end = 24.dp, top = 10.dp),
-        verticalAlignment = Alignment.Bottom
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        modifier.fillMaxWidth().padding(start = 14.dp)
+            .drawBehind {
+                if (!on) return@drawBehind
+                val rp = r.toPx(); val w = size.width; val h = size.height
+                val top = Path().apply {
+                    moveTo(w - rp, 0f); lineTo(w, 0f); lineTo(w, -rp)
+                    arcTo(androidx.compose.ui.geometry.Rect(w - 2 * rp, -2 * rp, w, 0f), 0f, 90f, false); close()
+                }
+                val bottom = Path().apply {
+                    moveTo(w - rp, h); lineTo(w, h); lineTo(w, h + rp)
+                    arcTo(androidx.compose.ui.geometry.Rect(w - 2 * rp, h, w, h + 2 * rp), 0f, -90f, false); close()
+                }
+                drawPath(top, bg); drawPath(bottom, bg)
+            }
+            .clip(RoundedCornerShape(topStart = r, bottomStart = r))
+            .background(if (on) bg else Color.Transparent)
+            .semantics { contentDescription = label }
+            .clickable(onClick = onClick)
     ) {
-        icons.forEachIndexed { i, icon ->
-            val on = i == selected
-            val bg = if (on) active else behind
+        val labelH = 52.dp
+        val pw = maxWidth; val ph = maxHeight - labelH - 28.dp
+        Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
-                Modifier
-                    .zIndex(if (on) 1f else 0f)
-                    .padding(start = if (i == 0) 0.dp else 6.dp)
-                    .size(width = 120.dp, height = 64.dp)
-                    .drawBehind {
-                        if (!on) return@drawBehind
-                        val rp = r.toPx(); val h = size.height; val w = size.width
-                        val left = Path().apply {
-                            moveTo(0f, h - rp); lineTo(0f, h); lineTo(-rp, h)
-                            arcTo(androidx.compose.ui.geometry.Rect(-2 * rp, h - 2 * rp, 0f, h), 90f, -90f, false); close()
-                        }
-                        val right = Path().apply {
-                            moveTo(w, h - rp); lineTo(w, h); lineTo(w + rp, h)
-                            arcTo(androidx.compose.ui.geometry.Rect(w, h - 2 * rp, w + 2 * rp, h), 90f, 90f, false); close()
-                        }
-                        drawPath(left, bg); drawPath(right, bg)
-                    }
-                    .clip(RoundedCornerShape(topStart = r, topEnd = r))
-                    .background(bg)
-                    .semantics { contentDescription = descriptions[i] }
-                    .clickable { onSelect(i) },
+                Modifier.fillMaxWidth().height(ph)
+                    .graphicsLayer { alpha = if (on) 1f else 0.7f },
                 contentAlignment = Alignment.Center
-            ) {
-                Box(Modifier.graphicsLayer { alpha = if (on) 1f else 0.6f }) { icon() }
+            ) { preview(pw, ph) }
+            Column(Modifier.height(labelH), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Text(label, fontSize = 13.sp, color = Palette.TextSecondary)
+                Text(
+                    value, fontSize = 14.sp, maxLines = 1,
+                    fontWeight = FontWeight.Bold, color = if (on) Palette.NavyText else Palette.TextPrimary
+                )
             }
         }
-        Spacer(Modifier.weight(1f))
-        Text(
-            title, fontFamily = Fonts.Display, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White,
-            modifier = Modifier.align(Alignment.CenterVertically).padding(bottom = 4.dp)
-        )
     }
 }
 

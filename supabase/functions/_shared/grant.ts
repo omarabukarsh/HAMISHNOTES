@@ -10,6 +10,8 @@ export type GrantPayload = {
   exp: number;
   trial: boolean;
   renew: boolean;
+  /** هدية المستخدمين الأوائل: حساب أُنشئ قبل تشغيل الاشتراك (app_config). */
+  founder?: boolean;
 };
 
 let key: CryptoKey | null = null;

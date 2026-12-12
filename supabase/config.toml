@@ -9,3 +9,7 @@ verify_jwt = false
 
 [functions.play-rtdn]
 verify_jwt = false
+
+# RevenueCat Webhooks: الحماية بترويسة Authorization (السر REVENUECAT_WEBHOOK_AUTH)
+[functions.revenuecat-webhook]
+verify_jwt = false

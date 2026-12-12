@@ -4451,7 +4451,7 @@ private fun BoxScope.InlineTextEditor(
         InlineChip("✓ " + L("تم", "Done"), bold = true, fg = Color.White, bg = if (ThemeState.light) Palette.NavyText else Color(0xFF2563EB)) { s.finishInlineEdit() }
     }
     if (fontPick) {
-        FontLibraryDialog(tb.text.ifBlank { L("Special notes", "Special notes") }, tb.font, onPick = { f ->
+        FontLibraryDialog(tb.text.ifBlank { L("Special notebook", "Special notebook") }, tb.font, onPick = { f ->
             s.updateTextBox(tb.id) { it.copy(font = f) }
         }, onDismiss = { fontPick = false })
     }

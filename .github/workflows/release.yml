@@ -1,0 +1,113 @@
+name: Play Store bundle (AAB)
+# نسخة Google Play: ملف Android App Bundle (.aab) موقّع بمفتاح الرفع. يعمل يدويًا فقط:
+# Actions ← Play Store bundle (AAB) ← Run workflow. الناتج يُرفع إلى Play Console (Internal testing أولًا).
+# الأسرار المطلوبة (Settings ← Secrets and variables ← Actions):
+#   HAMISH_KEYSTORE_B64, HAMISH_KEYSTORE_PASSWORD, HAMISH_KEY_ALIAS, HAMISH_KEY_PASSWORD  (مفتاح الرفع)
+#   GOOGLE_WEB_CLIENT_ID  (عميل Web في مشروع Google Cloud 769777388576؛ CLOUD_PROJECT_NUMBER اختياري)
+#   PLAY_SIGNING_SHA256  (بصمة مفتاح Google من Play Console ← App signing؛ تظهر بعد أول رفع)
+#   REVENUECAT_API_KEY  (المفتاح العام لتطبيق Google Play في RevenueCat، يبدأ بـ goog_؛ اختياري لأول رفع)
+#   SUPABASE_ANON_KEY  (اختياري؛ له قيمة افتراضية)
+# أو بدفع وسم (tag): play-1000-first لأول رفع، ثم play-1001 و play-1002 ... (الرقم = versionCode).
+# أو بدفع إلى google-play-app برسالة commit فيها [play-bundle 1000 first] أو [play-bundle 1001].
+# التشغيل اليدوي لا يظهر في GitHub إلا بعد دمج هذا الملف في الفرع الافتراضي (main).
+on:
+  push:
+    tags: ["play-*"]
+    branches: [google-play-app]
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: "versionCode (رقم صحيح يزيد عن آخر رفع إلى Google Play، مثل 1000 ثم 1001...)"
+        required: true
+      version_name:
+        description: "versionName الظاهر للمستخدم (مثل 1.0.0)"
+        required: true
+        default: "1.0.0"
+      first_upload:
+        description: "أول رفع فقط: بصمة مفتاح Google غير معروفة بعد (يعطّل فحص التوقيع وقت التشغيل في هذه النسخة)"
+        type: boolean
+        default: false
+
+jobs:
+  bundle:
+    # الدفع العادي إلى الفرع لا يبني نسخة متجر: فقط الوسم، أو رسالة فيها [play-bundle ...]، أو التشغيل اليدوي
+    if: github.event_name != 'push' || github.ref_type == 'tag' || contains(github.event.head_commit.message, '[play-bundle')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.14.3
+      - name: Check inputs and secrets
+        id: v
+        shell: bash
+        env:
+          IN_CODE: ${{ inputs.version_code }}
+          IN_NAME: ${{ inputs.version_name }}
+          IN_FIRST: ${{ inputs.first_upload }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+          HAS_KEY: ${{ secrets.HAMISH_KEYSTORE_B64 != '' }}
+        run: |
+          VERSION_CODE="$IN_CODE"; VERSION_NAME="$IN_NAME"; FIRST="$IN_FIRST"
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF_TYPE" == "branch" ]]; then
+            # [play-bundle 1000 first] أو [play-bundle 1001] في رسالة الـ commit
+            m=$(grep -oE '\[play-bundle [0-9]+( first)?\]' <<<"$COMMIT_MSG" | head -1)
+            VERSION_CODE=$(grep -oE '[0-9]+' <<<"$m")
+            [[ "$m" == *first* ]] && FIRST=true || FIRST=false
+            [[ "$VERSION_CODE" =~ ^[0-9]+$ ]] && VERSION_NAME="1.0.$((VERSION_CODE >= 1000 ? VERSION_CODE - 1000 : VERSION_CODE))"
+          elif [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            # play-1000-first ← 1000 و 1.0.0 وأول رفع؛ play-1003 ← 1003 و 1.0.3
+            t="${GITHUB_REF_NAME#play-}"
+            VERSION_CODE="${t%%-*}"
+            [[ "$t" == *-first ]] && FIRST=true || FIRST=false
+            [[ "$VERSION_CODE" =~ ^[0-9]+$ ]] && VERSION_NAME="1.0.$((VERSION_CODE >= 1000 ? VERSION_CODE - 1000 : VERSION_CODE))"
+          fi
+          [[ "$VERSION_CODE" =~ ^[0-9]+$ ]] || { echo "::error::version_code يجب أن يكون رقمًا صحيحًا (الوسم: play-1000-first أو play-1001)"; exit 1; }
+          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "first=${FIRST:-false}" >> "$GITHUB_OUTPUT"
+          echo "::notice::versionCode=$VERSION_CODE versionName=$VERSION_NAME first_upload=${FIRST:-false}"
+          [[ "$HAS_KEY" == "true" ]] || { echo "::error::السر HAMISH_KEYSTORE_B64 غير موجود: نسخة المتجر تحتاج مفتاح الرفع"; exit 1; }
+      - name: Build AAB
+        shell: bash
+        env:
+          VERSION_CODE: ${{ steps.v.outputs.code }}
+          VERSION_NAME: ${{ steps.v.outputs.name }}
+          ALLOW_UNVERIFIED_SIGNER: ${{ steps.v.outputs.first }}
+          HAMISH_KEYSTORE_B64: ${{ secrets.HAMISH_KEYSTORE_B64 }}
+          HAMISH_KEYSTORE_PASSWORD: ${{ secrets.HAMISH_KEYSTORE_PASSWORD }}
+          HAMISH_KEY_ALIAS: ${{ secrets.HAMISH_KEY_ALIAS }}
+          HAMISH_KEY_PASSWORD: ${{ secrets.HAMISH_KEY_PASSWORD }}
+          PLAY_SIGNING_SHA256: ${{ secrets.PLAY_SIGNING_SHA256 }}
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          CLOUD_PROJECT_NUMBER: ${{ secrets.CLOUD_PROJECT_NUMBER }}
+          REVENUECAT_API_KEY: ${{ secrets.REVENUECAT_API_KEY }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          set -o pipefail
+          gradle bundleRelease 2>&1 | tee build.log
+      - name: Report build errors
+        if: failure()
+        shell: bash
+        run: |
+          grep -E '^e: |What went wrong|ERROR:|GradleException|غير مضبوط|تحتاج' -A2 build.log | head -40 | sed 's/^/::error::/' || true
+      - name: Verify signature
+        shell: bash
+        run: |
+          aab=app/build/outputs/bundle/release/app-release.aab
+          jarsigner -verify "$aab" >/dev/null && echo "AAB signed"
+          # بصمة مفتاح الرفع (تطابق ما يظهر في Play Console ← App signing ← Upload key)
+          keytool -printcert -jarfile "$aab" | grep -E 'SHA1|SHA256' | sed 's/^/::notice::upload key /'
+          ls -lh "$aab"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: play-bundle-${{ steps.v.outputs.code }}
+          retention-days: 30
+          # app-release.aab: يُرفع إلى Play Console. mapping.txt: يُرفع مع الإصدار (App bundle explorer ← Downloads ← ReTrace mapping) لقراءة تقارير الأعطال.
+          path: |
+            app/build/outputs/bundle/release/app-release.aab
+            app/build/outputs/mapping/release/mapping.txt

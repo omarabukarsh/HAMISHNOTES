@@ -1,6 +1,7 @@
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.util.Base64
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
@@ -41,12 +42,14 @@ android {
         // شرط Google Play للتطبيقات الجديدة والتحديثات منذ أغسطس 2026
         targetSdk = 36
         // رقم يزيد مع كل بناء على GitHub Actions، فيُثبَّت كل APK جديد كتحديث فوق القديم
+        // نسخة المتجر: VERSION_CODE (يجب أن يزيد مع كل رفع إلى Google Play) و VERSION_NAME الظاهر للمستخدم.
         val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionCode = 100 + run
-        versionName = "1.0.$run"
-        // معرّف عميل Google (من نوع Web) لتسجيل الدخول: من gradle.properties أو متغير بيئة GOOGLE_WEB_CLIENT_ID
-        val googleClientId = (project.findProperty("GOOGLE_WEB_CLIENT_ID") as String?) ?: System.getenv("GOOGLE_WEB_CLIENT_ID") ?: ""
-        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleClientId\"")
+        versionCode = setting("VERSION_CODE").toIntOrNull() ?: (100 + run)
+        versionName = setting("VERSION_NAME").ifEmpty { "1.0.$run" }
+        // معرّف عميل Google (من نوع Web) لتسجيل الدخول، من مشروع Google Cloud الخاص بحساب المطوّر studio.hamish@gmail.com.
+        // من gradle.properties أو متغير البيئة GOOGLE_WEB_CLIENT_ID. السر (client secret) لا يوضع في التطبيق أبدًا:
+        // مكانه Supabase ← Authentication ← Providers ← Google فقط.
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${setting("GOOGLE_WEB_CLIENT_ID")}\"")
         // Supabase: الرابط والمفتاح العام (anon) فقط، وكلاهما ليس سرًا؛ لا مفاتيح سرية في التطبيق.
         // قيم افتراضية هنا كي يعمل البناء المحلي و GitHub Actions دون متغيرات إضافية.
         val supabaseUrl = setting("SUPABASE_URL").ifEmpty { "https://nuwbcgpsyrdqaqzablis.supabase.co" }
@@ -55,9 +58,21 @@ android {
         }
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnon\"")
-        // رقم مشروع Google Cloud لـ Play Integrity (مشروع hamish)
+        // رقم مشروع Google Cloud لـ Play Integrity (ليس سرًا): المشروع الحالي 769777388576، ومالكه studio.hamish@gmail.com،
+        // ويُربط في Play Console ← App integrity. يمكن تغييره بالمتغير CLOUD_PROJECT_NUMBER.
         buildConfigField("long", "CLOUD_PROJECT_NUMBER", setting("CLOUD_PROJECT_NUMBER").ifEmpty { "769777388576" } + "L")
+        // RevenueCat: المفتاح العام لتطبيق Google Play (يبدأ بـ goog_)؛ عام وليس سرًا. المفتاح السري (sk_) في Supabase فقط.
+        // نسخ التجربة: مفتاح Test Store من RevenueCat (يبدأ بـ test_) افتراضيًا، فتعمل شاشة الاشتراك والشراء التجريبي
+        // دون Google Play. نسخة المتجر لا تأخذ هذه القيمة أبدًا: تشترط مفتاح goog_ صريحًا (انظر أدناه).
+        val rcKey = setting("REVENUECAT_API_KEY").ifEmpty { if (storeBuild) "" else "test_scwkJaAlyHrpdXlyshmEcZjqRam" }
+        buildConfigField("String", "REVENUECAT_API_KEY", "\"$rcKey\"")
         buildConfigField("String", "PREMIUM_PRODUCT", "\"${setting("PREMIUM_PRODUCT").ifEmpty { "hamish_premium" }}\"")
+        // الإطلاق المجاني: يبدأ التطبيق وكل المزايا مفتوحة، بلا أقفال ولا شاشة اشتراك ولا RevenueCat.
+        // يتبع مفتاح التشغيل عن بُعد (Supabase ← app_config ← subscriptions.enabled): تشغيله يفعّل الاشتراك دون تحديث.
+        // مفعّل افتراضيًا في نسخة المتجر؛ FREE_LAUNCH=false يبني نسخة بالاشتراك مباشرة.
+        // نسخ التجربة تبقى بالاشتراك التجريبي (Test Store) إلا إن مُرِّر FREE_LAUNCH=true.
+        val freeLaunch = setting("FREE_LAUNCH").ifEmpty { storeBuild.toString() }.toBoolean()
+        buildConfigField("boolean", "FREE_LAUNCH", freeLaunch.toString())
         // وضع Premium التجريبي موجود فقط في نسخ التجربة؛ يُحذف من نسخة المتجر عند البناء
         buildConfigField("boolean", "TEST_PREMIUM", (!storeBuild).toString())
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -90,6 +105,17 @@ android {
                 "ضع بصمة مفتاح Google من Play Console ← App signing، أو مرّر ALLOW_UNVERIFIED_SIGNER=true للتجربة فقط."
         )
     }
+    // نسخة المتجر لا تُبنى دون معرّف عميل Google (تسجيل الدخول).
+    if (storeBuild) {
+        if (setting("GOOGLE_WEB_CLIENT_ID").isEmpty()) throw GradleException("نسخة المتجر تحتاج GOOGLE_WEB_CLIENT_ID (معرّف عميل Web من Google Cloud). انظر CHECKLIST.md.")
+        if (setting("CLOUD_PROJECT_NUMBER").isNotEmpty() && setting("CLOUD_PROJECT_NUMBER").toLongOrNull() == null) throw GradleException("CLOUD_PROJECT_NUMBER يجب أن يكون رقم المشروع (Project number) لا اسمه")
+        // مفتاح RevenueCat: Google لا يسمح بإنشاء منتج الاشتراك قبل رفع أول نسخة، فأول نسخة تُبنى دونه
+        // (الاشتراك فيها غير متاح، والباقي يعمل). إن وُجد فيجب أن يكون مفتاح Google Play (goog_)، لا مفتاح Test Store.
+        val rc = setting("REVENUECAT_API_KEY")
+        if (rc.isEmpty() && setting("FREE_LAUNCH").equals("false", ignoreCase = true)) throw GradleException("FREE_LAUNCH=false (الاشتراك مفعّل) يحتاج REVENUECAT_API_KEY (goog_)")
+        if (rc.isEmpty()) logger.warn("REVENUECAT_API_KEY غير مضبوط: الاشتراك غير متاح في هذه النسخة (مناسب لأول رفع فقط)")
+        else if (!rc.startsWith("goog_")) throw GradleException("REVENUECAT_API_KEY في نسخة المتجر يجب أن يكون المفتاح العام لتطبيق Google Play في RevenueCat (يبدأ بـ goog_)، لا مفتاح test_ ولا المفتاح السري")
+    }
     if (storeBuild && playSigners.isEmpty()) logger.warn("ALLOW_UNVERIFIED_SIGNER: فحص التوقيع وقت التشغيل معطّل في هذا البناء (للتجربة فقط)")
     val signers = if (storeBuild && playSigners.isEmpty()) ""
     else (listOf(certSha256(signer.storeFile!!, signer.storePassword!!, signer.keyAlias!!)) + playSigners).joinToString(",")
@@ -112,7 +138,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -126,12 +151,16 @@ android {
     }
 }
 
+kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
+
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2024.09.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.06.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.activity:activity-compose:1.9.2")
+    // أيقونات Material: لم تعد تأتي مع material3 منذ Compose 1.8 (آخر إصدار 1.7.8، خارج BOM)
+    implementation("androidx.compose.material:material-icons-core:1.7.8")
+    implementation("androidx.activity:activity-compose:1.9.3")
     // يثبّت ملفات الأداء الجاهزة (Baseline Profiles) لمكتبات Compose: فتح أسرع وتمرير أنعم من أول تشغيل
     implementation("androidx.profileinstaller:profileinstaller:1.3.1")
     implementation("com.google.mlkit:text-recognition:16.0.1")
@@ -146,7 +175,11 @@ dependencies {
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     // الاشتراك عبر Google Play، والتحقق من أن النسخة أصلية من المتجر
-    implementation("com.android.billingclient:billing:8.3.0")
+    implementation("com.android.billingclient:billing:9.1.0")
+    // RevenueCat: الشراء والاستعادة وحالة الاشتراك (entitlement «premium»)، وشاشة الاشتراك (Paywall)
+    // ومركز العملاء (Customer Center) الجاهزتان من purchases-ui. 11.x مبنية بـ Kotlin 2.2 و Billing 9.1.
+    implementation("com.revenuecat.purchases:purchases:11.7.0")
+    implementation("com.revenuecat.purchases:purchases-ui:11.7.0")
     implementation("com.google.android.play:integrity:1.6.0")
     // فتح المستندات المقفلة بالبصمة
     implementation("androidx.biometric:biometric:1.1.0")
@@ -159,7 +192,7 @@ dependencies {
         // مكتبة الرسم الأصلية (≈160MB) غير لازمة: الاختبارات تقيس المواضع لا البكسلات
         exclude(group = "org.robolectric", module = "nativeruntime-dist-compat")
     }
-    testImplementation(platform("androidx.compose:compose-bom:2024.09.00"))
+    testImplementation(platform("androidx.compose:compose-bom:2026.06.01"))
     testImplementation("androidx.compose.ui:ui-test-junit4")
     // نشاط فارغ لاختبارات الواجهة: في نسخة debug فقط (النسخة التي تُثبَّت هي release)
     debugImplementation("androidx.compose.ui:ui-test-manifest")
@@ -167,6 +200,6 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test:core:1.6.1")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
-    androidTestImplementation(platform("androidx.compose:compose-bom:2024.09.00"))
+    androidTestImplementation(platform("androidx.compose:compose-bom:2026.06.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
 }

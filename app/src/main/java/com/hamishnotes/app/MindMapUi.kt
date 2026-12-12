@@ -1120,7 +1120,7 @@ private suspend fun framed(src: Bitmap): Bitmap = withContext(Dispatchers.Defaul
         color = Palette.GoldDeep.toArgb()
         textSize = (sw.width / 90f).coerceIn(18f, 44f)
     }
-    val tag = L("Special notes", "Special notes")
+    val tag = L("Special notebook", "Special notebook")
     cv.drawText(tag, sw.width - p.measureText(tag) - p.textSize, sw.height - p.textSize, p)
     out
 }

@@ -3,6 +3,7 @@ package com.hamishnotes.app
 import android.app.Activity
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.SystemClock
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,6 +48,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import com.revenuecat.purchases.CustomerInfo
+import com.revenuecat.purchases.PurchasesError
+import com.revenuecat.purchases.PurchasesErrorCode
+import com.revenuecat.purchases.models.StoreTransaction
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -54,7 +59,7 @@ import java.io.IOException
 import java.lang.ref.WeakReference
 import kotlin.random.Random
 
-/** الخصائص المدفوعة في Special notes Premium. */
+/** الخصائص المدفوعة في Special notebook Premium. */
 enum class PremiumFeature(val icon: Int) {
     DOCS(R.drawable.ph_books),
     SUMMARIES(R.drawable.ph_summary),
@@ -102,12 +107,13 @@ enum class PremiumFeature(val icon: Int) {
 /**
  * حالة الاشتراك.
  *
- * نسخة المتجر: Premium مفتوح فقط بقسيمة موقّعة من الخادم (Lic)، يصدرها بعد أن يتحقق من الشراء
- * عند Google ومن أن التطبيق نسخة أصلية من Google Play (Play Integrity). القسيمة تعمل دون إنترنت
+ * نسخة المتجر: Premium مفتوح فقط بقسيمة موقّعة من الخادم (Lic)، يصدرها بعد أن يتحقق من الاشتراك
+ * عند RevenueCat ومن أن التطبيق نسخة أصلية من Google Play (Play Integrity). القسيمة تعمل دون إنترنت
  * 7 أيام ثم تتجدد بصمت.
  *
- * النسخة التجريبية (موقّعة بمفتاح التجربة، BuildConfig.TEST_PREMIUM): زر الاشتراك يفعّل وضعًا تجريبيًا
- * محليًا. هذا الكود كله يُحذف من نسخة المتجر عند البناء.
+ * النسخة التجريبية (موقّعة بمفتاح التجربة، BuildConfig.TEST_PREMIUM): RevenueCat بمفتاح Test Store، فشاشة
+ * الاشتراك والشراء تجريبيان، و Premium يتبع الحق «premium» في CustomerInfo مباشرة. وإن لم يُضبط RevenueCat
+ * يفعّل زر الاشتراك وضعًا تجريبيًا محليًا. هذا الكود كله يُحذف من نسخة المتجر عند البناء.
  */
 object Premium {
     const val FREE_DOCS = 3
@@ -131,8 +137,21 @@ object Premium {
     var lockedFeature by mutableStateOf<PremiumFeature?>(null)
     var paywallOpen by mutableStateOf(false)
     var limitOpen by mutableStateOf(false)
+    /** مركز العملاء من RevenueCat (إدارة الاشتراك، الإلغاء، الاستعادة). */
+    var customerCenterOpen by mutableStateOf(false)
+    /** آخر طلب إلى الخادم (للحد من الطلبات المتكررة عند تغيّر الحق). */
+    private var lastServerCall = 0L
 
     val testMode: Boolean get() = BuildConfig.TEST_PREMIUM
+
+    /**
+     * الإطلاق المجاني: كل المزايا مفتوحة، بلا شاشة اشتراك. في نسخة FREE_LAUNCH يتبع مفتاح التشغيل عن بُعد
+     * (app_config في Supabase): حين يُشغَّل الاشتراك هناك يصبح false دون تحديث التطبيق. آخر قيمة تُحفظ،
+     * فيبقى الوضع كما هو دون إنترنت.
+     */
+    var free by mutableStateOf(BuildConfig.FREE_LAUNCH)
+        private set
+    private var storeStarted = false
 
     fun init(context: Context) {
         val c = context.applicationContext
@@ -149,12 +168,49 @@ object Premium {
             }
         }
         if (BuildConfig.TEST_PREMIUM) testActive = p.getBoolean("test_active", false)
+        if (BuildConfig.FREE_LAUNCH) free = !p.getBoolean("subs_on", false)
         evaluate()
+        // مفتاح التشغيل عن بُعد: يُقرأ عند كل فتح (بعد ثوانٍ، فلا يبطئ الفتح)
+        if (BuildConfig.FREE_LAUNCH && Cloud.configured) AppController.scope.launch {
+            delay(3_000)
+            checkSwitch()
+        }
+        // الإطلاق المجاني: كل شيء مفتوح، فلا RevenueCat ولا فحص اشتراك ولا طلبات إلى الخادم
+        if (free) return
+        startSubscriptions(c, first = false)
+    }
+
+    /** يقرأ مفتاح التشغيل من app_config ويطبّقه إن تغيّر. */
+    private suspend fun checkSwitch() {
+        val on = try {
+            val rows = Cloud.select("app_config?key=eq.subscriptions&select=value")
+            rows.optJSONObject(0)?.optJSONObject("value")?.optBoolean("enabled", false) ?: return
+        } catch (e: Throwable) {
+            // لا إنترنت: يبقى آخر وضع معروف
+            return
+        }
+        if (on == !free) return
+        sp?.edit()?.putBoolean("subs_on", on)?.apply()
+        free = !on
+        evaluate()
+        val c = app ?: return
+        // شُغِّل الاشتراك الآن: نبدأ فورًا، فيحصل المستخدمون الأوائل على هديتهم دون انتظار
+        if (on) startSubscriptions(c, first = true)
+    }
+
+    /** الاشتراك: RevenueCat، والتحقق الخلفي من الخادم، وفحص السلامة. مرة واحدة لكل تشغيل. */
+    private fun startSubscriptions(c: Context, first: Boolean) {
+        if (storeStarted) return
+        storeStarted = true
+        // قبل إعداد RevenueCat: المستمع يرسل CustomerInfo المخزّنة لحظة الإعداد
+        PlayBilling.onEntitlementChanged = { on -> if (BuildConfig.TEST_PREMIUM) evaluate() else entitlementChanged(on) }
+        if (BuildConfig.TEST_PREMIUM) PlayBilling.init(c)
         if (!BuildConfig.TEST_PREMIUM && Cloud.configured) {
             PlayBilling.init(c)
-            // الفحص لا يحدث لحظة الفتح بل بعد وقت عشوائي، فيصعب تتبّعه
+            AppController.scope.launch { PlayBilling.syncUser(Cloud.userId) }
+            // الفحص لا يحدث لحظة الفتح بل بعد وقت عشوائي، فيصعب تتبّعه (وفورًا لحظة تشغيل الاشتراك عن بُعد)
             AppController.scope.launch {
-                delay(Random.nextLong(20_000, 75_000))
+                delay(if (first) 1_000 else Random.nextLong(20_000, 75_000))
                 background()
             }
             // تربّص متأخر مستقل: فحص سلامة طازج (يتجاوز المخزّن) من موضع وزمن مختلفين عن evaluate.
@@ -205,7 +261,7 @@ object Premium {
         val g = Lic.parse(p.getString("grant", null))
         val ok = g != null && valid(c, g, now) && now + CLOCK_SLACK > seen
         grant = if (ok) g else null
-        active = (BuildConfig.TEST_PREMIUM && testActive) || ok
+        active = free || (BuildConfig.TEST_PREMIUM && (testActive || PlayBilling.entitled)) || ok
     }
 
     /**
@@ -222,6 +278,7 @@ object Premium {
      * فلا يكفي تغيير قيمة واحدة لفتح كل شيء. إن لم تصح يعود التطبيق بهدوء إلى المجاني.
      */
     internal fun confirm(): Boolean {
+        if (free) return true
         if (BuildConfig.TEST_PREMIUM) return active
         val c = app ?: return false
         val g = Lic.parse(sp?.getString("grant", null))
@@ -240,6 +297,29 @@ object Premium {
         val g = Lic.parse(sp?.getString("grant", null))
         if (uid != null && g != null && g.sub != uid) sp?.edit()?.remove("grant")?.apply()
         evaluate()
+        // RevenueCat يتبع الحساب نفسه (معرّف Supabase)، أو مستخدمًا مجهولًا بعد الخروج
+        AppController.scope.launch {
+            PlayBilling.syncUser(uid)
+            // بعد الدخول: حساب من المستخدمين الأوائل، أو اشتراك من جهاز آخر
+            if (!BuildConfig.TEST_PREMIUM && !free && uid != null && grant == null && Cloud.configured) {
+                sp?.edit()?.putLong("refresh_try", System.currentTimeMillis())?.apply()
+                report(call("refresh", null), success = null)
+            }
+        }
+    }
+
+    /**
+     * نسخة المتجر: RevenueCat أبلغ بتغيّر الحق (شراء من جهاز آخر، تجديد، إلغاء، استرداد).
+     * لا نفتح Premium من هذه الإشارة وحدها: نطلب من الخادم قسيمة جديدة (أو يسحبها إن انتهى الاشتراك).
+     */
+    private fun entitlementChanged(on: Boolean) {
+        AppController.scope.launch {
+            // الشراء من شاشة الاشتراك يطلب القسيمة بنفسه: لا نكرر الطلب
+            delay(3_000)
+            if (Cloud.userId == null || on == (grant != null)) return@launch
+            if (SystemClock.elapsedRealtime() - lastServerCall < 60_000) return@launch
+            report(call("refresh", null), success = null)
+        }
     }
 
     /** true إن كانت الخاصية متاحة؛ وإلا تظهر نافذة الخاصية المقفلة. */
@@ -255,7 +335,7 @@ object Premium {
 
     /** هل يمكن إضافة n مستندات؟ وإلا تظهر نافذة الحد. */
     fun canAdd(n: Int = 1): Boolean {
-        if (active || AppController.library.size + n <= FREE_DOCS) return true
+        if (free || active || AppController.library.size + n <= FREE_DOCS) return true
         limitOpen = true
         return false
     }
@@ -273,14 +353,25 @@ object Premium {
             return
         }
         AppController.scope.launch {
-            if (!Cloud.configured) {
+            // بلا خادم، أو بلا مفتاح RevenueCat (أول نسخة تُرفع إلى المتجر قبل إنشاء منتج الاشتراك)
+            if (!Cloud.configured || BuildConfig.REVENUECAT_API_KEY.isBlank()) {
                 AppController.say(MsgKind.ERROR, L("الاشتراك غير متاح في هذه النسخة", "Subscriptions aren’t available in this build"))
                 return@launch
             }
             val uid = Cloud.userId ?: signInForPurchase(a) ?: return@launch
-            if (!PlayBilling.buy(a, uid)) {
+            when (val r = PlayBilling.buy(a, uid)) {
+                is PlayBilling.BuyResult.Bought -> {
+                    val o = call(if (r.token != null) "verify" else "refresh", r.token)
+                    report(o, success = L("مرحبًا بك في Special notebook Premium", "Welcome to Special notebook Premium"))
+                    if (o == Outcome.OK) paywallOpen = false
+                }
+                PlayBilling.BuyResult.Cancelled -> Unit
+                PlayBilling.BuyResult.OtherAccount -> report(Outcome.OTHER_ACCOUNT, success = null)
                 // أجهزة بلا خدمات Google (مثل هواوي الحديثة): المجاني يبقى كما هو، والاشتراك يحتاج Google Play
-                AppController.say(MsgKind.ERROR, L("الاشتراك يحتاج Google Play على هذا الجهاز", "Subscribing needs Google Play on this device"))
+                PlayBilling.BuyResult.Unavailable ->
+                    AppController.say(MsgKind.ERROR, L("الاشتراك يحتاج Google Play على هذا الجهاز", "Subscribing needs Google Play on this device"))
+                PlayBilling.BuyResult.Failed ->
+                    AppController.say(MsgKind.ERROR, L("تعذّر إتمام الشراء، حاول مرة أخرى", "Purchase couldn’t be completed, please try again"))
             }
             onDone()
         }
@@ -295,20 +386,18 @@ object Premium {
         return Cloud.userId
     }
 
-    /** رمز شراء جديد من Google Play: يُرسل إلى الخادم ليتحقق منه ويصدر القسيمة. */
-    internal fun submitPurchase(purchaseToken: String, done: () -> Unit = {}) {
-        AppController.scope.launch {
-            val o = call("verify", purchaseToken)
-            report(o, success = L("مرحبًا بك في Special notes Premium", "Welcome to Special notes Premium"))
-            if (o == Outcome.OK) paywallOpen = false
-            done()
-        }
-    }
-
     /** «استعادة الشراء»، وأيضًا تلقائيًا بعد إعادة التثبيت أو على جهاز جديد. */
     fun restore(quiet: Boolean) {
         if (BuildConfig.TEST_PREMIUM) {
-            if (!quiet) AppController.say(MsgKind.ERROR, L("الاستعادة تعمل في نسخة المتجر", "Restore works in the store version"))
+            if (!PlayBilling.configured) {
+                if (!quiet) AppController.say(MsgKind.ERROR, L("الاستعادة تعمل في نسخة المتجر", "Restore works in the store version"))
+                return
+            }
+            AppController.scope.launch {
+                val r = PlayBilling.restore(Cloud.userId ?: "")
+                evaluate()
+                if (!quiet) testRestoreMessage(r)
+            }
             return
         }
         AppController.scope.launch {
@@ -316,8 +405,12 @@ object Premium {
                 if (!quiet) AppController.say(MsgKind.ERROR, L("سجّل الدخول بحساب Google الذي اشتركت به", "Sign in with the Google account you subscribed with"))
                 return@launch
             }
-            val owned = PlayBilling.owned().firstOrNull()
-            val o = if (owned != null) call("verify", owned.purchaseToken) else call("refresh", null)
+            if (PlayBilling.restore(Cloud.userId!!) == PlayBilling.RestoreResult.OTHER_ACCOUNT) {
+                report(Outcome.OTHER_ACCOUNT, success = null)
+                return@launch
+            }
+            val owned = PlayBilling.ownedToken()
+            val o = if (owned != null) call("verify", owned) else call("refresh", null)
             if (!quiet || o == Outcome.OK) report(o, success = L("استُعيد اشتراكك", "Your subscription is restored"))
         }
     }
@@ -329,12 +422,95 @@ object Premium {
         if (g != null) {
             if (grant == null || now - g.iat > DAY || g.until - now < 2 * DAY) report(call("refresh", null), success = null)
         } else if (Cloud.userId != null) {
-            PlayBilling.owned().firstOrNull()?.let { report(call("verify", it.purchaseToken), success = null) }
+            val owned = PlayBilling.ownedToken()
+            if (owned != null) report(call("verify", owned), success = null)
+            // بلا شراء: قد يكون الحساب من المستخدمين الأوائل (هدية من الخادم)، أو اشترى من جهاز آخر. مرة يوميًا على الأكثر.
+            else if (now - (sp?.getLong("refresh_try", 0) ?: 0) > DAY) {
+                sp?.edit()?.putLong("refresh_try", now)?.apply()
+                report(call("refresh", null), success = null)
+            }
         }
         PlayBilling.load()
     }
 
+    private fun testRestoreMessage(r: PlayBilling.RestoreResult) = when {
+        r == PlayBilling.RestoreResult.OTHER_ACCOUNT -> AppController.say(MsgKind.ERROR, L("هذا الاشتراك مربوط بحساب Special notebook آخر", "This subscription is linked to another Special notebook account"))
+        r == PlayBilling.RestoreResult.FAILED -> AppController.say(MsgKind.ERROR, L("تعذّرت الاستعادة، حاول لاحقًا", "Couldn’t restore, try later"))
+        PlayBilling.entitled -> AppController.say(MsgKind.DONE, L("استُعيد اشتراكك", "Your subscription is restored"))
+        else -> AppController.say(MsgKind.ERROR, L("لا يوجد اشتراك فعّال في هذا الحساب", "No active subscription on this account"))
+    }
+
+    // ---------- شاشة الاشتراك ومركز العملاء من RevenueCat ----------
+
+    /**
+     * قبل أن تبدأ شاشة RevenueCat الشراء أو الاستعادة. نسخة المتجر: الاشتراك يُربط بالحساب، فنطلب الدخول
+     * بـ Google أولًا ونربط RevenueCat بمعرّف المستخدم؛ false يلغي العملية دون رسالة خطأ.
+     */
+    suspend fun readyToBuy(a: Activity?): Boolean {
+        if (BuildConfig.TEST_PREMIUM) return true
+        if (!Cloud.configured) {
+            AppController.say(MsgKind.ERROR, L("الاشتراك غير متاح في هذه النسخة", "Subscriptions aren’t available in this build"))
+            return false
+        }
+        val uid = Cloud.userId ?: a?.let { signInForPurchase(it) } ?: return false
+        PlayBilling.syncUser(uid)
+        return true
+    }
+
+    /** اكتمل الشراء في شاشة RevenueCat. */
+    fun onPaywallPurchase(info: CustomerInfo, tx: StoreTransaction) {
+        PlayBilling.apply(info)
+        val welcome = L("مرحبًا بك في Special notebook Premium", "Welcome to Special notebook Premium")
+        if (BuildConfig.TEST_PREMIUM) {
+            evaluate()
+            if (active) {
+                AppController.say(MsgKind.DONE, welcome)
+                paywallOpen = false
+            }
+            return
+        }
+        AppController.scope.launch {
+            val token = tx.purchaseToken.ifBlank { null }
+            val o = call(if (token != null) "verify" else "refresh", token)
+            report(o, success = welcome)
+            if (o == Outcome.OK) paywallOpen = false
+        }
+    }
+
+    /** اكتملت الاستعادة في شاشة RevenueCat أو مركز العملاء. */
+    fun onPaywallRestore(info: CustomerInfo) {
+        PlayBilling.apply(info)
+        if (BuildConfig.TEST_PREMIUM) {
+            evaluate()
+            testRestoreMessage(PlayBilling.RestoreResult.OK)
+            if (active) paywallOpen = false
+            return
+        }
+        AppController.scope.launch {
+            if (Cloud.userId == null) return@launch
+            val owned = PlayBilling.ownedToken()
+            val o = if (owned != null) call("verify", owned) else call("refresh", null)
+            report(o, success = L("استُعيد اشتراكك", "Your subscription is restored"))
+            if (o == Outcome.OK) paywallOpen = false
+        }
+    }
+
+    /** خطأ في الشراء أو الاستعادة من شاشة RevenueCat (الإلغاء من المستخدم لا يصل هنا). */
+    fun onPaywallError(e: PurchasesError) {
+        when {
+            PlayBilling.isOtherAccount(e.code) ->
+                AppController.say(MsgKind.ERROR, L("هذا الاشتراك مربوط بحساب Special notebook آخر", "This subscription is linked to another Special notebook account"))
+            e.code == PurchasesErrorCode.PurchaseCancelledError -> Unit
+            e.code == PurchasesErrorCode.NetworkError ->
+                AppController.say(MsgKind.ERROR, L("تحقق من اتصالك بالإنترنت", "Check your internet connection"))
+            e.code == PurchasesErrorCode.PurchaseNotAllowedError || e.code == PurchasesErrorCode.StoreProblemError ->
+                AppController.say(MsgKind.ERROR, L("الاشتراك يحتاج Google Play على هذا الجهاز", "Subscribing needs Google Play on this device"))
+            else -> AppController.say(MsgKind.ERROR, L("تعذّر إتمام العملية، حاول مرة أخرى", "That couldn’t be completed, please try again"))
+        }
+    }
+
     private suspend fun call(action: String, purchaseToken: String?): Outcome {
+        lastServerCall = SystemClock.elapsedRealtime()
         val c = app ?: return Outcome.FAILED
         val uid = Cloud.userId ?: return Outcome.SIGN_IN
         val dev = Lic.device(c)
@@ -383,14 +559,14 @@ object Premium {
             Outcome.OK -> success?.let { AppController.say(MsgKind.DONE, it) }
             Outcome.NONE -> if (success != null) AppController.say(MsgKind.ERROR, L("لا يوجد اشتراك فعّال في هذا الحساب", "No active subscription on this account"))
             Outcome.UNLICENSED -> {
-                AppController.say(MsgKind.ERROR, L("Premium يعمل مع نسخة Special notes من Google Play فقط", "Premium works only with Special notes from Google Play"))
+                AppController.say(MsgKind.ERROR, L("Premium يعمل مع نسخة Special notebook من Google Play فقط", "Premium works only with Special notebook from Google Play"))
                 if (a != null) Integrity.showGetLicensed(a)
             }
             Outcome.DEVICE -> {
                 AppController.say(MsgKind.ERROR, L("تعذّر التحقق من سلامة هذا الجهاز", "This device couldn’t be verified"))
                 if (a != null) Integrity.showGetIntegrity(a)
             }
-            Outcome.OTHER_ACCOUNT -> AppController.say(MsgKind.ERROR, L("هذا الاشتراك مربوط بحساب Special notes آخر", "This subscription is linked to another Special notes account"))
+            Outcome.OTHER_ACCOUNT -> AppController.say(MsgKind.ERROR, L("هذا الاشتراك مربوط بحساب Special notebook آخر", "This subscription is linked to another Special notebook account"))
             Outcome.OFFLINE -> if (success != null) AppController.say(MsgKind.ERROR, L("تحقق من اتصالك بالإنترنت", "Check your internet connection"))
             Outcome.SIGN_IN -> if (success != null) AppController.say(MsgKind.ERROR, L("سجّل الدخول بحساب Google أولًا", "Sign in with Google first"))
             Outcome.FAILED -> if (success != null) AppController.say(MsgKind.ERROR, L("تعذّر التحقق من الاشتراك، حاول لاحقًا", "Couldn’t verify the subscription, try later"))
@@ -408,6 +584,8 @@ private val PwGoldButton = Brush.horizontalGradient(listOf(Color(0xFF3B86F5), Co
 /** نوافذ Premium كلها، تُعرض من جذر التطبيق. */
 @Composable
 fun PremiumHost() {
+    // الإطلاق المجاني: لا نوافذ اشتراك ولا أقفال
+    if (Premium.free) return
     Premium.lockedFeature?.let { f ->
         LockedFeatureSheet(f, onDismiss = { Premium.lockedFeature = null }) {
             Premium.lockedFeature = null
@@ -420,7 +598,13 @@ fun PremiumHost() {
             Premium.paywallOpen = true
         }
     }
-    if (Premium.paywallOpen) PaywallDialog(onDismiss = { Premium.paywallOpen = false })
+    if (Premium.paywallOpen) {
+        // شاشة الاشتراك من RevenueCat (تُصمَّم وتُعدّل من لوحة RevenueCat دون تحديث التطبيق)؛
+        // وإن لم يُضبط RevenueCat فالشاشة المضمّنة في التطبيق.
+        if (PlayBilling.configured) RevenueCatPaywall(onDismiss = { Premium.paywallOpen = false })
+        else PaywallDialog(onDismiss = { Premium.paywallOpen = false })
+    }
+    if (Premium.customerCenterOpen) RevenueCatCustomerCenter(onDismiss = { Premium.customerCenterOpen = false })
 }
 
 /** قفل ذهبي صغير يوضع على زاوية زر أداة مدفوعة. */
@@ -583,7 +767,7 @@ private fun BenefitsSide(modifier: Modifier) {
             )
             Spacer(Modifier.width(12.dp))
             Column {
-                Text(L("Special notes", "Special notes"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Color.White)
+                Text(L("Special notebook", "Special notebook"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Color.White)
                 Text(
                     "PREMIUM", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PwInk, letterSpacing = 1.sp,
                     modifier = Modifier.clip(RoundedCornerShape(7.dp)).background(PwGold).padding(horizontal = 8.dp, vertical = 2.dp)
@@ -592,7 +776,7 @@ private fun BenefitsSide(modifier: Modifier) {
         }
         Spacer(Modifier.height(22.dp))
         Text(L("ذاكر بذكاء مع", "Study smarter with"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 28.sp, color = Color.White, lineHeight = 32.sp)
-        Text(L("Special notes Premium", "Special notes Premium"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 28.sp, color = PwGold, lineHeight = 32.sp)
+        Text(L("Special notebook Premium", "Special notebook Premium"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 28.sp, color = PwGold, lineHeight = 32.sp)
         Spacer(Modifier.height(8.dp))
         Text(
             L("كل ما تحتاجه للمحاضرات والملاحظات والامتحانات.", "Everything you need for lectures, notes and exams."),

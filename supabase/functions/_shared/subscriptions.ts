@@ -51,8 +51,15 @@ export class OwnershipError extends Error {}
 /**
  * يسأل Google عن رمز الشراء ويحفظ النتيجة. إن مُرّر userId يجب أن يطابق الحساب الذي اشترى
  * (obfuscatedAccountId)، فلا يستطيع أحد استخدام رمز شراء شخص آخر.
+ * skipOwnerCheck: مع RevenueCat يحدد هو الحساب صاحب الشراء (ولا يضع obfuscatedAccountId بمعرّفنا)،
+ * فنكتفي بمنع ربط رمز واحد بحسابين في جدولنا.
  */
-export async function syncFromGoogle(db: SupabaseClient, token: string, userId?: string): Promise<Row | null> {
+export async function syncFromGoogle(
+  db: SupabaseClient,
+  token: string,
+  userId?: string,
+  opts: { skipOwnerCheck?: boolean } = {},
+): Promise<Row | null> {
   const sub = await getSubscription(PKG, token);
   if (!sub) return null;
   const owner = sub.externalAccountIdentifiers?.obfuscatedExternalAccountId;
@@ -60,7 +67,7 @@ export async function syncFromGoogle(db: SupabaseClient, token: string, userId?:
   const { data: existing } = await db.from("subscriptions").select("user_id").eq("purchase_token", token).maybeSingle();
   const uid = userId ?? existing?.user_id ?? owner;
   if (!uid) return null;
-  if (userId && owner && owner !== userId) throw new OwnershipError("purchase belongs to another account");
+  if (userId && owner && owner !== userId && !opts.skipOwnerCheck) throw new OwnershipError("purchase belongs to another account");
   if (userId && existing && existing.user_id !== userId) throw new OwnershipError("purchase linked to another account");
 
   const row = toRow(token, uid, sub);

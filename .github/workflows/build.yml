@@ -23,7 +23,9 @@ jobs:
       - name: Build
         shell: bash
         env:
+          # من مشروع Google Cloud لحساب studio.hamish@gmail.com (GitHub ← Settings ← Secrets ← Actions)
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          CLOUD_PROJECT_NUMBER: ${{ secrets.CLOUD_PROJECT_NUMBER }}
         run: |
           set -o pipefail
           gradle assembleRelease 2>&1 | tee build.log
@@ -57,3 +59,51 @@ jobs:
           name: Hamish
           retention-days: 3
           path: app/build/outputs/apk/release/app-release.apk
+
+  # معاينة نسخة المتجر كـ APK يُثبَّت يدويًا: نفس إعدادات نسخة Google Play (الإطلاق المجاني، بلا وضع Premium
+  # التجريبي، بلا مفتاح RevenueCat التجريبي) وموقّعة بمفتاح الرفع. لا تُرفع إلى المتجر (المتجر يأخذ AAB).
+  # تُبنى إذا احتوت رسالة الـ commit على [store-apk]. لا تُثبَّت فوق نسخة التجربة (مفتاح مختلف): احذف تلك أولًا.
+  store-preview:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[store-apk]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.14.3
+      - name: Build store-config APK
+        shell: bash
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: "1.0-store-preview"
+          HAMISH_KEYSTORE_B64: ${{ secrets.HAMISH_KEYSTORE_B64 }}
+          HAMISH_KEYSTORE_PASSWORD: ${{ secrets.HAMISH_KEYSTORE_PASSWORD }}
+          HAMISH_KEY_ALIAS: ${{ secrets.HAMISH_KEY_ALIAS }}
+          HAMISH_KEY_PASSWORD: ${{ secrets.HAMISH_KEY_PASSWORD }}
+          PLAY_SIGNING_SHA256: ${{ secrets.PLAY_SIGNING_SHA256 }}
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          CLOUD_PROJECT_NUMBER: ${{ secrets.CLOUD_PROJECT_NUMBER }}
+          REVENUECAT_API_KEY: ${{ secrets.REVENUECAT_API_KEY }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          set -o pipefail
+          [[ -n "$HAMISH_KEYSTORE_B64" ]] || { echo "::error::السر HAMISH_KEYSTORE_B64 غير موجود"; exit 1; }
+          # بصمة Google غير معروفة قبل أول رفع: معاينة فقط، فنسمح بالبناء دونها
+          [[ -n "$PLAY_SIGNING_SHA256" ]] || export ALLOW_UNVERIFIED_SIGNER=true
+          gradle assembleRelease 2>&1 | tee build.log
+          mv app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/Hamish-store-preview.apk
+      - name: Report build errors
+        if: failure()
+        shell: bash
+        run: |
+          grep -E '^e: |What went wrong|GradleException|غير مضبوط|تحتاج' -A2 build.log | head -40 | sed 's/^/::error::/' || true
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: Hamish-store-preview
+          retention-days: 3
+          path: app/build/outputs/apk/release/Hamish-store-preview.apk

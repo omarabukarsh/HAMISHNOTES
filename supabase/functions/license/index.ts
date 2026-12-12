@@ -9,12 +9,17 @@
 // لا قسيمة إلا إذا:
 //   1. حكم Play Integrity يقول: نسختنا الأصلية (PLAY_RECOGNIZED)، مثبّتة من Google Play (LICENSED)،
 //      على جهاز سليم، وحكم مربوط بهذا الطلب نفسه (requestHash) وحديث.
-//   2. Google Play تؤكد اشتراكًا فعّالًا مربوطًا بحساب هذا المستخدم.
+//   2. RevenueCat يؤكد استحقاق «premium» فعّالًا لهذا المستخدم (app_user_id = معرّف Supabase).
+//      دون REVENUECAT_SECRET_KEY: Google Play تؤكد اشتراكًا فعّالًا مربوطًا بحسابه (الطريقة السابقة).
+//   أو: الحساب من المستخدمين الأوائل، أي أُنشئ قبل أول تشغيل للاشتراك (app_config.subscriptions.since):
+//   Premium مجاني للأبد، مع بقاء شرط Play Integrity.
+//   رمز الشراء (purchaseToken) يُحفظ مع RevenueCat أيضًا: تحتاجه delete-account لإلغاء التجديد في Google Play.
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { decodeIntegrity, type IntegrityVerdict } from "../_shared/google.ts";
 import { sha256Hex, signGrant } from "../_shared/grant.ts";
 import { entitled, OwnershipError, PKG, type Row, syncFromGoogle } from "../_shared/subscriptions.ts";
+import { revenueCatEnabled, syncFromRevenueCat } from "../_shared/revenuecat.ts";
 
 const GRANT_DAYS = Number(Deno.env.get("GRANT_DAYS") ?? "7");
 const DAY = 24 * 60 * 60 * 1000;
@@ -45,6 +50,24 @@ function checkVerdict(v: IntegrityVerdict, expectedHash: string): string | null 
 
 async function logFailure(userId: string, device: string, reason: string, detail: unknown) {
   await db.from("integrity_failures").insert({ user_id: userId, device, reason, detail });
+}
+
+/** هل الحساب من المستخدمين الأوائل: من أول 1000 حساب أُنشئت قبل أول تشغيل للاشتراك (جدول founders). */
+async function isFounder(userId: string): Promise<boolean> {
+  const { data } = await db.from("app_config").select("value").eq("key", "subscriptions").maybeSingle();
+  const v = (data?.value ?? {}) as { enabled?: boolean; since?: string };
+  if (v.enabled !== true || typeof v.since !== "string") return false;
+  const { data: f } = await db.from("founders").select("user_id").eq("user_id", userId).maybeSingle();
+  return !!f;
+}
+
+async function issueFounder(userId: string, device: string): Promise<Response> {
+  const now = Date.now();
+  const grant = await signGrant({
+    sub: userId, dev: device, pkg: PKG, iat: now, until: now + GRANT_DAYS * DAY,
+    exp: Date.UTC(2099, 0, 1), trial: false, renew: true, founder: true,
+  });
+  return json({ grant });
 }
 
 async function issue(row: Row, userId: string, device: string): Promise<Response> {
@@ -99,10 +122,28 @@ Deno.serve(async (req) => {
     return json({ error: problem }, 403);
   }
 
-  // 2) الاشتراك
+  // 2) هدية المستخدمين الأوائل
+  try {
+    if (await isFounder(user.id)) return await issueFounder(user.id, device);
+  } catch (e) {
+    console.error(e);
+  }
+
+  // 3) الاشتراك
   try {
     let row: Row | null = null;
-    if (action === "verify") {
+    if (revenueCatEnabled) {
+      if (purchaseToken) {
+        try {
+          await syncFromGoogle(db, purchaseToken, user.id, { skipOwnerCheck: true });
+        } catch (e) {
+          if (e instanceof OwnershipError) throw e;
+          // حفظ الرمز للإلغاء لاحقًا فقط؛ فشله لا يمنع القسيمة
+          console.error(e);
+        }
+      }
+      row = await syncFromRevenueCat(db, user.id);
+    } else if (action === "verify") {
       row = await syncFromGoogle(db, purchaseToken, user.id);
     } else {
       const { data } = await db.from("subscriptions").select("*").eq("user_id", user.id).eq("revoked", false)

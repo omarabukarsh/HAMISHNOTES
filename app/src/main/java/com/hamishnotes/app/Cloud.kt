@@ -79,6 +79,22 @@ internal object Cloud {
         return post("/functions/v1/$name", body, bearer = token)
     }
 
+    /** قراءة عامة من قاعدة البيانات (REST) بالمفتاح العام فقط، مثل app_config. */
+    suspend fun select(pathAndQuery: String): org.json.JSONArray = withContext(Dispatchers.IO) {
+        val c = URL(BuildConfig.SUPABASE_URL.trimEnd('/') + "/rest/v1/" + pathAndQuery).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 15_000
+            c.readTimeout = 20_000
+            c.setRequestProperty("apikey", BuildConfig.SUPABASE_ANON_KEY)
+            c.setRequestProperty("Accept", "application/json")
+            val code = c.responseCode
+            if (code !in 200..299) throw HttpError(code, null)
+            org.json.JSONArray(c.inputStream.bufferedReader().use { it.readText() })
+        } finally {
+            c.disconnect()
+        }
+    }
+
     private suspend fun post(path: String, body: JSONObject, bearer: String?): JSONObject = withContext(Dispatchers.IO) {
         val c = URL(BuildConfig.SUPABASE_URL.trimEnd('/') + path).openConnection() as HttpURLConnection
         try {

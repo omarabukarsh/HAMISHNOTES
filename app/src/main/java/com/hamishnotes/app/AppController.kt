@@ -1594,8 +1594,9 @@ object AppController {
         scope.launch {
             try {
                 val (pw, ph) = choice.points()
+                val own = withContext(Dispatchers.IO) { cover.copy(sticker = CoverImages.ownSticker(cover.sticker, copyOwn = true)) }
                 val e = withContext(Dispatchers.IO) { repo.createNote(name, choice.kind, choice.color, pw, ph) }
-                    .withCover(cover).copy(paper = Templates.encode(choice))
+                    .withCover(own).copy(paper = Templates.encode(choice))
                 library.add(0, e)
                 saveLibrary()
                 openDocument(e.id)
@@ -1774,8 +1775,9 @@ object AppController {
      * غلاف اختير في نافذة الاستيراد: «الصفحة الأولى» تُرسم من الملف بعد استيراده،
      * والصورة تُنسخ لكل مستند. خارج الخيط الرئيسي.
      */
-    private fun withChosenCover(e: DocEntry, spec: CoverSpec?): DocEntry {
-        if (spec == null) return e
+    private fun withChosenCover(e: DocEntry, chosen: CoverSpec?): DocEntry {
+        if (chosen == null) return e
+        val spec = chosen.copy(sticker = CoverImages.ownSticker(chosen.sticker, copyOwn = true))
         return try {
             when {
                 spec.kind == Covers.KIND_PAGE -> {
@@ -2028,8 +2030,12 @@ object AppController {
         saveLibrary()
     }
 
-    fun setCover(id: String, cover: CoverSpec) {
-        val old = library.firstOrNull { it.id == id }?.coverImage ?: ""
+    fun setCover(id: String, chosen: CoverSpec) {
+        val prev = library.firstOrNull { it.id == id }
+        // ملصق من «ملصقاتي» يُنسخ للمستند، والملصق السابق يُحذف إن لم يعد مستعملًا
+        val cover = if (chosen.sticker == prev?.sticker) chosen else chosen.copy(sticker = CoverImages.ownSticker(chosen.sticker))
+        prev?.sticker?.let { st -> if (st != cover.sticker && library.none { it.id != id && it.sticker == st }) CoverImages.deleteSticker(st) }
+        val old = prev?.coverImage ?: ""
         // صورة الغلاف السابقة لم تعد مستعملة
         if (old.isNotEmpty() && old != cover.image && library.none { it.id != id && it.coverImage == old }) CoverImages.delete(old)
         updateEntry(id) { it.withCover(cover) }
@@ -2070,6 +2076,9 @@ object AppController {
         closeTab(entry.id)
         library.removeAll { it.id == entry.id }
         saveLibrary()
+        // ملصق الصورة يُحذف إن لم يعد مستعملًا (النسخة المكررة من المستند تشاركه)
+        val sticker = entry.sticker
+        if (library.none { it.sticker == sticker }) CoverImages.deleteSticker(sticker)
         scope.launch { withContext(Dispatchers.IO) { repo.delete(entry) } }
         say(MsgKind.DONE, L("تم حذف المستند", "Document deleted"))
     }

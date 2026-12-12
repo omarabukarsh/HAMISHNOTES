@@ -153,20 +153,6 @@ fun FolderTile(
         }
         Spacer(Modifier.height(6.dp))
         Text(name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val docsText = when (count) {
-            0 -> if (section) L("فارغ", "empty") else L("فارغة، أضف ملفًا", "empty, add a PDF")
-            1 -> L("مستند واحد", "1 document")
-            2 -> L("مستندان", "2 documents")
-            else -> L("$count مستندات", "$count documents")
-        }
-        val extra = when {
-            sections == 1 -> L(" · قسم واحد", " · 1 section")
-            sections == 2 -> L(" · قسمان", " · 2 sections")
-            sections > 2 -> L(" · $sections أقسام", " · $sections sections")
-            pagesLeft != null && pagesLeft > 0 -> L(" · $pagesLeft صفحة متبقية", " · $pagesLeft pages left")
-            else -> ""
-        }
-        Text(docsText + extra, fontSize = 12.sp, color = Lib.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

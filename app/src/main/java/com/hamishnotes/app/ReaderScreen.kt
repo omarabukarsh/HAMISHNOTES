@@ -3750,8 +3750,9 @@ private fun PageView(
                     shown.forEachIndexed { i, p ->
                         if (i == 0) pth.moveTo(p.x * size.width, p.y * size.width) else pth.lineTo(p.x * size.width, p.y * size.width)
                     }
+                    // لون التحديد أزرق النهار في كل الأوضاع (الفاتح كان لا يُرى على الورق الأبيض)
                     drawPath(
-                        pth, Palette.NavyText,
+                        pth, ThemeState.scheme.strong,
                         style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
                     )
                 }
@@ -3789,7 +3790,7 @@ private fun PageView(
             textDragRect?.let { r ->
                 val w = size.width
                 drawRect(
-                    Palette.NavyText, Offset(r[0] * w, r[1] * w), Size((r[2] - r[0]) * w, (r[3] - r[1]) * w),
+                    ThemeState.scheme.strong, Offset(r[0] * w, r[1] * w), Size((r[2] - r[0]) * w, (r[3] - r[1]) * w),
                     style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
                 )
             }
@@ -3799,10 +3800,10 @@ private fun PageView(
                 session.lassoBounds()?.let { bb ->
                     val w = size.width
                     drawRect(
-                        Palette.NavyText, Offset(bb[0] * w, bb[1] * w), Size((bb[2] - bb[0]) * w, (bb[3] - bb[1]) * w),
+                        ThemeState.scheme.strong, Offset(bb[0] * w, bb[1] * w), Size((bb[2] - bb[0]) * w, (bb[3] - bb[1]) * w),
                         style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f)))
                     )
-                    drawCircle(Palette.Navy, 10.dp.toPx(), Offset(bb[2] * w, bb[3] * w))
+                    drawCircle(ThemeState.scheme.deep, 10.dp.toPx(), Offset(bb[2] * w, bb[3] * w))
                     drawCircle(Color.White, 4.dp.toPx(), Offset(bb[2] * w, bb[3] * w))
                 }
             }

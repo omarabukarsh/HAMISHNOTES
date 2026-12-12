@@ -74,6 +74,8 @@ object StickerStore {
 
     private fun dir() = File(app.filesDir, "stickers").apply { mkdirs() }
 
+    fun file(name: String): File = File(dir(), name)
+
     fun save(bmp: Bitmap): File {
         val f = File(dir(), UUID.randomUUID().toString() + ".png")
         f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }

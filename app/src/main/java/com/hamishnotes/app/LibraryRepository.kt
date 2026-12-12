@@ -364,7 +364,10 @@ class LibraryRepository(context: Context) {
             lastOpened = 0L,
             favorite = false,
             lastPage = 0,
-            readMs = 0L
+            readMs = 0L,
+            // للنسخة صورة غلافها وملصقها الخاصان، فلا يحذفهما حذف المستند الأصلي
+            coverImage = if (src.coverImage.isEmpty()) "" else CoverImages.copy(src.coverImage) ?: "",
+            sticker = CoverImages.ownSticker(src.sticker, copyOwn = true)
         )
     }
 

@@ -202,7 +202,6 @@ fun LibraryScreen() {
                 }
                 if (!wide) FilterRow()
                 c.libraryFolder?.let { f ->
-                    ExamPlanCard(f)
                     SubjectCardsButton(f)
                 }
                 if (c.importing) {
@@ -733,7 +732,9 @@ private fun SubjectCardsButton(folder: String) {
             Spacer(Modifier.width(6.dp))
             Text(L("بطاقات المادة", "Subject cards"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
         }
-        if (AppController.daysToExam(folder) == null) {
+        // موعد الامتحان في زر صغير: «موعد الامتحان» قبل تحديده، و«الامتحان بعد … يومًا» بعده
+        run {
+            val days = AppController.daysToExam(folder)
             var picking by remember { mutableStateOf(false) }
             val shape = RoundedCornerShape(20.dp)
             Spacer(Modifier.width(10.dp))
@@ -742,9 +743,12 @@ private fun SubjectCardsButton(folder: String) {
                     .clickable { picking = true }.padding(horizontal = 14.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                PhIcon(R.drawable.ph_timer, Lib.text, 16.dp)
+                PhIcon(R.drawable.ph_timer, if (days == null) Lib.text else Lib.exam, 16.dp)
                 Spacer(Modifier.width(6.dp))
-                Text(L("موعد الامتحان", "Exam date"), fontSize = 14.sp, color = Lib.text)
+                Text(
+                    if (days == null) L("موعد الامتحان", "Exam date") else examLabel(days), fontSize = 14.sp, color = Lib.text,
+                    fontWeight = if (days == null) FontWeight.Normal else FontWeight.Bold
+                )
             }
             if (picking) ExamDateDialog(subjectOf(folder)) { picking = false }
         }
@@ -777,46 +781,6 @@ private fun NewMapDialog(initialFolder: String, onDismiss: () -> Unit) {
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(L("إلغاء", "Cancel")) } }
     )
-}
-
-@Composable
-private fun ExamPlanCard(folder: String) {
-    val c = AppController
-    var picking by remember { mutableStateOf(false) }
-    val days = c.daysToExam(folder)
-    // بلا موعد: لا شريط، بل زر صغير «موعد الامتحان» بجانب «بطاقات المادة»
-    if (days == null) return
-    val left = c.pagesLeft(folder)
-    val shape = RoundedCornerShape(16.dp)
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 4.dp).clip(shape)
-            .background(Palette.GoldSoft).border(1.dp, Palette.Gold.copy(alpha = 0.5f), shape)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        PhIcon(R.drawable.ph_timer, Palette.GoldDeep, 22.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            if (days == null) {
-                Text(
-                    L("حدد موعد امتحان المادة لترى خطتك اليومية", "Set the exam date to see your daily plan"),
-                    fontSize = 14.sp, color = Palette.NavyText, fontWeight = FontWeight.Medium
-                )
-            } else {
-                Text(examLabel(days), fontSize = 16.sp, color = Palette.NavyText, fontWeight = FontWeight.Bold)
-                val perDay = if (left <= 0) 0 else ((left + days) / (days + 1)).toInt().coerceAtLeast(1)
-                Text(
-                    if (left <= 0) L("وصلت إلى آخر صفحة في كل مستندات المادة، ركّز على المراجعة", "You reached the last page of every document, focus on review")
-                    else L("باقي $left صفحة لم تصلها: نحو $perDay صفحة يوميًا", "$left pages left: about $perDay pages a day"),
-                    fontSize = 13.sp, color = Palette.TextSecondary
-                )
-            }
-        }
-        TextButton(onClick = { picking = true }) {
-            Text(if (days == null) L("تحديد الموعد", "Set date") else L("تغيير", "Change"), color = Palette.GoldDeep, fontWeight = FontWeight.Bold)
-        }
-    }
-    if (picking) ExamDateDialog(subjectOf(folder)) { picking = false }
 }
 
 @Composable

@@ -523,6 +523,9 @@ private fun cropCover(src: Bitmap, rot: Int, flip: Boolean, scale: Float, off: O
 }
 
 
+/** مربع «+ من صورة» في شبكة الملصقات. */
+private const val ADD_STICKER = "+add"
+
 /** مستند مؤقت لمعاينة الغلاف كما سيظهر في المكتبة (مع الملصق). */
 fun coverPreviewEntry(spec: CoverSpec, name: String, entry: DocEntry? = null): DocEntry =
     (entry ?: DocEntry("", name, DocType.PDF, "", 0, 0, 0, 0, false, 0, isNote = true)).withCover(spec).copy(name = name, locked = false)
@@ -613,25 +616,46 @@ fun CoverEditorContent(draft: CoverDraft, title: String, entry: DocEntry?, showP
             }
         }
     }
+    // ملصق جديد من صورة: يُضاف إلى «ملصقاتي» ويُختار للغلاف
+    var waitSticker by remember { mutableStateOf(-1) }
+    val stickerPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) { waitSticker = StickerStore.mine.size; StickerStore.addFromUri(uri) }
+    }
+    val pickSticker = { stickerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    LaunchedEffect(StickerStore.mine.size) {
+        if (waitSticker >= 0 && StickerStore.mine.size > waitSticker) {
+            draft.sticker = CoverImages.STICKER_MINE + StickerStore.mine[0].name
+            waitSticker = -1
+        }
+    }
     if (draft.kind != Covers.KIND_PAGE) {
         GroupLabel(L("الملصق", "Sticker"))
         SettingsGroup {
             BoxWithConstraints(Modifier.padding(10.dp)) {
                 val cols = (maxWidth / 52.dp).toInt().coerceIn(5, 12)
                 Column {
-                    (listOf("") + CoverStickers).chunked(cols).forEach { row ->
+                    // «ملصقاتي» (المرسومة والمقصوصة) أولًا، ثم الجاهزة. «+» يصنع ملصقًا من صورة
+                    val mine = StickerStore.mine.map { CoverImages.STICKER_MINE + it.name }
+                    val own = draft.sticker.takeIf { it.startsWith(CoverImages.STICKER_IMG) }
+                    (listOf("", ADD_STICKER) + listOfNotNull(own) + mine + CoverStickers).chunked(cols).forEach { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             row.forEach { st ->
                                 val sel = st == draft.sticker
                                 Box(
                                     Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(10.dp))
-                                        .background(if (sel) Palette.GoldSoft else Color.Transparent)
+                                        .background(if (sel) Palette.GoldSoft else if (st == ADD_STICKER) Palette.NavySoft else Color.Transparent)
                                         .border(if (sel) 2.dp else 0.dp, if (sel) Palette.Gold else Color.Transparent, RoundedCornerShape(10.dp))
-                                        .clickable { draft.sticker = st },
+                                        .clickable { if (st == ADD_STICKER) pickSticker() else draft.sticker = st },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    if (st.isEmpty()) Text(L("بدون", "None"), fontSize = 11.sp, color = Palette.TextSecondary, textAlign = TextAlign.Center)
-                                    else StickerIcon(st, 30.dp)
+                                    when {
+                                        st.isEmpty() -> Text(L("بدون", "None"), fontSize = 11.sp, color = Palette.TextSecondary, textAlign = TextAlign.Center)
+                                        st == ADD_STICKER -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text("+", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.GoldDeep)
+                                            Text(L("من صورة", "Image"), fontSize = 10.sp, color = Palette.TextSecondary, maxLines = 1)
+                                        }
+                                        else -> StickerIcon(st, 30.dp)
+                                    }
                                 }
                             }
                             repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }

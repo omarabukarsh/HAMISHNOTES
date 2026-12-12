@@ -1,5 +1,7 @@
 package com.hamishnotes.app
 
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
@@ -191,6 +193,20 @@ private val StickerArt: Map<String, List<StickerPiece>> = mapOf(
 /** يرسم الملصق بحجم مربع (size × size). */
 @Composable
 fun StickerIcon(key: String, size: Dp, modifier: Modifier = Modifier) {
+    if (CoverImages.isImageSticker(key)) {
+        // ملصق من صورة (من «ملصقاتي» أو نسخة الغلاف)
+        val img = androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, key) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                CoverImages.stickerFile(key)?.let { CoverImages.decodeFile(it) }?.asImageBitmap()
+            }
+        }
+        androidx.compose.foundation.layout.Box(modifier.size(size), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            img.value?.let {
+                androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+            }
+        }
+        return
+    }
     val pieces = StickerArt[key]
     if (pieces == null) {
         Text(key, fontSize = (size.value * 0.85f).sp, modifier = modifier)
@@ -212,6 +228,15 @@ fun StickerIcon(key: String, size: Dp, modifier: Modifier = Modifier) {
 
 /** ملصق غلاف كصورة شفافة مربعة (لوضعه على الصفحة كملصق). null إن لم يكن من الرسومات. */
 internal fun coverStickerBitmap(key: String, px: Int): android.graphics.Bitmap? {
+    if (CoverImages.isImageSticker(key)) {
+        val src = CoverImages.stickerFile(key)?.let { CoverImages.decodeFile(it) } ?: return null
+        val out = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888)
+        val k = px.toFloat() / maxOf(src.width, src.height)
+        val w = src.width * k; val h = src.height * k
+        android.graphics.Canvas(out).drawBitmap(src, null, android.graphics.RectF((px - w) / 2, (px - h) / 2, (px + w) / 2, (px + h) / 2),
+            android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+        return out
+    }
     val pieces = StickerArt[key] ?: return null
     val bmp = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888)
     val c = android.graphics.Canvas(bmp)

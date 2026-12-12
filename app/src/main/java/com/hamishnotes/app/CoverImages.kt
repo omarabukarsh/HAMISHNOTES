@@ -77,6 +77,39 @@ object CoverImages {
         null
     }
 
+    /** ملصق غلاف من صورة: «img:» نسخة الغلاف في مجلد الأغلفة، و«mine:» ملصق من «ملصقاتي» (قبل الحفظ). */
+    const val STICKER_IMG = "img:"
+    const val STICKER_MINE = "mine:"
+
+    fun isImageSticker(key: String) = key.startsWith(STICKER_IMG) || key.startsWith(STICKER_MINE)
+
+    fun stickerFile(key: String): File? = when {
+        key.startsWith(STICKER_IMG) -> file(key.removePrefix(STICKER_IMG))
+        key.startsWith(STICKER_MINE) -> StickerStore.file(key.removePrefix(STICKER_MINE))
+        else -> null
+    }
+
+    /**
+     * يجعل ملصق الصورة خاصًا بالمستند: ملصق «ملصقاتي» يُنسخ إلى مجلد الأغلفة فيبقى إن حُذف من «ملصقاتي».
+     * copyOwn: ينسخ أيضًا ملصق «img:» (لمستند جديد يأخذ غلاف غيره). خارج الخيط الرئيسي يفضَّل.
+     */
+    fun ownSticker(key: String, copyOwn: Boolean = false): String {
+        if (!key.startsWith(STICKER_MINE) && !(copyOwn && key.startsWith(STICKER_IMG))) return key
+        return try {
+            val src = stickerFile(key) ?: return ""
+            if (!src.exists()) return ""
+            val name = "s-" + UUID.randomUUID().toString().take(12) + ".png"
+            src.copyTo(file(name))
+            STICKER_IMG + name
+        } catch (t: Throwable) {
+            ""
+        }
+    }
+
+    fun deleteSticker(key: String) {
+        if (key.startsWith(STICKER_IMG)) delete(key.removePrefix(STICKER_IMG))
+    }
+
     fun delete(name: String) {
         if (name.isEmpty()) return
         cache.remove(name)

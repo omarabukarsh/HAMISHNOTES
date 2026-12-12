@@ -733,6 +733,21 @@ private fun SubjectCardsButton(folder: String) {
             Spacer(Modifier.width(6.dp))
             Text(L("بطاقات المادة", "Subject cards"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
         }
+        if (AppController.daysToExam(folder) == null) {
+            var picking by remember { mutableStateOf(false) }
+            val shape = RoundedCornerShape(20.dp)
+            Spacer(Modifier.width(10.dp))
+            Row(
+                Modifier.clip(shape).border(1.dp, Lib.line, shape)
+                    .clickable { picking = true }.padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PhIcon(R.drawable.ph_timer, Lib.text, 16.dp)
+                Spacer(Modifier.width(6.dp))
+                Text(L("موعد الامتحان", "Exam date"), fontSize = 14.sp, color = Lib.text)
+            }
+            if (picking) ExamDateDialog(subjectOf(folder)) { picking = false }
+        }
     }
 }
 
@@ -769,6 +784,8 @@ private fun ExamPlanCard(folder: String) {
     val c = AppController
     var picking by remember { mutableStateOf(false) }
     val days = c.daysToExam(folder)
+    // بلا موعد: لا شريط، بل زر صغير «موعد الامتحان» بجانب «بطاقات المادة»
+    if (days == null) return
     val left = c.pagesLeft(folder)
     val shape = RoundedCornerShape(16.dp)
     Row(

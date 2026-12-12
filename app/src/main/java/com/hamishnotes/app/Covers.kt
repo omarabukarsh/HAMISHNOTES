@@ -110,13 +110,16 @@ data class CoverSpec(
     val kind: Int = Covers.KIND_DESIGN,
     val image: String = "",
     val flags: Int = Covers.DEFAULT_FLAGS,
-    val page: Int = 0
+    val page: Int = 0,
+    val sticker: String = ""
 )
 
-fun DocEntry.coverSpec() = CoverSpec(coverStyle, coverColor, coverKind, coverImage, coverFlags, coverPage)
+fun DocEntry.coverSpec() = CoverSpec(coverStyle, coverColor, coverKind, coverImage, coverFlags, coverPage, sticker)
 
-fun DocEntry.withCover(c: CoverSpec) =
-    copy(coverStyle = c.style, coverColor = c.color, coverKind = c.kind, coverImage = c.image, coverFlags = c.flags, coverPage = c.page)
+fun DocEntry.withCover(c: CoverSpec) = copy(
+    coverStyle = c.style, coverColor = c.color, coverKind = c.kind, coverImage = c.image, coverFlags = c.flags, coverPage = c.page,
+    sticker = if (c.kind == Covers.KIND_PAGE) "" else c.sticker
+)
 
 private fun Color.darker(f: Float = 0.86f) = Color(red * f, green * f, blue * f, alpha)
 
@@ -129,9 +132,10 @@ fun CoverArt(styleId: Int, color: Color, title: String?, modifier: Modifier = Mo
     CoverArt(CoverSpec(styleId, color.toArgb()), title, modifier)
 
 @Composable
-fun CoverArt(spec: CoverSpec, title: String?, modifier: Modifier = Modifier) {
+fun CoverArt(spec: CoverSpec, title: String?, modifier: Modifier = Modifier, fallback: androidx.compose.ui.graphics.ImageBitmap? = null) {
     val st = Covers.style(spec.style)
-    val img = if (spec.kind != Covers.KIND_DESIGN) rememberCoverImage(spec.image) else null
+    // fallback: صورة تُعرض ما دامت صورة الغلاف غير موجودة (مثل أول صفحة من ملف لم يُستورد بعد)
+    val img = if (spec.kind != Covers.KIND_DESIGN) rememberCoverImage(spec.image) ?: fallback else null
     // صورة لم تُحمَّل بعد أو حُذفت: يظهر الغلاف المسطّح بلونه
     val kind = if (img == null) Covers.KIND_DESIGN else spec.kind
     val color = if (spec.color != 0) Color(spec.color) else Color(Covers.colors[1])

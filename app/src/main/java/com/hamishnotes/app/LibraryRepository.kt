@@ -156,6 +156,7 @@ class LibraryRepository(context: Context) {
                         coverImage = o.optString("coverImage", ""),
                         coverFlags = o.optInt("coverFlags", 7),
                         coverPage = o.optInt("coverPage", 0),
+                        paper = o.optString("paper", ""),
                         isMap = o.optBoolean("map", false)
                     )
                 } catch (e: Throwable) {
@@ -199,6 +200,7 @@ class LibraryRepository(context: Context) {
                             .put("coverImage", e.coverImage)
                             .put("coverFlags", e.coverFlags)
                             .put("coverPage", e.coverPage)
+                            .put("paper", e.paper)
                             .put("map", e.isMap)
                     )
                 }

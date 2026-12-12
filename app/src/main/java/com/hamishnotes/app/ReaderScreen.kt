@@ -1155,6 +1155,7 @@ private fun InsertBar(s: DocSession, count: Int) {
     if (addDialog) {
         TemplatePickerDialog(
             mode = PickerMode.ADD_PAGE,
+            initial = Templates.choiceFor(s.id),
             onDismiss = { addDialog = false },
             onPdf = { atEnd ->
                 addDialog = false

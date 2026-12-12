@@ -24,6 +24,9 @@ import java.util.UUID
  * فلا تتأثر بحذف الأصل من المعرض. الأصل يُحفظ أيضًا (مصغّرًا) لإعادة ضبط القص لاحقًا.
  */
 object CoverImages {
+    /** صور أغلفة مختارة لملفات لم تُستورد بعد: لا تُحذف كصور غير مستعملة. */
+    val pinned: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf())
+
     /** مقاس الصورة المحفوظة: بنسبة وجه الغلاف 164×214. */
     const val OUT_W = 656
     const val OUT_H = 856
@@ -59,6 +62,19 @@ object CoverImages {
         src?.let { s -> sourceOf(name).outputStream().use { s.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
         cache.put(name, bmp.asImageBitmap())
         return name
+    }
+
+    /** نسخة مستقلة من صورة غلاف (لكل مستند صورته، فلا يحذفها حذف مستند آخر). */
+    fun copy(name: String): String? = try {
+        val f = file(name)
+        if (!f.exists()) null else {
+            val out = "c-" + UUID.randomUUID().toString().take(12) + "." + name.substringAfterLast('.', "jpg")
+            f.copyTo(file(out))
+            sourceOf(name).takeIf { it.exists() }?.copyTo(sourceOf(out))
+            out
+        }
+    } catch (t: Throwable) {
+        null
     }
 
     fun delete(name: String) {

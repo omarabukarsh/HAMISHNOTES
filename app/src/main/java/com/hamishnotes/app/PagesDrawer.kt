@@ -387,6 +387,7 @@ fun PagesDrawer(s: DocSession, pdf: PdfDoc, modifier: Modifier = Modifier) {
     if (addPage) {
         TemplatePickerDialog(
             mode = PickerMode.ADD_PAGE,
+            initial = Templates.choiceFor(s.id),
             onDismiss = { addPage = false },
             onConfirm = { choice, _, _ ->
                 addPage = false

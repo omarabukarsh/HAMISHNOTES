@@ -1595,7 +1595,7 @@ object AppController {
             try {
                 val (pw, ph) = choice.points()
                 val e = withContext(Dispatchers.IO) { repo.createNote(name, choice.kind, choice.color, pw, ph) }
-                    .withCover(cover)
+                    .withCover(cover).copy(paper = Templates.encode(choice))
                 library.add(0, e)
                 saveLibrary()
                 openDocument(e.id)
@@ -1684,7 +1684,7 @@ object AppController {
     } catch (t: Throwable) { null }?.substringBeforeLast('.') ?: L("مستند", "Document")
 
     /** folder: مادة المستندات المستوردة (null = بلا تغيير، أي بلا مادة). */
-    fun importDocuments(uris: List<Uri>, folder: String? = null) {
+    fun importDocuments(uris: List<Uri>, folder: String? = null, covers: List<CoverSpec?> = emptyList()) {
         if (uris.isEmpty()) return
         // الخطة المجانية: نستورد ما يتسع له الحد ونعرض نافذة الحد للباقي
         val allowed = if (Premium.active) uris.size else minOf(uris.size, Premium.freeSlots())
@@ -1707,7 +1707,8 @@ object AppController {
                             scope.launch { importProgress = ImportProgress(name, f, ph, i, uris.size) }
                         }, { importCancel })
                     }
-                    val placed = if (folder != null) e.copy(folder = folder) else e
+                    val covered = withContext(Dispatchers.IO) { withChosenCover(e, covers.getOrNull(i)) }
+                    val placed = if (folder != null) covered.copy(folder = folder) else covered
                     library.add(0, placed)
                     added.add(placed)
                     ok++
@@ -1734,7 +1735,7 @@ object AppController {
     }
 
     /** يجمع عدة ملفات PDF في مستند واحد بالترتيب المعطى، ثم يفتحه. */
-    fun importMerged(uris: List<Uri>, name: String, folder: String) {
+    fun importMerged(uris: List<Uri>, name: String, folder: String, cover: CoverSpec? = null) {
         if (uris.isEmpty()) return
         if (!Premium.canAdd()) return
         scope.launch {
@@ -1749,7 +1750,8 @@ object AppController {
                     }, { importCancel })
                 }
                 repo.savePages(e.id, pages)
-                library.add(0, e)
+                val covered = withContext(Dispatchers.IO) { withChosenCover(e, cover) }
+                library.add(0, covered)
                 saveLibrary()
                 openDocument(e.id)
                 val joined = uris.size - failed
@@ -1767,6 +1769,96 @@ object AppController {
             }
         }
     }
+
+    /**
+     * غلاف اختير في نافذة الاستيراد: «الصفحة الأولى» تُرسم من الملف بعد استيراده،
+     * والصورة تُنسخ لكل مستند. خارج الخيط الرئيسي.
+     */
+    private fun withChosenCover(e: DocEntry, spec: CoverSpec?): DocEntry {
+        if (spec == null) return e
+        return try {
+            when {
+                spec.kind == Covers.KIND_PAGE -> {
+                    val img = CoverImages.renderPage(repo.file(e), spec.page.coerceIn(0, kotlin.math.max(0, e.pageCount - 1)))?.let { CoverImages.save(it) }
+                    if (img == null) e else e.withCover(spec.copy(image = img))
+                }
+                spec.kind == Covers.KIND_IMAGE -> CoverImages.copy(spec.image)?.let { e.withCover(spec.copy(image = it)) } ?: e
+                else -> e.withCover(spec)
+            }
+        } catch (t: Throwable) {
+            e
+        }
+    }
+
+    /**
+     * استيراد مختلط من نافذة المراجعة: ملفات PDF وعروض PowerPoint معًا. العروض تُحوَّل أولًا إلى PDF،
+     * ثم تُجمع الملفات في مستند واحد (merged) أو يُستورد كل ملف وحده، مع غلاف كل ملف (covers بالترتيب).
+     */
+    fun importBatch(uris: List<Uri>, merged: Boolean, name: String, folder: String, covers: List<CoverSpec?>) {
+        if (uris.isEmpty()) return
+        val chosen = covers.filterNotNull().filter { it.kind == Covers.KIND_IMAGE }.map { it.image }.distinct()
+        scope.launch {
+            try {
+                while (!libraryLoaded) kotlinx.coroutines.delay(50)
+                if (merged && !Premium.canAdd()) return@launch
+                val allowed = if (merged || Premium.active) uris.size else minOf(uris.size, Premium.freeSlots())
+                if (allowed == 0) { Premium.limitOpen = true; return@launch }
+                val list = uris.take(allowed)
+                val conv = toPdfUris(list)
+                if (importCancel) { say(MsgKind.TIP, L("أُلغيت إضافة الملفات", "Adding the files was cancelled")); return@launch }
+                val ok = list.indices.filter { conv[it] != null }
+                val failedPres = list.size - ok.size
+                if (ok.isEmpty()) {
+                    say(MsgKind.ERROR, L("تعذر تحويل العروض إلى PDF", "Could not convert the presentations to PDF"))
+                    return@launch
+                }
+                if (failedPres > 0) say(MsgKind.ERROR, L("تعذر تحويل $failedPres من العروض، وتُستورد البقية", "$failedPres presentations could not be converted; importing the rest"))
+                val pdfs = ok.map { conv[it]!! }
+                // ننتظر انتهاء الاستيراد لحذف الصور الأصلية المختارة (لكل مستند نسخته)
+                if (merged) importMerged(pdfs, name, folder, covers.firstOrNull())
+                else importDocuments(pdfs, folder, ok.map { covers.getOrNull(it) })
+                kotlinx.coroutines.delay(100)
+                while (importing) kotlinx.coroutines.delay(200)
+            } finally {
+                chosen.forEach { img -> if (library.none { it.coverImage == img }) CoverImages.delete(img) }
+            }
+        }
+    }
+
+    /** يحوّل عروض PowerPoint إلى ملفات PDF مؤقتة (روابط مشاركة)، ويترك ملفات PDF كما هي. null = تعذّر. */
+    private suspend fun toPdfUris(uris: List<Uri>): List<Uri?> {
+        if (uris.none { isPresentationUri(it) }) return uris
+        val dir = withContext(Dispatchers.IO) { File(Presentations.dir(appContext), "batch").apply { deleteRecursively(); mkdirs() } }
+        val out = ArrayList<Uri?>()
+        for ((i, u) in uris.withIndex()) {
+            if (importCancel) { out += null; continue }
+            if (!isPresentationUri(u)) { out += u; continue }
+            val name = rawNameOf(u) ?: "presentation.pptx"
+            val pdf = try {
+                val src = withContext(Dispatchers.IO) {
+                    val sub = File(dir, "$i").apply { mkdirs() }
+                    val f = File(sub, name.replace(Regex("[\\/:*?\"<>|]"), "-"))
+                    appContext.contentResolver.openInputStream(u)!!.use { ins -> f.outputStream().use { ins.copyTo(it) } }
+                    f
+                }
+                convertPresentation(name, src)
+            } catch (t: Throwable) {
+                null
+            }
+            out += pdf?.let { Presentations.shareUri(appContext, it) }
+        }
+        return out
+    }
+
+    fun isPresentationUri(u: Uri): Boolean =
+        Presentations.isPresentation(runCatching { appContext.contentResolver.getType(u) }.getOrNull(), rawNameOf(u))
+
+    /** اسم الملف كما هو (مع الامتداد). */
+    fun rawNameOf(u: Uri): String? = try {
+        appContext.contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    } catch (t: Throwable) { null }
 
     /** ملاحظة جديدة من صور: كل صورة صفحة بالترتيب المعطى، ثم تُفتح. */
     fun createImageNote(uris: List<Uri>, name: String, folder: String) {
@@ -1930,11 +2022,17 @@ object AppController {
     }
 
     /** غلاف الدفتر في المكتبة: اللون والملصق. */
-    fun setCover(id: String, cover: CoverSpec, sticker: String) {
+    /** قالب الصفحات الجديدة في المستند. */
+    fun setPaper(id: String, choice: PaperChoice) {
+        updateEntry(id) { it.copy(paper = Templates.encode(choice)) }
+        saveLibrary()
+    }
+
+    fun setCover(id: String, cover: CoverSpec) {
         val old = library.firstOrNull { it.id == id }?.coverImage ?: ""
         // صورة الغلاف السابقة لم تعد مستعملة
         if (old.isNotEmpty() && old != cover.image && library.none { it.id != id && it.coverImage == old }) CoverImages.delete(old)
-        updateEntry(id) { it.withCover(cover).copy(sticker = sticker) }
+        updateEntry(id) { it.withCover(cover) }
         saveLibrary()
     }
 

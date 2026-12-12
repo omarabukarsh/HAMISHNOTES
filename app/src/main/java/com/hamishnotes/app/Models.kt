@@ -255,6 +255,8 @@ data class DocEntry(
     val coverFlags: Int = 7,
     /** رقم الصفحة المستعملة غلافًا (من 0). */
     val coverPage: Int = 0,
+    /** قالب الصفحات الجديدة في المستند (Templates.encode)؛ فارغ = القالب الافتراضي. */
+    val paper: String = "",
     /** خريطة ذهنية مستقلة (من «جديد»): تُفتح على الخريطة مباشرة، وكل عقدها نصوص حرة. */
     val isMap: Boolean = false
 )

@@ -72,7 +72,7 @@ object ComposeImport {
     var photoPick by mutableStateOf(false)
     /** الصور المختارة تنتظر نافذة المراجعة. */
     var photos by mutableStateOf<List<Uri>?>(null)
-    /** ملفات PDF مختارة (أكثر من ملف) تنتظر نافذة المراجعة. */
+    /** ملفات مختارة (أكثر من ملف، PDF وعروض PowerPoint) تنتظر نافذة المراجعة. */
     var pdfs by mutableStateOf<List<Uri>?>(null)
 }
 
@@ -100,7 +100,9 @@ private class ItemInfo(
     /** عدد صفحات الملف (0 = لم يُقرأ بعد، -1 = تعذرت قراءته). للصور دائمًا 1. */
     val pages: Int,
     val size: Long,
-    val thumb: ImageBitmap?
+    val thumb: ImageBitmap?,
+    /** عرض PowerPoint: يُحوَّل إلى PDF عند الاستيراد (عدد صفحاته غير معروف قبلها). */
+    val pres: Boolean = false
 )
 
 /**
@@ -126,10 +128,28 @@ private fun ComposeReviewDialog(pdf: Boolean, uris: List<Uri>, initialFolder: St
         if (pdf && !nameEdited && firstName != null) name = firstName
     }
 
-    val totalPages = items.sumOf { (info[it]?.pages ?: 0).coerceAtLeast(0) }
+    val anyPres = items.any { info[it]?.pres == true }
+    val totalPages = if (anyPres) 0 else items.sumOf { (info[it]?.pages ?: 0).coerceAtLeast(0) }
     val merge = !pdf || combine
 
-    OriginDialog(onDismiss = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) { close ->
+    // الأغلفة: غلاف موحّد لكل الملفات، ويمكن تخصيص غلاف لكل ملف (عند الاستيراد كل ملف وحده)
+    var coverAll by remember { mutableStateOf(CoverSpec(Covers.DEFAULT_STYLE, Covers.colors[1])) }
+    val coverOf = remember { mutableStateMapOf<Uri, CoverSpec>() }
+    var coverEdit by remember { mutableStateOf<Uri?>(null) }
+    var coverAllEdit by remember { mutableStateOf(false) }
+    // كل صور الأغلفة المختارة في هذه النافذة: محمية حتى تُغلق، ثم يُحذف ما لم يُستعمل
+    val picked = remember { mutableSetOf<String>() }
+    fun track(spec: CoverSpec) {
+        if (spec.kind == Covers.KIND_IMAGE && spec.image.isNotEmpty()) { picked += spec.image; CoverImages.pinned += spec.image }
+    }
+    fun release(keep: Set<String>) {
+        picked.filter { it !in keep }.forEach { CoverImages.delete(it) }
+        CoverImages.pinned.removeAll(picked)
+        picked.clear()
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { CoverImages.pinned.removeAll(picked) } }
+
+    OriginDialog(onDismiss = { release(emptySet()); onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) { close ->
         Surface(
             Modifier.fillMaxWidth(0.94f).widthIn(max = 640.dp).fillMaxHeight(0.9f),
             shape = RoundedCornerShape(28.dp),
@@ -143,7 +163,7 @@ private fun ComposeReviewDialog(pdf: Boolean, uris: List<Uri>, initialFolder: St
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        if (pdf) L("استيراد ملفات PDF", "Import PDF files") else L("ملاحظة من الصور", "Note from photos"),
+                        if (pdf) (if (anyPres) L("استيراد الملفات", "Import files") else L("استيراد ملفات PDF", "Import PDF files")) else L("ملاحظة من الصور", "Note from photos"),
                         fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
                         fontSize = 26.sp, color = Lib.text, maxLines = 1, modifier = Modifier.weight(1f)
                     )
@@ -196,6 +216,34 @@ private fun ComposeReviewDialog(pdf: Boolean, uris: List<Uri>, initialFolder: St
                             }
                         }
                     }
+                    if (pdf) item(key = "cover") {
+                        Column {
+                            ReviewLabel(if (merge) L("الغلاف", "Cover") else L("غلاف موحّد", "Shared cover"))
+                            val shape = RoundedCornerShape(16.dp)
+                            Row(
+                                Modifier.fillMaxWidth().clip(shape).background(Lib.card).border(1.dp, Lib.line, shape)
+                                    .clickable { coverAllEdit = true }.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(Modifier.width(46.dp)) {
+                                    NotebookCover(coverPreviewEntry(coverAll, name), Modifier.fillMaxWidth(), compact = true,
+                                        fallback = items.firstOrNull()?.let { info[it]?.thumb })
+                                }
+                                Spacer(Modifier.width(14.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(coverLabel(coverAll), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1)
+                                    Text(
+                                        if (merge) L("غلاف المستند المجمّع", "Cover of the combined document")
+                                        else if (coverOf.isEmpty()) L("لكل الملفات، ويمكن تخصيص غلاف أي ملف من قائمته", "For every file; tap a file's cover below to customise it")
+                                        else L("لكل الملفات عدا ${coverOf.size} مخصّصة", "For every file except ${coverOf.size} customised"),
+                                        fontSize = 12.sp, lineHeight = 17.sp, color = Lib.muted, maxLines = 2
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Text(L("تغيير", "Change"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Lib.accentDeep)
+                            }
+                        }
+                    }
                     item(key = "listLabel") {
                         ReviewLabel(
                             when {
@@ -210,6 +258,9 @@ private fun ComposeReviewDialog(pdf: Boolean, uris: List<Uri>, initialFolder: St
                         ReviewRow(
                             pdf = pdf, uri = u, index = i, count = items.size, showOrder = merge,
                             info = info[u],
+                            cover = if (pdf && !merge) (coverOf[u] ?: coverAll) else null,
+                            customCover = u in coverOf,
+                            onCover = { coverEdit = u },
                             onInfo = { info[u] = it },
                             onUp = { if (i > 0) items.add(i - 1, items.removeAt(i)) },
                             onDown = { if (i < items.size - 1) items.add(i + 1, items.removeAt(i)) },
@@ -234,12 +285,13 @@ private fun ComposeReviewDialog(pdf: Boolean, uris: List<Uri>, initialFolder: St
                     Modifier.fillMaxWidth().padding(start = 28.dp, end = 20.dp, top = 14.dp, bottom = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val unreadable = pdf && items.isNotEmpty() && items.all { info[it]?.pages == -1 }
+                    val unreadable = pdf && items.isNotEmpty() && items.all { info[it]?.pages == -1 && info[it]?.pres != true }
                     val enabled = items.isNotEmpty() && !unreadable && (!merge || name.isNotBlank())
                     Text(
                         when {
                             !pdf -> L("${items.size} صفحة", "${items.size} pages")
                             merge && totalPages > 0 -> L("$totalPages صفحة في مستند واحد", "$totalPages pages in one document")
+                            merge && anyPres -> L("${items.size} ملفات في مستند واحد", "${items.size} files in one document")
                             merge -> ""
                             else -> L("${items.size} مستندات منفصلة", "${items.size} separate documents")
                         },
@@ -252,11 +304,13 @@ private fun ComposeReviewDialog(pdf: Boolean, uris: List<Uri>, initialFolder: St
                             .clickable(enabled = enabled) {
                                 val list = items.toList()
                                 val n = name.trim()
+                                val covers = if (combine) listOf(coverAll) else list.map { coverOf[it] ?: coverAll }
+                                // الصور المستعملة تحذفها importBatch بعد نسخها لكل مستند
+                                if (pdf) release(covers.map { it.image }.toSet()) else release(emptySet())
                                 close()
                                 when {
                                     !pdf -> c.createImageNote(list, n, folder)
-                                    combine -> c.importMerged(list, n, folder)
-                                    else -> c.importDocuments(list, folder)
+                                    else -> c.importBatch(list, combine, n, folder, covers)
                                 }
                             }
                             .padding(horizontal = 22.dp),
@@ -273,7 +327,28 @@ private fun ComposeReviewDialog(pdf: Boolean, uris: List<Uri>, initialFolder: St
             }
         }
     }
+    if (coverAllEdit) CoverPickDialog(
+        coverAll, name, pageLater = true, onDismiss = { coverAllEdit = false },
+        heading = if (merge) L("غلاف المستند", "Document cover") else L("غلاف موحّد للملفات", "Shared cover for the files"),
+        pageThumb = items.firstOrNull()?.let { info[it]?.thumb }
+    ) { coverAllEdit = false; track(it); coverAll = it }
+    coverEdit?.let { u ->
+        CoverPickDialog(
+            coverOf[u] ?: coverAll, info[u]?.name ?: "", pageLater = true, onDismiss = { coverEdit = null },
+            heading = info[u]?.name ?: L("الغلاف", "Cover"),
+            pageThumb = info[u]?.thumb,
+            onReset = if (u in coverOf) ({ coverEdit = null; coverOf.remove(u) }) else null
+        ) { coverEdit = null; track(it); coverOf[u] = it }
+    }
 }
+
+/** وصف قصير لغلاف مختار. */
+private fun coverLabel(s: CoverSpec): String = when (s.kind) {
+    Covers.KIND_IMAGE -> L("صورة", "Image")
+    Covers.KIND_PAGE -> L("الصفحة الأولى من كل ملف", "First page of each file")
+    else -> Covers.style(s.style).label()
+}
+
 
 @Composable
 private fun ReviewRow(
@@ -283,6 +358,9 @@ private fun ReviewRow(
     count: Int,
     showOrder: Boolean,
     info: ItemInfo?,
+    cover: CoverSpec?,
+    customCover: Boolean,
+    onCover: () -> Unit,
     onInfo: (ItemInfo) -> Unit,
     onUp: () -> Unit,
     onDown: () -> Unit,
@@ -293,7 +371,7 @@ private fun ReviewRow(
     if (info == null) {
         androidx.compose.runtime.LaunchedEffect(uri) {
             onInfo(
-                if (pdf) withContext(Dispatchers.IO) { pdfInfo(ctx, uri) }
+                if (pdf) withContext(Dispatchers.IO) { if (AppController.isPresentationUri(uri)) presInfo(ctx, uri) else pdfInfo(ctx, uri) }
                 else ItemInfo("", 1, 0L, PhotoLibrary.thumbnail(ctx, uri))
             )
         }
@@ -321,6 +399,7 @@ private fun ReviewRow(
             contentAlignment = Alignment.Center
         ) {
             if (thumb != null) Image(thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else if (info?.pres == true) Text("PPT", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFC4501F))
             else if (pdf) Text("PDF", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Lib.exam)
         }
         Spacer(Modifier.width(12.dp))
@@ -333,9 +412,13 @@ private fun ReviewRow(
             val sub = when {
                 !pdf -> if (thumb == null) "" else if (thumb.width > thumb.height) L("صورة أفقية", "Landscape photo") else L("صورة عمودية", "Portrait photo")
                 info == null -> L("قراءة الملف…", "Reading the file…")
+                info.pres -> L("عرض PowerPoint", "PowerPoint") +
+                    (if (info.size > 0) " · " + android.text.format.Formatter.formatShortFileSize(ctx, info.size) else "") +
+                    if (customCover) " · " + L("غلاف مخصّص", "Custom cover") else ""
                 info.pages < 0 -> L("تعذرت قراءة الملف", "Could not read the file")
                 else -> L("${info.pages} صفحة", "${info.pages} pages") +
-                    if (info.size > 0) " · " + android.text.format.Formatter.formatShortFileSize(ctx, info.size) else ""
+                    (if (info.size > 0) " · " + android.text.format.Formatter.formatShortFileSize(ctx, info.size) else "") +
+                    if (customCover) " · " + L("غلاف مخصّص", "Custom cover") else ""
             }
             if (sub.isNotEmpty()) {
                 Text(
@@ -346,6 +429,19 @@ private fun ReviewRow(
             }
         }
         Spacer(Modifier.width(6.dp))
+        // غلاف هذا الملف: يُخصَّص بالضغط عليه
+        if (cover != null) {
+            Box(
+                Modifier.width(40.dp).clip(RoundedCornerShape(6.dp)).clickable(onClick = onCover).padding(2.dp)
+            ) {
+                NotebookCover(coverPreviewEntry(cover, info?.name ?: ""), Modifier.fillMaxWidth(), compact = true, fallback = thumb)
+                if (customCover) Box(
+                    Modifier.align(Alignment.TopStart).size(10.dp).clip(CircleShape).background(Lib.accent)
+                        .border(1.5.dp, Lib.card, CircleShape)
+                )
+            }
+            Spacer(Modifier.width(4.dp))
+        }
         if (showOrder) {
             ReviewIconButton(R.drawable.ph_caret_up, L("تقديم", "Move up"), index > 0, onUp)
             ReviewIconButton(R.drawable.ph_caret_down, L("تأخير", "Move down"), index < count - 1, onDown)
@@ -397,6 +493,22 @@ private fun pdfInfo(ctx: Context, uri: Uri): ItemInfo {
         pages = -1
     }
     return ItemInfo(name, pages, size, thumb)
+}
+
+/** عرض PowerPoint: الاسم والحجم فقط (يُحوَّل عند الاستيراد). */
+private fun presInfo(ctx: Context, uri: Uri): ItemInfo {
+    var name = L("عرض", "Presentation")
+    var size = -1L
+    try {
+        ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cur ->
+            if (cur.moveToFirst()) {
+                cur.getString(0)?.let { n -> name = n.substringBeforeLast('.', n) }
+                if (!cur.isNull(1)) size = cur.getLong(1)
+            }
+        }
+    } catch (t: Throwable) {
+    }
+    return ItemInfo(name, 0, size, null, pres = true)
 }
 
 /** لون العناوين الصغيرة: ذهبي غامق في الفاتح، وأصفر المكتبة في الداكن كي يُقرأ على الأسود. */

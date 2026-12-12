@@ -132,6 +132,7 @@ fun LibraryScreen() {
     var moveMany by remember { mutableStateOf(false) }
     var shareMany by remember { mutableStateOf(false) }
     var deleteMany by remember { mutableStateOf(false) }
+    var searchOpen by remember { mutableStateOf(false) }
 
     val query = c.libraryQuery.trim()
     val folder = c.libraryFolder
@@ -194,7 +195,7 @@ fun LibraryScreen() {
                         )
                     } else {
                         LibraryHeader(
-                            wide, docs.size, startImport, onSelect = { selecting = true },
+                            wide, docs.size, startImport, onSelect = { selecting = true }, onSearch = { searchOpen = true },
                             onNewMap = { showNewMap = true }, onNewCard = { showNewCard = true }
                         ) { showNewNote = true }
                     }
@@ -283,6 +284,9 @@ fun LibraryScreen() {
                 }
             }
         }
+        // نافذة مؤقت الدراسة العائمة تبقى ظاهرة في المكتبة ما دام المؤقت يعمل
+        if (!searchOpen) FloatingTimerWindow(startAtBottom = true)
+        if (searchOpen) LibrarySearchPage(onClose = { searchOpen = false })
     }
 
     val rt = renameTarget
@@ -398,7 +402,7 @@ private fun sortLabel(m: SortMode): String = when (m) {
 }
 
 /** صيغة العدد العربية: مستند واحد، مستندان، 3 مستندات، 11 مستندًا. */
-private fun docsCount(n: Int): String = when {
+internal fun docsCount(n: Int): String = when {
     n == 0 -> L("لا مستندات", "No documents")
     n == 1 -> L("مستند واحد", "1 document")
     n == 2 -> L("مستندان", "2 documents")
@@ -552,108 +556,6 @@ private fun SpineItem(
             if (sub != null) Text(sub, fontSize = 11.sp, color = Lib.exam, fontWeight = FontWeight.Bold)
         }
         if (count != null) Text("$count", fontSize = 13.sp, color = Lib.muted)
-    }
-}
-
-/** زر «بحث داخل النصوص» ونافذته. */
-@Composable
-private fun TextSearchButton() {
-    var open by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(24.dp)
-    Row(
-        Modifier.height(48.dp).pressScale(0.96f).clip(shape).background(Lib.card).border(1.dp, Lib.line, shape)
-            .clickable { open = true }.padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        PhIcon(R.drawable.ph_search_all, Lib.text, 19.dp)
-        Spacer(Modifier.width(6.dp))
-        Text(L("داخل النصوص", "In text"), fontSize = 14.sp, color = Lib.text, maxLines = 1, softWrap = false)
-    }
-    if (open) LibrarySearchDialog(onDismiss = { open = false })
-}
-
-@Composable
-private fun LibrarySearchDialog(onDismiss: () -> Unit) {
-    val c = AppController
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var q by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<AppController.LibraryHit>?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    fun run() {
-        if (q.isBlank()) return
-        busy = true
-        scope.launch {
-            results = c.searchLibrary(q)
-            busy = false
-        }
-    }
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        androidx.compose.material3.Surface(
-            Modifier.fillMaxWidth(0.82f).heightIn(min = 300.dp, max = 680.dp),
-            shape = RoundedCornerShape(22.dp), color = Palette.Ivory
-        ) {
-            Column(Modifier.padding(20.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        L("بحث داخل نصوص المكتبة", "Search inside library text"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp, color = Palette.NavyText, modifier = Modifier.weight(1f)
-                    )
-                    IconButton(onClick = onDismiss) { PhIcon(R.drawable.ph_close, Palette.TextSecondary, 20.dp, L("إغلاق", "Close")) }
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = q, onValueChange = { q = it }, singleLine = true,
-                        placeholder = { Text(L("كلمة أو جملة، عربي أو إنجليزي", "A word or phrase, Arabic or English")) },
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { run() }),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Button(onClick = { run() }, colors = ButtonDefaults.buttonColors(containerColor = Palette.Navy)) { Text(L("بحث", "Search")) }
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    L("يشمل الصفحات التي قُرئ نصها. المستندات المستوردة تُقرأ تلقائيًا في الخلفية.", "Covers pages whose text has been read. Imported documents are read automatically in the background."),
-                    fontSize = 12.sp, color = Palette.TextSecondary
-                )
-                Spacer(Modifier.height(10.dp))
-                val r = results
-                when {
-                    busy -> LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.Gold)
-                    r == null -> {}
-                    r.isEmpty() -> Text(L("لا نتائج", "No results"), color = Palette.TextSecondary)
-                    else -> {
-                        Text(L("${r.size} نتيجة", "${r.size} results"), fontSize = 13.sp, color = Palette.TextSecondary)
-                        androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth()) {
-                            items(r.size) { i ->
-                                val h = r[i]
-                                Column(
-                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                                        .clickable {
-                                            c.openAt(h.docId, h.page, q.trim())
-                                            onDismiss()
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                                ) {
-                                    Text(
-                                        L("${h.docName} — صفحة ${h.page + 1}", "${h.docName} — page ${h.page + 1}"), fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold, color = Palette.NavyText, maxLines = 1
-                                    )
-                                    Text(
-                                        emphasized(h.snippet, listOf(q.trim())), fontSize = 14.sp,
-                                        lineHeight = 21.sp, color = Palette.TextPrimary, maxLines = 3
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -1021,7 +923,7 @@ private fun FilterRow() {
 
 @Composable
 private fun LibraryHeader(
-    wide: Boolean, shown: Int, onImport: () -> Unit, onSelect: () -> Unit,
+    wide: Boolean, shown: Int, onImport: () -> Unit, onSelect: () -> Unit, onSearch: () -> Unit,
     onNewMap: () -> Unit = {}, onNewCard: () -> Unit = {}, onNewNote: () -> Unit
 ) {
     val c = AppController
@@ -1037,16 +939,15 @@ private fun LibraryHeader(
                 }
                 c.libraryFolder?.let { FolderBreadcrumb(it) }
             }
-            PomodoroControl(showStartLabel = false)
-            if (!wide) {
-                IconCircleButton(R.drawable.ph_sliders, L("الإعدادات", "Settings")) { c.settingsOpen = true }
+            // أيقونات بلا إطار: بحث، الإعدادات (في الهاتف)، تحديد
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                IconPlainButton(R.drawable.ph_search, L("بحث", "Search"), onClick = onSearch)
+                if (!wide) {
+                    IconPlainButton(R.drawable.ph_sliders, L("الإعدادات", "Settings")) { c.settingsOpen = true }
+                }
+                IconPlainButton(R.drawable.ph_check, L("تحديد", "Select"), onClick = onSelect)
             }
-            IconCircleButton(R.drawable.ph_check, L("تحديد", "Select"), onClick = onSelect)
             NewMenuButton(onNewNote, onImport, onNewMap, onNewCard)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SearchField(c.libraryQuery, { c.libraryQuery = it }, Modifier.weight(1f))
-            TextSearchButton()
         }
     }
 }
@@ -1149,40 +1050,6 @@ private fun NewNoteButton(onClick: () -> Unit) {
         PhIcon(R.drawable.ph_note, Palette.GoldDeep, 18.dp)
         Spacer(Modifier.width(6.dp))
         Text(L("ملاحظة جديدة", "New note"), fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
-    }
-}
-
-@Composable
-private fun SearchField(value: String, onChange: (String) -> Unit, modifier: Modifier) {
-    val shape = RoundedCornerShape(24.dp)
-    Row(
-        modifier.height(48.dp)
-            .clip(shape)
-            .background(Lib.card)
-            .border(1.dp, Lib.line, shape)
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        PhIcon(R.drawable.ph_search, Lib.muted, 19.dp)
-        Spacer(Modifier.width(10.dp))
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (value.isEmpty()) {
-                Text(L("ابحث باسم المستند", "Search by document name"), color = Lib.muted, fontSize = 15.sp, maxLines = 1)
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onChange,
-                singleLine = true,
-                textStyle = TextStyle(color = Lib.text, fontSize = 15.sp, fontFamily = Fonts.Sans),
-                cursorBrush = SolidColor(Palette.Navy),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-        if (value.isNotEmpty()) {
-            IconButton(onClick = { onChange("") }, modifier = Modifier.size(28.dp)) {
-                PhIcon(R.drawable.ph_close, Palette.TextSecondary, 16.dp, L("مسح البحث", "Clear search"))
-            }
-        }
     }
 }
 

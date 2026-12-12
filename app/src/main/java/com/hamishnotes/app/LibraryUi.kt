@@ -185,6 +185,15 @@ fun IconCircleButton(icon: Int, description: String, selected: Boolean = false, 
     ) { PhIcon(icon, Lib.text, 20.dp, description) }
 }
 
+/** أيقونة بلا دائرة ولا إطار: خلفية خفيفة تظهر عند الضغط فقط. */
+@Composable
+fun IconPlainButton(icon: Int, description: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(44.dp).pressScale().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { PhIcon(icon, Lib.text, 22.dp, description) }
+}
+
 /** زر «جديد» الأصفر: ملاحظة جديدة، ملاحظة من الصور، أو استيراد PDF (ملف أو أكثر). */
 @Composable
 fun NewMenuButton(onNewNote: () -> Unit, onImport: () -> Unit, onNewMap: () -> Unit = {}, onNewCard: () -> Unit = {}) {

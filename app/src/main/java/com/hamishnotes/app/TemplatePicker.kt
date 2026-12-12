@@ -212,7 +212,7 @@ fun TemplatePickerDialog(
                                 }
                                 // الاتجاه
                                 Row(
-                                    Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White)
+                                    Modifier.clip(RoundedCornerShape(12.dp)).background(PillBg)
                                         .border(1.dp, Palette.Divider, RoundedCornerShape(12.dp))
                                 ) {
                                     OrientationButton(portrait = true, selected = !choice.landscape) { choice = choice.copy(landscape = false) }
@@ -318,11 +318,14 @@ fun TemplatePickerDialog(
 @Composable
 private fun PillButton(label: String, onClick: () -> Unit) {
     Box(
-        Modifier.clip(RoundedCornerShape(18.dp)).background(Color.White)
+        Modifier.clip(RoundedCornerShape(18.dp)).background(PillBg)
             .border(1.dp, Palette.Divider, RoundedCornerShape(18.dp))
             .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 9.dp)
     ) { Text(label, fontSize = 14.sp, color = Palette.TextPrimary, fontWeight = FontWeight.Medium) }
 }
+
+/** خلفية زر الحجم وأزرار الاتجاه: أبيض في النهاري، وسطح داكن في الداكن كي يبقى النص مقروءًا. */
+private val PillBg: Color get() = if (ThemeState.light) Color.White else Color(0xFF262A33)
 
 /** زر الاتجاه: مستطيل طولي أو عرضي صغير. */
 @Composable
@@ -454,7 +457,7 @@ private fun NewNoteDialog(
                             }
                         }
                         Row(
-                            Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White)
+                            Modifier.clip(RoundedCornerShape(12.dp)).background(PillBg)
                                 .border(1.dp, Palette.Divider, RoundedCornerShape(12.dp))
                         ) {
                             OrientationButton(portrait = true, selected = !choice.landscape) { choice = choice.copy(landscape = false) }

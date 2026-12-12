@@ -287,7 +287,8 @@ private fun ReaderContent(s: DocSession) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 PageArea(s, pdf, exportSummary)
                 // الأشرطة العائمة فوق الصفحة (دالة مستقلة: تحريكها لا يعيد بناء الصفحات)
-                if (!c.focusMode && !c.readOnly) FloatingBars(s, pdf.count, Modifier.align(Alignment.TopCenter))
+                // البحث يظهر حتى في وضع القراءة والتركيز
+                if ((!c.focusMode && !c.readOnly) || s.searchOpen) FloatingBars(s, pdf.count, Modifier.align(Alignment.TopCenter))
                 // نافذة التراجع والإعادة: عائمة في أقصى اليسار دائمًا (في العربية والإنجليزية)
                 // في الهاتف: فوق الشريط السفلي يسارًا، قرب الإبهام
                 val phone = isPhoneWidth()
@@ -380,6 +381,21 @@ private fun FloatingBarsContent(s: DocSession, count: Int, modifier: Modifier = 
         }
     }
     LaunchedEffect(otherBarShown) { if (otherBarShown) c.insertBarOpen = false }
+    // البحث يأخذ مكان شريط الإدراج: يغلقه، ويعيده عند إغلاق البحث إن كان مفتوحًا قبله
+    var insertBeforeSearch by remember(s) { mutableStateOf(false) }
+    LaunchedEffect(s.searchOpen) {
+        if (s.searchOpen) {
+            insertBeforeSearch = c.insertBarOpen
+            c.insertBarOpen = false
+        } else if (insertBeforeSearch) {
+            insertBeforeSearch = false
+            c.insertBarOpen = true
+        }
+    }
+    // فتح شريط الإدراج أثناء البحث يغلق البحث
+    LaunchedEffect(c.insertBarOpen) {
+        if (c.insertBarOpen && s.searchOpen) { insertBeforeSearch = false; s.closeSearch() }
+    }
     val barStart = androidx.compose.animation.core.animateDpAsState(
                     if (s.drawerOpen) (PAGES_PANEL_W + 12).dp else 0.dp, tween(240), label = "barStart"
                 )
@@ -406,10 +422,16 @@ private fun FloatingBarsContent(s: DocSession, count: Int, modifier: Modifier = 
                     ) {
                     // شريط الإدراج (الصورة … المشاركة): يفتحه السهم في شريط الأدوات
                     AnimatedVisibility(
-                        visible = c.insertBarOpen,
+                        visible = c.insertBarOpen && !s.searchOpen,
                         enter = Motion.barEnter,
                         exit = Motion.barExit
                     ) { InsertBar(s, count) }
+                    // شريط البحث العائم: في مكان شريط الإدراج وبنفس حركته
+                    AnimatedVisibility(
+                        visible = s.searchOpen,
+                        enter = Motion.barEnter,
+                        exit = Motion.barExit
+                    ) { ReaderSearchBar(s) }
                     // شريط الأقلام الثاني (نمط «شريط الأقلام»)
                     AnimatedVisibility(
                         visible = c.toolbarStyle == ToolbarStyle.PEN_BAR && c.penBarOpen && !c.lassoActive && !PenPrefs.shapeActive && !TapeTool.active &&
@@ -908,9 +930,7 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                     }
                     ToolbarSep()
                 }
-                Box(if (fitAll) Modifier else Modifier.weight(1f, fill = s.searchOpen)) {
-                // البحث: يحل محل وسط الشريط (الأدوات الأساسية و«⋮» تبقى)، فلا نافذة فوق الصفحة
-                if (s.searchOpen) ReaderSearchBar(s, if (fitAll) Modifier.width(520.dp) else Modifier.fillMaxWidth()) else
+                Box(if (fitAll) Modifier else Modifier.weight(1f, fill = false)) {
                 Row(
                     (if (fitAll) Modifier else { val sc = rememberScrollState(); Modifier.scrollFade(sc).horizontalScroll(sc) }),
                     verticalAlignment = Alignment.CenterVertically
@@ -1647,7 +1667,7 @@ internal fun PageJumpDialog(count: Int, current: Int, onGo: (Int) -> Unit, onDis
 // ---------------------------------------------------------------- البحث وحالة القراءة
 
 @Composable
-private fun ReaderSearchBar(s: DocSession, modifier: Modifier = Modifier) {
+private fun ReaderSearchBar(s: DocSession) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         try {
@@ -1656,25 +1676,28 @@ private fun ReaderSearchBar(s: DocSession, modifier: Modifier = Modifier) {
         }
     }
     val total = s.pdf?.count ?: 0
-    // شريط البحث في مكان أدوات الشريط: كبسولة فيها الكلمة، «1 من 3»، السابق والتالي، والإغلاق
-    val pill = RoundedCornerShape(22.dp)
+    // شريط عائم تحت الشريط العلوي بألوان شريط الإدراج: الكلمة، «1 من 3»، السابق والتالي، والإغلاق
+    val pill = RoundedCornerShape(24.dp)
+    Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp), contentAlignment = Alignment.Center) {
     Row(
-        modifier.padding(horizontal = 4.dp).height(44.dp).clip(pill).background(Palette.ChromeSel)
-            .padding(start = 14.dp, end = 4.dp),
+        Modifier.widthIn(max = 600.dp).fillMaxWidth()
+            .shadow(6.dp, pill, ambientColor = Palette.Ink, spotColor = Palette.Ink)
+            .background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).blockTouches()
+            .height(48.dp).padding(start = 16.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        PhIcon(R.drawable.ph_search, Palette.ChromeAccent, 18.dp)
+        PhIcon(R.drawable.ph_search, Palette.BarMuted, 18.dp)
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (s.searchQuery.isEmpty()) {
-                Text(L("ابحث في نص المستند", "Search the document text"), color = Palette.ChromeMuted, fontSize = 15.sp, maxLines = 1)
+                Text(L("ابحث في نص المستند", "Search the document text"), color = Palette.BarMuted, fontSize = 15.sp, maxLines = 1)
             }
             BasicTextField(
                 value = s.searchQuery,
                 onValueChange = { s.runSearch(it) },
                 singleLine = true,
-                textStyle = TextStyle(color = Palette.ChromeFg, fontSize = 15.sp),
-                cursorBrush = SolidColor(Palette.ChromeAccent),
+                textStyle = TextStyle(color = Palette.BarFg, fontSize = 15.sp),
+                cursorBrush = SolidColor(Palette.BarAccent),
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { s.stepHit(1) }),
                 modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent { e ->
@@ -1694,24 +1717,25 @@ private fun ReaderSearchBar(s: DocSession, modifier: Modifier = Modifier) {
                 s.hits.isEmpty() -> L("لا نتائج", "No results")
                 else -> L("${s.hitIndex + 1} من ${s.hits.size}", "${s.hitIndex + 1} of ${s.hits.size}")
             },
-            fontSize = 13.sp, color = Palette.ChromeMuted, maxLines = 1
+            fontSize = 13.sp, color = Palette.BarMuted, maxLines = 1
         )
         // البحث يشمل الصفحات المقروءة فقط: «قراءة الكل» يقرأ الباقي
         if (!s.ocrRunning && s.ocr.size < total && s.searchQuery.isNotBlank()) {
-            TextButton(onClick = { s.startOcr() }) { Text(L("قراءة الكل", "Read all"), fontSize = 13.sp, color = Palette.ChromeAccent, maxLines = 1) }
+            TextButton(onClick = { s.startOcr() }) { Text(L("قراءة الكل", "Read all"), fontSize = 13.sp, color = Palette.BarAccent, maxLines = 1) }
         }
-        SearchRoundButton(L("السابق", "Previous"), onClick = { s.stepHit(-1) }) { ChevronGlyph(Palette.ChromeFg, up = true) }
-        SearchRoundButton(L("التالي", "Next"), onClick = { s.stepHit(1) }) { ChevronGlyph(Palette.ChromeFg, up = false) }
+        SearchRoundButton(L("السابق", "Previous"), onClick = { s.stepHit(-1) }) { ChevronGlyph(Palette.BarFg, up = true) }
+        SearchRoundButton(L("التالي", "Next"), onClick = { s.stepHit(1) }) { ChevronGlyph(Palette.BarFg, up = false) }
         SearchRoundButton(L("إغلاق البحث", "Close search"), onClick = { s.closeSearch() }) {
-            PhIcon(R.drawable.ph_close, Palette.ChromeFg, 16.dp)
+            PhIcon(R.drawable.ph_close, Palette.BarFg, 16.dp)
         }
+    }
     }
 }
 
 @Composable
 private fun SearchRoundButton(description: String, onClick: () -> Unit, content: @Composable () -> Unit) {
     Box(
-        Modifier.size(34.dp).clip(CircleShape).background(Palette.ChromeBg.copy(alpha = 0.55f)).clickable(onClick = onClick)
+        Modifier.size(36.dp).clip(CircleShape).background(Palette.BarPresetChip).clickable(onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center
     ) { Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) { content() } }

@@ -1432,7 +1432,8 @@ private fun DocCard(
                 DocMenu(expanded = menu, onDismiss = { menu = false }) {
                     // الرأس: غلاف المستند واسمه
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.width(34.dp)) { NotebookCover(entry, Modifier.fillMaxWidth(), compact = true) }
+                        // حجم ثابت: القائمة تقيس أبناءها مسبقًا، والغلاف لا يدعم هذا القياس
+                        Box(Modifier.size(34.dp, 34.dp / Covers.ASPECT)) { NotebookCover(entry, Modifier.fillMaxWidth(), compact = true) }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f, fill = false)) {
                             Text(entry.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis)

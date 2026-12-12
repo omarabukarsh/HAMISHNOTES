@@ -343,11 +343,21 @@ object AppController {
     /** أداة التحديد الحر (لاسو) فعّالة بدل أداة الكتابة. */
     var lassoActive by mutableStateOf(false)
 
+    /** يزيد مع كل اختيار أداة (حتى لو كانت نفسها)، لتُغلق أداة النص ومربع الكتابة المفتوح. */
+    var toolPickSeq by mutableStateOf(0); private set
+
+    /** لا أداة وضعية فعّالة (تحديد/أشكال/شريط/نص/ملاحظة/قراءة): الأقلام تظهر مختارة. */
+    val toolFree: Boolean get() = !lassoActive && !readOnly && !PenPrefs.shapeActive && !TapeTool.active &&
+        !PenPrefs.textActive && !PenPrefs.stickyActive
+
     fun selectTool(t: Tool) {
         readOnly = false
         lassoActive = false
         TapeTool.active = false
         PenPrefs.shapeActive = false
+        PenPrefs.textActive = false
+        PenPrefs.stickyActive = false
+        toolPickSeq++
         PenPrefs.noteInkPen(t)
         tool = t
         if (t.isPen()) lastPen = t

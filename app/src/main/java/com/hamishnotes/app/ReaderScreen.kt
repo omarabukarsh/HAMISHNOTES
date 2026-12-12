@@ -115,6 +115,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -229,6 +230,23 @@ private fun FailedView(session: DocSession, message: String) {
 private fun ReaderContent(s: DocSession) {
     val pdf = s.pdf ?: return
     val c = AppController
+    // مكان واحد: أي أداة أخرى تُفعَّل (قلم، ممحاة، تحديد، أشكال، شريط، ملاحظة) تطفئ أداة النص
+    // وتحفظ مربع الكتابة المفتوح
+    LaunchedEffect(s) {
+        var prev: List<Any>? = null
+        snapshotFlow { listOf(c.tool, c.toolPickSeq, c.lassoActive, PenPrefs.shapeActive, TapeTool.active, PenPrefs.stickyActive, c.readOnly) }
+            .collect { cur ->
+                val p = prev
+                prev = cur
+                if (p == null) return@collect
+                val switched = cur[0] != p[0] || cur[1] != p[1] ||
+                    (2..6).any { i -> cur[i] == true && p[i] != true }
+                if (switched) {
+                    PenPrefs.textActive = false
+                    if (s.inlineEditId != null) s.finishInlineEdit()
+                }
+            }
+    }
     val context = LocalContext.current
     val docSaver = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/pdf")
@@ -772,7 +790,7 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                     }
                 } else {
                     // الأدوات: نقرة تختار الأداة، ونقرة ثانية على الأداة المختارة تفتح إعداداتها
-                    val penSelected = c.tool.isPen() && !c.lassoActive && !c.readOnly && !PenPrefs.shapeActive && !TapeTool.active
+                    val penSelected = c.tool.isPen() && c.toolFree
                     val shownPen = if (c.tool.isPen()) c.tool else c.lastPen
                     ToolSlot(
                         tool = shownPen, selected = penSelected, open = settingsFor == "pen",
@@ -781,8 +799,8 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                         onCustomColor = { settingsFor = null; showPicker = true }
                     )
                     ToolSlot(
-                        tool = Tool.HIGHLIGHTER, selected = c.tool == Tool.HIGHLIGHTER && !c.lassoActive && !c.readOnly, open = settingsFor == "hl",
-                        onTap = { if (c.tool == Tool.HIGHLIGHTER && !c.lassoActive && !c.readOnly) settingsFor = "hl" else c.selectToolWithHint(Tool.HIGHLIGHTER) },
+                        tool = Tool.HIGHLIGHTER, selected = c.tool == Tool.HIGHLIGHTER && c.toolFree, open = settingsFor == "hl",
+                        onTap = { if (c.tool == Tool.HIGHLIGHTER && c.toolFree) settingsFor = "hl" else c.selectToolWithHint(Tool.HIGHLIGHTER) },
                         onDismiss = { settingsFor = null },
                         onCustomColor = { settingsFor = null; showPicker = true }
                     )
@@ -794,14 +812,14 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                     }
                 }
                 ToolSlot(
-                    tool = Tool.ERASER, selected = c.tool == Tool.ERASER && !c.lassoActive && !c.readOnly, open = settingsFor == "er",
-                    onTap = { if (c.tool == Tool.ERASER && !c.lassoActive && !c.readOnly) settingsFor = "er" else c.selectToolWithHint(Tool.ERASER) },
+                    tool = Tool.ERASER, selected = c.tool == Tool.ERASER && c.toolFree, open = settingsFor == "er",
+                    onTap = { if (c.tool == Tool.ERASER && c.toolFree) settingsFor = "er" else c.selectToolWithHint(Tool.ERASER) },
                     onDismiss = { settingsFor = null },
                     onCustomColor = {}
                 )
                 ToolSlot(
-                    tool = Tool.LASER, selected = c.tool == Tool.LASER && !c.lassoActive && !c.readOnly, open = settingsFor == "ls",
-                    onTap = { if (c.tool == Tool.LASER && !c.lassoActive && !c.readOnly) settingsFor = "ls" else c.selectToolWithHint(Tool.LASER) },
+                    tool = Tool.LASER, selected = c.tool == Tool.LASER && c.toolFree, open = settingsFor == "ls",
+                    onTap = { if (c.tool == Tool.LASER && c.toolFree) settingsFor = "ls" else c.selectToolWithHint(Tool.LASER) },
                     onDismiss = { settingsFor = null },
                     onCustomColor = { settingsFor = null; showPicker = true }
                 )
@@ -4300,7 +4318,7 @@ private fun placeOrEditText(
         val pen = if (c.tool.isPen()) c.tool else c.lastPen
         val color = TextPrefs.color?.let { Color(it) } ?: c.colorFor(pen)
         session.placeInlineText(page, rect[0], rect[1], color, TextPrefs.sizeUnits(), width = rect[2] - rect[0], top = true)
-        session.inlineEditId?.let { id -> session.updateTextBox(id) { TextPrefs.applyTo(it) } }
+        session.inlineEditId?.let { id -> session.updateTextBox(id) { TextPrefs.applyTo(it).let { t -> t.copy(color = readableInk(t.color)) } } }
         return
     }
     val hit = texts.lastOrNull {
@@ -4319,7 +4337,7 @@ private fun placeOrEditText(
     // إعدادات نافذة مربع النص (الخط والحجم والنمط واللون)
     val color = TextPrefs.color?.let { Color(it) } ?: c.colorFor(pen)
     session.placeInlineText(page, left, ny, color, TextPrefs.sizeUnits())
-    session.inlineEditId?.let { id -> session.updateTextBox(id) { TextPrefs.applyTo(it) } }
+    session.inlineEditId?.let { id -> session.updateTextBox(id) { TextPrefs.applyTo(it).let { t -> t.copy(color = readableInk(t.color)) } } }
 }
 
 /**
@@ -4373,7 +4391,7 @@ private fun BoxScope.InlineTextEditor(
             .width(with(density) { (tb.w * wp).toDp() })
             .onSizeChanged { hPx = it.height; onHeight(it.height / wp) }
             .background(Color.White.copy(alpha = if (night) 0.08f else 0.5f), RoundedCornerShape(3.dp))
-            .border(1.5.dp, Palette.NavyText, RoundedCornerShape(3.dp))
+            .border(1.5.dp, Color(0xFF3B82F6), RoundedCornerShape(3.dp))
             .focusRequester(focus),
         decorationBox = { inner ->
             Box {
@@ -4406,7 +4424,7 @@ private fun BoxScope.InlineTextEditor(
         InlineChip("A+") { s.updateTextBox(tb.id) { it.copy(size = (it.size * 1.15f).coerceAtMost(0.09f)) } }
         // حذف مربع النص
         InlineChip(L("حذف", "Delete"), fg = Color(0xFFC62828)) { s.deleteInlineBox() }
-        InlineChip("✓ " + L("تم", "Done"), bold = true, fg = Color.White, bg = Palette.NavyText) { s.finishInlineEdit() }
+        InlineChip("✓ " + L("تم", "Done"), bold = true, fg = Color.White, bg = if (ThemeState.light) Palette.NavyText else Color(0xFF2563EB)) { s.finishInlineEdit() }
     }
     if (fontPick) {
         FontLibraryDialog(tb.text.ifBlank { L("Special notes", "Special notes") }, tb.font, onPick = { f ->
@@ -4414,6 +4432,9 @@ private fun BoxScope.InlineTextEditor(
         }, onDismiss = { fontPick = false })
     }
 }
+
+/** لون فاتح جدًا (أبيض تقريبًا) لا يُقرأ على الورقة: المربع الجديد يُكتب بالأسود. */
+private fun readableInk(c: Color): Color = if (c.luminance() > 0.85f) Color.Black else c
 
 /** نافذة صغيرة تحت الكلمة: قراءات أخرى لها، و✎ للكتابة يدوياً. */
 @Composable
@@ -4542,7 +4563,7 @@ private fun PhoneDock(s: DocSession, modifier: Modifier = Modifier) {
     // شريط الأقلام العلوي (للتابلت) لا يُستعمل في الهاتف
     LaunchedEffect(Unit) { c.penBarOpen = false }
     val shape = RoundedCornerShape(24.dp)
-    val free = !c.lassoActive && !PenPrefs.shapeActive && !TapeTool.active
+    val free = c.toolFree
     androidx.compose.runtime.CompositionLocalProvider(LocalOnFloatingBar provides true) {
         Box(modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 14.dp), contentAlignment = Alignment.Center) {
             Row(

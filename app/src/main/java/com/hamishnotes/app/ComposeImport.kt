@@ -25,11 +25,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -272,12 +274,6 @@ private fun ComposeReviewDialog(pdf: Boolean, uris: List<Uri>, initialFolder: St
                             modifier = Modifier.animateItem()
                         )
                     }
-                    item(key = "subject") {
-                        Column {
-                            ReviewLabel(L("المادة", "Subject"))
-                            ReviewSubjects(folder) { folder = it }
-                        }
-                    }
                 }
 
                 // الزر الرئيسي في أسفل النافذة
@@ -288,6 +284,9 @@ private fun ComposeReviewDialog(pdf: Boolean, uris: List<Uri>, initialFolder: St
                 ) {
                     val unreadable = pdf && items.isNotEmpty() && items.all { info[it]?.pages == -1 && info[it]?.pres != true }
                     val enabled = items.isNotEmpty() && !unreadable && (!merge || name.isNotBlank())
+                    // المادة ثابتة في الشريط السفلي، تُختار من قائمة فيها بحث
+                    ReviewSubjectPicker(folder) { folder = it }
+                    Spacer(Modifier.width(14.dp))
                     Text(
                         when {
                             !pdf -> L("${items.size} صفحة", "${items.size} pages")
@@ -440,6 +439,12 @@ private fun ReviewRow(
                     Modifier.align(Alignment.TopStart).size(10.dp).clip(CircleShape).background(Lib.accent)
                         .border(1.5.dp, Lib.card, CircleShape)
                 )
+                // شارة القلم: الغلاف قابل للتغيير
+                Box(
+                    Modifier.align(Alignment.BottomStart).offset(x = (-4).dp, y = 2.dp).size(18.dp).clip(CircleShape)
+                        .background(Lib.accent).border(1.5.dp, Lib.card, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) { PhIcon(R.drawable.ph_pencil, Color.White, 10.dp) }
             }
             Spacer(Modifier.width(4.dp))
         }
@@ -560,33 +565,73 @@ private fun ReviewSegmented(options: List<String>, selected: Int, onSelect: (Int
     }
 }
 
-/** المادة: «بلا مادة» ثم مواد المكتبة، بشكل أزرار المكتبة. */
+/** المادة في الشريط السفلي: زر يفتح قائمة فيها بحث، ثم «بلا مادة» ومواد المكتبة وأقسامها. */
 @Composable
-private fun ReviewSubjects(selected: String, onSelect: (String) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        ReviewChip(L("بلا مادة", "No subject"), selected.isEmpty()) { onSelect("") }
-        AppController.folders.toList().forEach { f -> ReviewChip(f, selected == f) { onSelect(f) } }
+private fun ReviewSubjectPicker(selected: String, onSelect: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    val shape = RoundedCornerShape(22.dp)
+    Box {
+        Row(
+            Modifier.height(44.dp).widthIn(max = 280.dp).clip(shape).background(Lib.card).border(1.dp, Lib.line, shape)
+                .clickable { query = ""; open = true }.padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PhIcon(R.drawable.ph_folder, Lib.accentDeep, 18.dp)
+            Spacer(Modifier.width(8.dp))
+            Text(L("المادة:", "Subject:"), fontSize = 13.sp, color = Lib.muted)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                if (selected.isEmpty()) L("بلا مادة", "No subject") else folderLabel(selected),
+                fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
+            )
+            Spacer(Modifier.width(6.dp))
+            PhIcon(R.drawable.ph_caret_down, Lib.accentDeep, 14.dp)
+        }
+        DropdownMenu(
+            expanded = open, onDismissRequest = { open = false },
+            shape = RoundedCornerShape(16.dp), containerColor = Lib.card, shadowElevation = 8.dp,
+            modifier = Modifier.width(300.dp).padding(horizontal = 6.dp)
+        ) {
+            OutlinedTextField(
+                value = query, onValueChange = { query = it }, singleLine = true,
+                placeholder = { Text(L("ابحث عن مادة", "Search subjects"), fontSize = 14.sp) },
+                leadingIcon = { PhIcon(R.drawable.ph_search, Lib.muted, 16.dp) },
+                shape = RoundedCornerShape(12.dp),
+                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, color = Lib.text),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Lib.accent, unfocusedBorderColor = Lib.line,
+                    focusedContainerColor = Lib.card, unfocusedContainerColor = Lib.card, cursorColor = Lib.accentDeep
+                ),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
+            )
+            val c = AppController
+            val all = c.folders.toList().flatMap { f -> listOf(f) + c.sections.filter { it.startsWith("$f/") } }
+            val q = query.trim()
+            val shown = all.filter { q.isEmpty() || folderLabel(it).contains(q, ignoreCase = true) }
+            if (q.isEmpty()) SubjectMenuItem(L("بلا مادة", "No subject"), selected.isEmpty()) { onSelect(""); open = false }
+            shown.forEach { f -> SubjectMenuItem(folderLabel(f), selected == f, indent = '/' in f) { onSelect(f); open = false } }
+            if (shown.isEmpty() && q.isNotEmpty()) Text(
+                L("لا توجد مادة بهذا الاسم", "No subject with this name"), fontSize = 13.sp, color = Lib.muted,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+            )
+        }
     }
 }
 
 @Composable
-private fun ReviewChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(20.dp)
-    Box(
-        Modifier.height(40.dp).clip(shape)
-            .background(if (selected) Lib.accent else Lib.card)
-            .border(1.dp, if (selected) Lib.accent else Lib.line, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.Center
+private fun SubjectMenuItem(label: String, selected: Boolean, indent: Boolean = false, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (selected) Lib.accentSoft else Color.Transparent)
+            .clickable(onClick = onClick).padding(start = if (indent) 26.dp else 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            label, fontSize = 14.sp, maxLines = 1,
-            color = if (selected) OnAccent else Lib.text,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+            label, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            color = if (selected) Lib.accentDeep else Lib.text, modifier = Modifier.weight(1f)
         )
+        if (selected) PhIcon(R.drawable.ph_check, Lib.accentDeep, 16.dp)
     }
 }

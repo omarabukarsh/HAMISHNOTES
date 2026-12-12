@@ -214,7 +214,9 @@ fun LibraryScreen() {
                             CircularProgressIndicator(color = Palette.NavyText)
                         }
                         c.library.isEmpty() -> EmptyLibrary(startImport, { showNewMap = true }, { showNewCard = true }) { showNewNote = true }
-                        docs.isEmpty() && (openSections.isEmpty() || query.isNotEmpty()) -> NoResults(
+                        // المادة الفارغة تبقى في الشبكة كي يظهر زر «قسم جديد»
+                        docs.isEmpty() && (openSections.isEmpty() || query.isNotEmpty()) &&
+                            !(folder != null && '/' !in folder && query.isEmpty()) -> NoResults(
                             if (folder != null && query.isEmpty() && c.libraryFilter != LibraryFilter.FAVORITES)
                                 L("لا توجد مستندات هنا بعد. انقلها من قائمة أي مستند «نقل إلى مادة».", "No documents here yet. Move one here with “Move to subject” in any document’s menu.")
                             else if (c.libraryFilter == LibraryFilter.FAVORITES && query.isEmpty())
@@ -256,7 +258,9 @@ fun LibraryScreen() {
                             if (docs.isEmpty()) {
                                 item(key = "docs-empty", span = { GridItemSpan(maxLineSpan) }) {
                                     Text(
-                                        L("كل مستندات المادة داخل أقسامها", "All of this subject’s documents are in its sections"),
+                                        if (openSections.isEmpty())
+                                            L("لا توجد مستندات هنا بعد. انقلها من قائمة أي مستند «نقل إلى مادة».", "No documents here yet. Move one here with “Move to subject” in any document’s menu.")
+                                        else L("كل مستندات المادة داخل أقسامها", "All of this subject’s documents are in its sections"),
                                         fontSize = 14.sp, color = Lib.muted
                                     )
                                 }

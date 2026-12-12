@@ -2083,7 +2083,9 @@ object AppController {
         // ملصق الصورة يُحذف إن لم يعد مستعملًا (النسخة المكررة من المستند تشاركه)
         val sticker = entry.sticker
         if (library.none { it.sticker == sticker }) CoverImages.deleteSticker(sticker)
-        scope.launch { withContext(Dispatchers.IO) { repo.delete(entry) } }
+        // نسخ قديمة كانت تشارك صورة الغلاف: لا تُحذف الصورة ما دام مستند آخر يستعملها
+        val gone = if (entry.coverImage.isNotEmpty() && library.any { it.coverImage == entry.coverImage }) entry.copy(coverImage = "") else entry
+        scope.launch { withContext(Dispatchers.IO) { repo.delete(gone) } }
         say(MsgKind.DONE, L("تم حذف المستند", "Document deleted"))
     }
 }

@@ -25,6 +25,7 @@ import android.text.TextPaint
 import android.text.style.AbsoluteSizeSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.LeadingMarginSpan
+import android.text.style.TabStopSpan
 import android.text.style.LineHeightSpan
 import android.text.style.MetricAffectingSpan
 import android.text.style.StrikethroughSpan
@@ -594,7 +595,33 @@ object PptxConverter {
         val blip = blipFill.kid("blip") ?: return null
         val id = blip.rid("embed") ?: return null
         val path = ctx.owner.rels[id]?.target ?: return null
-        return image(ctx.deck, path)
+        val src = image(ctx.deck, path) ?: return null
+        // clrChange: لون معيّن (غالبًا الأبيض) يصير شفافًا
+        val cc = blip.kid("clrChange") ?: return src
+        val from = color(ctx, cc.kid("clrFrom")) ?: return src
+        val toEl = cc.kid("clrTo")
+        val to = color(ctx, toEl) ?: return src
+        val key = "$path#clr${Integer.toHexString(from)}>${Integer.toHexString(to)}"
+        if (ctx.deck.imgCache.containsKey(key)) return ctx.deck.imgCache[key]
+        val out = try { replaceColor(src, from, to) } catch (t: OutOfMemoryError) { src }
+        ctx.deck.imgCache[key] = out
+        return out
+    }
+
+    /** يستبدل اللون (بتسامح بسيط لضغط JPEG) بلون آخر قد يكون شفافًا. */
+    private fun replaceColor(src: Bitmap, from: Int, to: Int): Bitmap {
+        val w = src.width; val h = src.height
+        val px = IntArray(w * h)
+        src.getPixels(px, 0, w, 0, 0, w, h)
+        val fr = Color.red(from); val fg = Color.green(from); val fb = Color.blue(from)
+        val tol = 18
+        for (i in px.indices) {
+            val p = px[i]
+            if (Color.alpha(p) == 0) continue
+            if (kotlin.math.abs(Color.red(p) - fr) <= tol && kotlin.math.abs(Color.green(p) - fg) <= tol &&
+                kotlin.math.abs(Color.blue(p) - fb) <= tol) px[i] = to
+        }
+        return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
     }
 
     private fun image(deck: Deck, path: String): Bitmap? = deck.imgCache.getOrPut(path) {
@@ -713,14 +740,18 @@ object PptxConverter {
 
     private fun xfrmOf(pr: Element?): Xf? = pr?.kid("xfrm")?.let { xf(it) }
 
+    /** تحويل إحداثيات أبناء المجموعة إلى إحداثيات الشريحة: x' = sx·x + tx.
+     *  لا نكبّر اللوحة نفسها، فيبقى سُمك الخطوط وحجم النص كما هو في باوربوينت. */
+    private class GMap(val sx: Float, val sy: Float, val tx: Float, val ty: Float)
+    private val gmap = ThreadLocal<GMap?>()
+
     private fun xf(x: Element): Xf? {
         val off = x.kid("off") ?: return null
         val ext = x.kid("ext") ?: return null
-        return Xf(
-            (off.num("x") ?: 0f) / EMU, (off.num("y") ?: 0f) / EMU,
-            (ext.num("cx") ?: 0f) / EMU, (ext.num("cy") ?: 0f) / EMU,
-            (x.num("rot") ?: 0f) / 60000f, x.attr("flipH") == "1", x.attr("flipV") == "1"
-        )
+        var px = (off.num("x") ?: 0f) / EMU; var py = (off.num("y") ?: 0f) / EMU
+        var pw = (ext.num("cx") ?: 0f) / EMU; var phh = (ext.num("cy") ?: 0f) / EMU
+        gmap.get()?.let { g -> px = g.sx * px + g.tx; py = g.sy * py + g.ty; pw *= g.sx; phh *= g.sy }
+        return Xf(px, py, pw, phh, (x.num("rot") ?: 0f) / 60000f, x.attr("flipH") == "1", x.attr("flipV") == "1")
     }
 
     private fun drawSp(ctx: Ctx, sp: Element) {
@@ -813,24 +844,25 @@ object PptxConverter {
     private fun drawGroup(ctx: Ctx, grp: Element, templateLayer: Boolean) {
         val x = grp.kid("grpSpPr")?.kid("xfrm")
         val c = ctx.canvas
+        val parent = gmap.get()
         c.save()
-        if (x != null) {
-            val off = x.kid("off"); val ext = x.kid("ext"); val chOff = x.kid("chOff"); val chExt = x.kid("chExt")
-            val ox = (off?.num("x") ?: 0f) / EMU; val oy = (off?.num("y") ?: 0f) / EMU
-            val ew = (ext?.num("cx") ?: 0f) / EMU; val eh = (ext?.num("cy") ?: 0f) / EMU
-            val cx = (chOff?.num("x") ?: 0f) / EMU; val cy = (chOff?.num("y") ?: 0f) / EMU
-            val cw = (chExt?.num("cx") ?: 0f) / EMU; val chh = (chExt?.num("cy") ?: 0f) / EMU
-            val rot = (x.num("rot") ?: 0f) / 60000f
-            if (rot != 0f) c.rotate(rot, ox + ew / 2f, oy + eh / 2f)
-            if (x.attr("flipH") == "1" || x.attr("flipV") == "1") {
-                c.scale(if (x.attr("flipH") == "1") -1f else 1f, if (x.attr("flipV") == "1") -1f else 1f, ox + ew / 2f, oy + eh / 2f)
+        try {
+            val g = x?.let { xf(it) }
+            if (x != null && g != null) {
+                val chOff = x.kid("chOff"); val chExt = x.kid("chExt")
+                val cx = (chOff?.num("x") ?: 0f) / EMU; val cy = (chOff?.num("y") ?: 0f) / EMU
+                val cw = (chExt?.num("cx") ?: 0f) / EMU; val chh = (chExt?.num("cy") ?: 0f) / EMU
+                if (g.rot != 0f) c.rotate(g.rot, g.x + g.w / 2f, g.y + g.h / 2f)
+                if (g.flipH || g.flipV) c.scale(if (g.flipH) -1f else 1f, if (g.flipV) -1f else 1f, g.x + g.w / 2f, g.y + g.h / 2f)
+                val sx = if (cw > 0f) g.w / cw else 1f
+                val sy = if (chh > 0f) g.h / chh else 1f
+                gmap.set(GMap(sx, sy, g.x - cx * sx, g.y - cy * sy))
             }
-            c.translate(ox, oy)
-            c.scale(if (cw > 0f) ew / cw else 1f, if (chh > 0f) eh / chh else 1f)
-            c.translate(-cx, -cy)
+            drawTree(ctx, grp, templateLayer)
+        } finally {
+            gmap.set(parent)
+            c.restore()
         }
-        drawTree(ctx, grp, templateLayer)
-        c.restore()
     }
 
     // ------------------------------------------------------------------ المخططات البيانية
@@ -1182,10 +1214,8 @@ object PptxConverter {
     // ------------------------------------------------------------------ الإطارات: جداول وSmartArt
 
     private fun drawGraphicFrame(ctx: Ctx, gf: Element) {
-        val x = gf.kid("xfrm") ?: return
-        val off = x.kid("off"); val ext = x.kid("ext")
-        val fx = (off?.num("x") ?: 0f) / EMU; val fy = (off?.num("y") ?: 0f) / EMU
-        val fw = (ext?.num("cx") ?: 0f) / EMU; val fh = (ext?.num("cy") ?: 0f) / EMU
+        val x = gf.kid("xfrm")?.let { xf(it) } ?: return
+        val fx = x.x; val fy = x.y; val fw = x.w; val fh = x.h
         val data = gf.kid("graphic")?.kid("graphicData") ?: return
         data.kid("tbl")?.let { drawTable(ctx, it, fx, fy, fw); return }
         // SmartArt: رسمة جاهزة يحفظها باوربوينت بجانب البيانات
@@ -1198,10 +1228,13 @@ object PptxConverter {
                 ?: return
             val drawing = part(ctx.deck, drawingPath) ?: return
             val tree = drawing.root.kid("spTree") ?: return
-            ctx.canvas.save()
-            ctx.canvas.translate(fx, fy)
-            drawTree(ctx.on(drawing), tree, templateLayer = false)
-            ctx.canvas.restore()
+            val parent = gmap.get()
+            gmap.set(GMap(parent?.sx ?: 1f, parent?.sy ?: 1f, fx, fy))
+            try {
+                drawTree(ctx.on(drawing), tree, templateLayer = false)
+            } finally {
+                gmap.set(parent)
+            }
             return
         }
         // كائن OLE مضمّن (مثلاً شريحة أو ملف Excel): نرسم صورة المعاينة المحفوظة معه
@@ -1485,8 +1518,41 @@ object PptxConverter {
             "donut" -> { p.addOval(0f, 0f, w, h, Path.Direction.CW); val d = ss * a("adj", 25000f); p.addOval(d, d, w - d, h - d, Path.Direction.CCW) }
             "can", "flowChartMagneticDisk" -> { val e = h * 0.12f; p.addRoundRect(0f, 0f, w, h, w / 2, e, Path.Direction.CW) }
             "cloud", "cloudCallout" -> p.addOval(0f, 0f, w, h, Path.Direction.CW)
-            "wedgeRectCallout", "wedgeRoundRectCallout" -> { val r = if (prst == "wedgeRoundRectCallout") ss * 0.16f else 0f; p.addRoundRect(0f, 0f, w, h, r, r, Path.Direction.CW) }
-            "wedgeEllipseCallout" -> p.addOval(0f, 0f, w, h, Path.Direction.CW)
+            "wedgeRectCallout", "wedgeRoundRectCallout" -> {
+                val r = if (prst == "wedgeRoundRectCallout") ss * 0.16f else 0f
+                p.addRoundRect(0f, 0f, w, h, r, r, Path.Direction.CW)
+                // ذيل الفقاعة: رأسه عند (المركز + adj1·w ، المركز + adj2·h)
+                val tx = w / 2f + w * a("adj1", -20833f); val ty = h / 2f + h * a("adj2", 62500f)
+                if (tx < 0f || tx > w || ty < 0f || ty > h) {
+                    val dx = (tx - w / 2f) / w; val dy = (ty - h / 2f) / h
+                    val tail = Path()
+                    if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) {
+                        val ex = if (dx < 0f) 0f else w
+                        val (y1, y2) = if (dy < 0f) h * 2f / 12f to h * 5f / 12f else h * 7f / 12f to h * 10f / 12f
+                        tail.moveTo(ex, y1); tail.lineTo(tx, ty); tail.lineTo(ex, y2)
+                    } else {
+                        val ey = if (dy < 0f) 0f else h
+                        val (x1, x2) = if (dx < 0f) w * 2f / 12f to w * 5f / 12f else w * 7f / 12f to w * 10f / 12f
+                        tail.moveTo(x1, ey); tail.lineTo(tx, ty); tail.lineTo(x2, ey)
+                    }
+                    tail.close()
+                    p.op(tail, Path.Op.UNION)
+                }
+            }
+            "wedgeEllipseCallout" -> {
+                p.addOval(0f, 0f, w, h, Path.Direction.CW)
+                val tx = w / 2f + w * a("adj1", -20833f); val ty = h / 2f + h * a("adj2", 62500f)
+                val nx = (tx - w / 2f) / (w / 2f); val ny = (ty - h / 2f) / (h / 2f)
+                if (nx * nx + ny * ny > 1f) {
+                    val ang = kotlin.math.atan2(ny, nx)
+                    val tail = Path()
+                    tail.moveTo(w / 2f + w / 2f * cos(ang - 0.25f), h / 2f + h / 2f * sin(ang - 0.25f))
+                    tail.lineTo(tx, ty)
+                    tail.lineTo(w / 2f + w / 2f * cos(ang + 0.25f), h / 2f + h / 2f * sin(ang + 0.25f))
+                    tail.close()
+                    p.op(tail, Path.Op.UNION)
+                }
+            }
             "arc", "blockArc", "pie", "chord" -> p.addArc(0f, 0f, w, h, 270f, 90f)
             "frame" -> { val d = ss * a("adj1", 12500f); p.addRect(0f, 0f, w, h, Path.Direction.CW); p.addRect(d, d, w - d, h - d, Path.Direction.CCW) }
             "rightBracket", "leftBracket" -> {
@@ -1612,7 +1678,12 @@ object PptxConverter {
                 val styleName = when (kind) { "title" -> "titleStyle"; "body" -> "bodyStyle"; else -> "otherStyle" }
                 listOfNotNull(tb.kid("lstStyle")?.kid(key)) +
                     inh.mapNotNull { it.kid("txBody")?.kid("lstStyle")?.kid(key) } +
-                    listOfNotNull(
+                    // صناديق النص الحرة في الشريحة تأخذ أولًا إعدادات العرض العامة (defaultTextStyle)
+                    // كما يفعل باوربوينت؛ otherStyle للقالب الرئيسي نفسه
+                    if (kind == "other" && ctx.owner != ctx.master) listOfNotNull(
+                        ctx.deck.defaultText?.kid(key),
+                        ctx.master?.root?.kid("txStyles")?.kid(styleName)?.kid(key)
+                    ) else listOfNotNull(
                         ctx.master?.root?.kid("txStyles")?.kid(styleName)?.kid(key),
                         ctx.deck.defaultText?.kid(key)
                     )
@@ -1686,8 +1757,11 @@ object PptxConverter {
                 val size = runSize(rPr)
                 if (firstSize == 0f) firstSize = size
                 sb.setSpan(AbsoluteSizeSpan((size * T).roundToInt().coerceAtLeast(1)), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                // الرابط: لون hlink من الثيم وخط تحته، كما يعرضه باوربوينت
+                val link = !rPr?.kid("hlinkClick")?.rid("id").isNullOrEmpty()
                 val col = rPr?.kid("solidFill")?.let { color(ctx, it) }
                     ?: rPr?.kid("gradFill")?.let { (fillFrom(ctx, it, null) as? Fill.Grad)?.stops?.first()?.second }
+                    ?: (if (link) schemeColor(ctx, "hlink") else null)
                     ?: baseColor
                     ?: defR.firstNotNullOfOrNull { d -> d.kid("solidFill")?.let { color(ctx, it) } }
                     ?: schemeColor(ctx, "tx1") ?: Color.BLACK
@@ -1701,7 +1775,7 @@ object PptxConverter {
                 if (lineK == 0f) lineK = fi.lineK
                 sb.setSpan(FaceSpan(fi.tf, fi.scaleX), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 val u = rPr?.attr("u") ?: defR.firstNotNullOfOrNull { it.attr("u") }
-                if (u != null && u != "none") sb.setSpan(UnderlineSpan(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                if ((u != null && u != "none") || (link && u == null)) sb.setSpan(UnderlineSpan(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 val st = rPr?.attr("strike")
                 if (st != null && st != "noStrike") sb.setSpan(StrikethroughSpan(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 val cap = rPr?.attr("cap") ?: defR.firstNotNullOfOrNull { it.attr("cap") }
@@ -1724,17 +1798,19 @@ object PptxConverter {
                 val buChar = lvlKid(pPr, srcs, "buChar")
                 val buNum = lvlKid(pPr, srcs, "buAutoNum")
                 val buNone = srcs.firstOrNull { it.kid("buNone") != null || it.kid("buChar") != null || it.kid("buAutoNum") != null }?.kid("buNone")
+                var isNum = false
                 val bullet: String? = when {
                     pPr?.kid("buChar") != null -> pPr.kid("buChar")!!.attr("char")
-                    pPr?.kid("buAutoNum") != null -> number(pPr.kid("buAutoNum")!!, lvl, autoNum)
+                    pPr?.kid("buAutoNum") != null -> { isNum = true; number(pPr.kid("buAutoNum")!!, lvl, autoNum) }
                     buNone != null -> null
                     buChar != null -> buChar.attr("char")
-                    buNum != null -> number(buNum, lvl, autoNum)
+                    buNum != null -> { isNum = true; number(buNum, lvl, autoNum) }
                     else -> null
                 }
                 if (buNum == null && pPr?.kid("buAutoNum") == null) autoNum.remove(lvl)
                 if (bullet != null) {
-                    val ch = mapBulletChar(bullet, lvlKid(pPr, srcs, "buFont")?.attr("typeface"))
+                    // الأرقام لا تمر على خطوط الرموز (Wingdings…)
+                    val ch = if (isNum) bullet else mapBulletChar(bullet, lvlKid(pPr, srcs, "buFont")?.attr("typeface"))
                     val pct = (lvlKid(pPr, srcs, "buSzPct")?.num("val") ?: 100000f) / 100000f
                     val bSize = firstSize * pct
                     val col = lvlKid(pPr, srcs, "buClr")?.let { color(ctx, it) }
@@ -1746,7 +1822,8 @@ object PptxConverter {
                     val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = bSize * T }
                     bulletW = tp.measureText(prefix) / T
                 }
-            } else {
+            } else if (!empty) {
+                // السطر الفارغ لا يقطع الترقيم (كما في باوربوينت)
                 autoNum.remove(lvl)
             }
             // الهامش: السطر الأول يبدأ عند marL + indent، والبقية عند marL
@@ -1755,6 +1832,21 @@ object PptxConverter {
             val firstPx = if (bulletW > 0f && indent < 0f) max(0f, rest - bulletW) else first
             if (firstPx > 0f || rest > 0f) {
                 sb.setSpan(LeadingMarginSpan.Standard((firstPx * T).roundToInt(), (rest * T).roundToInt()), 0, sb.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+            }
+            // مواضع الـ Tab: المحددة في الفقرة ثم الافتراضية (كل defTabSz، بوصة عادةً)
+            if (sb.indexOf('\t') >= 0) {
+                val defTab = ((lvlAttr(pPr, srcs, "defTabSz")?.toFloatOrNull() ?: 914400f) / EMU).coerceAtLeast(6f)
+                val custom = lvlKid(pPr, srcs, "tabLst")?.kidsNamed("tab")?.mapNotNull { it.num("pos")?.div(EMU) }?.sorted() ?: emptyList()
+                val stops = ArrayList<Float>()
+                custom.forEach { if (it - firstPx > 0f) stops.add(it - firstPx) }
+                var k = ((custom.lastOrNull() ?: 0f) / defTab).toInt() + 1
+                val limit = max(innerW, (custom.lastOrNull() ?: 0f)) + defTab * 2
+                while (k * defTab < limit) {
+                    val pos = k * defTab - firstPx
+                    if (pos > 0f) stops.add(pos)
+                    k++
+                }
+                stops.forEach { sb.setSpan(TabStopSpan.Standard((it * T).roundToInt()), 0, sb.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE) }
             }
 
             val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {

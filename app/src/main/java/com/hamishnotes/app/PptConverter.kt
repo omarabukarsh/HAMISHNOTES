@@ -743,6 +743,11 @@ object PptConverter {
             "bracketPair", "bracePair" -> mapOf("adj" to v / 21600f * 100000f)
             "upArrow", "downArrow" -> mapOf("adj2" to (if (prst == "downArrow") 21600 - v else v) / 21600f * 100000f * h / ss) +
                 (p.v[0x0148]?.let { mapOf("adj1" to (21600 - 2 * it) / 21600f * 100000f) } ?: emptyMap())
+            // رأس ذيل الفقاعة بإحداثيات الشكل (0..21600)، وفي DrawingML نسبةً للمركز
+            "wedgeRectCallout", "wedgeRoundRectCallout", "wedgeEllipseCallout" -> mapOf(
+                "adj1" to (v - 10800) / 21600f * 100000f,
+                "adj2" to ((p.v[0x0148] ?: 25920) - 10800) / 21600f * 100000f
+            )
             else -> emptyMap()
         }
     }

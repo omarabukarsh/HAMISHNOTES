@@ -248,6 +248,8 @@ object AppController {
     }
     var librarySort by mutableStateOf(SortMode.LAST_OPENED)
     var libraryQuery by mutableStateOf("")
+    /** صفحة البحث في المكتبة: يبحث أيضًا داخل نصوص الملاحظات عند تفعيله. */
+    var searchInsideNotes by mutableStateOf(false)
 
     // ---------- إعدادات الأدوات ----------
 

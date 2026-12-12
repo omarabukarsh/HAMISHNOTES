@@ -123,7 +123,7 @@ private val TimerGreen: Color get() = if (ThemeState.light) Color(0xFF22C55E) el
  * وتُطوى إلى شريحة صغيرة فيها الوقت فقط. بيضاء في الوضع النهاري وسوداء في الداكن.
  */
 @Composable
-fun BoxScope.FloatingTimerWindow() {
+fun BoxScope.FloatingTimerWindow(startAtBottom: Boolean = false) {
     val c = AppController
     if (c.pomoPhase == 0) return
     val density = LocalDensity.current
@@ -136,7 +136,8 @@ fun BoxScope.FloatingTimerWindow() {
             p.x.coerceIn(0f, (maxW - size.width).coerceAtLeast(0f)),
             p.y.coerceIn(0f, (maxH - size.height).coerceAtLeast(0f))
         )
-        val pos = clamp(c.pomoWindowPos ?: Offset(maxW - size.width - margin, margin))
+        // موضعه الأول: أعلى الصفحة في المحرر، وأسفلها في المكتبة كي لا يغطي أزرار الرأس
+        val pos = clamp(c.pomoWindowPos ?: Offset(maxW - size.width - margin, if (startAtBottom) maxH - size.height - margin else margin))
         val shape = RoundedCornerShape(if (c.pomoCollapsed) 20.dp else 22.dp)
         Box(
             Modifier.align(AbsoluteAlignment.TopLeft)

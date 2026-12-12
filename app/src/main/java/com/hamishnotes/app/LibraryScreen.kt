@@ -1430,21 +1430,31 @@ private fun DocCard(
                     PhIcon(R.drawable.ph_more, Lib.muted, 20.dp, L("خيارات المستند", "Document options"))
                 }
                 DocMenu(expanded = menu, onDismiss = { menu = false }) {
-                    DocMenuItem(
-                        if (entry.favorite) L("إزالة من المفضلة", "Remove from favorites") else L("إضافة إلى المفضلة", "Add to favorites"),
-                        if (entry.favorite) R.drawable.ph_star_fill else R.drawable.ph_star,
-                        tint = Palette.GoldDeep
-                    ) { menu = false; onFavorite() }
-                    DocMenuDivider()
-                    DocMenuItem(L("الغلاف والورق…", "Cover & paper…"), R.drawable.ph_palette) { menu = false; coverOpen = true }
-                    DocMenuItem(L("إعادة تسمية", "Rename"), R.drawable.ph_pencil) { menu = false; onRename() }
-                    DocMenuItem(L("إنشاء نسخة", "Duplicate"), R.drawable.ph_copy) { menu = false; onDuplicate() }
-                    DocMenuItem(L("مشاركة أو تصدير…", "Share or export…"), R.drawable.ph_export) {
-                        menu = false
-                        if (entry.locked) AppController.say(MsgKind.ERROR, L("افتح قفل المستند أولًا", "Unlock the document first"))
-                        else shareOpen = true
+                    // الرأس: غلاف المستند واسمه
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(34.dp)) { NotebookCover(entry, Modifier.fillMaxWidth(), compact = true) }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f, fill = false)) {
+                            Text(entry.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                L("${entry.pageCount} صفحة", "${entry.pageCount} pages") + if (entry.folder.isNotEmpty()) " · " + folderLabel(entry.folder) else "",
+                                fontSize = 12.sp, color = Lib.muted, maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    // أزرار سريعة لأكثر الخيارات استعمالًا
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DocQuickAction(Modifier.weight(1f), L("مفضلة", "Favorite"), if (entry.favorite) R.drawable.ph_star_fill else R.drawable.ph_star, Palette.GoldDeep) { menu = false; onFavorite() }
+                        DocQuickAction(Modifier.weight(1f), L("تسمية", "Rename"), R.drawable.ph_pencil) { menu = false; onRename() }
+                        DocQuickAction(Modifier.weight(1f), L("نسخة", "Duplicate"), R.drawable.ph_copy) { menu = false; onDuplicate() }
+                        DocQuickAction(Modifier.weight(1f), L("مشاركة", "Share"), R.drawable.ph_export) {
+                            menu = false
+                            if (entry.locked) AppController.say(MsgKind.ERROR, L("افتح قفل المستند أولًا", "Unlock the document first"))
+                            else shareOpen = true
+                        }
                     }
                     DocMenuDivider()
+                    DocMenuItem(L("الغلاف والورق…", "Cover & paper…"), R.drawable.ph_palette) { menu = false; coverOpen = true }
                     DocMenuItem(
                         if (entry.folder.isEmpty()) L("نقل إلى مادة…", "Move to subject…") else L("المادة: ${folderLabel(entry.folder)}…", "Subject: ${folderLabel(entry.folder)}…"),
                         R.drawable.ph_folder
@@ -1739,7 +1749,7 @@ private fun DocMenu(expanded: Boolean, onDismiss: () -> Unit, content: @Composab
         expanded = expanded, onDismissRequest = onDismiss,
         shape = RoundedCornerShape(16.dp), containerColor = Lib.card,
         shadowElevation = 8.dp,
-        modifier = Modifier.widthIn(min = 220.dp).padding(horizontal = 6.dp),
+        modifier = Modifier.width(300.dp).padding(horizontal = 6.dp),
         content = content
     )
 }
@@ -1760,4 +1770,18 @@ private fun DocMenuItem(label: String, icon: Int, tint: Color = Lib.muted, textC
 @Composable
 private fun DocMenuDivider() {
     Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp).fillMaxWidth().height(1.dp).background(Lib.line))
+}
+
+/** زر سريع مربع في رأس قائمة المستند: أيقونة وتحتها اسم قصير. */
+@Composable
+private fun DocQuickAction(modifier: Modifier, label: String, icon: Int, tint: Color = Lib.text, onClick: () -> Unit) {
+    Column(
+        modifier.clip(RoundedCornerShape(12.dp)).background(Lib.accentSoft.copy(alpha = if (ThemeState.light) 0.6f else 0.5f))
+            .clickable(onClick = onClick).padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        PhIcon(icon, tint, 20.dp)
+        Spacer(Modifier.height(5.dp))
+        Text(label, fontSize = 12.sp, color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }

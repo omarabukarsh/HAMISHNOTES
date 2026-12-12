@@ -380,163 +380,216 @@ private fun NewNoteDialog(
     var picker by remember { mutableStateOf(false) }
     val ratio = choice.ratio()
 
+    val previewEntry = coverPreviewEntry(draft.toSpec(), name, entry)
+    val confirm = {
+        if (makeDefault) Templates.saveDefault(choice)
+        confirmed = true
+        onCover?.invoke(draft.toSpec())
+        draft.cleanup(draft.toSpec().image)
+        onConfirm(choice, name, false)
+    }
+    val title = if (entry != null) L("الغلاف والورق", "Cover & paper") else L("ملاحظة جديدة", "New note")
+    val nameField: @Composable () -> Unit = {
+        OutlinedTextField(
+            value = name, onValueChange = { name = it }, singleLine = true,
+            label = { Text(L("الاسم", "Name")) }, modifier = Modifier.fillMaxWidth()
+        )
+    }
+    val coverNav: @Composable (Modifier) -> Unit = { m ->
+        Box(m) {
+            NewNoteNavRow(page == 0, L("الغلاف", "Cover"), draft.label(), { page = 0 }) {
+                CoverArt(draft.toSpec(), null, Modifier.width(22.dp))
+            }
+        }
+    }
+    val paperNav: @Composable (Modifier) -> Unit = { m ->
+        Box(m) {
+            NewNoteNavRow(
+                page == 1, L("الورق", "Paper"),
+                Templates.labelOf(choice.kind) + " · " + Templates.sizeOf(choice.size).label, { page = 1 }
+            ) {
+                PaperPreview(choice.kind, choice.color, ratio, if (ratio > 1f) 30.dp else 21.dp, selected = false)
+            }
+        }
+    }
+    val confirmButton: @Composable () -> Unit = {
+        Button(
+            onClick = confirm,
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Palette.Navy)
+        ) { Text(if (entry != null) L("حفظ", "Save") else L("إنشاء", "Create"), fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+    }
+    val body: @Composable () -> Unit = {
+        if (page != 0) Text(
+            if (entry != null) L("القالب الافتراضي للصفحات الجديدة في هذا المستند", "Default template for new pages in this document")
+            else L("مقاس الصفحات ولونها وقالبها", "Page size, colour and template"),
+            fontSize = 13.sp, color = Palette.TextSecondary, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)
+        )
+        if (page == 0) {
+            CoverEditorContent(draft, name, entry, showPage = entry != null && entry.type == DocType.PDF && !entry.isMap)
+        } else {
+            GroupLabel(L("الصفحة", "Page"))
+            SettingsGroup {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!sizeLocked) {
+                        Box {
+                            PillButton(Templates.sizeOf(choice.size).label + "  ▾") { sizeMenu = true }
+                            DropdownMenu(expanded = sizeMenu, onDismissRequest = { sizeMenu = false }) {
+                                Templates.sizes.forEach { sz ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                sz.label, fontSize = 15.sp,
+                                                fontWeight = if (sz.id == choice.size) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (sz.id == choice.size) Palette.GoldDeep else Palette.TextPrimary
+                                            )
+                                        },
+                                        onClick = { choice = choice.copy(size = sz.id); sizeMenu = false }
+                                    )
+                                }
+                            }
+                        }
+                        Row(
+                            Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White)
+                                .border(1.dp, Palette.Divider, RoundedCornerShape(12.dp))
+                        ) {
+                            OrientationButton(portrait = true, selected = !choice.landscape) { choice = choice.copy(landscape = false) }
+                            OrientationButton(portrait = false, selected = choice.landscape) { choice = choice.copy(landscape = true) }
+                        }
+                    }
+                    Box(Modifier.weight(1f)) {
+                        PaperColorRow(choice.color, { choice = choice.copy(color = it) }, { picker = true })
+                    }
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Divider))
+                Row(
+                    Modifier.fillMaxWidth().clickable { makeDefault = !makeDefault }.padding(horizontal = 8.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    androidx.compose.material3.Checkbox(checked = makeDefault, onCheckedChange = { makeDefault = it })
+                    Text(L("اجعله القالب الافتراضي", "Make it the default"), fontSize = 14.sp, color = Palette.TextPrimary)
+                }
+            }
+            Templates.categories.forEach { cat ->
+                GroupLabel(cat.title())
+                SettingsGroup {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top
+                    ) {
+                        cat.kinds.forEach { k ->
+                            val sel = k.id == choice.kind
+                            Column(
+                                Modifier.width(118.dp).clip(RoundedCornerShape(12.dp))
+                                    .background(if (sel) Palette.GoldSoft else Color.Transparent)
+                                    .clickable { choice = choice.copy(kind = k.id) }
+                                    .padding(8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Box(Modifier.height(146.dp), contentAlignment = Alignment.Center) {
+                                    PaperPreview(
+                                        k.id, choice.color, ratio,
+                                        if (ratio > 1f) 102.dp else (140.dp * ratio).coerceAtMost(102.dp), sel
+                                    )
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    k.label(), fontSize = 13.sp, textAlign = TextAlign.Center, maxLines = 1,
+                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (sel) Palette.GoldDeep else Palette.TextPrimary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     OriginDialog(onDismiss = { if (!confirmed) draft.cleanup(entry?.coverImage ?: ""); onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) { close ->
         Surface(
             Modifier.fillMaxWidth(0.94f).widthIn(max = 1040.dp).fillMaxHeight(0.92f),
             shape = RoundedCornerShape(24.dp),
             color = Palette.Background
         ) {
-            Row(Modifier.fillMaxSize()) {
-                // القائمة الجانبية
-                Column(Modifier.width(260.dp).fillMaxHeight().background(Palette.Surface).padding(horizontal = 12.dp, vertical = 16.dp)) {
-                    Text(
-                        if (entry != null) L("الغلاف والورق", "Cover & paper") else L("ملاحظة جديدة", "New note"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
-                        fontSize = 22.sp, color = Palette.NavyText, modifier = Modifier.padding(start = 8.dp, bottom = 12.dp)
-                    )
-                    // المعاينة: الدفتر كما سيظهر في المكتبة
-                    Box(
-                        Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(16.dp)).background(Palette.Background)
-                            .border(1.dp, Palette.Divider, RoundedCornerShape(16.dp)).padding(16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            NotebookCover(coverPreviewEntry(draft.toSpec(), name, entry), Modifier.width(minOf(maxWidth * 0.8f, maxHeight * 0.95f * Covers.ASPECT)))
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+                if (maxWidth < 600.dp) {
+                    // الهاتف: المعاينة في الأعلى والخيارات تحتها في عمود واحد
+                    Column(Modifier.fillMaxSize()) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(title, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 22.sp,
+                                color = Palette.NavyText, modifier = Modifier.weight(1f))
+                            CloseButton(close)
                         }
+                        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
+                            Box(
+                                Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(16.dp)).background(Palette.Surface)
+                                    .border(1.dp, Palette.Divider, RoundedCornerShape(16.dp)).padding(vertical = 16.dp),
+                                contentAlignment = Alignment.Center
+                            ) { NotebookCover(previewEntry, Modifier.width(104.dp)) }
+                            Spacer(Modifier.height(10.dp))
+                            nameField()
+                            Spacer(Modifier.height(10.dp))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                coverNav(Modifier.weight(1f)); paperNav(Modifier.weight(1f))
+                            }
+                            if (page != 0) Spacer(Modifier.height(6.dp))
+                            body()
+                            Spacer(Modifier.height(20.dp))
+                        }
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Divider))
+                        Box(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) { confirmButton() }
                     }
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = name, onValueChange = { name = it }, singleLine = true,
-                        label = { Text(L("الاسم", "Name")) }, modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    NewNoteNavRow(page == 0, L("الغلاف", "Cover"), draft.label(), { page = 0 }) {
-                        CoverArt(draft.toSpec(), null, Modifier.width(22.dp))
-                    }
-                    NewNoteNavRow(
-                        page == 1, L("الورق", "Paper"),
-                        Templates.labelOf(choice.kind) + " · " + Templates.sizeOf(choice.size).label, { page = 1 }
-                    ) {
-                        PaperPreview(choice.kind, choice.color, ratio, if (ratio > 1f) 30.dp else 21.dp, selected = false)
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Button(
-                        onClick = {
-                            if (makeDefault) Templates.saveDefault(choice)
-                            confirmed = true
-                            onCover?.invoke(draft.toSpec())
-                            draft.cleanup(draft.toSpec().image)
-                            onConfirm(choice, name, false)
-                        },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Palette.Navy)
-                    ) { Text(if (entry != null) L("حفظ", "Save") else L("إنشاء", "Create"), fontSize = 15.sp, fontWeight = FontWeight.Bold) }
-                }
-                Box(Modifier.width(1.dp).fillMaxHeight().background(Palette.Divider))
-                // المحتوى
-                Column(Modifier.weight(1f).fillMaxHeight()) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(start = 24.dp, end = 14.dp, top = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                } else Row(Modifier.fillMaxSize()) {
+                    // القائمة الجانبية
+                    Column(Modifier.width(260.dp).fillMaxHeight().background(Palette.Surface).padding(horizontal = 12.dp, vertical = 16.dp)) {
                         Text(
-                            if (page == 0) L("الغلاف", "Cover") else L("الورق", "Paper"),
-                            fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
-                            fontSize = 24.sp, color = Palette.TextPrimary, modifier = Modifier.weight(1f)
+                            title, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
+                            fontSize = 22.sp, color = Palette.NavyText, modifier = Modifier.padding(start = 8.dp, bottom = 12.dp)
                         )
-                        CloseButton(close)
-                    }
-                    Column(
-                        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                            .padding(start = 24.dp, end = 24.dp, bottom = 28.dp)
-                    ) {
-                        if (page != 0) Text(
-                            if (entry != null) L("القالب الافتراضي للصفحات الجديدة في هذا المستند", "Default template for new pages in this document")
-                            else L("مقاس الصفحات ولونها وقالبها", "Page size, colour and template"),
-                            fontSize = 13.sp, color = Palette.TextSecondary, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)
-                        )
-                        if (page == 0) {
-                            CoverEditorContent(draft, name, entry, showPage = entry != null && entry.type == DocType.PDF && !entry.isMap)
-                        } else {
-                            GroupLabel(L("الصفحة", "Page"))
-                            SettingsGroup {
-                                Row(
-                                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (!sizeLocked) {
-                                        Box {
-                                            PillButton(Templates.sizeOf(choice.size).label + "  ▾") { sizeMenu = true }
-                                            DropdownMenu(expanded = sizeMenu, onDismissRequest = { sizeMenu = false }) {
-                                                Templates.sizes.forEach { sz ->
-                                                    DropdownMenuItem(
-                                                        text = {
-                                                            Text(
-                                                                sz.label, fontSize = 15.sp,
-                                                                fontWeight = if (sz.id == choice.size) FontWeight.Bold else FontWeight.Normal,
-                                                                color = if (sz.id == choice.size) Palette.GoldDeep else Palette.TextPrimary
-                                                            )
-                                                        },
-                                                        onClick = { choice = choice.copy(size = sz.id); sizeMenu = false }
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        Row(
-                                            Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White)
-                                                .border(1.dp, Palette.Divider, RoundedCornerShape(12.dp))
-                                        ) {
-                                            OrientationButton(portrait = true, selected = !choice.landscape) { choice = choice.copy(landscape = false) }
-                                            OrientationButton(portrait = false, selected = choice.landscape) { choice = choice.copy(landscape = true) }
-                                        }
-                                    }
-                                    Box(Modifier.weight(1f)) {
-                                        PaperColorRow(choice.color, { choice = choice.copy(color = it) }, { picker = true })
-                                    }
-                                }
-                                Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Divider))
-                                Row(
-                                    Modifier.fillMaxWidth().clickable { makeDefault = !makeDefault }.padding(horizontal = 8.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    androidx.compose.material3.Checkbox(checked = makeDefault, onCheckedChange = { makeDefault = it })
-                                    Text(L("اجعله القالب الافتراضي", "Make it the default"), fontSize = 14.sp, color = Palette.TextPrimary)
-                                }
-                            }
-                            Templates.categories.forEach { cat ->
-                                GroupLabel(cat.title())
-                                SettingsGroup {
-                                    Row(
-                                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top
-                                    ) {
-                                        cat.kinds.forEach { k ->
-                                            val sel = k.id == choice.kind
-                                            Column(
-                                                Modifier.width(118.dp).clip(RoundedCornerShape(12.dp))
-                                                    .background(if (sel) Palette.GoldSoft else Color.Transparent)
-                                                    .clickable { choice = choice.copy(kind = k.id) }
-                                                    .padding(8.dp),
-                                                horizontalAlignment = Alignment.CenterHorizontally
-                                            ) {
-                                                Box(Modifier.height(146.dp), contentAlignment = Alignment.Center) {
-                                                    PaperPreview(
-                                                        k.id, choice.color, ratio,
-                                                        if (ratio > 1f) 102.dp else (140.dp * ratio).coerceAtMost(102.dp), sel
-                                                    )
-                                                }
-                                                Spacer(Modifier.height(6.dp))
-                                                Text(
-                                                    k.label(), fontSize = 13.sp, textAlign = TextAlign.Center, maxLines = 1,
-                                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                                                    color = if (sel) Palette.GoldDeep else Palette.TextPrimary
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                        // المعاينة: الدفتر كما سيظهر في المكتبة
+                        Box(
+                            Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(16.dp)).background(Palette.Background)
+                                .border(1.dp, Palette.Divider, RoundedCornerShape(16.dp)).padding(16.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                NotebookCover(previewEntry, Modifier.width(minOf(maxWidth * 0.8f, maxHeight * 0.95f * Covers.ASPECT)))
                             }
                         }
+                        Spacer(Modifier.height(12.dp))
+                        nameField()
+                        Spacer(Modifier.height(12.dp))
+                        coverNav(Modifier.fillMaxWidth())
+                        paperNav(Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(14.dp))
+                        confirmButton()
+                    }
+                    Box(Modifier.width(1.dp).fillMaxHeight().background(Palette.Divider))
+                    // المحتوى
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 24.dp, end = 14.dp, top = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                if (page == 0) L("الغلاف", "Cover") else L("الورق", "Paper"),
+                                fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
+                                fontSize = 24.sp, color = Palette.TextPrimary, modifier = Modifier.weight(1f)
+                            )
+                            CloseButton(close)
+                        }
+                        Column(
+                            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                                .padding(start = 24.dp, end = 24.dp, bottom = 28.dp)
+                        ) { body() }
                     }
                 }
             }

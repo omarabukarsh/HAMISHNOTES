@@ -202,9 +202,6 @@ fun CoverImageSection(draft: CoverDraft, title: String) {
                     ToggleRow(L("إظهار العنوان", "Show title"), draft.imageFlags and Covers.F_TITLE != 0) {
                         draft.imageFlags = draft.imageFlags xor Covers.F_TITLE
                     }
-                    ToggleRow(L("شريط الكعب", "Spine strip"), draft.imageFlags and Covers.F_SPINE != 0) {
-                        draft.imageFlags = draft.imageFlags xor Covers.F_SPINE
-                    }
                 }
                 Column(Modifier.padding(18.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -229,7 +226,7 @@ fun CoverImageSection(draft: CoverDraft, title: String) {
                         }
                         if (wide) {
                             Spacer(Modifier.width(16.dp))
-                            Column(Modifier.width(200.dp)) { toggles() }
+                            Column(Modifier.width(190.dp)) { toggles() }
                         }
                     }
                     if (!wide) { Spacer(Modifier.height(8.dp)); toggles() }
@@ -246,8 +243,19 @@ fun CoverImageSection(draft: CoverDraft, title: String) {
                     L("مع غلاف الصورة تتغير الإضافات فقط:", "With an image cover, only the overlays below change:"),
                     fontSize = 14.sp, color = Palette.TextSecondary, modifier = Modifier.align(Alignment.CenterVertically)
                 )
-                Covers.imageStyles.forEach { id ->
-                    Chip(if (id == Covers.imageStyles[0]) L("سادة", "Plain") else Covers.style(id).label(), draft.imageStyle == id) { draft.imageStyle = id }
+                // الكعب أحد خيارات الزخرفة: «سادة» بلا كعب، و«كعب» السادة مع شريط الكعب
+                val spine = draft.imageFlags and Covers.F_SPINE != 0
+                val plain = Covers.imageStyles[0]
+                Chip(L("سادة", "Plain"), draft.imageStyle == plain && !spine) {
+                    draft.imageStyle = plain; draft.imageFlags = draft.imageFlags and Covers.F_SPINE.inv()
+                }
+                Chip(L("كعب", "Spine"), draft.imageStyle == plain && spine) {
+                    draft.imageStyle = plain; draft.imageFlags = draft.imageFlags or Covers.F_SPINE
+                }
+                Covers.imageStyles.drop(1).forEach { id ->
+                    Chip(Covers.style(id).label(), draft.imageStyle == id) {
+                        draft.imageStyle = id; draft.imageFlags = draft.imageFlags and Covers.F_SPINE.inv()
+                    }
                 }
             }
         }
@@ -661,7 +669,37 @@ fun CoverPickDialog(
             Modifier.fillMaxWidth(0.94f).widthIn(max = 1040.dp).fillMaxHeight(0.92f),
             shape = RoundedCornerShape(24.dp), color = Palette.Background
         ) {
-            Row(Modifier.fillMaxSize()) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+              if (maxWidth < 600.dp) {
+                // الهاتف: المعاينة في الأعلى والخيارات تحتها
+                Column(Modifier.fillMaxSize()) {
+                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(heading, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 22.sp, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, color = Palette.NavyText, modifier = Modifier.weight(1f))
+                        CloseButton(close)
+                    }
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
+                        Box(
+                            Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(16.dp)).background(Palette.Surface)
+                                .border(1.dp, Palette.Divider, RoundedCornerShape(16.dp)).padding(vertical = 16.dp),
+                            contentAlignment = Alignment.Center
+                        ) { NotebookCover(coverPreviewEntry(draft.toSpec(), title), Modifier.width(104.dp), fallback = pageThumb) }
+                        CoverEditorContent(draft, title, null, showPage = true, pageThumb = pageThumb)
+                        Spacer(Modifier.height(20.dp))
+                    }
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Divider))
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (onReset != null) androidx.compose.material3.OutlinedButton(
+                            onClick = { draft.cleanup(""); done = true; onReset() },
+                            modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp)
+                        ) { Text(L("الغلاف الموحّد", "Shared cover"), fontSize = 14.sp, color = Palette.TextPrimary) }
+                        androidx.compose.material3.Button(
+                            onClick = finish, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp),
+                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Palette.Navy)
+                        ) { Text(L("تم", "Done"), fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+                    }
+                }
+              } else Row(Modifier.fillMaxSize()) {
                 // القائمة الجانبية كما في «ملاحظة جديدة»: العنوان والمعاينة والزر
                 Column(Modifier.width(260.dp).fillMaxHeight().background(Palette.Surface).padding(horizontal = 12.dp, vertical = 16.dp)) {
                     Text(
@@ -702,6 +740,7 @@ fun CoverPickDialog(
                         CoverEditorContent(draft, title, null, showPage = true, pageThumb = pageThumb)
                     }
                 }
+              }
             }
         }
     }

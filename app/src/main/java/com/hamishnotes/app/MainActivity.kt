@@ -171,6 +171,14 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
             if (AppController.handlePenKey(event.keyCode, down, event.repeatCount)) return true
         }
+        // الكيبورد الفيزيائي: إن لم تكن خانة كتابة مفتوحة فالاختصارات أولًا (كي لا تأخذ الواجهة الأسهم للتنقل)،
+        // وإلا تُترك الضغطة للخانة (نسخ ولصق النص)، وما لم تستعمله يصل إلى الاختصارات بعدها
+        if (down && event.device?.isVirtual == false) {
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            if (!imm.isAcceptingText && KeyShortcuts.handle(event)) return true
+            if (super.dispatchKeyEvent(event)) return true
+            return imm.isAcceptingText && KeyShortcuts.handle(event)
+        }
         return super.dispatchKeyEvent(event)
     }
 

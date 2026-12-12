@@ -133,6 +133,9 @@ fun LibraryScreen() {
     var shareMany by remember { mutableStateOf(false) }
     var deleteMany by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
+    // الكيبورد الفيزيائي: المستند المختار بالأسهم (إطار أزرق)
+    var cursor by remember { mutableStateOf<String?>(null) }
+    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
 
     val query = c.libraryQuery.trim()
     val folder = c.libraryFolder
@@ -158,6 +161,57 @@ fun LibraryScreen() {
             docs.firstOrNull { it.lastOpened > 0L }
         else null
 
+    val docsNow by androidx.compose.runtime.rememberUpdatedState(docs)
+    val scopeKeys = androidx.compose.runtime.rememberCoroutineScope()
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        KeyShortcuts.library = handler@{ e ->
+            val ctrl = e.isCtrlPressed || e.isMetaPressed
+            if (searchOpen) {
+                if (e.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) { searchOpen = false; return@handler true }
+                return@handler false
+            }
+            if (ctrl) return@handler when (e.keyCode) {
+                android.view.KeyEvent.KEYCODE_F -> { searchOpen = true; true }
+                android.view.KeyEvent.KEYCODE_N -> { showNewNote = true; true }
+                else -> false
+            }
+            val list = docsNow
+            if (list.isEmpty()) return@handler false
+            val idx = list.indexOfFirst { it.id == cursor }
+            // عدد الأعمدة من الشبكة الظاهرة
+            val cols = gridState.layoutInfo.visibleItemsInfo
+                .filter { (it.key as? String) in list.map { d -> d.id } }
+                .maxOfOrNull { it.column + 1 } ?: 1
+            fun move(d: Int): Boolean {
+                val n = if (idx < 0) 0 else (idx + d).coerceIn(0, list.lastIndex)
+                cursor = list[n].id
+                val key = list[n].id
+                val pos = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
+                if (pos == null || pos.offset.y < 0 || pos.offset.y + pos.size.height > gridState.layoutInfo.viewportEndOffset) {
+                    // المستندات آخر عناصر الشبكة
+                    val all = gridState.layoutInfo.totalItemsCount
+                    scopeKeys.launch { gridState.animateScrollToItem((all - list.size + n).coerceIn(0, (all - 1).coerceAtLeast(0))) }
+                }
+                return true
+            }
+            // ← و→ حسب اتجاه الشاشة: في العربية ← للتالي
+            val fwd = if (I18n.english) android.view.KeyEvent.KEYCODE_DPAD_RIGHT else android.view.KeyEvent.KEYCODE_DPAD_LEFT
+            val back = if (I18n.english) android.view.KeyEvent.KEYCODE_DPAD_LEFT else android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+            when (e.keyCode) {
+                fwd -> move(1)
+                back -> move(-1)
+                android.view.KeyEvent.KEYCODE_DPAD_DOWN -> move(cols)
+                android.view.KeyEvent.KEYCODE_DPAD_UP -> move(-cols)
+                android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER ->
+                    list.firstOrNull { it.id == cursor }?.let { c.openDocument(it.id); true } ?: false
+                android.view.KeyEvent.KEYCODE_DEL, android.view.KeyEvent.KEYCODE_FORWARD_DEL ->
+                    list.firstOrNull { it.id == cursor }?.let { deleteTarget = it; true } ?: false
+                android.view.KeyEvent.KEYCODE_ESCAPE -> if (cursor != null) { cursor = null; true } else false
+                else -> false
+            }
+        }
+        onDispose { KeyShortcuts.library = null }
+    }
     BoxWithConstraints(Modifier.fillMaxSize().background(Lib.bg)) {
         val wide = maxWidth >= 840.dp
         Row(Modifier.fillMaxSize()) {
@@ -224,6 +278,7 @@ fun LibraryScreen() {
                                 L("لا يوجد مستند باسم «$query»", "No document named “$query”")
                         )
                         else -> LazyVerticalGrid(
+                            state = gridState,
                             columns = GridCells.Adaptive(if (wide) 164.dp else 140.dp),
                             contentPadding = PaddingValues(start = 28.dp, end = 28.dp, top = 8.dp, bottom = 32.dp),
                             horizontalArrangement = Arrangement.spacedBy(24.dp),
@@ -267,6 +322,7 @@ fun LibraryScreen() {
                             items(docs, key = { it.id }) { e ->
                                 DocCard(
                                     modifier = Modifier.animateItem(),
+                                    focused = e.id == cursor,
                                     entry = e,
                                     selecting = selecting,
                                     selected = e.id in selected,
@@ -1207,7 +1263,8 @@ private fun DocCard(
     onDuplicate: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    focused: Boolean = false
 ) {
     var menu by remember { mutableStateOf(false) }
     var shareOpen by remember { mutableStateOf(false) }
@@ -1219,6 +1276,16 @@ private fun DocCard(
     // بلا قص للبطاقة: القص المستدير كان يقطع زاوية الغلاف العليا
     Column(
         modifier.background(bg, RoundedCornerShape(12.dp))
+            // إطار المستند المختار بالكيبورد: خارج البطاقة قليلًا كي لا يلمس النص
+            .then(if (focused) Modifier.drawBehind {
+                val g = 8.dp.toPx()
+                drawRoundRect(
+                    Lib.accent, androidx.compose.ui.geometry.Offset(-g, -g),
+                    androidx.compose.ui.geometry.Size(size.width + 2 * g, size.height + 2 * g),
+                    androidx.compose.ui.geometry.CornerRadius(14.dp.toPx()),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx())
+                )
+            } else Modifier)
             .combinedClickable(onClick = { if (selecting) onToggleSelect() else onOpen() }, onLongClick = onToggleSelect)
     ) {
         Box(Modifier.fillMaxWidth().padding(end = 6.dp).pressScale(0.96f)) {

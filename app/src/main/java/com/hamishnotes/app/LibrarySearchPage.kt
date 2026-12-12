@@ -41,7 +41,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -83,6 +92,19 @@ fun LibrarySearchPage(onClose: () -> Unit) {
         c.library.toList().filter { it.name.contains(query, ignoreCase = true) }
             .sortedByDescending { it.activityAt() }
 
+    // الكيبورد الفيزيائي: ↑↓ بين النتائج، وEnter يفتح المختارة
+    val hitOrder: List<AppController.LibraryHit> =
+        if (inside) (hits ?: emptyList()).groupBy { it.docId }.values.flatten() else emptyList()
+    val order: List<String> = subjects.map { "s:$it" } + docs.map { "d:" + it.id } + hitOrder.indices.map { "h:$it" }
+    var selKey by remember { mutableStateOf<String?>(null) }
+    if (selKey != null && selKey !in order) selKey = null
+    fun openKey(k: String) {
+        when {
+            k.startsWith("s:") -> { c.libraryFolder = k.removePrefix("s:"); c.libraryFilter = LibraryFilter.ALL; onClose() }
+            k.startsWith("d:") -> { onClose(); c.openDocument(k.removePrefix("d:")) }
+            k.startsWith("h:") -> hitOrder.getOrNull(k.removePrefix("h:").toInt())?.let { onClose(); c.openAt(it.docId, it.page, query) }
+        }
+    }
     Box(
         Modifier.fillMaxSize().background(Lib.bg)
             // تمنع اللمس من الوصول إلى المكتبة تحت الصفحة
@@ -123,7 +145,17 @@ fun LibrarySearchPage(onClose: () -> Unit) {
                             cursorBrush = SolidColor(Lib.accent),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                            modifier = Modifier.fillMaxWidth().focusRequester(focus)
+                            modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent { ev ->
+                                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                val i = order.indexOf(selKey)
+                                when (ev.key) {
+                                    Key.DirectionDown -> { if (order.isNotEmpty()) selKey = order[(i + 1).coerceAtMost(order.lastIndex)]; order.isNotEmpty() }
+                                    Key.DirectionUp -> { if (i > 0) selKey = order[i - 1] else selKey = null; i >= 0 }
+                                    Key.Enter, Key.NumPadEnter -> { (selKey ?: order.firstOrNull())?.let { openKey(it) }; true }
+                                    Key.Escape -> { onClose(); true }
+                                    else -> false
+                                }
+                            }
                         )
                     }
                     if (q.isNotEmpty()) Box(
@@ -166,6 +198,7 @@ fun LibrarySearchPage(onClose: () -> Unit) {
                     items(subjects, span = { GridItemSpan(maxLineSpan) }) { f ->
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                .background(if (selKey == "s:$f") Lib.accentSoft else androidx.compose.ui.graphics.Color.Transparent)
                                 .clickable { c.libraryFolder = f; c.libraryFilter = LibraryFilter.ALL; onClose() }
                                 .padding(vertical = 6.dp, horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -184,7 +217,11 @@ fun LibrarySearchPage(onClose: () -> Unit) {
                 if (docs.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) { SearchHeading(L("الملاحظات", "Notes"), docs.size) }
                     items(docs, key = { "d-" + it.id }) { e ->
-                        Column(Modifier.clip(RoundedCornerShape(10.dp)).clickable { onClose(); c.openDocument(e.id) }) {
+                        Column(
+                            Modifier.clip(RoundedCornerShape(10.dp))
+                                .then(if (selKey == "d:" + e.id) Modifier.border(3.dp, Lib.accent, RoundedCornerShape(10.dp)) else Modifier)
+                                .clickable { onClose(); c.openDocument(e.id) }
+                        ) {
                             NotebookCover(e, Modifier.fillMaxWidth())
                             Spacer(Modifier.height(8.dp))
                             Text(
@@ -201,26 +238,90 @@ fun LibrarySearchPage(onClose: () -> Unit) {
                     }
                 }
                 if (inside && !h.isNullOrEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) { SearchHeading(L("داخل النوتس", "Inside notes"), h.size) }
-                    items(h, span = { GridItemSpan(maxLineSpan) }) { hit ->
-                        Column(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                                .clickable { onClose(); c.openAt(hit.docId, hit.page, query) }
-                                .padding(horizontal = 6.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                L("${hit.docName} — صفحة ${hit.page + 1}", "${hit.docName} — page ${hit.page + 1}"),
-                                fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                emphasized(hit.snippet, listOf(query)), fontSize = 14.sp, lineHeight = 21.sp,
-                                color = Lib.muted, maxLines = 3
-                            )
-                        }
+                    // مجمّعة حسب الملف: بطاقة لكل ملف، وتحتها مواضعه صفوفًا مرتبة
+                    val groups = h.groupBy { it.docId }
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        SearchHeading(
+                            L("داخل النوتس", "Inside notes"), null,
+                            L("${h.size} مواضع في ${groups.size} ملف", "${h.size} matches in ${groups.size} files")
+                        )
+                    }
+                    items(groups.entries.toList(), key = { "h-" + it.key }, span = { GridItemSpan(maxLineSpan) }) { (id, list) ->
+                        val selHit = selKey?.takeIf { it.startsWith("h:") }?.let { hitOrder.getOrNull(it.removePrefix("h:").toInt()) }
+                        HitGroupCard(c.library.firstOrNull { it.id == id }, list, query, selHit) { hit -> onClose(); c.openAt(hit.docId, hit.page, query) }
                     }
                 }
             }
+        }
+    }
+}
+
+/** بطاقة ملف في نتائج «داخل النوتس»: الغلاف والاسم والمادة وعدد المواضع، ثم صف لكل موضع. */
+@Composable
+internal fun HitGroupCard(
+    entry: DocEntry?, hits: List<AppController.LibraryHit>, query: String, selected: AppController.LibraryHit?,
+    onOpen: (AppController.LibraryHit) -> Unit
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(shape).background(Lib.card).border(1.dp, Lib.line, shape)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (entry != null) {
+                // حجم ثابت للغلاف الصغير
+                Box(Modifier.size(34.dp, 34.dp / Covers.ASPECT)) { NotebookCover(entry, Modifier.fillMaxWidth(), compact = true) }
+                Spacer(Modifier.width(12.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    entry?.name ?: hits.first().docName, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Lib.text,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!entry?.folder.isNullOrEmpty()) {
+                        Text(
+                            folderLabel(entry!!.folder), fontSize = 11.sp, color = Lib.accentDeep, fontWeight = FontWeight.Bold, maxLines = 1,
+                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Lib.accentSoft).padding(horizontal = 6.dp, vertical = 1.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(
+                        if (hits.size == 1) L("موضع واحد", "1 match") else L("${hits.size} مواضع", "${hits.size} matches"),
+                        fontSize = 12.sp, color = Lib.muted
+                    )
+                }
+            }
+        }
+        hits.forEach { hit ->
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Lib.line))
+            Row(
+                Modifier.fillMaxWidth().background(if (hit === selected) Lib.accentSoft else Color.Transparent)
+                    .clickable { onOpen(hit) }.padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    L("ص ${hit.page + 1}", "p. ${hit.page + 1}"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Lib.accentDeep, maxLines = 1,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Lib.accentSoft).padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    highlighted(hit.snippet, query), fontSize = 14.sp, lineHeight = 20.sp, color = Lib.text,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(8.dp))
+                PhIcon(R.drawable.ph_caret_down, Lib.muted, 16.dp, modifier = Modifier.rotate(if (I18n.english) -90f else 90f))
+            }
+        }
+    }
+}
+
+/** يظلّل كلمات البحث بالأصفر كقلم التظليل. */
+private fun highlighted(text: String, query: String): AnnotatedString = buildAnnotatedString {
+    append(text)
+    val lower = text.lowercase()
+    query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }.forEach { t ->
+        var i = lower.indexOf(t)
+        while (i >= 0) {
+            addStyle(SpanStyle(background = Color(0xFFFDE68A), color = Color.Black, fontWeight = FontWeight.Bold), i, i + t.length)
+            i = lower.indexOf(t, i + t.length)
         }
     }
 }
@@ -245,9 +346,10 @@ private fun InsideNotesToggle() {
 }
 
 @Composable
-private fun SearchHeading(text: String, count: Int?) {
+private fun SearchHeading(text: String, count: Int?, note: String? = null) {
     Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.Bottom) {
         Text(text, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Lib.text)
         if (count != null) Text("  ($count)", fontSize = 13.sp, color = Lib.muted)
+        if (note != null) Text("  ($note)", fontSize = 13.sp, color = Lib.muted)
     }
 }

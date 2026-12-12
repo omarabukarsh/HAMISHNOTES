@@ -96,6 +96,14 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
@@ -275,6 +283,8 @@ private fun ReaderContent(s: DocSession) {
                 if (phone && !c.focusMode && !c.readOnly) PhoneDock(s, Modifier.align(Alignment.BottomCenter))
                 // نافذة مؤقت الدراسة العائمة (تُسحب إلى أي مكان فوق الصفحة)
                 if (!c.focusMode) FloatingTimerWindow()
+                // علامات نتائج البحث على حافة الشاشة
+                SearchHitRail(s)
             }
             // نافذة الكتابة المكبّرة
             if (s.zoomBox != null && !c.focusMode) ZoomPanel(s, pdf)
@@ -1628,17 +1638,16 @@ private fun ReaderSearchBar(s: DocSession, modifier: Modifier = Modifier) {
         }
     }
     val total = s.pdf?.count ?: 0
-    // البحث داخل شريط الأدوات: خانة كتابة، عدد النتائج، السابق والتالي، والإغلاق
+    // شريط البحث في مكان أدوات الشريط: كبسولة فيها الكلمة، «1 من 3»، السابق والتالي، والإغلاق
+    val pill = RoundedCornerShape(22.dp)
     Row(
-        modifier.padding(horizontal = 4.dp),
+        modifier.padding(horizontal = 4.dp).height(44.dp).clip(pill).background(Palette.ChromeSel)
+            .padding(start = 14.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Box(
-            Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(12.dp))
-                .background(Palette.ChromeSel).padding(horizontal = 12.dp),
-            contentAlignment = Alignment.CenterStart
-        ) {
+        PhIcon(R.drawable.ph_search, Palette.ChromeAccent, 18.dp)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (s.searchQuery.isEmpty()) {
                 Text(L("ابحث في نص المستند", "Search the document text"), color = Palette.ChromeMuted, fontSize = 15.sp, maxLines = 1)
             }
@@ -1648,14 +1657,24 @@ private fun ReaderSearchBar(s: DocSession, modifier: Modifier = Modifier) {
                 singleLine = true,
                 textStyle = TextStyle(color = Palette.ChromeFg, fontSize = 15.sp),
                 cursorBrush = SolidColor(Palette.ChromeAccent),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus)
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { s.stepHit(1) }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent { e ->
+                    // Enter للتالي، وShift+Enter للسابق، وEsc للإغلاق
+                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (e.key) {
+                        Key.Enter, Key.NumPadEnter -> { s.stepHit(if (e.isShiftPressed) -1 else 1); true }
+                        Key.Escape -> { s.closeSearch(); true }
+                        else -> false
+                    }
+                }
             )
         }
         Text(
             when {
                 s.searchQuery.isBlank() -> ""
                 s.hits.isEmpty() -> L("لا نتائج", "No results")
-                else -> "${s.hitIndex + 1}/${s.hits.size}"
+                else -> L("${s.hitIndex + 1} من ${s.hits.size}", "${s.hitIndex + 1} of ${s.hits.size}")
             },
             fontSize = 13.sp, color = Palette.ChromeMuted, maxLines = 1
         )
@@ -1663,10 +1682,49 @@ private fun ReaderSearchBar(s: DocSession, modifier: Modifier = Modifier) {
         if (!s.ocrRunning && s.ocr.size < total && s.searchQuery.isNotBlank()) {
             TextButton(onClick = { s.startOcr() }) { Text(L("قراءة الكل", "Read all"), fontSize = 13.sp, color = Palette.ChromeAccent, maxLines = 1) }
         }
-        TBtn(onClick = { s.stepHit(-1) }) { ChevronGlyph(Palette.ChromeFg, up = true) }
-        TBtn(onClick = { s.stepHit(1) }) { ChevronGlyph(Palette.ChromeFg, up = false) }
-        TBtn(onClick = { s.closeSearch() }) {
-            PhIcon(R.drawable.ph_close, Palette.ChromeMuted, 20.dp, L("إغلاق البحث", "Close search"))
+        SearchRoundButton(L("السابق", "Previous"), onClick = { s.stepHit(-1) }) { ChevronGlyph(Palette.ChromeFg, up = true) }
+        SearchRoundButton(L("التالي", "Next"), onClick = { s.stepHit(1) }) { ChevronGlyph(Palette.ChromeFg, up = false) }
+        SearchRoundButton(L("إغلاق البحث", "Close search"), onClick = { s.closeSearch() }) {
+            PhIcon(R.drawable.ph_close, Palette.ChromeFg, 16.dp)
+        }
+    }
+}
+
+@Composable
+private fun SearchRoundButton(description: String, onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(
+        Modifier.size(34.dp).clip(CircleShape).background(Palette.ChromeBg.copy(alpha = 0.55f)).clickable(onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center
+    ) { Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) { content() } }
+}
+
+/** علامات نتائج البحث على حافة الشاشة: مكان كل نتيجة في المستند، والحالية أغمق. الضغط ينقل إليها. */
+@Composable
+private fun BoxScope.SearchHitRail(s: DocSession) {
+    val count = s.pdf?.count ?: 0
+    if (!s.searchOpen || s.hits.isEmpty() || count <= 0) return
+    val pdf = s.pdf ?: return
+    fun pos(h: SearchHit): Float {
+        val t = s.ocr[h.page]?.words?.getOrNull(h.start)?.t ?: 0f
+        return ((h.page + (t * pdf.ratio(h.page)).coerceIn(0f, 1f)) / count).coerceIn(0f, 1f)
+    }
+    BoxWithConstraints(
+        Modifier.align(androidx.compose.ui.AbsoluteAlignment.CenterRight).fillMaxHeight().width(14.dp)
+            .padding(vertical = 12.dp)
+    ) {
+        val hpx = constraints.maxHeight.toFloat()
+        val d = LocalDensity.current
+        Box(Modifier.fillMaxSize().padding(horizontal = 3.dp).clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.06f)))
+        s.hits.forEachIndexed { i, h ->
+            val cur = i == s.hitIndex
+            val mh = if (cur) 6.dp else 4.dp
+            val y = with(d) { (pos(h) * hpx).toDp() - mh / 2 }
+            Box(
+                Modifier.offset(y = y.coerceAtLeast(0.dp)).fillMaxWidth().height(mh).padding(horizontal = 2.dp)
+                    .clip(RoundedCornerShape(2.dp)).background(if (cur) Color(0xFFEA580C) else Color(0xFFF59E0B))
+                    .clickable { s.hitIndex = i; s.hitNav++ }
+            )
         }
     }
 }
@@ -2748,7 +2806,7 @@ private fun PageView(
             if (words != null) {
                 for (h in pageHits) {
                     val isCur = curHit != null && curHit.page == h.page && curHit.start == h.start
-                    val col = if (isCur) Color(0x99FF9800) else Color(0x66FFEB3B)
+                    val col = if (isCur) Color(0xA6FB923C) else Color(0x73FDE047)
                     for (i in h.start..h.end) {
                         val wd = words.getOrNull(i) ?: continue
                         drawRect(

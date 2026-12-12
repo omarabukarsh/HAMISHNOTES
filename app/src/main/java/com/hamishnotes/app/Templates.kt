@@ -101,6 +101,19 @@ object Templates {
         PaperChoice("lined", paperColors[1].first, "a4", false)
     }
 
+    /** قالب الصفحات الجديدة في مستند: ما اختير له، وإلا القالب الافتراضي. */
+    fun choiceFor(docId: String): PaperChoice =
+        AppController.library.firstOrNull { it.id == docId }?.paper?.let { decode(it) } ?: defaultChoice()
+
+    fun encode(c: PaperChoice): String = "${c.kind}|${String.format("%08X", c.color)}|${c.size}|${if (c.landscape) 1 else 0}"
+
+    fun decode(s: String): PaperChoice? = try {
+        val p = s.split('|')
+        if (p.size < 4) null else PaperChoice(p[0], p[1].toLong(16).toInt(), p[2], p[3] == "1")
+    } catch (t: Throwable) {
+        null
+    }
+
     fun saveDefault(c: PaperChoice) {
         prefs().edit().putString("kind", c.kind).putInt("color", c.color)
             .putString("size", c.size).putBoolean("landscape", c.landscape).apply()

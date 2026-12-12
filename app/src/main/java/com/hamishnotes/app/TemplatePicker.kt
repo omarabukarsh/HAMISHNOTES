@@ -341,6 +341,24 @@ private fun OrientationButton(portrait: Boolean, selected: Boolean, onClick: () 
 }
 
 
+/** غلاف المستند وقالب صفحاته الجديدة، بنافذة «ملاحظة جديدة» نفسها. */
+@Composable
+fun NotebookSettingsDialog(entry: DocEntry, onDismiss: () -> Unit) {
+    var spec: CoverSpec? = null
+    NewNoteDialog(
+        initial = Templates.choiceFor(entry.id), sizeLocked = false, onDismiss = onDismiss,
+        onCover = { spec = it },
+        onConfirm = { choice, name, _ ->
+            spec?.let { AppController.setCover(entry.id, it) }
+            AppController.setPaper(entry.id, choice)
+            val n = name.trim()
+            if (n.isNotEmpty() && n != entry.name) AppController.rename(entry.id, n)
+            onDismiss()
+        },
+        entry = entry
+    )
+}
+
 /** ملاحظة جديدة بنفس هوية نافذة الإعدادات: قائمة جانبية (معاينة، الاسم، الغلاف، الورق، إنشاء) ومحتوى بطاقات. */
 @Composable
 private fun NewNoteDialog(
@@ -348,19 +366,21 @@ private fun NewNoteDialog(
     sizeLocked: Boolean,
     onDismiss: () -> Unit,
     onCover: ((CoverSpec) -> Unit)?,
-    onConfirm: (PaperChoice, String, Boolean) -> Unit
+    onConfirm: (PaperChoice, String, Boolean) -> Unit,
+    /** مستند موجود: النافذة نفسها لتعديل غلافه وورقه الافتراضي. */
+    entry: DocEntry? = null
 ) {
     var choice by remember { mutableStateOf(initial) }
-    val draft = remember { CoverDraft(CoverSpec(Covers.DEFAULT_STYLE, Covers.colors[1])) }
+    val draft = remember { CoverDraft(entry?.coverSpec() ?: CoverSpec(Covers.DEFAULT_STYLE, Covers.colors[1])) }
     var confirmed by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf(0) }  // 0 الغلاف، 1 الورق
-    var name by remember { mutableStateOf(L("ملاحظة جديدة", "New note")) }
+    var name by remember { mutableStateOf(entry?.name ?: L("ملاحظة جديدة", "New note")) }
     var makeDefault by remember { mutableStateOf(false) }
     var sizeMenu by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf(false) }
     val ratio = choice.ratio()
 
-    OriginDialog(onDismiss = { if (!confirmed) draft.cleanup(""); onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) { close ->
+    OriginDialog(onDismiss = { if (!confirmed) draft.cleanup(entry?.coverImage ?: ""); onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) { close ->
         Surface(
             Modifier.fillMaxWidth(0.94f).widthIn(max = 1040.dp).fillMaxHeight(0.92f),
             shape = RoundedCornerShape(24.dp),
@@ -370,7 +390,7 @@ private fun NewNoteDialog(
                 // القائمة الجانبية
                 Column(Modifier.width(260.dp).fillMaxHeight().background(Palette.Surface).padding(horizontal = 12.dp, vertical = 16.dp)) {
                     Text(
-                        L("ملاحظة جديدة", "New note"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
+                        if (entry != null) L("الغلاف والورق", "Cover & paper") else L("ملاحظة جديدة", "New note"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
                         fontSize = 22.sp, color = Palette.NavyText, modifier = Modifier.padding(start = 8.dp, bottom = 12.dp)
                     )
                     // المعاينة: الدفتر كما سيظهر في المكتبة
@@ -380,7 +400,7 @@ private fun NewNoteDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CoverArt(draft.toSpec(), name, Modifier.width(minOf(maxWidth * 0.8f, maxHeight * 0.95f * Covers.ASPECT)))
+                            NotebookCover(coverPreviewEntry(draft.toSpec(), name, entry), Modifier.width(minOf(maxWidth * 0.8f, maxHeight * 0.95f * Covers.ASPECT)))
                         }
                     }
                     Spacer(Modifier.height(12.dp))
@@ -410,7 +430,7 @@ private fun NewNoteDialog(
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Palette.Navy)
-                    ) { Text(L("إنشاء", "Create"), fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+                    ) { Text(if (entry != null) L("حفظ", "Save") else L("إنشاء", "Create"), fontSize = 15.sp, fontWeight = FontWeight.Bold) }
                 }
                 Box(Modifier.width(1.dp).fillMaxHeight().background(Palette.Divider))
                 // المحتوى
@@ -431,61 +451,12 @@ private fun NewNoteDialog(
                             .padding(start = 24.dp, end = 24.dp, bottom = 28.dp)
                     ) {
                         if (page != 0) Text(
-                            L("مقاس الصفحات ولونها وقالبها", "Page size, colour and template"),
+                            if (entry != null) L("القالب الافتراضي للصفحات الجديدة في هذا المستند", "Default template for new pages in this document")
+                            else L("مقاس الصفحات ولونها وقالبها", "Page size, colour and template"),
                             fontSize = 13.sp, color = Palette.TextSecondary, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)
                         )
-                        if (page == 0) CoverSourceTabs(draft, showPage = false, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
-                        if (page == 0 && draft.kind == Covers.KIND_IMAGE) {
-                            Spacer(Modifier.height(10.dp))
-                            CoverImageSection(draft, name)
-                        } else if (page == 0) {
-                            GroupLabel(L("اللون", "Colour"))
-                            SettingsGroup {
-                                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { Covers.colors.chunked(8).forEach { colorRow -> Row(
-                                    Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    colorRow.forEach { c ->
-                                        val sel = c == draft.color
-                                        Box(
-                                            Modifier.size(34.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                                                .border(if (sel) 2.dp else 0.dp, if (sel) Palette.Gold else Color.Transparent, androidx.compose.foundation.shape.CircleShape)
-                                                .padding(if (sel) 4.dp else 0.dp)
-                                                .clip(androidx.compose.foundation.shape.CircleShape).background(Color(c))
-                                                .clickable { draft.color = c }
-                                        )
-                                    }
-                                } } }
-                            }
-                            GroupLabel(L("التصميم", "Design"))
-                            SettingsGroup {
-                                Column(Modifier.padding(12.dp)) {
-                                    Covers.styles.chunked(6).forEach { rowStyles ->
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            rowStyles.forEach { cs ->
-                                                val sel = cs.id == draft.style
-                                                Column(
-                                                    Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                                                        .background(if (sel) Palette.GoldSoft else Color.Transparent)
-                                                        .border(if (sel) 2.dp else 0.dp, if (sel) Palette.Gold else Color.Transparent, RoundedCornerShape(12.dp))
-                                                        .clickable { draft.style = cs.id }
-                                                        .padding(10.dp),
-                                                    horizontalAlignment = Alignment.CenterHorizontally
-                                                ) {
-                                                    CoverArt(cs.id, Color(draft.color), null, Modifier.fillMaxWidth())
-                                                    Spacer(Modifier.height(8.dp))
-                                                    Text(
-                                                        cs.label(), fontSize = 13.sp, maxLines = 1,
-                                                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                                                        color = if (sel) Palette.GoldDeep else Palette.TextPrimary
-                                                    )
-                                                }
-                                            }
-                                            repeat(6 - rowStyles.size) { Spacer(Modifier.weight(1f)) }
-                                        }
-                                    }
-                                }
-                            }
+                        if (page == 0) {
+                            CoverEditorContent(draft, name, entry, showPage = entry != null && entry.type == DocType.PDF && !entry.isMap)
                         } else {
                             GroupLabel(L("الصفحة", "Page"))
                             SettingsGroup {

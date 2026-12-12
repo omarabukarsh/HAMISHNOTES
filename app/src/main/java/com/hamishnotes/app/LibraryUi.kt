@@ -61,12 +61,12 @@ import androidx.compose.foundation.verticalScroll
 
 /** غلاف المستند في المكتبة: التصميم واللون المختاران، مع الملصق أو القفل وشارة النوع. */
 @Composable
-fun NotebookCover(entry: DocEntry, modifier: Modifier = Modifier, compact: Boolean = false) {
+fun NotebookCover(entry: DocEntry, modifier: Modifier = Modifier, compact: Boolean = false, fallback: androidx.compose.ui.graphics.ImageBitmap? = null) {
     val locked = entry.locked && entry.id !in AppController.unlocked
     BoxWithConstraints(modifier) {
         val w = maxWidth
         val k = 1f
-        CoverArt(entry.coverSpec(), entry.name, Modifier.fillMaxWidth())
+        CoverArt(entry.coverSpec(), entry.name, Modifier.fillMaxWidth(), fallback)
         // مركز وجه الغلاف: الهامش يمينه وأسفله للظل
         val sh = Covers.M / Covers.BOX_W
         val dx = -w * sh / 2f
@@ -247,90 +247,6 @@ fun NewMenuButton(onNewNote: () -> Unit, onImport: () -> Unit, onNewMap: () -> U
 }
 
 /** تخصيص غلاف الدفتر: تصميم ولون وملصق، أو صورة، أو صفحة من الـ PDF. */
-@Composable
-fun CoverDialog(entry: DocEntry, onDismiss: () -> Unit) {
-    val draft = remember { CoverDraft(entry.coverSpec()) }
-    var sticker by remember { mutableStateOf(entry.sticker) }
-    val showPage = entry.type == DocType.PDF && !entry.isMap
-    val cancel = { draft.cleanup(entry.coverImage); onDismiss() }
-    AlertDialog(
-        onDismissRequest = cancel,
-        title = { Text(L("غلاف الدفتر", "Notebook cover")) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Box(Modifier.width(110.dp).align(Alignment.CenterHorizontally)) {
-                    NotebookCover(entry.withCover(draft.toSpec()).copy(sticker = sticker), Modifier.fillMaxWidth())
-                }
-                Spacer(Modifier.height(14.dp))
-                CoverSourceTabs(draft, showPage, Modifier.align(Alignment.CenterHorizontally))
-                Spacer(Modifier.height(14.dp))
-                when (draft.kind) {
-                    Covers.KIND_IMAGE -> CoverImageSection(draft, entry.name)
-                    Covers.KIND_PAGE -> CoverPageSection(draft, entry)
-                    else -> {
-                        Text(L("التصميم", "Design"), fontSize = 13.sp, color = Palette.TextSecondary)
-                        Spacer(Modifier.height(6.dp))
-                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Covers.styles.forEach { cs ->
-                                Box(
-                                    Modifier.width(46.dp).clip(RoundedCornerShape(8.dp))
-                                        .background(if (cs.id == draft.style) Lib.accentSoft else Color.Transparent)
-                                        .border(if (cs.id == draft.style) 2.dp else 0.dp, if (cs.id == draft.style) Lib.accent else Color.Transparent, RoundedCornerShape(8.dp))
-                                        .clickable { draft.style = cs.id }.padding(6.dp)
-                                ) { CoverArt(cs.id, Color(draft.color), null, Modifier.fillMaxWidth()) }
-                            }
-                        }
-                        Spacer(Modifier.height(14.dp))
-                        Text(L("اللون", "Color"), fontSize = 13.sp, color = Palette.TextSecondary)
-                        Spacer(Modifier.height(6.dp))
-                        Covers.colors.chunked(8).forEach { row ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                                row.forEach { c ->
-                                    Box(
-                                        Modifier.weight(1f).aspectRatio(1f).clip(CircleShape).background(Color(c))
-                                            .border(if (c == draft.color) 3.dp else 0.dp, Lib.accent, CircleShape)
-                                            .clickable { draft.color = c }
-                                    )
-                                }
-                                repeat(8 - row.size) { Spacer(Modifier.weight(1f)) }
-                            }
-                        }
-                    }
-                }
-                if (draft.kind != Covers.KIND_PAGE) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(L("الملصق", "Sticker"), fontSize = 13.sp, color = Palette.TextSecondary)
-                    Spacer(Modifier.height(6.dp))
-                    (listOf("") + CoverStickers).chunked(7).forEach { row ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            row.forEach { st ->
-                                Box(
-                                    Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(10.dp))
-                                        .background(if (st == sticker) Lib.accentSoft else Color.Transparent)
-                                        .clickable { sticker = st },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (st.isEmpty()) Text(L("بدون", "None"), fontSize = 10.sp, color = Palette.TextSecondary, textAlign = TextAlign.Center)
-                                    else StickerIcon(st, 30.dp)
-                                }
-                            }
-                            repeat(7 - row.size) { Spacer(Modifier.weight(1f)) }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                val spec = draft.toSpec()
-                AppController.setCover(entry.id, spec, if (spec.kind == Covers.KIND_PAGE) "" else sticker)
-                draft.cleanup(spec.image); onDismiss()
-            }) { Text(L("حفظ", "Save")) }
-        },
-        dismissButton = { TextButton(onClick = cancel) { Text(L("إلغاء", "Cancel")) } }
-    )
-}
-
 /** نص بخط يدوي (Caveat) مثل «تابع من حيث توقفت». */
 @Composable
 fun ScriptLabel(text: String, color: Color = Lib.accentDeep, size: Int = 16) {

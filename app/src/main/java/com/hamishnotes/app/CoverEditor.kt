@@ -13,6 +13,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Slider
@@ -63,7 +68,7 @@ import kotlin.math.roundToInt
  * مسودة الغلاف أثناء تعديله: لكل مصدر قيمه (التصميم، الصورة، الصفحة)، فالتنقل بين
  * التبويبات لا يضيّع ما اختير في غيرها. toSpec() يعطي الغلاف النهائي للمصدر المختار.
  */
-class CoverDraft(init: CoverSpec) {
+class CoverDraft(init: CoverSpec, /** الصفحة تُرسم بعد الاستيراد (لا ملف بعد). */ val pageLater: Boolean = false) {
     var kind by mutableStateOf(init.kind)
     var style by mutableStateOf(if (init.kind == Covers.KIND_DESIGN) Covers.style(init.style).id else Covers.DEFAULT_STYLE)
     var color by mutableStateOf(if (init.color != 0) init.color else Covers.colors[1])
@@ -73,11 +78,12 @@ class CoverDraft(init: CoverSpec) {
     var pageImage by mutableStateOf(if (init.kind == Covers.KIND_PAGE) init.image else "")
     var pageFlags by mutableStateOf(if (init.kind == Covers.KIND_PAGE) init.flags else Covers.F_SPINE)
     var page by mutableStateOf(if (init.kind == Covers.KIND_PAGE) init.page else 0)
+    var sticker by mutableStateOf(init.sticker)
 
     fun toSpec(): CoverSpec = when {
-        kind == Covers.KIND_IMAGE && image.isNotEmpty() -> CoverSpec(imageStyle, color, Covers.KIND_IMAGE, image, imageFlags)
-        kind == Covers.KIND_PAGE && pageImage.isNotEmpty() -> CoverSpec(style, color, Covers.KIND_PAGE, pageImage, pageFlags, page)
-        else -> CoverSpec(style, color)
+        kind == Covers.KIND_IMAGE && image.isNotEmpty() -> CoverSpec(imageStyle, color, Covers.KIND_IMAGE, image, imageFlags, sticker = sticker)
+        kind == Covers.KIND_PAGE && (pageImage.isNotEmpty() || pageLater) -> CoverSpec(style, color, Covers.KIND_PAGE, pageImage, pageFlags, page)
+        else -> CoverSpec(style, color, sticker = sticker)
     }
 
     /** يحذف صور المسودة غير المستعملة (عند الإلغاء أو بعد الحفظ)، إلا keep. */
@@ -95,7 +101,7 @@ class CoverDraft(init: CoverSpec) {
 
 /** صورة الغلاف لم تعد مستعملة في أي مستند: تُحذف (تبقى إن كانت لمستند محفوظ). */
 private fun dropIfUnused(name: String) {
-    if (name.isNotEmpty() && AppController.library.none { it.coverImage == name }) CoverImages.delete(name)
+    if (name.isNotEmpty() && name !in CoverImages.pinned && AppController.library.none { it.coverImage == name }) CoverImages.delete(name)
 }
 
 /** اختيار مصدر الغلاف: شريط صغير من نصوص فقط. */
@@ -241,7 +247,8 @@ fun CoverImageSection(draft: CoverDraft, title: String) {
 /** تبويب «الصفحة الأولى» لملفات PDF: صفحة من الملف غلافًا، تملأه أو تظهر كاملة. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CoverPageSection(draft: CoverDraft, entry: DocEntry) {
+fun CoverPageSection(draft: CoverDraft, entry: DocEntry?) {
+    if (entry == null) { CoverPageLater(draft); return }
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     val pages = max(1, entry.pageCount)
@@ -453,4 +460,177 @@ private fun cropCover(src: Bitmap, rot: Int, flip: Boolean, scale: Float, off: O
         drawBitmap(src, m, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
     }
     return out
+}
+
+
+/** مستند مؤقت لمعاينة الغلاف كما سيظهر في المكتبة (مع الملصق). */
+fun coverPreviewEntry(spec: CoverSpec, name: String, entry: DocEntry? = null): DocEntry =
+    (entry ?: DocEntry("", name, DocType.PDF, "", 0, 0, 0, 0, false, 0, isNote = true)).withCover(spec).copy(name = name, locked = false)
+
+/** غلاف «الصفحة الأولى» لعدة ملفات قبل استيرادها: الخيارات فقط، والصفحة تُرسم من كل ملف بعد الاستيراد. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CoverPageLater(draft: CoverDraft) {
+    Text(
+        L("يُستعمل أول صفحة من كل ملف غلافًا له بعد استيراده.", "Each file's first page becomes its cover after import."),
+        fontSize = 13.sp, color = Palette.TextSecondary, modifier = Modifier.padding(top = 6.dp)
+    )
+    SectionLabel(L("الملاءمة", "FIT"))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Chip(L("تملأ الغلاف", "Fill cover"), draft.pageFlags and Covers.F_WHOLE == 0) { draft.pageFlags = draft.pageFlags and Covers.F_WHOLE.inv() }
+        Chip(L("الصفحة كاملة", "Whole page"), draft.pageFlags and Covers.F_WHOLE != 0) { draft.pageFlags = draft.pageFlags or Covers.F_WHOLE }
+    }
+    SectionLabel(L("الكعب", "SPINE"))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Chip(L("إظهار", "Show"), draft.pageFlags and Covers.F_SPINE != 0) { draft.pageFlags = draft.pageFlags or Covers.F_SPINE }
+        Chip(L("إخفاء", "Hide"), draft.pageFlags and Covers.F_SPINE == 0) { draft.pageFlags = draft.pageFlags and Covers.F_SPINE.inv() }
+    }
+}
+
+/**
+ * محرر الغلاف الكامل (المصدر، اللون، التصميم، الصورة، الصفحة الأولى، الملصق) بنمط نافذة الإعدادات.
+ * يُستعمل في «ملاحظة جديدة» و«الغلاف والورق» واختيار غلاف الملفات المستوردة.
+ */
+@Composable
+fun CoverEditorContent(draft: CoverDraft, title: String, entry: DocEntry?, showPage: Boolean) {
+    CoverSourceTabs(draft, showPage = showPage, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+    when (draft.kind) {
+        Covers.KIND_IMAGE -> { Spacer(Modifier.height(10.dp)); CoverImageSection(draft, title) }
+        Covers.KIND_PAGE -> { Spacer(Modifier.height(10.dp)); CoverPageSection(draft, entry) }
+        else -> {
+            GroupLabel(L("اللون", "Colour"))
+            SettingsGroup {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Covers.colors.chunked(8).forEach { colorRow ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            colorRow.forEach { c ->
+                                val sel = c == draft.color
+                                Box(
+                                    Modifier.size(34.dp).clip(CircleShape)
+                                        .border(if (sel) 2.dp else 0.dp, if (sel) Palette.Gold else Color.Transparent, CircleShape)
+                                        .padding(if (sel) 4.dp else 0.dp)
+                                        .clip(CircleShape).background(Color(c))
+                                        .clickable { draft.color = c }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            GroupLabel(L("التصميم", "Design"))
+            SettingsGroup {
+                BoxWithConstraints(Modifier.padding(12.dp)) {
+                    val cols = (maxWidth / 96.dp).toInt().coerceIn(3, 6)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Covers.styles.chunked(cols).forEach { rowStyles ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                rowStyles.forEach { cs ->
+                                    val sel = cs.id == draft.style
+                                    Column(
+                                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                                            .background(if (sel) Palette.GoldSoft else Color.Transparent)
+                                            .border(if (sel) 2.dp else 0.dp, if (sel) Palette.Gold else Color.Transparent, RoundedCornerShape(12.dp))
+                                            .clickable { draft.style = cs.id }
+                                            .padding(10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        CoverArt(cs.id, Color(draft.color), null, Modifier.fillMaxWidth())
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            cs.label(), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (sel) Palette.GoldDeep else Palette.TextPrimary
+                                        )
+                                    }
+                                }
+                                repeat(cols - rowStyles.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (draft.kind != Covers.KIND_PAGE) {
+        GroupLabel(L("الملصق", "Sticker"))
+        SettingsGroup {
+            BoxWithConstraints(Modifier.padding(10.dp)) {
+                val cols = (maxWidth / 52.dp).toInt().coerceIn(5, 12)
+                Column {
+                    (listOf("") + CoverStickers).chunked(cols).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            row.forEach { st ->
+                                val sel = st == draft.sticker
+                                Box(
+                                    Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(10.dp))
+                                        .background(if (sel) Palette.GoldSoft else Color.Transparent)
+                                        .border(if (sel) 2.dp else 0.dp, if (sel) Palette.Gold else Color.Transparent, RoundedCornerShape(10.dp))
+                                        .clickable { draft.sticker = st },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (st.isEmpty()) Text(L("بدون", "None"), fontSize = 11.sp, color = Palette.TextSecondary, textAlign = TextAlign.Center)
+                                    else StickerIcon(st, 30.dp)
+                                }
+                            }
+                            repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * نافذة اختيار غلاف مستقلة (لملفات قبل استيرادها): معاينة ومحرر الغلاف بنمط التطبيق.
+ * pageLater: «الصفحة الأولى» متاح دون ملف، وتُرسم الصفحة بعد الاستيراد.
+ */
+@Composable
+fun CoverPickDialog(
+    init: CoverSpec, title: String, pageLater: Boolean, onDismiss: () -> Unit,
+    heading: String = L("الغلاف", "Cover"),
+    pageThumb: androidx.compose.ui.graphics.ImageBitmap? = null,
+    onReset: (() -> Unit)? = null,
+    onDone: (CoverSpec) -> Unit
+) {
+    val draft = remember { CoverDraft(init, pageLater = pageLater) }
+    var done by remember { mutableStateOf(false) }
+    val cancel = { if (!done) draft.cleanup(init.image); onDismiss() }
+    Dialog(onDismissRequest = cancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            Modifier.padding(20.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(max = 760.dp),
+            shape = RoundedCornerShape(24.dp), color = Palette.Background
+        ) {
+            Column {
+                Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(heading, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 22.sp, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis, color = Palette.TextPrimary, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(12.dp))
+                    Box(Modifier.width(64.dp)) { NotebookCover(coverPreviewEntry(draft.toSpec(), title), Modifier.fillMaxWidth(), compact = true, fallback = pageThumb) }
+                }
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
+                    CoverEditorContent(draft, title, null, showPage = true)
+                    Spacer(Modifier.height(12.dp))
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), horizontalArrangement = Arrangement.End) {
+                    if (onReset != null) {
+                        TextButton(onClick = { draft.cleanup(""); done = true; onReset() }) {
+                            Text(L("الغلاف الموحّد", "Shared cover"), color = Palette.TextSecondary)
+                        }
+                        Spacer(Modifier.weight(1f))
+                    }
+                    TextButton(onClick = cancel) { Text(L("إلغاء", "Cancel"), color = Palette.TextSecondary) }
+                    TextButton(onClick = {
+                        done = true
+                        val spec = draft.toSpec()
+                        draft.cleanup(spec.image)
+                        onDone(spec)
+                    }) { Text(L("تم", "Done"), color = Palette.GoldDeep, fontWeight = FontWeight.Bold) }
+                }
+            }
+        }
+    }
 }

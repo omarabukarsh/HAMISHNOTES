@@ -107,15 +107,12 @@ fun LibraryScreen() {
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { picked: List<Uri> ->
-        // عروض PowerPoint تُحوَّل إلى PDF داخل التطبيق وتُضاف إلى المكتبة
-        val (pres, uris) = picked.partition { u ->
-            Presentations.isPresentation(runCatching { pickCtx.contentResolver.getType(u) }.getOrNull(), c.displayNameOf(u))
-        }
-        if (pres.isNotEmpty()) c.importPresentations(pres)
-        // ملف واحد يُستورد مباشرة؛ عدة ملفات تفتح نافذة: مستند واحد أم كل ملف وحده
+        // عدة ملفات (PDF وعروض PowerPoint معًا) تفتح نافذة المراجعة: مستند واحد أم كل ملف وحده، مع الأغلفة.
+        // ملف واحد يُستورد مباشرة؛ العرض يُحوَّل إلى PDF داخل التطبيق
         when {
-            uris.size > 1 -> ComposeImport.pdfs = uris
-            uris.isNotEmpty() -> c.importDocuments(uris)
+            picked.size > 1 -> ComposeImport.pdfs = picked
+            picked.size == 1 && c.isPresentationUri(picked[0]) -> c.importPresentations(picked)
+            picked.size == 1 -> c.importDocuments(picked)
         }
     }
     val mimes = remember {
@@ -1432,42 +1429,35 @@ private fun DocCard(
                 IconButton(onClick = { menu = true }, modifier = Modifier.size(30.dp)) {
                     PhIcon(R.drawable.ph_more, Lib.muted, 20.dp, L("خيارات المستند", "Document options"))
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
-                        text = { Text(if (entry.favorite) L("إزالة من المفضلة", "Remove from favorites") else L("إضافة إلى المفضلة", "Add to favorites")) },
-                        leadingIcon = {
-                            StarGlyph(filled = entry.favorite, tint = Palette.GoldDeep, modifier = Modifier.size(18.dp))
-                        },
-                        onClick = { menu = false; onFavorite() }
-                    )
-                    DropdownMenuItem(text = { Text(L("غلاف الدفتر (اللون والملصق)…", "Notebook cover (color and sticker)…")) }, onClick = { menu = false; coverOpen = true })
-                    DropdownMenuItem(text = { Text(L("إعادة تسمية", "Rename")) }, onClick = { menu = false; onRename() })
-                    DropdownMenuItem(text = { Text(L("إنشاء نسخة", "Duplicate")) }, onClick = { menu = false; onDuplicate() })
-                    DropdownMenuItem(
-                        text = { Text(L("مشاركة أو تصدير…", "Share or export…")) },
-                        leadingIcon = { PhIcon(R.drawable.ph_export, Palette.TextSecondary, 18.dp) },
-                        onClick = {
-                            menu = false
-                            if (entry.locked) AppController.say(MsgKind.ERROR, L("افتح قفل المستند أولًا", "Unlock the document first"))
-                            else shareOpen = true
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(if (entry.locked) L("إلغاء القفل", "Unlock") else L("قفل المستند", "Lock document")) },
-                        onClick = { menu = false; AppController.toggleLock(entry.id) }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(if (entry.folder.isEmpty()) L("نقل إلى مادة…", "Move to subject…") else L("المادة: ${folderLabel(entry.folder)}…", "Subject: ${folderLabel(entry.folder)}…")) },
-                        onClick = { menu = false; onMove() }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(L("حذف", "Delete"), color = Palette.Danger) },
-                        onClick = { menu = false; onDelete() }
-                    )
+                DocMenu(expanded = menu, onDismiss = { menu = false }) {
+                    DocMenuItem(
+                        if (entry.favorite) L("إزالة من المفضلة", "Remove from favorites") else L("إضافة إلى المفضلة", "Add to favorites"),
+                        if (entry.favorite) R.drawable.ph_star_fill else R.drawable.ph_star,
+                        tint = Palette.GoldDeep
+                    ) { menu = false; onFavorite() }
+                    DocMenuDivider()
+                    DocMenuItem(L("الغلاف والورق…", "Cover & paper…"), R.drawable.ph_palette) { menu = false; coverOpen = true }
+                    DocMenuItem(L("إعادة تسمية", "Rename"), R.drawable.ph_pencil) { menu = false; onRename() }
+                    DocMenuItem(L("إنشاء نسخة", "Duplicate"), R.drawable.ph_copy) { menu = false; onDuplicate() }
+                    DocMenuItem(L("مشاركة أو تصدير…", "Share or export…"), R.drawable.ph_export) {
+                        menu = false
+                        if (entry.locked) AppController.say(MsgKind.ERROR, L("افتح قفل المستند أولًا", "Unlock the document first"))
+                        else shareOpen = true
+                    }
+                    DocMenuDivider()
+                    DocMenuItem(
+                        if (entry.folder.isEmpty()) L("نقل إلى مادة…", "Move to subject…") else L("المادة: ${folderLabel(entry.folder)}…", "Subject: ${folderLabel(entry.folder)}…"),
+                        R.drawable.ph_folder
+                    ) { menu = false; onMove() }
+                    DocMenuItem(if (entry.locked) L("إلغاء القفل", "Unlock") else L("قفل المستند", "Lock document"), R.drawable.ph_lock) {
+                        menu = false; AppController.toggleLock(entry.id)
+                    }
+                    DocMenuDivider()
+                    DocMenuItem(L("حذف", "Delete"), R.drawable.ph_trash, tint = Palette.Danger, textColor = Palette.Danger) { menu = false; onDelete() }
                 }
             }
             if (shareOpen) ShareExportDialog(entry.id) { shareOpen = false }
-            if (coverOpen) CoverDialog(entry) { coverOpen = false }
+            if (coverOpen) NotebookSettingsDialog(entry) { coverOpen = false }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.weight(1f))
@@ -1739,4 +1729,35 @@ private fun FolderBreadcrumb(folder: String) {
             part(sectionOf(folder), true) {}
         }
     }
+}
+
+
+/** قائمة خيارات المستند بنمط بطاقات المكتبة: زوايا مستديرة وحد رفيع وأيقونات متسقة. */
+@Composable
+private fun DocMenu(expanded: Boolean, onDismiss: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    DropdownMenu(
+        expanded = expanded, onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(16.dp), containerColor = Lib.card,
+        shadowElevation = 8.dp,
+        modifier = Modifier.widthIn(min = 220.dp).padding(horizontal = 6.dp),
+        content = content
+    )
+}
+
+@Composable
+private fun DocMenuItem(label: String, icon: Int, tint: Color = Lib.muted, textColor: Color = Lib.text, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PhIcon(icon, tint, 19.dp)
+        Spacer(Modifier.width(14.dp))
+        Text(label, fontSize = 15.sp, color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun DocMenuDivider() {
+    Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp).fillMaxWidth().height(1.dp).background(Lib.line))
 }

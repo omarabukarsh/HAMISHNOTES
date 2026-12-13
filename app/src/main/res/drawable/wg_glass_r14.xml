@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- خلفية زجاجية شفافة على بطاقة الهدف الزرقاء (التلوين لا يحفظ الشفافية في أندرويد 11 وما قبله) -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#29FFFFFF" />
+    <corners android:radius="14dp" />
+</shape>

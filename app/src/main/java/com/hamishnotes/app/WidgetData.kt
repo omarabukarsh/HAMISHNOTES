@@ -78,6 +78,10 @@ internal object WidgetData {
     fun longDate(d: LocalDate): String =
         d.format(DateTimeFormatter.ofPattern("EEEE d MMMM", if (I18n.english) Locale.ENGLISH else Locale("ar")))
 
+    /** «Fri 18 Dec» للمقاسات الضيقة. */
+    fun shortDate(d: LocalDate): String =
+        d.format(DateTimeFormatter.ofPattern(if (I18n.english) "EEE d MMM" else "EEEE d MMMM", if (I18n.english) Locale.ENGLISH else Locale("ar")))
+
     // ---------- المكتبة ----------
 
     fun library(ctx: Context): List<DocEntry> =
@@ -284,6 +288,35 @@ internal object WidgetData {
             else -> {
                 p.style = Paint.Style.STROKE; p.strokeWidth = 2 * d; p.color = 0x8CFFFFFF.toInt(); cv.drawCircle(c, c, 9 * d, p)
             }
+        }
+        return b
+    }
+
+    private val heatLevels = intArrayOf(0x268A94A6, 0x5C3F86E8, 0x993F86E8.toInt(), 0xD13F86E8.toInt(), 0xFF3F86E8.toInt())
+
+    private fun heatLevel(ms: Long, goal: Long) = when {
+        ms < 60_000L -> 0
+        ms < goal / 4 -> 1
+        ms < goal / 2 -> 2
+        ms < goal -> 3
+        else -> 4
+    }
+
+    /** أيام هذا الأسبوع صفًّا واحدًا (لخريطة الدراسة بصف واحد). الأيام القادمة باهتة. */
+    fun weekStrip(ctx: Context, stats: Map<String, Long>, goal: Long, cellDp: Float, gapDp: Float): Bitmap {
+        val d = ctx.resources.displayMetrics.density
+        val cell = cellDp * d
+        val gap = gapDp * d
+        val b = Bitmap.createBitmap((7 * cell + 6 * gap).toInt().coerceAtLeast(1), cell.toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val cv = Canvas(b)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val today = LocalDate.now()
+        val s = weekStart(today)
+        for (i in 0 until 7) {
+            val day = s.plusDays(i.toLong())
+            p.color = if (day.isAfter(today)) 0x128A94A6 else heatLevels[heatLevel(dayMs(stats, day), goal)]
+            val x = i * (cell + gap)
+            cv.drawRoundRect(RectF(x, 0f, x + cell, cell), 3 * d, 3 * d, p)
         }
         return b
     }

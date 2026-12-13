@@ -247,7 +247,7 @@ private fun FlipCard(card: Card, flipped: Boolean, onFlip: () -> Unit) {
                 cameraDistance = 14f * density
             }
             .clip(shape)
-            .background(if (showBack) Palette.Ivory else Color.White)
+            .background(if (showBack) Palette.Ivory else if (ThemeState.light) Color.White else Palette.Surface)
             .border(1.5.dp, if (showBack) Palette.Gold else Palette.Divider, shape)
             .clickable(onClick = onFlip),
         contentAlignment = Alignment.Center
@@ -479,7 +479,7 @@ fun DeckDialog(folder: String?, onDismiss: () -> Unit) {
                                     fontSize = 11.sp, fontWeight = FontWeight.Bold,
                                     color = if (dc.docId == null) CardTeal else Palette.TextSecondary, maxLines = 1,
                                     modifier = Modifier.align(Alignment.TopStart).padding(14.dp)
-                                        .clip(RoundedCornerShape(8.dp)).background(Color(0xFFF1F3F7)).padding(horizontal = 8.dp, vertical = 3.dp)
+                                        .clip(RoundedCornerShape(8.dp)).background(if (ThemeState.light) Color(0xFFF1F3F7) else Palette.Divider).padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                                 Row(Modifier.align(Alignment.TopEnd).padding(8.dp)) {
                                     IconButton(onClick = { editing = dc }) {

@@ -6,7 +6,15 @@ import android.os.SystemClock
 import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.DpSize
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,6 +66,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import androidx.glance.color.ColorProvider as DayNight
 
@@ -156,10 +165,33 @@ private fun WCard(hero: Boolean = false, pad: Int = 14, onClick: Action? = null,
     Column(m, horizontalAlignment = LocalDir.current.h(Alignment.Start)) { content() }
 }
 
+/**
+ * خلفية ملوّنة بزوايا مستديرة. cornerRadius لا يعمل قبل أندرويد 12، فتُرسم هناك بصورة شكل مستدير ملوّن.
+ */
+private fun GlanceModifier.rounded(color: ColorProvider, radius: Number): GlanceModifier {
+    val r = radius.toFloat()
+    if (android.os.Build.VERSION.SDK_INT >= 31) return background(color).cornerRadius(r.dp)
+    // الأبيض الشفاف (على بطاقة الهدف): صورة بشفافيتها، لأن التلوين يجعله أبيض صلبًا
+    if (color === WC.whiteChip) return background(ImageProvider(when {
+        r <= 12f -> R.drawable.wg_glass_r10
+        r <= 17f -> R.drawable.wg_glass_r14
+        else -> R.drawable.wg_glass_r20
+    }))
+    val res = when {
+        r <= 5f -> R.drawable.wg_r4
+        r <= 8f -> R.drawable.wg_r6
+        r <= 12f -> R.drawable.wg_r10
+        r <= 17f -> R.drawable.wg_r14
+        else -> R.drawable.wg_r20
+    }
+    return background(ImageProvider(res), colorFilter = ColorFilter.tint(color))
+}
+
 @Composable
-private fun Badge(icon: Int, tint: ColorProvider, bg: ColorProvider, size: Int = 34, iconSize: Int = 18) {
+private fun Badge(icon: Int, tint: ColorProvider, bg: ColorProvider, size: Int = 34, iconSize: Int = 18, drop: Int = 0) {
+    if (drop > 0) { Box(GlanceModifier.padding(top = drop.dp)) { Badge(icon, tint, bg, size, iconSize) }; return }
     Box(
-        GlanceModifier.size(size.dp).background(bg).cornerRadius((size * 0.32f).dp),
+        GlanceModifier.size(size.dp).rounded(bg, size * 0.32f),
         contentAlignment = Alignment.Center
     ) {
         Image(ImageProvider(icon), null, GlanceModifier.size(iconSize.dp), colorFilter = ColorFilter.tint(tint))
@@ -196,27 +228,52 @@ private fun Ring(sizeDp: Int, strokeDp: Float, frac: Float, color: Int, track: I
 }
 
 /**
- * فئة مقاس الويدجت حسب حجمها الحقيقي على الشاشة (بوحدة dp): صف واحد، صفّان، ثلاثة صفوف فأكثر؛
- * وعرض ضيّق (خانتان) أو عريض (أربع خانات).
+ * مقاس الويدجت: عدد الصفوف (1 إلى 3) وهل هي عريضة (أربع خانات)، وحجمها الحقيقي على الشاشة بوحدة dp.
  */
-private enum class Sz { S21, S22, S41, S42, S43 }
+internal class Geo(val rows: Int, val wide: Boolean, val w: Float, val h: Float) {
+    /** المساحة الداخلية بعد هامش البطاقة. */
+    fun iw(pad: Int = 14) = w - 2 * pad
+    fun ih(pad: Int = 14) = h - 2 * pad
+}
 
-/** المساحة الداخلية (بعد هامش البطاقة) بوحدة dp. */
-@Composable
-private fun inner(pad: Int = 14): Pair<Float, Float> {
-    val s = LocalSize.current
-    return (s.width.value - 2 * pad) to (s.height.value - 2 * pad)
+/**
+ * مقاسات الويدجيز. أجهزة هواوي وهونر تعطي التطبيق مقاس الويدجت أصغر من حجمها الحقيقي (نحو 0.655 منه)،
+ * فتُعلن لها مقاسات مضبوطة على ما تعطيه، ويُرسم كل تصميم بحجمه الحقيقي على شاشتها.
+ * باقي الأجهزة تعطي الحجم الحقيقي، فتُرسم الويدجت بحجمها كما هو.
+ */
+internal object WSize {
+    /** للتجربة فقط: محاكاة جهاز هواوي أو غيره. */
+    @Volatile var huaweiOverride: Boolean? = null
+
+    private val isHuawei: Boolean by lazy {
+        listOf(android.os.Build.MANUFACTURER, android.os.Build.BRAND).any {
+            val s = it.orEmpty().trim().lowercase()
+            s == "huawei" || s == "honor"
+        }
+    }
+    val huawei: Boolean get() = huaweiOverride ?: isHuawei
+
+    /** ما يعطيه هواوي تقريبًا (مع هامش صغير): خانتان، ثلاث، أربع / صف، صفّان، ثلاثة صفوف. */
+    val HW_W = floatArrayOf(78f, 120f, 160f)
+    val HW_H = floatArrayOf(54f, 116f, 178f)
+    /** الحجم الحقيقي المقابل على الشاشة. */
+    private val REAL_W = floatArrayOf(125f, 190f, 255f)
+    private val REAL_H = floatArrayOf(89f, 186f, 280f)
+
+    private val responsive = SizeMode.Responsive(HW_W.flatMap { w -> HW_H.map { h -> DpSize(w.dp, h.dp) } }.toSet())
+    val mode: SizeMode get() = if (huawei) responsive else SizeMode.Exact
+
+    fun geo(w: Float, h: Float): Geo = if (huawei) {
+        val wi = HW_W.indexOfLast { w >= it - 0.5f }.coerceAtLeast(0)
+        val hi = HW_H.indexOfLast { h >= it - 0.5f }.coerceAtLeast(0)
+        Geo(hi + 1, wi == 2, REAL_W[wi], REAL_H[hi])
+    } else Geo(if (h >= 220f) 3 else if (h >= 110f) 2 else 1, w >= 240f, w, h)
 }
 
 @Composable
-private fun size(): Sz {
+private fun geo(): Geo {
     val s = LocalSize.current
-    val wide = s.width >= 200.dp
-    return when {
-        s.height >= 235.dp && wide -> Sz.S43
-        s.height >= 130.dp -> if (wide) Sz.S42 else Sz.S22
-        else -> if (wide) Sz.S41 else Sz.S21
-    }
+    return WSize.geo(s.width.value, s.height.value)
 }
 
 // ======================================================================
@@ -235,15 +292,32 @@ private fun open(ctx: Context, action: String, doc: String? = null): Action =
 private fun timerAction(ctx: Context, a: String): Action =
     actionSendBroadcast(Intent(ctx, TimerActionReceiver::class.java).setAction(a))
 
-/** أساس كل الويدجيز: يضبط اللغة ويقرأ البيانات خارج الخيط الرئيسي ثم يرسم. */
+/**
+ * أساس كل الويدجيز: يضبط اللغة ويقرأ البيانات خارج الخيط الرئيسي ثم يرسم.
+ * جلسة الويدجت تبقى مفتوحة مدة بعد رسمها، والتحديث أثناءها يعيد الرسم فقط؛ لذلك يرفع كل تحديث
+ * رقمًا في حالة الويدجت ([Widgets.VER])، فتعيد قراءة البيانات كلما تغيّر.
+ */
 abstract class BaseWidget : GlanceAppWidget() {
-    // تُرسم بحجمها الحقيقي على الشاشة (لا بمقاس تقديري) فلا يُقص منها شيء
-    override val sizeMode: SizeMode = SizeMode.Exact
+    override val sizeMode: SizeMode get() = WSize.mode
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         WidgetData.applyLang(context)
-        val data = kotlinx.coroutines.withContext(Dispatchers.IO) { load(context) }
-        provideContent { Directed(context) { Draw(context, data) } }
+        val first = withContext(Dispatchers.IO) { load(context) }
+        provideContent {
+            val ver = (androidx.glance.LocalState.current as? androidx.datastore.preferences.core.Preferences)?.get(Widgets.VER) ?: 0L
+            var data by remember { mutableStateOf(first) }
+            var seen by remember { mutableStateOf(ver) }
+            LaunchedEffect(ver) {
+                if (ver != seen) {
+                    seen = ver
+                    data = withContext(Dispatchers.IO) {
+                        WidgetData.applyLang(context)
+                        load(context)
+                    }
+                }
+            }
+            Directed(context) { Draw(context, data) }
+        }
     }
 
     abstract fun load(ctx: Context): Any?
@@ -285,6 +359,7 @@ class GoalWidget : BaseWidget() {
     @Composable
     override fun Draw(ctx: Context, data: Any?) {
         val g = data as GoalData
+        val geo = geo()
         val frac = (g.today.toFloat() / g.goal).coerceIn(0f, 1f)
         val left = (g.goal - g.today).coerceAtLeast(0L)
         val title = if (left > 0) L("باقي ${WidgetData.short(left)}", "${WidgetData.short(left)} left")
@@ -293,95 +368,118 @@ class GoalWidget : BaseWidget() {
             T(WidgetData.short(g.today), 18, WC.white, true, align = TextAlign.Center)
             T(L("من ", "of ") + WidgetData.short(g.goal), 11, WC.white85, align = TextAlign.Center)
         }
+        val pct: @Composable ColumnScope.() -> Unit = { T("${(frac * 100).toInt()}%", 13, WC.white, true, align = TextAlign.Center) }
         val streakLine = L("${g.streak} ${WidgetData.daysWord(g.streak.toLong())} متتالية", "${g.streak}-day streak")
-        when (size()) {
-            Sz.S22, Sz.S21 -> WCard(hero = true, onClick = open(ctx, "last")) {
-                val (iw, ih) = inner()
-                val rs = minOf(iw, ih - 26f).toInt().coerceIn(56, 110)
-                Column(GlanceModifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalAlignment = Alignment.CenterVertically) {
-                    if (rs >= 84) Ring(rs, 9f, frac, 0xFFFFFFFF.toInt(), 0x40FFFFFF, ringCenter)
-                    else Ring(rs, 7f, frac, 0xFFFFFFFF.toInt(), 0x40FFFFFF) { T("${(frac * 100).toInt()}%", 13, WC.white, true, align = TextAlign.Center) }
-                    Gap(h = 8)
-                    DRow(items = listOf({ Icon(R.drawable.wg_flame, WC.flameOnHero, 12) }, { Gap(w = 4) }, { T(L("${g.streak} ${WidgetData.daysWord(g.streak.toLong())}", "${g.streak} ${WidgetData.daysWord(g.streak.toLong())}"), 12, WC.white) }))
-                }
-            }
-            Sz.S41 -> WCard(hero = true, pad = 12, onClick = open(ctx, "last")) {
+        val streakShort = "${g.streak} ${WidgetData.daysWord(g.streak.toLong())}"
+        val flame: @Composable () -> Unit = { Icon(R.drawable.wg_flame, WC.flameOnHero, 12) }
+
+        // صف واحد: الحلقة، ثم «1h 49m of 1h today» والسلسلة (العريضة)، أو الرقم والسلسلة (الضيقة)
+        if (geo.rows == 1) {
+            WCard(hero = true, pad = 12, onClick = open(ctx, "last")) {
+                val roomy = geo.iw(12) >= 200
+                val rs = if (roomy) geo.ih(12).toInt().coerceIn(40, 64) else 44
                 DRow(GlanceModifier.fillMaxSize(), items = listOf(
-                    { Ring(58, 7f, frac, 0xFFFFFFFF.toInt(), 0x40FFFFFF) { T("${(frac * 100).toInt()}%", 13, WC.white, true, align = TextAlign.Center) } },
-                    { Gap(w = 12) },
+                    { Ring(rs, if (rs >= 56) 7f else 5f, frac, 0xFFFFFFFF.toInt(), 0x40FFFFFF) { T("${(frac * 100).toInt()}%", if (rs >= 56) 13 else 11, WC.white, true, align = TextAlign.Center) } },
+                    { Gap(w = if (roomy) 12 else 8) },
                     {
                         Column(GlanceModifier.defaultWeight(), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
-                            T(L("${WidgetData.short(g.today)} من ${WidgetData.short(g.goal)} اليوم", "${WidgetData.short(g.today)} of ${WidgetData.short(g.goal)} today"), 16, WC.white, true, GlanceModifier.fillMaxWidth())
-                            T(L("${g.streak} ${WidgetData.daysWord(g.streak.toLong())} متتالية", "${g.streak}-day streak"), 12, WC.white85, modifier = GlanceModifier.fillMaxWidth())
+                            if (geo.iw(12) - rs >= 150) {
+                                T(L("${WidgetData.short(g.today)} من ${WidgetData.short(g.goal)} اليوم", "${WidgetData.short(g.today)} of ${WidgetData.short(g.goal)} today"), 16, WC.white, true, GlanceModifier.fillMaxWidth())
+                                Gap(h = 2)
+                                DRow(items = listOf({ flame() }, { Gap(w = 4) }, { T(streakLine, 12, WC.white85) }))
+                            } else {
+                                T(WidgetData.short(g.today), 13, WC.white, true, GlanceModifier.fillMaxWidth())
+                                DRow(items = listOf({ flame() }, { Gap(w = 3) }, { T(streakShort, 11, WC.white85) }))
+                            }
                         }
                     }
                 ))
             }
-            else -> WCard(hero = true) {
-                // 4×2: الحلقة والعنوان وزر الملف، وتحتها الأرقام الثلاثة إن اتسعت. 4×3: ومعها أيام الأسبوع
-                val big = size() == Sz.S43
-                val ih = inner().second
-                val mini = ih >= 140f
-                val rs = if (big) 108 else minOf(92f, ih).toInt().coerceAtLeast(60)
+            return
+        }
+
+        // ضيقة (خانتان أو ثلاث): الحلقة في الوسط وتحتها السلسلة
+        if (!geo.wide) {
+            WCard(hero = true, onClick = open(ctx, "last")) {
+                val rs = minOf(geo.iw(), geo.ih() - 30f).toInt().coerceIn(56, 130)
+                Column(GlanceModifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalAlignment = Alignment.CenterVertically) {
+                    if (rs >= 84) Ring(rs, if (rs >= 110) 10f else 9f, frac, 0xFFFFFFFF.toInt(), 0x40FFFFFF, ringCenter)
+                    else Ring(rs, 7f, frac, 0xFFFFFFFF.toInt(), 0x40FFFFFF, pct)
+                    Gap(h = 8)
+                    DRow(items = listOf({ flame() }, { Gap(w = 4) }, { T(streakShort, 12, WC.white) }))
+                }
+            }
+            return
+        }
+
+        // عريضة: صفّان = العنوان والسلسلة وزر الملف والحلقة، وتحتها الأرقام الثلاثة؛ ثلاثة صفوف = ومعها الاسم وأيام الأسبوع
+        val big = geo.rows >= 3
+        val ih = geo.ih()
+        val mini = big || ih >= 140f
+        WCard(hero = true) {
+            val rs = when {
+                big -> 108
+                mini -> minOf(92f, ih - 56f).toInt().coerceAtLeast(64)
+                else -> minOf(92f, ih).toInt().coerceAtLeast(56)
+            }
+            if (big) T("Special notebook", 12, WC.white85, true, GlanceModifier.fillMaxWidth())
+            DRow(GlanceModifier.fillMaxWidth(), items = listOf(
+                {
+                    Column(GlanceModifier.defaultWeight(), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
+                        T(title, 18, WC.white, true, GlanceModifier.fillMaxWidth())
+                        Gap(h = 5)
+                        Box(GlanceModifier.rounded(WC.whiteChip, 20).padding(horizontal = 10.dp, vertical = 3.dp)) {
+                            DRow(items = listOf({ flame() }, { Gap(w = 5) }, { T(streakLine, 12, WC.white) }))
+                        }
+                        Gap(h = 8)
+                        val last = g.last
+                        Box(
+                            GlanceModifier.fillMaxWidth().rounded(WC.white, 20).padding(vertical = 6.dp, horizontal = 12.dp)
+                                .clickable(if (last != null) open(ctx, "doc", last.id) else open(ctx, "home")),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            DRow(items = listOf(
+                                { Icon(R.drawable.ph_play, WC.heroBlue, 12) }, { Gap(w = 6) },
+                                { T(last?.name ?: L("افتح المكتبة", "Open library"), 13, WC.heroBlue, true) }
+                            ))
+                        }
+                    }
+                },
+                { Gap(w = 12) },
+                { Ring(rs, 9f, frac, 0xFFFFFFFF.toInt(), 0x40FFFFFF, if (rs >= 84) ringCenter else pct) }
+            ))
+            if (mini) {
+                Spacer(GlanceModifier.defaultWeight())
                 DRow(GlanceModifier.fillMaxWidth(), items = listOf(
+                    { Mini(WidgetData.short(g.week), L("هذا الأسبوع", "This week"), GlanceModifier.defaultWeight()) }, { Gap(w = 6) },
+                    { Mini("${g.due}", L("بطاقة مستحقة", "Cards due"), GlanceModifier.defaultWeight()) }, { Gap(w = 6) },
                     {
-                        Column(GlanceModifier.defaultWeight(), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
-                            if (big) T("Special notebook", 12, WC.white85, true, GlanceModifier.fillMaxWidth())
-                            T(title, 18, WC.white, true, GlanceModifier.fillMaxWidth())
-                            Gap(h = 5)
-                            Box(GlanceModifier.background(WC.whiteChip).cornerRadius(20.dp).padding(horizontal = 10.dp, vertical = 3.dp)) {
-                                DRow(items = listOf({ Icon(R.drawable.wg_flame, WC.flameOnHero, 12) }, { Gap(w = 5) }, { T(streakLine, 12, WC.white) }))
-                            }
-                            Gap(h = 8)
-                            val last = g.last
-                            Box(
-                                GlanceModifier.fillMaxWidth().background(WC.white).cornerRadius(20.dp).padding(vertical = 6.dp, horizontal = 12.dp)
-                                    .clickable(if (last != null) open(ctx, "doc", last.id) else open(ctx, "home")),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                DRow(items = listOf(
-                                    { Icon(R.drawable.ph_play, WC.heroBlue, 12) }, { Gap(w = 6) },
-                                    { T(last?.name ?: L("افتح المكتبة", "Open library"), 13, WC.heroBlue, true) }
-                                ))
-                            }
-                        }
-                    },
-                    { Gap(w = 12) },
-                    { Ring(rs, 9f, frac, 0xFFFFFFFF.toInt(), 0x40FFFFFF, ringCenter) }
+                        val e = g.exam
+                        Mini(if (e != null) "${e.daysLeft} ${WidgetData.daysWord(e.daysLeft)}" else "—",
+                            if (e != null) L("امتحان ${e.subject}", "${e.subject} exam") else L("لا امتحانات", "No exams"), GlanceModifier.defaultWeight())
+                    }
                 ))
-                if (mini || big) {
-                    if (big) Spacer(GlanceModifier.defaultWeight()) else Gap(h = 10)
-                    DRow(GlanceModifier.fillMaxWidth(), items = listOf(
-                        { Mini(WidgetData.short(g.week), L("هذا الأسبوع", "This week"), GlanceModifier.defaultWeight()) }, { Gap(w = 6) },
-                        { Mini("${g.due}", L("بطاقة مستحقة", "Cards due"), GlanceModifier.defaultWeight()) }, { Gap(w = 6) },
-                        {
-                            val e = g.exam
-                            Mini(if (e != null) "${e.daysLeft} ${WidgetData.daysWord(e.daysLeft)}" else "—",
-                                if (e != null) L("امتحان ${e.subject}", "${e.subject} exam") else L("لا امتحانات", "No exams"), GlanceModifier.defaultWeight())
+            }
+            if (big) {
+                Spacer(GlanceModifier.defaultWeight())
+                val ctxDots = LocalContext.current
+                DRow(GlanceModifier.fillMaxWidth(), horizontal = Alignment.CenterHorizontally, items = g.days.map { (name, st) ->
+                    val item: @Composable RowScope.() -> Unit = {
+                        Column(GlanceModifier.defaultWeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Image(ImageProvider(WidgetData.dayDot(ctxDots, st)), null, GlanceModifier.size(22.dp))
+                            Gap(h = 2)
+                            T(name, 10, WC.white85, align = TextAlign.Center)
                         }
-                    ))
-                }
-                if (big) {
-                    Spacer(GlanceModifier.defaultWeight())
-                    val ctxDots = LocalContext.current
-                    DRow(GlanceModifier.fillMaxWidth(), horizontal = Alignment.CenterHorizontally, items = g.days.mapIndexed { i, (name, st) ->
-                        val item: @Composable RowScope.() -> Unit = {
-                            Column(GlanceModifier.defaultWeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Image(ImageProvider(WidgetData.dayDot(ctxDots, st)), null, GlanceModifier.size(22.dp))
-                                Gap(h = 2)
-                                T(name, 10, WC.white85, align = TextAlign.Center)
-                            }
-                        }
-                        item
-                    })
-                }
+                    }
+                    item
+                })
             }
         }
     }
 
     @Composable
     private fun Mini(big: String, label: String, modifier: GlanceModifier) {
-        Column(modifier.background(WC.whiteChip).cornerRadius(12.dp).padding(horizontal = 8.dp, vertical = 6.dp), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
+        Column(modifier.rounded(WC.whiteChip, 12).padding(horizontal = 8.dp, vertical = 6.dp), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
             T(big, 15, WC.white, true, GlanceModifier.fillMaxWidth())
             T(label, 10, WC.white85, modifier = GlanceModifier.fillMaxWidth())
         }
@@ -403,17 +501,28 @@ class TimerWidget : BaseWidget() {
     @Composable
     override fun Draw(ctx: Context, data: Any?) {
         val t = data as WidgetData.Timer
-        val sz = size()
+        val geo = geo()
         if (t.phase == 0) {
             // لا مؤقت يعمل: زر لبدء جلسة
-            WCard(onClick = open(ctx, "timer"), pad = if (sz == Sz.S21) 12 else 14) {
+            WCard(onClick = open(ctx, "timer"), pad = if (geo.rows == 1) 12 else 14) {
                 Column(GlanceModifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalAlignment = Alignment.CenterVertically) {
-                    if (sz == Sz.S21) {
-                        DRow(items = listOf({ Badge(R.drawable.ph_timer, WC.blue, WC.blueBg, 36) }, { Gap(w = 10) }, { T(L("ابدأ جلسة دراسة", "Start a study session"), 14, WC.text, true) }))
+                    if (geo.rows == 1) {
+                        val narrow = geo.iw(12) < 180
+                        DRow(GlanceModifier.fillMaxWidth(), horizontal = Alignment.CenterHorizontally, items = listOf(
+                            { Badge(if (narrow) R.drawable.ph_play else R.drawable.ph_timer, WC.blue, WC.blueBg, if (narrow) 32 else 34, if (narrow) 14 else 17, drop = if (narrow) 0 else 3) }, { Gap(w = if (narrow) 8 else 10) },
+                            {
+                                if (narrow) T(L("ابدأ الدراسة", "Start studying"), 13, WC.text, true, GlanceModifier.defaultWeight(), lines = 2)
+                                else Column(GlanceModifier.defaultWeight(), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
+                                    T(L("ابدأ جلسة دراسة", "Start a study session"), 17, WC.text, true, GlanceModifier.fillMaxWidth())
+                                    T(L("مؤقت التركيز", "Focus timer"), 13, WC.sub, modifier = GlanceModifier.fillMaxWidth())
+                                }
+                            }
+                        ))
                     } else {
-                        Badge(R.drawable.ph_play, WC.blue, WC.blueBg, 52, 24)
+                        val b = if (geo.ih() >= 120) 56 else 44
+                        Badge(R.drawable.ph_play, WC.blue, WC.blueBg, b, b * 3 / 7)
                         Gap(h = 10)
-                        T(L("ابدأ جلسة دراسة", "Start a study session"), 15, WC.text, true, align = TextAlign.Center)
+                        T(L("ابدأ جلسة دراسة", "Start a study session"), 15, WC.text, true, align = TextAlign.Center, lines = 2)
                         T(L("مؤقت التركيز", "Focus timer"), 12, WC.sub, align = TextAlign.Center)
                     }
                 }
@@ -434,53 +543,72 @@ class TimerWidget : BaseWidget() {
                 AndroidRemoteViews(rv)
             }
         }
-        val pauseBtn: @Composable () -> Unit = {
+        @Composable
+        fun RoundBtn(icon: Int, action: Action, s: Int = 40) {
             Box(
-                GlanceModifier.size(40.dp).background(if (brk) WC.greenBg else WC.blueBg).cornerRadius(20.dp)
-                    .clickable(timerAction(ctx, if (t.paused) StudyTimer.A_RESUME else StudyTimer.A_PAUSE)),
+                GlanceModifier.size(s.dp).rounded(if (brk) WC.greenBg else WC.blueBg, s / 2).clickable(action),
                 contentAlignment = Alignment.Center
-            ) { Icon(if (t.paused) R.drawable.ph_play else R.drawable.ph_pause, accent, 16) }
+            ) { Icon(icon, accent, 16) }
         }
-        val stopBtn: @Composable () -> Unit = {
-            Box(
-                GlanceModifier.size(40.dp).background(if (brk) WC.greenBg else WC.blueBg).cornerRadius(20.dp)
-                    .clickable(timerAction(ctx, StudyTimer.A_END)),
-                contentAlignment = Alignment.Center
-            ) { Icon(R.drawable.ph_stop, accent, 16) }
-        }
-        when (sz) {
-            Sz.S21, Sz.S41 -> WCard(pad = 12, onClick = open(ctx, "home")) {
+        val pauseBtn: @Composable () -> Unit = { RoundBtn(if (t.paused) R.drawable.ph_play else R.drawable.ph_pause, timerAction(ctx, if (t.paused) StudyTimer.A_RESUME else StudyTimer.A_PAUSE)) }
+        val stopBtn: @Composable () -> Unit = { RoundBtn(R.drawable.ph_stop, timerAction(ctx, StudyTimer.A_END)) }
+        when {
+            geo.rows == 1 -> WCard(pad = 12, onClick = open(ctx, "home")) {
+                // الضيقة: الوقت وزر الإيقاف فقط
+                val roomy = geo.iw(12) >= 190
                 DRow(GlanceModifier.fillMaxSize(), items = listOf(
                     {
-                        if (brk) Badge(R.drawable.ph_timer, WC.green, WC.greenBg, 38)
-                        else Ring(50, 5f, t.frac, ringColor, 0x335B6472) {}
+                        if (roomy) {
+                            if (brk) Badge(R.drawable.ph_timer, WC.green, WC.greenBg, 42)
+                            else Ring(geo.ih(12).toInt().coerceIn(40, 56), 5f, t.frac, ringColor, 0x335B6472) {}
+                        }
                     },
-                    { Gap(w = 10) },
+                    { if (roomy) Gap(w = 10) },
                     {
                         Column(GlanceModifier.defaultWeight(), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
                             Clock(false)
                             T(label, 11, accent, true, GlanceModifier.fillMaxWidth())
                         }
                     },
+                    { if (roomy) { stopBtn(); Gap(w = 8) } },
                     { pauseBtn() }
                 ))
             }
-            Sz.S22 -> WCard(onClick = open(ctx, "home")) {
-                val (iw, ih) = inner()
-                val rs = minOf(iw, ih - 48f).toInt().coerceIn(60, 130)
+            !geo.wide -> WCard(onClick = open(ctx, "home")) {
+                val rs = minOf(geo.iw(), geo.ih() - 52f).toInt().coerceIn(60, 140)
                 Column(GlanceModifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalAlignment = Alignment.CenterVertically) {
                     Ring(rs, 8f, t.frac, ringColor, 0x335B6472) {
                         if (rs >= 100) T(label, 11, accent, align = TextAlign.Center)
                         Clock(rs >= 100)
                     }
-                    Gap(h = 8)
+                    Gap(h = 10)
                     DRow(items = listOf({ stopBtn() }, { Gap(w = 12) }, { pauseBtn() }))
+                }
+            }
+            geo.rows >= 3 -> WCard(onClick = open(ctx, "home")) {
+                // كبيرة: الحلقة في الأعلى، وتحتها المادة والأزرار
+                val rs = minOf(geo.ih() - 64f, 170f).toInt().coerceAtLeast(80)
+                Column(GlanceModifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalAlignment = Alignment.CenterVertically) {
+                    Ring(rs, 10f, t.frac, ringColor, 0x335B6472) {
+                        T(label, 12, accent, align = TextAlign.Center)
+                        Clock(true)
+                    }
+                    Spacer(GlanceModifier.defaultWeight())
+                    DRow(GlanceModifier.fillMaxWidth(), items = listOf(
+                        {
+                            Column(GlanceModifier.defaultWeight(), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
+                                T(if (brk) L("استراحة قصيرة", "Short break") else L("الجلسة ${t.session}", "Session ${t.session}"), 12, WC.sub, modifier = GlanceModifier.fillMaxWidth())
+                                T(t.subject.ifEmpty { L("بدون مادة", "No subject") }, 16, WC.text, true, GlanceModifier.fillMaxWidth())
+                            }
+                        },
+                        { stopBtn() }, { Gap(w = 10) }, { pauseBtn() }
+                    ))
                 }
             }
             else -> WCard(onClick = open(ctx, "home")) {
                 DRow(GlanceModifier.fillMaxSize(), items = listOf(
                     {
-                        val rs = minOf(124f, inner().second).toInt().coerceAtLeast(64)
+                        val rs = minOf(130f, geo.ih()).toInt().coerceAtLeast(64)
                         Ring(rs, 8f, t.frac, ringColor, 0x335B6472) {
                             if (rs >= 100) T(label, 11, accent, align = TextAlign.Center)
                             Clock(rs >= 100)
@@ -490,7 +618,7 @@ class TimerWidget : BaseWidget() {
                     {
                         Column(GlanceModifier.defaultWeight(), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
                             T(if (brk) L("استراحة قصيرة", "Short break") else L("الجلسة ${t.session}", "Session ${t.session}"), 13, WC.sub, modifier = GlanceModifier.fillMaxWidth())
-                            T(L("المادة: ", "Subject: ") + t.subject.ifEmpty { L("بدون مادة", "No subject") }, 17, WC.text, true, GlanceModifier.fillMaxWidth())
+                            T(L("المادة: ", "Subject: ") + t.subject.ifEmpty { L("بدون مادة", "No subject") }, 17, WC.text, true, GlanceModifier.fillMaxWidth(), lines = 2)
                             Gap(h = 12)
                             DRow(items = listOf({ stopBtn() }, { Gap(w = 12) }, { pauseBtn() }))
                         }
@@ -511,30 +639,41 @@ class CardsWidget : BaseWidget() {
     @Composable
     override fun Draw(ctx: Context, data: Any?) {
         val n = data as Int
-        if (size() == Sz.S21 || size() == Sz.S41) {
+        val geo = geo()
+        val label = if (n > 0) L("بطاقة مستحقة اليوم", "cards due today") else L("لا بطاقات مستحقة", "Nothing due")
+        if (geo.rows == 1) {
             WCard(pad = 12, onClick = open(ctx, "review")) {
                 DRow(GlanceModifier.fillMaxSize(), items = listOf(
-                    { Badge(R.drawable.ph_cards, WC.purple, WC.purpleBg, 38) }, { Gap(w = 10) },
+                    { Badge(R.drawable.ph_cards, WC.purple, WC.purpleBg, 38, 19, drop = 5) }, { Gap(w = 10) },
                     {
-                        Column(horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
+                        Column(GlanceModifier.defaultWeight(), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
                             T("$n", 24, WC.text, true)
-                            T(L("بطاقة مستحقة", "cards due"), 12, WC.sub)
+                            T(if (geo.wide) label else L("مستحقة", "due"), 12, WC.sub, modifier = GlanceModifier.fillMaxWidth())
                         }
+                    },
+                    {
+                        if (geo.wide) Box(
+                            GlanceModifier.rounded(WC.btn, 18).padding(horizontal = 14.dp, vertical = 8.dp).clickable(open(ctx, "review")),
+                            contentAlignment = Alignment.Center
+                        ) { T(L("ابدأ المراجعة", "Start review"), 13, WC.btnText, true, align = TextAlign.Center) }
                     }
                 ))
             }
-        } else {
-            WCard {
-                Badge(R.drawable.ph_cards, WC.purple, WC.purpleBg)
-                Gap(h = 8)
-                T("$n", 40, WC.text, true, GlanceModifier.fillMaxWidth())
-                T(if (n > 0) L("بطاقة مستحقة اليوم", "cards due today") else L("لا بطاقات مستحقة", "Nothing due"), 13, WC.sub, modifier = GlanceModifier.fillMaxWidth())
+            return
+        }
+        val roomy = geo.ih() >= 130
+        WCard {
+            if (roomy) {
+                Badge(R.drawable.ph_cards, WC.purple, WC.purpleBg, 36, 18)
                 Spacer(GlanceModifier.defaultWeight())
-                Box(
-                    GlanceModifier.fillMaxWidth().background(WC.btn).cornerRadius(20.dp).padding(vertical = 8.dp).clickable(open(ctx, "review")),
-                    contentAlignment = Alignment.Center
-                ) { T(L("ابدأ المراجعة", "Start review"), 13, WC.btnText, true, align = TextAlign.Center) }
             }
+            T("$n", if (geo.rows >= 3) 52 else 40, WC.text, true, GlanceModifier.fillMaxWidth())
+            T(label, 13, WC.sub, modifier = GlanceModifier.fillMaxWidth())
+            Spacer(GlanceModifier.defaultWeight())
+            Box(
+                GlanceModifier.fillMaxWidth().rounded(WC.btn, 20).padding(vertical = 9.dp).clickable(open(ctx, "review")),
+                contentAlignment = Alignment.Center
+            ) { T(L("ابدأ المراجعة", "Start review"), 13, WC.btnText, true, align = TextAlign.Center) }
         }
     }
 }
@@ -549,18 +688,31 @@ class ExamWidget : BaseWidget() {
     @Composable
     override fun Draw(ctx: Context, data: Any?) {
         val e = data as WidgetData.Exam?
-        val small = size() == Sz.S21 || size() == Sz.S41
+        val geo = geo()
+        val small = geo.rows == 1
         if (e == null) {
             WCard(pad = if (small) 12 else 14, onClick = open(ctx, "home")) {
-                DRow(GlanceModifier.fillMaxWidth(), items = listOf(
-                    { Badge(R.drawable.ph_bookmark_fill, WC.red, WC.redBg, if (small) 38 else 34) }, { Gap(w = 10) },
-                    {
-                        Column(horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
-                            T(L("لا امتحانات قريبة", "No upcoming exams"), 13, WC.text, true)
-                            T(L("أضف موعدًا من المكتبة", "Add a date in the library"), 11, WC.sub)
-                        }
+                if (!geo.wide && !small) {
+                    // ضيقة: الشارة في الوسط وتحتها النص
+                    Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Badge(R.drawable.ph_bookmark_fill, WC.red, WC.redBg, 40, 20)
+                        Gap(h = 8)
+                        T(L("لا امتحانات قريبة", "No upcoming exams"), 13, WC.text, true, align = TextAlign.Center, lines = 2)
+                        T(L("أضف موعدًا من المكتبة", "Add a date in the library"), 11, WC.sub, align = TextAlign.Center, lines = 2)
                     }
-                ))
+                    return@WCard
+                }
+                Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
+                    DRow(GlanceModifier.fillMaxWidth(), items = listOf(
+                        { if (geo.wide) Badge(R.drawable.ph_bookmark_fill, WC.red, WC.redBg, 34, 17, drop = 3) }, { if (geo.wide) Gap(w = 10) },
+                        {
+                            Column(GlanceModifier.defaultWeight(), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
+                                T(L("لا امتحانات قريبة", "No upcoming exams"), if (geo.wide) 17 else 13, WC.text, true, GlanceModifier.fillMaxWidth(), lines = 2)
+                                T(L("أضف موعدًا من المكتبة", "Add a date in the library"), if (geo.wide) 13 else 11, WC.sub, modifier = GlanceModifier.fillMaxWidth(), lines = 2)
+                            }
+                        }
+                    ))
+                }
             }
             return
         }
@@ -568,25 +720,29 @@ class ExamWidget : BaseWidget() {
         if (small) {
             WCard(pad = 12, onClick = open(ctx, "home")) {
                 DRow(GlanceModifier.fillMaxSize(), items = listOf(
-                    { Badge(R.drawable.ph_bookmark_fill, WC.red, WC.redBg, 38) }, { Gap(w = 10) },
+                    { Badge(R.drawable.ph_bookmark_fill, WC.red, WC.redBg, 40) }, { Gap(w = 10) },
                     {
-                        Column(horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
-                            T(L("امتحان ${e.subject}", "${e.subject} exam"), 12, WC.sub)
+                        Column(GlanceModifier.defaultWeight(), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
+                            T(L("امتحان ${e.subject}", "${e.subject} exam"), 12, WC.sub, modifier = GlanceModifier.fillMaxWidth())
                             if (e.daysLeft == 0L) T(L("اليوم!", "Today!"), 22, WC.red, true)
                             else DRow(vertical = Alignment.Bottom, items = listOf({ T("${e.daysLeft}", 24, WC.red, true) }, { Gap(w = 4) }, { T(dw, 14, WC.text) }))
                         }
-                    }
+                    },
+                    { if (geo.wide) T(WidgetData.longDate(e.date), 12, WC.sub) }
                 ))
             }
         } else {
+            val roomy = geo.ih() >= 140
             WCard(onClick = open(ctx, "home")) {
-                DRow(items = listOf({ Badge(R.drawable.ph_bookmark_fill, WC.red, WC.redBg) }, { Gap(w = 8) }, { T(L("امتحان قريب", "Upcoming exam"), 13, WC.text, true) }))
-                Gap(h = 10)
-                T(e.subject, 18, WC.text, true, GlanceModifier.fillMaxWidth())
-                if (e.daysLeft == 0L) T(L("اليوم!", "Today!"), 34, WC.red, true, GlanceModifier.fillMaxWidth())
-                else DRow(GlanceModifier.fillMaxWidth(), vertical = Alignment.Bottom, items = listOf({ T("${e.daysLeft}", 50, WC.red, true) }, { Gap(w = 6) }, { T(dw, 15, WC.sub) }))
+                if (geo.wide) DRow(GlanceModifier.fillMaxWidth(), items = listOf({ Badge(R.drawable.ph_bookmark_fill, WC.red, WC.redBg) }, { Gap(w = 8) }, { T(L("امتحان قريب", "Upcoming exam"), 13, WC.text, true, GlanceModifier.defaultWeight()) }))
+                else Badge(R.drawable.ph_bookmark_fill, WC.red, WC.redBg)
                 Spacer(GlanceModifier.defaultWeight())
-                T(WidgetData.longDate(e.date), 12, WC.sub, modifier = GlanceModifier.fillMaxWidth())
+                T(e.subject, 18, WC.text, true, GlanceModifier.fillMaxWidth())
+                val num = if (geo.rows >= 3) 64 else if (roomy) 50 else 36
+                if (e.daysLeft == 0L) T(L("اليوم!", "Today!"), num * 2 / 3, WC.red, true, GlanceModifier.fillMaxWidth())
+                else DRow(GlanceModifier.fillMaxWidth(), vertical = Alignment.Bottom, items = listOf({ T("${e.daysLeft}", num, WC.red, true) }, { Gap(w = 6) }, { T(dw, 15, WC.sub) }))
+                Spacer(GlanceModifier.defaultWeight())
+                if (roomy) T(if (geo.wide) WidgetData.longDate(e.date) else WidgetData.shortDate(e.date), 12, WC.sub, modifier = GlanceModifier.fillMaxWidth())
             }
         }
     }
@@ -608,16 +764,27 @@ class QuickWidget : BaseWidget() {
             Q(R.drawable.ph_sticky_note, L("ملاحظة", "Note"), WC.amber, WC.amberBg, "note"),
             Q(R.drawable.ph_add_page, L("استيراد PDF", "Import PDF"), WC.blue, WC.blueBg, "import")
         )
+        val geo = geo()
+        val pad = 10
+        // صفّان من الأيقونات في المربع، وصف واحد في غيره
+        val grid = geo.rows >= 2 && (!geo.wide || geo.rows >= 3)
+        val cellW = if (grid) geo.iw(pad) / 2 else geo.iw(pad) / 4
+        val cellH = if (grid) geo.ih(pad) / 2 else geo.ih(pad)
+        // الاسم يظهر إن اتسع تحت الأيقونة
+        val labels = cellW >= 52 && cellH >= 52
+        val badge = (if (labels) minOf(cellH - 22f, cellW - 8f) else minOf(cellH, cellW) - 6f).toInt().coerceIn(24, 56)
         @Composable
         fun Item(q: Q, modifier: GlanceModifier) {
             Column(modifier.clickable(open(ctx, q.action)), horizontalAlignment = Alignment.CenterHorizontally, verticalAlignment = Alignment.CenterVertically) {
-                Badge(q.icon, q.tint, q.bg, 44, 20)
-                Gap(h = 6)
-                T(q.label, 12, WC.text, true, align = TextAlign.Center)
+                Badge(q.icon, q.tint, q.bg, badge, (badge * 0.46f).toInt())
+                if (labels) {
+                    Gap(h = 4)
+                    T(q.label, if (cellW >= 70) 12 else 11, WC.text, true, align = TextAlign.Center)
+                }
             }
         }
-        WCard(pad = 10) {
-            if (size() == Sz.S22 || size() == Sz.S21) {
+        WCard(pad = pad) {
+            if (grid) {
                 DRow(GlanceModifier.fillMaxWidth().defaultWeight(), items = listOf({ Item(qs[0], GlanceModifier.defaultWeight().fillMaxHeight()) }, { Item(qs[1], GlanceModifier.defaultWeight().fillMaxHeight()) }))
                 DRow(GlanceModifier.fillMaxWidth().defaultWeight(), items = listOf({ Item(qs[2], GlanceModifier.defaultWeight().fillMaxHeight()) }, { Item(qs[3], GlanceModifier.defaultWeight().fillMaxHeight()) }))
             } else {
@@ -632,17 +799,34 @@ class QuickWidget : BaseWidget() {
 // ======================================================================
 
 @Composable
-private fun SmallStat(ctx: Context, badge: @Composable () -> Unit, big: String, label: String) {
-    WCard(pad = 12, onClick = open(ctx, "home")) {
-        DRow(GlanceModifier.fillMaxSize(), items = listOf(
-            { badge() }, { Gap(w = 12) },
-            {
-                Column(horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
-                    T(big, 24, WC.text, true)
-                    T(label, 12, WC.sub)
+private fun SmallStat(ctx: Context, icon: Int, tint: ColorProvider, bg: ColorProvider, big: String, label: String) {
+    val geo = geo()
+    if (geo.rows == 1) {
+        WCard(pad = 12, onClick = open(ctx, "home")) {
+            // الضيقة: الرقم والوصف وحدهما كي لا يُقصّا
+            val narrow = geo.iw(12) < 150
+            DRow(GlanceModifier.fillMaxSize(), items = listOf(
+                { if (!narrow) Badge(icon, tint, bg, 38, 19, drop = 5) }, { if (!narrow) Gap(w = 12) },
+                {
+                    Column(GlanceModifier.defaultWeight(), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
+                        T(big, minOf(24, (geo.iw(12) / (big.length * 0.6f)).toInt()).coerceAtLeast(16), WC.text, true)
+                        T(label, 12, WC.sub, modifier = GlanceModifier.fillMaxWidth())
+                    }
                 }
+            ))
+        }
+    } else {
+        // صفّان فأكثر: الشارة والرقم الكبير والوصف في الوسط؛ حجم الرقم يتسع للعرض
+        val fit = (geo.iw() / (big.length * 0.6f)).toInt()
+        val size = minOf(if (geo.rows >= 3) 52 else 40, fit).coerceAtLeast(20)
+        WCard(onClick = open(ctx, "home")) {
+            Column(GlanceModifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalAlignment = Alignment.CenterVertically) {
+                Badge(icon, tint, bg, if (geo.rows >= 3) 52 else 44, if (geo.rows >= 3) 26 else 22)
+                Gap(h = 10)
+                T(big, size, WC.text, true, align = TextAlign.Center)
+                T(label, 13, WC.sub, align = TextAlign.Center)
             }
-        ))
+        }
     }
 }
 
@@ -652,7 +836,7 @@ class StreakWidget : BaseWidget() {
     @Composable
     override fun Draw(ctx: Context, data: Any?) {
         val n = data as Int
-        SmallStat(ctx, { Badge(R.drawable.wg_flame, WC.fire, WC.fireBg, 38) }, "$n",
+        SmallStat(ctx, R.drawable.wg_flame, WC.fire, WC.fireBg, "$n",
             L("${WidgetData.daysWord(n.toLong())} متتالية", if (n == 1) "day streak" else "days in a row"))
     }
 }
@@ -662,7 +846,7 @@ class WeekWidget : BaseWidget() {
 
     @Composable
     override fun Draw(ctx: Context, data: Any?) {
-        SmallStat(ctx, { Badge(R.drawable.ph_timer, WC.blue, WC.blueBg, 38) }, WidgetData.short(data as Long), L("هذا الأسبوع", "This week"))
+        SmallStat(ctx, R.drawable.ph_timer, WC.blue, WC.blueBg, WidgetData.short(data as Long), L("هذا الأسبوع", "This week"))
     }
 }
 
@@ -678,48 +862,69 @@ class RecentWidget : BaseWidget() {
     @Composable
     override fun Draw(ctx: Context, data: Any?) {
         @Suppress("UNCHECKED_CAST") val docs = data as List<DocEntry>
-        val sz = size()
+        val geo = geo()
+        fun color(i: Int, e: DocEntry) = ColorProvider(Color(if (e.coverColor != 0) e.coverColor.toLong() and 0xFFFFFFFFL else CoverColors[i % CoverColors.size]))
+        fun pages(e: DocEntry) = L("ص ${e.lastPage + 1} من ${e.pageCount}", "p. ${e.lastPage + 1} of ${e.pageCount}")
+        fun frac(e: DocEntry) = if (e.pageCount <= 0) 0f else (e.lastPage + 1f) / e.pageCount
+        @Composable
+        fun DocRow(i: Int, e: DocEntry, modifier: GlanceModifier = GlanceModifier.fillMaxWidth()) {
+            DRow(modifier.clickable(open(ctx, "doc", e.id)), items = listOf(
+                { Cover(color(i, e), 32, 42) }, { Gap(w = 12) },
+                {
+                    Column(GlanceModifier.defaultWeight(), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
+                        T(e.name, 14, WC.text, true, GlanceModifier.fillMaxWidth())
+                        T(pages(e) + " · " + WidgetData.ago(e.lastOpened), 11, WC.sub, modifier = GlanceModifier.fillMaxWidth())
+                        Gap(h = 4)
+                        Bar(frac(e), WC.blueBar)
+                    }
+                }
+            ))
+        }
+        // صف واحد: آخر ملف فقط بلا عنوان
+        if (geo.rows == 1) {
+            WCard(pad = 12, onClick = open(ctx, "home")) {
+                Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    if (docs.isEmpty()) T(L("لم تقرأ أي ملف بعد", "Nothing read yet"), 13, WC.sub, modifier = GlanceModifier.fillMaxWidth())
+                    else DocRow(0, docs[0])
+                }
+            }
+            return
+        }
         WCard {
-            DRow(GlanceModifier.fillMaxWidth(), items = listOf(
+            if (geo.wide) DRow(GlanceModifier.fillMaxWidth(), items = listOf(
                 { Badge(R.drawable.ph_recent, WC.blue, WC.blueBg, 30, 16) }, { Gap(w = 8) },
                 { T(L("آخر ما قرأت", "Recently read"), 15, WC.text, true, GlanceModifier.defaultWeight()) },
                 { T(L("الكل", "All"), 13, WC.blue, true, GlanceModifier.clickable(open(ctx, "home"))) }
             ))
+            else T(L("آخر ما قرأت", "Recently read"), 14, WC.text, true, GlanceModifier.fillMaxWidth().clickable(open(ctx, "home")))
             if (docs.isEmpty()) {
-                Gap(h = 12)
-                T(L("لم تقرأ أي ملف بعد", "Nothing read yet"), 13, WC.sub, modifier = GlanceModifier.fillMaxWidth())
+                Column(GlanceModifier.fillMaxWidth().defaultWeight(), verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
+                    T(L("لم تقرأ أي ملف بعد", "Nothing read yet"), 13, WC.sub, align = TextAlign.Center, lines = 2)
+                }
                 return@WCard
             }
-            fun color(i: Int, e: DocEntry) = ColorProvider(Color(if (e.coverColor != 0) e.coverColor.toLong() and 0xFFFFFFFFL else CoverColors[i % CoverColors.size]))
-            fun pages(e: DocEntry) = L("ص ${e.lastPage + 1} من ${e.pageCount}", "p. ${e.lastPage + 1} of ${e.pageCount}")
-            fun frac(e: DocEntry) = if (e.pageCount <= 0) 0f else (e.lastPage + 1f) / e.pageCount
-            if (sz == Sz.S22 || sz == Sz.S21) {
+            if (!geo.wide) {
+                // ضيقة: الملف الأخير بغلاف كبير
                 val e = docs[0]
                 Column(GlanceModifier.fillMaxWidth().defaultWeight().clickable(open(ctx, "doc", e.id)), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
-                    Gap(h = 6)
+                    Spacer(GlanceModifier.defaultWeight())
                     Cover(color(0, e), 40, 52)
                     Gap(h = 6)
-                    T(e.name, 14, WC.text, true, GlanceModifier.fillMaxWidth())
+                    T(e.name, 14, WC.text, true, GlanceModifier.fillMaxWidth(), lines = if (geo.rows >= 3) 2 else 1)
                     T(pages(e) + " · " + WidgetData.ago(e.lastOpened), 11, WC.sub, modifier = GlanceModifier.fillMaxWidth())
                     Spacer(GlanceModifier.defaultWeight())
                     Bar(frac(e), WC.blueBar)
                 }
-            } else {
-                // عدد الملفات الذي يتسع للارتفاع الحقيقي (العنوان نحو 34، وكل ملف نحو 56)
-                val n = ((inner().second - 34f) / 56f).toInt().coerceIn(1, 4)
+                return@WCard
+            }
+            // عريضة: صفّان = ملفان، ثلاثة صفوف = أربعة ملفات (أو ما يتسع للارتفاع الحقيقي)
+            val fit = ((geo.ih() - 34f) / 52f).toInt()
+            val n = (if (geo.rows >= 3) 4 else 2).coerceAtMost(fit).coerceAtLeast(1)
+            // كل ملف في خانة بارتفاع متساوٍ (العمود في الويدجت يقبل عشرة عناصر على الأكثر)
+            Column(GlanceModifier.fillMaxWidth().defaultWeight()) {
                 docs.take(n).forEachIndexed { i, e ->
                     if (i > 0) Box(GlanceModifier.fillMaxWidth().height(1.dp).background(WC.divider)) {}
-                    DRow(GlanceModifier.fillMaxWidth().padding(vertical = 5.dp).clickable(open(ctx, "doc", e.id)), items = listOf(
-                        { Cover(color(i, e), 32, 42) }, { Gap(w = 12) },
-                        {
-                            Column(GlanceModifier.defaultWeight(), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
-                                T(e.name, 14, WC.text, true, GlanceModifier.fillMaxWidth())
-                                T(pages(e) + " · " + WidgetData.ago(e.lastOpened), 11, WC.sub, modifier = GlanceModifier.fillMaxWidth())
-                                Gap(h = 4)
-                                Bar(frac(e), WC.blueBar)
-                            }
-                        }
-                    ))
+                    Column(GlanceModifier.fillMaxWidth().defaultWeight(), verticalAlignment = Alignment.CenterVertically) { DocRow(i, e) }
                 }
             }
         }
@@ -727,8 +932,8 @@ class RecentWidget : BaseWidget() {
 
     @Composable
     private fun Cover(c: ColorProvider, w: Int, h: Int) {
-        Box(GlanceModifier.width(w.dp).height(h.dp).background(c).cornerRadius(7.dp).padding(start = 6.dp, end = 6.dp, top = 7.dp)) {
-            Box(GlanceModifier.fillMaxWidth().height(8.dp).background(ColorProvider(Color(0xD9FFFFFF))).cornerRadius(2.dp)) {}
+        Box(GlanceModifier.width(w.dp).height(h.dp).rounded(c, 7).padding(start = 6.dp, end = 6.dp, top = 7.dp)) {
+            Box(GlanceModifier.fillMaxWidth().height(8.dp).rounded(ColorProvider(Color(0xD9FFFFFF)), 2)) {}
         }
     }
 }
@@ -754,46 +959,69 @@ class ReviewWidget : BaseWidget() {
     @Composable
     override fun Draw(ctx: Context, data: Any?) {
         val r = data as ReviewData
-        val full = size() == Sz.S43
-        WCard {
+        val geo = geo()
+        val card = r.card
+        // صف واحد: السؤال والعدّاد، والضغط يفتح المراجعة في التطبيق
+        if (geo.rows == 1) {
+            WCard(pad = 12, onClick = open(ctx, "review")) {
+                DRow(GlanceModifier.fillMaxSize(), items = listOf(
+                    { if (geo.wide) Badge(R.drawable.ph_cards, WC.purple, WC.purpleBg, 34, 17, drop = 3) }, { if (geo.wide) Gap(w = 10) },
+                    {
+                        Column(GlanceModifier.defaultWeight(), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
+                            T(card?.card?.front ?: (if (geo.wide) L("أنهيت مراجعة اليوم", "All done for today") else L("أنهيت اليوم", "All done")), if (geo.wide) 17 else 14, WC.text, true, GlanceModifier.fillMaxWidth())
+                            T((if (geo.wide) L("مراجعة سريعة", "Quick review") + " · " else "") + "${r.done} / ${r.total}", if (geo.wide) 13 else 11, WC.sub, modifier = GlanceModifier.fillMaxWidth())
+                        }
+                    }
+                ))
+            }
+            return
+        }
+        val full = geo.rows >= 3 && geo.wide
+        WCard(pad = if (geo.wide) 14 else 10) {
             DRow(GlanceModifier.fillMaxWidth(), items = listOf(
-                { Badge(R.drawable.ph_cards, WC.purple, WC.purpleBg, 30, 16) }, { Gap(w = 8) },
+                { if (geo.wide) Badge(R.drawable.ph_cards, WC.purple, WC.purpleBg, 30, 16) }, { if (geo.wide) Gap(w = 8) },
                 {
-                    val subj = r.card?.subject?.takeIf { it.isNotEmpty() }
-                    T(L("مراجعة سريعة", "Quick review") + (if (subj != null) " · $subj" else ""), 14, WC.text, true, GlanceModifier.defaultWeight())
+                    val subj = card?.subject?.takeIf { it.isNotEmpty() && geo.wide }
+                    T((if (geo.wide) L("مراجعة سريعة", "Quick review") else L("مراجعة", "Review")) + (if (subj != null) " · $subj" else ""), 14, WC.text, true, GlanceModifier.defaultWeight())
                 },
                 { T("${r.done} / ${r.total}", 12, WC.sub) }
             ))
             Gap(h = 8)
             Bar(if (r.total == 0) 0f else r.done.toFloat() / r.total, WC.blueBar)
             Gap(h = 10)
-            val card = r.card
             if (card == null) {
-                Box(GlanceModifier.fillMaxWidth().defaultWeight().background(WC.qa).cornerRadius(16.dp).clickable(open(ctx, "review")), contentAlignment = Alignment.Center) {
+                Box(GlanceModifier.fillMaxWidth().defaultWeight().rounded(WC.qa, 16).padding(8.dp).clickable(open(ctx, "review")), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        T(L("أنهيت مراجعة اليوم 🎉", "All done for today"), 15, WC.text, true, align = TextAlign.Center)
-                        T(L("أضف بطاقات من الملفات أو من «جديد»", "Add cards from your files or “New”"), 12, WC.sub, align = TextAlign.Center)
+                        T(L("أنهيت مراجعة اليوم 🎉", "All done for today"), 15, WC.text, true, align = TextAlign.Center, lines = 2)
+                        T(L("أضف بطاقات من الملفات أو من «جديد»", "Add cards from your files or “New”"), 12, WC.sub, align = TextAlign.Center, lines = 2)
                     }
                 }
                 return@WCard
             }
             val showAnswer = r.shown && full
-            // المقاس 4×2: ضغطة تُظهر الجواب مكان السؤال، والضغطة التالية تفتح المراجعة في التطبيق
+            // غير الكبيرة: ضغطة تُظهر الجواب مكان السؤال، والضغطة التالية تفتح المراجعة في التطبيق
             val answerOnly = r.shown && !full
             Box(
-                GlanceModifier.fillMaxWidth().defaultWeight().background(WC.qa).cornerRadius(16.dp).padding(10.dp)
+                GlanceModifier.fillMaxWidth().defaultWeight().rounded(WC.qa, 16).padding(if (geo.wide) 10.dp else 6.dp)
                     .clickable(if (answerOnly) open(ctx, "review") else actionRunCallback<RevealCardAction>()),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalAlignment = Alignment.CenterVertically) {
                     if (answerOnly) {
                         T(L("الجواب", "Answer"), 12, WC.sub, align = TextAlign.Center)
-                        T(card.card.back, 15, WC.blue, true, align = TextAlign.Center, lines = 2)
-                        T(L("اضغط لتقييمها في التطبيق", "Tap to rate it in the app"), 11, WC.sub, align = TextAlign.Center)
+                        T(card.card.back, if (geo.wide) 15 else 13, WC.blue, true, align = TextAlign.Center, lines = if (geo.wide) 3 else 4)
+                        T(if (geo.wide) L("اضغط لتقييمها في التطبيق", "Tap to rate it in the app") else L("قيّمها في التطبيق", "Rate in the app"), 11, WC.sub, align = TextAlign.Center)
                         return@Column
                     }
-                    T(L("السؤال", "Question"), 12, WC.sub, align = TextAlign.Center)
-                    T(card.card.front, 16, WC.text, true, align = TextAlign.Center, lines = if (showAnswer) 2 else 3)
+                    // الارتفاع القليل مع أزرار التقييم: السؤال سطر واحد خافت والجواب تحته بلا عناوين
+                    if (showAnswer && geo.ih() < 250) {
+                        T(card.card.front, 13, WC.sub, align = TextAlign.Center, lines = 1)
+                        Gap(h = 4)
+                        T(card.card.back, 15, WC.blue, true, align = TextAlign.Center, lines = 2)
+                        return@Column
+                    }
+                    if (geo.wide) T(L("السؤال", "Question"), 12, WC.sub, align = TextAlign.Center)
+                    T(card.card.front, if (geo.wide) 16 else 12, WC.text, true, align = TextAlign.Center, lines = if (showAnswer) 2 else if (geo.wide) 3 else 4)
                     if (showAnswer) {
                         Gap(h = 6)
                         Box(GlanceModifier.width(160.dp).height(1.dp).background(WC.divider)) {}
@@ -802,7 +1030,7 @@ class ReviewWidget : BaseWidget() {
                         T(card.card.back, 14, WC.blue, true, align = TextAlign.Center, lines = 3)
                     } else {
                         Gap(h = 6)
-                        T(L("اضغط لإظهار الجواب", "Tap to show the answer"), 12, WC.blue, true, align = TextAlign.Center)
+                        T(if (geo.wide) L("اضغط لإظهار الجواب", "Tap to show the answer") else L("اضغط للجواب", "Tap to reveal"), if (geo.wide) 12 else 11, WC.blue, true, align = TextAlign.Center)
                     }
                 }
             }
@@ -818,7 +1046,7 @@ class ReviewWidget : BaseWidget() {
                     val f: @Composable RowScope.() -> Unit = {
                         if (i > 0) Gap(w = 8)
                         Column(
-                            GlanceModifier.defaultWeight().background(b.bg).cornerRadius(12.dp).padding(vertical = 5.dp)
+                            GlanceModifier.defaultWeight().rounded(b.bg, 12).padding(vertical = 5.dp)
                                 .clickable(actionRunCallback<RateCardAction>(actionParametersOf(RateCardAction.KEY to b.rating))),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
@@ -840,7 +1068,7 @@ class RevealCardAction : ActionCallback {
         val p = WidgetData.prefs(context)
         val cur = p.getString("wg_rev_id", null)
         val card = due.firstOrNull { it.card.id == cur } ?: due.firstOrNull() ?: return
-        p.edit().putString("wg_rev_id", card.card.id).putBoolean("wg_rev_show", true).apply()
+        p.edit().putString("wg_rev_id", card.card.id).putBoolean("wg_rev_show", true).commit()
         Widgets.update(context, Widgets.Kind.REVIEW)
     }
 }
@@ -862,7 +1090,7 @@ class RateCardAction : ActionCallback {
         p.edit()
             .putString("wg_rev_day", today).putInt("wg_rev_done", done + 1)
             .putString("wg_rev_id", next?.card?.id).putBoolean("wg_rev_show", false)
-            .apply()
+            .commit()
         Widgets.update(context, Widgets.Kind.REVIEW)
         Widgets.update(context, Widgets.Kind.CARDS)
         Widgets.update(context, Widgets.Kind.GOAL)
@@ -884,21 +1112,54 @@ class HeatWidget : BaseWidget() {
     @Composable
     override fun Draw(ctx: Context, data: Any?) {
         val h = data as HeatData
-        val wide = size() == Sz.S42 || size() == Sz.S43
-        val (iw, ih) = inner()
-        // حجم المربع حسب الارتفاع المتاح (7 أيام)، ثم عدد الأسابيع الذي يتسع للعرض
-        val gap = 4f
-        val cell = ((ih - 40f - 6 * gap) / 7f).coerceIn(6f, 13f)
-        val weeks = ((iw + gap) / (cell + gap)).toInt().coerceIn(5, 26)
+        val geo = geo()
+        val streak = L("${h.streak} ${WidgetData.daysWord(h.streak.toLong())} متتالية", "${h.streak}-day streak")
+        if (geo.rows == 1) {
+            // صف واحد: السلسلة ووقت الأسبوع، وأيام هذا الأسبوع صفًّا واحدًا
+            val cell = 9f
+            val stripW = 7 * cell + 18f
+            // العرض الباقي للنص بعد الشارة وشريط الأيام
+            val textW = geo.iw(12) - 42f - (if (geo.wide) stripW + 8f else 0f)
+            WCard(pad = 12, onClick = open(ctx, "home")) {
+                DRow(GlanceModifier.fillMaxSize(), items = listOf(
+                    { Badge(R.drawable.wg_flame, WC.fire, WC.fireBg, 32, 16, drop = 2) }, { Gap(w = 10) },
+                    {
+                        Column(GlanceModifier.defaultWeight(), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
+                            T(if (textW >= 98) streak else "${h.streak} ${WidgetData.daysWord(h.streak.toLong())}", 16, WC.text, true, GlanceModifier.fillMaxWidth())
+                            T(WidgetData.short(h.week) + (if (textW >= 135) L(" هذا الأسبوع", " this week") else ""), 13, WC.blue, true, GlanceModifier.fillMaxWidth())
+                        }
+                    },
+                    { if (geo.wide) Gap(w = 8) },
+                    {
+                        if (geo.wide) {
+                            Image(ImageProvider(WidgetData.weekStrip(ctx, h.stats, h.goal, cell, 3f)), null,
+                                GlanceModifier.width(stripW.dp).height(cell.dp))
+                        }
+                    }
+                ))
+            }
+            return
+        }
+        // المربعات تملأ المساحة: عدد الأسابيع حسب العرض، وحجم المربع حسب العرض والارتفاع
+        val gap = if (geo.wide) 4f else 3.5f
+        val header = 30f + 10f
+        val maxCell = (geo.ih() - header - 6 * gap) / 7f
+        val iw = geo.iw()
+        var weeks = ((iw + gap) / (minOf(maxCell, 16f) + gap)).toInt().coerceIn(5, 26)
+        var cell = minOf(maxCell, (iw - (weeks - 1) * gap) / weeks).coerceIn(6f, 22f)
+        if (cell * weeks + gap * (weeks - 1) > iw) weeks = ((iw + gap) / (cell + gap)).toInt().coerceAtLeast(1)
+        val imgW = weeks * cell + (weeks - 1) * gap
+        val imgH = 7 * cell + 6 * gap
         WCard(onClick = open(ctx, "home")) {
             DRow(GlanceModifier.fillMaxWidth(), items = listOf(
                 { Badge(R.drawable.wg_flame, WC.fire, WC.fireBg, 30, 15) }, { Gap(w = 8) },
-                { T(L("${h.streak} ${WidgetData.daysWord(h.streak.toLong())} متتالية", "${h.streak}-day streak"), 14, WC.text, true, GlanceModifier.defaultWeight()) },
-                { if (wide) T(WidgetData.short(h.week) + L(" هذا الأسبوع", " this week"), 12, WC.blue, true) }
+                { T(if (geo.wide) streak else "${h.streak} ${WidgetData.daysWord(h.streak.toLong())}", 14, WC.text, true, GlanceModifier.defaultWeight()) },
+                { if (geo.wide) T(WidgetData.short(h.week) + L(" هذا الأسبوع", " this week"), 12, WC.blue, true) }
             ))
             Spacer(GlanceModifier.defaultWeight())
             Box(GlanceModifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Image(ImageProvider(WidgetData.heatmap(ctx, h.stats, h.goal, weeks, cell, gap)), L("خريطة الدراسة", "Study map"))
+                Image(ImageProvider(WidgetData.heatmap(ctx, h.stats, h.goal, weeks, cell, gap)), L("خريطة الدراسة", "Study map"),
+                    GlanceModifier.width(imgW.dp).height(imgH.dp))
             }
             Spacer(GlanceModifier.defaultWeight())
         }
@@ -911,37 +1172,64 @@ class SubjectsWidget : BaseWidget() {
     @Composable
     override fun Draw(ctx: Context, data: Any?) {
         @Suppress("UNCHECKED_CAST") val subs = data as List<Pair<String, Long>>
-        val wide = size() == Sz.S42 || size() == Sz.S43
+        val geo = geo()
         val max = subs.maxOfOrNull { it.second }?.coerceAtLeast(1L) ?: 1L
+        val title = if (geo.wide) L("المواد هذا الشهر", "Subjects this month") else L("المواد", "Subjects")
+        @Composable
+        fun WideRow(i: Int, name: String, ms: Long) {
+            val c = ColorProvider(WC.subjects[i % WC.subjects.size])
+            DRow(GlanceModifier.fillMaxWidth(), items = listOf(
+                { Box(GlanceModifier.size(12.dp).rounded(c, 4)) {} }, { Gap(w = 10) },
+                { T(name, 13, WC.text, true, GlanceModifier.width(70.dp)) }, { Gap(w = 6) },
+                { Bar(ms.toFloat() / max, c, 6, GlanceModifier.defaultWeight()) }, { Gap(w = 10) },
+                { T(WidgetData.short(ms), 13, WC.blue, true, GlanceModifier.width(62.dp)) }
+            ))
+        }
+        if (geo.rows == 1) {
+            WCard(pad = 12, onClick = open(ctx, "home")) {
+                Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    T(title, 13, WC.text, true, GlanceModifier.fillMaxWidth())
+                    Gap(h = 8)
+                    if (subs.isEmpty()) T(L("لا وقت دراسة مسجل", "No study time yet"), 12, WC.sub, modifier = GlanceModifier.fillMaxWidth())
+                    else if (geo.wide) WideRow(0, subs[0].first, subs[0].second)
+                    else DRow(GlanceModifier.fillMaxWidth(), items = listOf(
+                        { T(subs[0].first, 12, WC.text, modifier = GlanceModifier.defaultWeight()) },
+                        { T(WidgetData.short(subs[0].second), 12, WC.blue, true) }
+                    ))
+                }
+            }
+            return
+        }
         WCard(onClick = open(ctx, "home")) {
             DRow(GlanceModifier.fillMaxWidth(), items = listOf(
-                { T(L("المواد هذا الشهر", "Subjects this month"), 14, WC.text, true, GlanceModifier.defaultWeight()) },
-                { if (wide) T(WidgetData.longDate(LocalDate.now()).substringAfterLast(' '), 12, WC.sub) }
+                { T(title, 14, WC.text, true, GlanceModifier.defaultWeight()) },
+                { if (geo.wide) T(WidgetData.longDate(LocalDate.now()).substringAfterLast(' '), 12, WC.sub) }
             ))
             if (subs.isEmpty()) {
-                Gap(h = 12)
-                T(L("لا وقت دراسة مسجل هذا الشهر", "No study time this month"), 12, WC.sub, modifier = GlanceModifier.fillMaxWidth())
+                Spacer(GlanceModifier.defaultWeight())
+                T(L("لا وقت دراسة مسجل هذا الشهر", "No study time this month"), 12, WC.sub, modifier = GlanceModifier.fillMaxWidth(), align = TextAlign.Center, lines = 2)
+                Spacer(GlanceModifier.defaultWeight())
                 return@WCard
             }
-            subs.take(if (wide) 4 else 3).forEachIndexed { i, (name, ms) ->
-                val c = ColorProvider(WC.subjects[i % WC.subjects.size])
-                val frac = ms.toFloat() / max
-                if (wide) {
-                    Gap(h = 10)
-                    DRow(GlanceModifier.fillMaxWidth(), items = listOf(
-                        { Box(GlanceModifier.size(12.dp).background(c).cornerRadius(4.dp)) {} }, { Gap(w = 10) },
-                        { T(name, 13, WC.text, true, GlanceModifier.width(64.dp)) }, { Gap(w = 6) },
-                        { Bar(frac, c, 6, GlanceModifier.defaultWeight()) }, { Gap(w = 10) },
-                        { T(WidgetData.short(ms), 13, WC.blue, true, GlanceModifier.width(62.dp)) }
-                    ))
-                } else {
-                    Gap(h = 8)
-                    DRow(GlanceModifier.fillMaxWidth(), items = listOf(
-                        { T(name, 12, WC.text, modifier = GlanceModifier.defaultWeight()) },
-                        { T(WidgetData.short(ms), 12, WC.blue, true) }
-                    ))
-                    Gap(h = 3)
-                    Bar(frac, c, 5)
+            // عدد المواد الذي يتسع للارتفاع الحقيقي، والمسافات بينها موزّعة بالتساوي
+            val per = if (geo.wide) 32f else 38f
+            val n = ((geo.ih() - 26f) / per).toInt().coerceIn(1, 6)
+            // كل مادة في خانة بارتفاع متساوٍ (العمود في الويدجت يقبل عشرة عناصر على الأكثر)
+            Gap(h = 4)
+            Column(GlanceModifier.fillMaxWidth().defaultWeight()) {
+                subs.take(n).forEachIndexed { i, (name, ms) ->
+                    Column(GlanceModifier.fillMaxWidth().defaultWeight(), verticalAlignment = Alignment.CenterVertically) {
+                        if (geo.wide) WideRow(i, name, ms)
+                        else {
+                            val c = ColorProvider(WC.subjects[i % WC.subjects.size])
+                            DRow(GlanceModifier.fillMaxWidth(), items = listOf(
+                                { T(name, 12, WC.text, modifier = GlanceModifier.defaultWeight()) },
+                                { T(WidgetData.short(ms), 12, WC.blue, true) }
+                            ))
+                            Gap(h = 3)
+                            Bar(ms.toFloat() / max, c, 5)
+                        }
+                    }
                 }
             }
         }
@@ -969,6 +1257,9 @@ class SubjectsWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAp
 
 object Widgets {
     enum class Group { STUDY, TIMER, CARDS, EXAM, LIBRARY }
+
+    /** رقم يزيد مع كل تحديث لنسخة الويدجت، فتعيد قراءة بياناتها. */
+    internal val VER = longPreferencesKey("wg_ver")
 
     /** كل ويدجت ومستقبِلها: التحديث يمرّ بأرقام نسخها المثبتة على الشاشة، فلا تختلط ويدجت بأخرى. */
     internal enum class Kind(val make: () -> GlanceAppWidget, val receiver: Class<*>) {
@@ -1004,7 +1295,14 @@ object Widgets {
         if (ids.isEmpty()) return
         val gm = androidx.glance.appwidget.GlanceAppWidgetManager(app)
         val w = k.make()
-        ids.forEach { id -> try { w.update(app, gm.getGlanceIdBy(id)) } catch (_: Throwable) {} }
+        ids.forEach { id ->
+            try {
+                val gid = gm.getGlanceIdBy(id)
+                // رقم جديد في حالة الويدجت: إن كانت جلستها مفتوحة تعيد قراءة البيانات (لا الرسم فقط)
+                updateAppWidgetState(app, gid) { it[VER] = (it[VER] ?: 0L) + 1L }
+                w.update(app, gid)
+            } catch (_: Throwable) {}
+        }
     }
 
     fun refresh(ctx: Context, vararg groups: Group) {

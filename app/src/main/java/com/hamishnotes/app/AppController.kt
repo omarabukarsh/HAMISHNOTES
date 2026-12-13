@@ -35,11 +35,16 @@ object AppController {
     private var initialized = false
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val messages = MutableSharedFlow<AppMsg>(extraBufferCapacity = 8)
 
     /** رسالة منبثقة أسفل الشاشة، تظهر إن لم يُطفئ المستخدم نوعها من الإعدادات. */
     fun say(kind: MsgKind, text: String) {
-        if (UiPrefs.showsMessages(kind)) messages.tryEmit(text)
+        if (UiPrefs.showsMessages(kind)) messages.tryEmit(AppMsg(kind, text))
+    }
+
+    /** رسالة بزر (مثل «تراجع»). */
+    fun say(kind: MsgKind, text: String, action: String, onAction: () -> Unit) {
+        if (UiPrefs.showsMessages(kind)) messages.tryEmit(AppMsg(kind, text, action, onAction))
     }
 
     /** آخر لحظة كتب فيها المستخدم بالقلم؛ تتوقف القراءة الضوئية مؤقتًا بعدها كي لا تؤخّر الكتابة. */
@@ -73,13 +78,13 @@ object AppController {
     var libraryFolder by mutableStateOf<String?>(null)
 
     /**
-     * أقسام المواد (مستوى واحد): كل قسم يُحفظ كمسار «المادة/القسم»، وحقل folder في المستند
-     * يحمل المسار نفسه حين يكون المستند داخل قسم. المستندات القديمة (اسم المادة فقط) تبقى كما هي.
+     * المجلدات داخل المواد بأي عمق: كل مجلد يُحفظ بمساره الكامل «المادة/مجلد/مجلد…»، وحقل folder
+     * في المستند يحمل المسار نفسه. المستندات القديمة (اسم المادة فقط، أو «المادة/القسم») تبقى كما هي.
      */
     val sections = mutableStateListOf<String>()
-    /** المواد المفتوحة أقسامها في الشريط الجانبي. */
+    /** المجلدات المفتوحة في الشريط الجانبي (مسارات). */
     val expandedSubjects = mutableStateListOf<String>()
-    /** داخل مجلد المادة: true = كل مستنداتها مع الأقسام، false = التي بلا قسم فقط. */
+    /** داخل المجلد: true = كل مستنداته مع ما في مجلداته الفرعية، false = المباشرة فقط. */
     var subjectShowAll by mutableStateOf(false)
 
     private fun saveFolders() {
@@ -89,8 +94,10 @@ object AppController {
             .apply()
     }
 
+    private fun cleanName(name: String) = name.trim().replace("/", "-")
+
     fun addFolder(name: String): String? {
-        val n = name.trim().replace("/", "-")
+        val n = cleanName(name)
         if (n.isEmpty()) return null
         if (n !in folders) {
             folders.add(n)
@@ -99,75 +106,99 @@ object AppController {
         return n
     }
 
-    /** يضيف قسمًا داخل المادة ويعيد مساره «المادة/القسم». */
-    fun addSection(subject: String, name: String): String? {
-        val n = name.trim().replace("/", "-")
-        if (n.isEmpty() || subject.isEmpty()) return null
-        addFolder(subject)
-        val path = "$subject/$n"
+    /** يضمن وجود المسار وكل المجلدات فوقه (دون حفظ). */
+    private fun ensurePath(path: String) {
+        if (path.isEmpty()) return
+        val parts = path.split('/')
+        if (parts[0] !in folders) folders.add(parts[0])
+        var p = parts[0]
+        for (i in 1 until parts.size) {
+            p = "$p/${parts[i]}"
+            if (p !in sections) sections.add(p)
+        }
+    }
+
+    /** يضيف مجلدًا داخل parent (مادة أو مجلد بأي عمق) ويعيد مساره. */
+    fun addSection(parent: String, name: String): String? {
+        val n = cleanName(name)
+        if (n.isEmpty() || parent.isEmpty()) return null
+        ensurePath(parent)
+        val path = "$parent/$n"
         if (path !in sections) sections.add(path)
-        if (subject !in expandedSubjects) expandedSubjects.add(subject)
+        if (parent !in expandedSubjects) expandedSubjects.add(parent)
         saveFolders()
         return path
     }
 
-    fun sectionsOf(subject: String): List<String> = sections.filter { subjectOf(it) == subject }
+    /** المجلدات المباشرة داخل parent. */
+    fun childrenOf(parent: String): List<String> = sections.filter { parentOf(it) == parent }
+
+    /** كل المجلدات بترتيب الشجرة: كل مادة ثم ما بداخلها. */
+    fun folderTree(): List<String> {
+        val out = ArrayList<String>()
+        val byParent = sections.groupBy { parentOf(it) }
+        fun walk(p: String) {
+            out.add(p)
+            byParent[p]?.forEach { walk(it) }
+        }
+        folders.forEach { walk(it) }
+        return out
+    }
 
     fun toggleSubjectExpanded(subject: String) {
         if (subject in expandedSubjects) expandedSubjects.remove(subject) else expandedSubjects.add(subject)
         saveFolders()
     }
 
-    /** عدد مستندات المادة مع أقسامها، أو مستندات القسم وحده. */
+    /** عدد مستندات المجلد مع كل ما تحته. */
     fun countIn(folder: String): Int = library.count { inFolder(it.folder, folder) }
 
+    /** يغيّر بادئة المسار old إلى new في كل مكان: المجلدات الفرعية والمستندات والمفتوح والبطاقات. */
+    private fun remapPrefix(old: String, new: String) {
+        fun m(p: String): String? = when {
+            p == old -> new
+            p.startsWith("$old/") -> new + p.substring(old.length)
+            else -> null
+        }
+        val ns = LinkedHashSet<String>()
+        sections.forEach { p -> (m(p) ?: p).takeIf { '/' in it }?.let { ns.add(it) } }
+        sections.clear(); sections.addAll(ns)
+        val ne = LinkedHashSet<String>()
+        expandedSubjects.forEach { p -> (m(p) ?: p).takeIf { it.isNotEmpty() }?.let { ne.add(it) } }
+        expandedSubjects.clear(); expandedSubjects.addAll(ne)
+        for (k in library.indices) m(library[k].folder)?.let { library[k] = library[k].copy(folder = it) }
+        libraryFolder?.let { lf -> m(lf)?.let { libraryFolder = it.ifEmpty { null } } }
+        CardDeck.remapFolders { m(it) }
+    }
+
     fun renameFolder(old: String, new: String) {
-        val n = new.trim().replace("/", "-")
-        if (n.isEmpty() || n == old) return
-        // قسم: يتغير اسمه داخل المادة نفسها
-        if ('/' in old) {
-            val path = "${subjectOf(old)}/$n"
-            val i = sections.indexOf(old)
+        val n = cleanName(new)
+        if (n.isEmpty() || n == leafOf(old)) return
+        val parent = parentOf(old)
+        val path = if (parent.isEmpty()) n else "$parent/$n"
+        if (parent.isEmpty()) {
+            val i = folders.indexOf(old)
             if (i < 0) return
-            if (path in sections) sections.removeAt(i) else sections[i] = path
-            for (k in library.indices) if (library[k].folder == old) library[k] = library[k].copy(folder = path)
-            if (libraryFolder == old) libraryFolder = path
-            saveFolders()
-            saveLibrary()
-            return
-        }
-        val i = folders.indexOf(old)
-        if (i < 0) return
-        if (n in folders) folders.removeAt(i) else folders[i] = n
-        // أقسام المادة ومستنداتها تنتقل معها
-        for (j in sections.indices) if (subjectOf(sections[j]) == old) sections[j] = "$n/${sectionOf(sections[j])}"
-        if (old in expandedSubjects) { expandedSubjects.remove(old); expandedSubjects.add(n) }
-        for (k in library.indices) {
-            val f = library[k].folder
-            if (f == old) library[k] = library[k].copy(folder = n)
-            else if (f.startsWith("$old/")) library[k] = library[k].copy(folder = n + f.substring(old.length))
-        }
-        libraryFolder?.let { lf -> if (lf == old) libraryFolder = n else if (lf.startsWith("$old/")) libraryFolder = n + lf.substring(old.length) }
-        examDates.remove(old)?.let { examDates[n] = it; saveExamDates() }
-        CardDeck.onFolderRenamed(old, n)
+            if (n in folders) folders.removeAt(i) else folders[i] = n
+            examDates.remove(old)?.let { examDates[n] = it; saveExamDates() }
+        } else if (old !in sections) return
+        remapPrefix(old, path)
         saveFolders()
         saveLibrary()
     }
 
     fun deleteFolder(name: String) {
-        // قسم: مستنداته ترجع إلى المادة نفسها ولا تُحذف
-        if ('/' in name) {
-            val subject = subjectOf(name)
-            sections.remove(name)
-            for (k in library.indices) if (library[k].folder == name) library[k] = library[k].copy(folder = subject)
-            if (libraryFolder == name) libraryFolder = subject
+        // مجلد داخلي: مستنداته ومجلداته الفرعية تصعد إلى المجلد الأب، ولا يُحذف شيء منها
+        val parent = parentOf(name)
+        if (parent.isNotEmpty()) {
+            remapPrefix(name, parent)
             saveFolders()
             saveLibrary()
             return
         }
         folders.remove(name)
         sections.removeAll { subjectOf(it) == name }
-        expandedSubjects.remove(name)
+        expandedSubjects.removeAll { subjectOf(it) == name }
         for (k in library.indices) if (inFolder(library[k].folder, name)) library[k] = library[k].copy(folder = "")
         if (libraryFolder?.let { inFolder(it, name) } == true) libraryFolder = null
         if (examDates.remove(name) != null) saveExamDates()
@@ -176,13 +207,81 @@ object AppController {
         saveLibrary()
     }
 
-    fun moveToFolder(id: String, folder: String) {
-        if (folder.isNotEmpty()) {
-            if ('/' in folder) addSection(subjectOf(folder), sectionOf(folder)) else addFolder(folder)
+    /** هل يمكن نقل المجلد path إلى داخل newParent ("" = مادة مستقلة)؟ */
+    fun canMoveFolder(path: String, newParent: String): Boolean =
+        newParent != path && !newParent.startsWith("$path/") && parentOf(path) != newParent
+
+    /** ينقل المجلد بكل ما فيه إلى داخل newParent، أو يجعله مادة مستقلة إن كان newParent = "". */
+    fun moveFolder(path: String, newParent: String) {
+        if (!canMoveFolder(path, newParent)) return
+        val leaf = leafOf(path)
+        val dest = if (newParent.isEmpty()) leaf else "$newParent/$leaf"
+        if ('/' !in path) {
+            folders.remove(path)
+            if (examDates.remove(path) != null) saveExamDates()
         }
-        updateEntry(id) { it.copy(folder = folder) }
+        if (newParent.isEmpty()) { if (dest !in folders) folders.add(dest) } else ensurePath(newParent)
+        if ('/' in dest && dest !in sections) sections.add(dest)
+        remapPrefix(path, dest)
+        if (newParent.isNotEmpty() && newParent !in expandedSubjects) expandedSubjects.add(newParent)
+        saveFolders()
         saveLibrary()
-        say(MsgKind.DONE, if (folder.isEmpty()) L("أُزيل المستند من المادة", "Document removed from the subject") else L("نُقل المستند إلى «${folderLabel(folder)}»", "Document moved to “${folderLabel(folder)}”"))
+        say(MsgKind.DONE, L("نُقل المجلد إلى «${if (newParent.isEmpty()) L("المواد", "Subjects") else folderLabel(newParent)}»", "Folder moved to “${if (newParent.isEmpty()) "Subjects" else folderLabel(newParent)}”"))
+    }
+
+    /** ينقل مستندًا واحدًا. */
+    fun moveToFolder(id: String, folder: String) = moveDocs(listOf(id), folder)
+
+    /**
+     * ينقل المستندات إلى folder ("" = بلا مادة) دفعة واحدة، ثم رسالة واحدة بعدد ما نُقل فعلًا
+     * (ما كان في المجلد من قبل لا يُحسب)، مع زر «تراجع».
+     */
+    fun moveDocs(ids: Collection<String>, folder: String) {
+        if (folder.isNotEmpty()) { ensurePath(folder); saveFolders() }
+        val prev = LinkedHashMap<String, String>()
+        ids.forEach { id ->
+            val e = library.firstOrNull { it.id == id } ?: return@forEach
+            if (e.folder != folder) {
+                prev[id] = e.folder
+                updateEntry(id) { it.copy(folder = folder) }
+            }
+        }
+        val moved = prev.size
+        val skipped = ids.size - moved
+        if (moved > 0) saveLibrary()
+        val label = folderLabel(folder)
+        val text = when {
+            moved == 0 && folder.isEmpty() -> L("المستندات بلا مادة من قبل", "Already without a subject")
+            moved == 0 -> L("المستندات في «$label» من قبل", "Already in “$label”")
+            ids.size == 1 && folder.isEmpty() -> L("أُزيل المستند من المادة", "Document removed from the subject")
+            ids.size == 1 -> L("نُقل المستند إلى «$label»", "Document moved to “$label”")
+            folder.isEmpty() -> L("أُزيل ${docsAr(moved)} من المادة", "$moved ${docsEn(moved)} removed from their subject")
+            else -> L("${movedAr(moved)} إلى «$label»", "$moved ${docsEn(moved)} moved to “$label”")
+        } + if (moved > 0 && skipped > 0) L(" · $skipped كانت فيه من قبل", if (skipped == 1) " · 1 was already there" else " · $skipped were already there") else ""
+        if (moved == 0) { say(MsgKind.DONE, text); return }
+        say(MsgKind.DONE, text, L("تراجع", "Undo")) {
+            prev.forEach { (id, f) ->
+                if (f.isNotEmpty()) ensurePath(f)
+                updateEntry(id) { it.copy(folder = f) }
+            }
+            saveFolders()
+            saveLibrary()
+        }
+    }
+
+    private fun docsEn(n: Int) = if (n == 1) "document" else "documents"
+    /** «مستند واحد / مستندان / 3 مستندات / 11 مستندًا». */
+    private fun docsAr(n: Int) = when {
+        n == 1 -> "مستند واحد"
+        n == 2 -> "مستندان"
+        n % 100 in 3..10 -> "$n مستندات"
+        else -> "$n مستندًا"
+    }
+    private fun movedAr(n: Int) = when {
+        n == 1 -> "نُقل مستند واحد"
+        n == 2 -> "نُقل مستندان"
+        n % 100 in 3..10 -> "نُقلت $n مستندات"
+        else -> "نُقل $n مستندًا"
     }
 
     // ---------- إحصاءات الدراسة ----------
@@ -995,7 +1094,7 @@ object AppController {
             library.addAll(list)
             // مواد موجودة في المستندات ولم تُسجَّل بعد
             list.map { subjectOf(it.folder) }.filter { it.isNotEmpty() && it !in folders }.distinct().forEach { folders.add(it) }
-            list.map { it.folder }.filter { '/' in it && it !in sections }.distinct().forEach { sections.add(it) }
+            list.map { it.folder }.filter { '/' in it }.distinct().forEach { ensurePath(it) }
             // دمج بالجمع: لا يضيع وقت سُجّل قبل انتهاء التحميل
             withContext(Dispatchers.IO) { repo.loadStats() }.forEach { (k, v) -> stats[k] = (stats[k] ?: 0L) + v }
             statsLoaded = true

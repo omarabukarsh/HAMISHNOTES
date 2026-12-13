@@ -267,17 +267,26 @@ enum class LibraryFilter { RECENT, ALL, FAVORITES }
 
 enum class SortMode { LAST_OPENED, NAME, DATE_ADDED }
 
-// ---------- أقسام المواد: حقل folder = «المادة» أو «المادة/القسم» ----------
+// ---------- المجلدات: حقل folder = «المادة» أو «المادة/مجلد/مجلد…» بلا حد للعمق ----------
 
-/** المادة من مسار المجلد («PH343/Practical exam» → «PH343»). */
+/** المادة (المستوى الأعلى) من مسار المجلد («PH343/Practical/Week 1» → «PH343»). */
 fun subjectOf(folder: String): String = folder.substringBefore('/')
 
-/** القسم من مسار المجلد، أو "" إن كان المستند في المادة مباشرة. */
-fun sectionOf(folder: String): String = folder.substringAfter('/', "")
+/** اسم المجلد الأخير في المسار، أو "" إن كان المسار مادة. */
+fun sectionOf(folder: String): String = folder.substringAfterLast('/', "")
 
-/** هل المستند (مجلده docFolder) داخل target؟ المادة تشمل أقسامها، والقسم نفسه فقط. */
+/** المجلد الأب، أو "" إن كان المسار مادة. */
+fun parentOf(folder: String): String = folder.substringBeforeLast('/', "")
+
+/** اسم المجلد نفسه (آخر جزء من المسار). */
+fun leafOf(folder: String): String = folder.substringAfterLast('/')
+
+/** عمق المجلد: 0 للمادة، 1 لما بداخلها، وهكذا. */
+fun depthOf(folder: String): Int = folder.count { it == '/' }
+
+/** هل المستند (مجلده docFolder) داخل target؟ كل مجلد يشمل كل ما تحته. */
 fun inFolder(docFolder: String, target: String): Boolean =
-    docFolder == target || ('/' !in target && docFolder.startsWith("$target/"))
+    docFolder == target || docFolder.startsWith("$target/")
 
-/** اسم يُعرض للمستخدم: «PH343 › Practical exam». */
-fun folderLabel(folder: String): String = if ('/' in folder) "${subjectOf(folder)} › ${sectionOf(folder)}" else folder
+/** اسم يُعرض للمستخدم: «PH343 › Practical › Week 1». */
+fun folderLabel(folder: String): String = folder.replace("/", " › ")

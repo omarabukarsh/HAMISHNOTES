@@ -45,8 +45,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -205,12 +203,6 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 @Composable
 fun MyNotesApp() {
     val c = AppController
-    val snackbar = remember { SnackbarHostState() }
-
-    LaunchedEffect(Unit) {
-        c.messages.collect { snackbar.showSnackbar(it) }
-    }
-
     // المظهر «تلقائي»: يتبع مظهر الجهاز ويتغير وحده معه
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
     LaunchedEffect(c.themeFollowsSystem, systemDark) {
@@ -267,7 +259,11 @@ fun MyNotesApp() {
                 }
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+        // داخل المستند في الهاتف: فوق الشريط السفلي حتى لا يغطيها
+        AppMessageHost(
+            Modifier.align(Alignment.BottomCenter),
+            bottom = if (c.activeId != null && isPhoneWidth() && !c.focusMode && !c.readOnly) PHONE_DOCK_SPACE else 16.dp
+        )
     }
     if (c.settingsOpen) SettingsDialog(onDismiss = { c.settingsOpen = false })
     PremiumHost()

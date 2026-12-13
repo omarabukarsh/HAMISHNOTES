@@ -86,8 +86,7 @@ fun LibrarySearchPage(onClose: () -> Unit) {
         busy = false
     }
     val subjects: List<String> = if (query.isEmpty()) emptyList() else
-        c.folders.toList().flatMap { f -> listOf(f) + c.sectionsOf(f).map { "$f/$it" } }
-            .filter { sectionOf(it).ifEmpty { it }.contains(query, ignoreCase = true) }
+        c.folderTree().filter { leafOf(it).contains(query, ignoreCase = true) }
     val docs: List<DocEntry> = if (query.isEmpty()) emptyList() else
         c.library.toList().filter { it.name.contains(query, ignoreCase = true) }
             .sortedByDescending { it.activityAt() }

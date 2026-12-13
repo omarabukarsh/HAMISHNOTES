@@ -81,14 +81,13 @@ object TimerOverlay {
 
     private fun dp(ctx: Context, v: Float) = (v * ctx.resources.displayMetrics.density).roundToInt()
 
-    /** عرض الشاشة كاملًا (مرجع الإزاحة حين تكون النافذة مثبّتة بالحافة اليمنى). */
-    private fun screenW(ctx: Context): Int {
+    private fun bounds(ctx: Context): Rect {
         val wm = wm(ctx)
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) wm.currentWindowMetrics.bounds.width()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Rect(wm.currentWindowMetrics.bounds)
         else {
             val dm = android.util.DisplayMetrics()
             @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(dm)
-            dm.widthPixels
+            Rect(0, 0, dm.widthPixels, dm.heightPixels)
         }
     }
 
@@ -98,35 +97,46 @@ object TimerOverlay {
     private fun pinnedRight(lp: WindowManager.LayoutParams) =
         lp.gravity and Gravity.HORIZONTAL_GRAVITY_MASK == Gravity.RIGHT
 
-    /** الحافة اليسرى للنافذة على الشاشة، أيًّا كانت الحافة المثبّتة بها. */
-    private fun leftOf(ctx: Context, v: View, lp: WindowManager.LayoutParams) =
-        if (pinnedRight(lp)) screenW(ctx) - lp.x - v.width else lp.x
+    private fun pinnedBottom(lp: WindowManager.LayoutParams) =
+        lp.gravity and Gravity.VERTICAL_GRAVITY_MASK == Gravity.BOTTOM
 
-    /** تحرير النافذة من الحافة (للسحب والحركة): الإزاحة تُقاس من يسار الشاشة. */
+    /** الحافة اليسرى للنافذة على الشاشة، أيًّا كان الركن المثبّتة به. */
+    private fun leftOf(ctx: Context, v: View, lp: WindowManager.LayoutParams) =
+        if (pinnedRight(lp)) bounds(ctx).width() - lp.x - v.width else lp.x
+
+    /** الحافة العليا للنافذة على الشاشة، أيًّا كان الركن المثبّتة به. */
+    private fun topOf(ctx: Context, v: View, lp: WindowManager.LayoutParams) =
+        if (pinnedBottom(lp)) bounds(ctx).height() - lp.y - v.height else lp.y
+
+    /** تحرير النافذة من ركنها (للسحب والحركة): الإزاحة تُقاس من أعلى يسار الشاشة. */
     private fun unpin(ctx: Context) {
         val v = view ?: return
         val lp = params ?: return
-        if (!pinnedRight(lp)) return
-        lp.x = leftOf(ctx, v, lp)
+        if (!pinnedRight(lp) && !pinnedBottom(lp)) return
+        val x = leftOf(ctx, v, lp)
+        val y = topOf(ctx, v, lp)
+        lp.x = x; lp.y = y
         lp.gravity = Gravity.TOP or Gravity.LEFT
         try { wm(ctx).updateViewLayout(v, lp) } catch (_: Throwable) {}
     }
 
     /**
-     * تثبيت النافذة بالحافة: الملتصقة يمينًا تُقاس من يمين الشاشة، فحين يتغيّر حجمها (فتح/طيّ)
-     * تبقى حافتها اليمنى مكانها ويكبر حجمها نحو داخل الشاشة، دون أن يخرج جزء منها ثم يعود.
+     * تثبيت النافذة بالركن الأقرب: أفقيًا بحافتها الجانبية، وعموديًا بالأعلى إن كانت في النصف العلوي
+     * وبالأسفل إن كانت في النصف السفلي. حين يتغيّر حجمها (فتح/طيّ) يبقى ذلك الركن مكانه،
+     * فتتمدد دائمًا عكس الحواف نحو داخل الشاشة.
+     * [top] و[h]: موضع النافذة العلوي على الشاشة وارتفاعها الحالي.
      */
-    private fun pin(ctx: Context, right: Boolean, lp: WindowManager.LayoutParams) {
+    private fun pin(ctx: Context, right: Boolean, top: Int, h: Int, lp: WindowManager.LayoutParams) {
+        val a = area(ctx)
+        val sb = bounds(ctx)
+        val t = fitY(ctx, top, h)
+        val bottom = t + h / 2 > (a.top + a.bottom) / 2
         anchorRight = right
         overlayAnchorRight = right
-        val a = area(ctx)
-        if (right) {
-            lp.gravity = Gravity.TOP or Gravity.RIGHT
-            lp.x = screenW(ctx) - a.right + inset(ctx)
-        } else {
-            lp.gravity = Gravity.TOP or Gravity.LEFT
-            lp.x = a.left + inset(ctx)
-        }
+        overlayAnchorBottom = bottom
+        lp.gravity = (if (right) Gravity.RIGHT else Gravity.LEFT) or (if (bottom) Gravity.BOTTOM else Gravity.TOP)
+        lp.x = if (right) sb.width() - a.right + inset(ctx) else a.left + inset(ctx)
+        lp.y = if (bottom) sb.height() - (t + h) else t
     }
 
     /** الارتفاع داخل الشاشة لنافذة بهذا الارتفاع. */
@@ -136,20 +146,20 @@ object TimerOverlay {
         return y.coerceIn(a.top + m, (a.bottom - h - m).coerceAtLeast(a.top + m))
     }
 
-    /** يعيد النافذة إلى حافتها وداخل الشاشة (بعد تدوير الجهاز مثلًا). */
+    /** يعيد النافذة إلى ركنها وداخل الشاشة (بعد ظهورها أول مرة أو تدوير الجهاز). */
     private fun clamp(ctx: Context) {
         val v = view ?: return
         val lp = params ?: return
-        if (snapAnim?.isRunning == true) return
-        pin(ctx, anchorRight, lp)
-        if (v.height > 0) lp.y = fitY(ctx, lp.y, v.height)
+        if (snapAnim?.isRunning == true || v.height <= 0) return
+        pin(ctx, anchorRight, topOf(ctx, v, lp), v.height, lp)
         try { wm(ctx).updateViewLayout(v, lp) } catch (_: Throwable) {}
     }
 
     private fun save(ctx: Context) {
+        val v = view ?: return
         val lp = params ?: return
         ctx.applicationContext.getSharedPreferences("mynotes_session", Context.MODE_PRIVATE).edit()
-            .putBoolean("overlay_right", anchorRight).putInt("overlay_y", lp.y).apply()
+            .putBoolean("overlay_right", anchorRight).putInt("overlay_y", topOf(ctx, v, lp)).apply()
     }
 
     /** يلصق النافذة (كاملة أو شريحة) بأقرب حافة يمينًا أو يسارًا بحركة قصيرة، على الارتفاع نفسه. */
@@ -180,8 +190,7 @@ object TimerOverlay {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
                     val vv = view ?: return
                     if (cancelled) return
-                    pin(ctx, right, lp)
-                    lp.y = fitY(ctx, lp.y, vv.height)
+                    pin(ctx, right, lp.y, vv.height, lp)
                     try { wm(ctx).updateViewLayout(vv, lp) } catch (_: Throwable) {}
                     save(ctx)
                 }
@@ -190,22 +199,22 @@ object TimerOverlay {
         }
     }
 
-    /** الطيّ عند الحافة ينتظر حتى تصغر النافذة إلى الشريحة: تبقى مخفية حتى ذلك الحين. */
+    /** الطيّ عند الحافة بالسحب: النافذة مخفية حتى تصغر إلى الشريحة. */
     private var foldPending: Runnable? = null
 
     /**
-     * تغيّر حجم النافذة (فُتحت من الشريحة أو طُويت). الحافة الأفقية ثابتة بالتثبيت،
-     * وإن احتاجت أن تُرفع لتبقى داخل الشاشة تُخفى للحظة كي لا يُرى القفز.
+     * تغيّر حجم النافذة (تتمدد أو تنكمش). الركن المثبّت يبقى مكانه؛ وإن خرج طرفها الآخر من الشاشة
+     * (شاشة قصيرة) تُزاح بقدر ذلك فقط.
      */
-    private fun resized(ctx: Context, v: View, h: Int) {
+    private fun resized(ctx: Context, v: View) {
         val lp = params ?: return
         if (snapAnim?.isRunning == true) return
-        val y = fitY(ctx, lp.y, h)
-        if (y != lp.y) {
-            v.alpha = 0f
-            lp.y = y
+        val h = v.height
+        val top = topOf(ctx, v, lp)
+        val t = fitY(ctx, top, h)
+        if (t != top) {
+            lp.y = if (pinnedBottom(lp)) bounds(ctx).height() - (t + h) else t
             try { wm(ctx).updateViewLayout(v, lp) } catch (_: Throwable) {}
-            v.postDelayed({ v.alpha = 1f }, 48)
         }
     }
 
@@ -291,7 +300,7 @@ object TimerOverlay {
         // تظهر دائمًا ملتصقة بحافة (الموضع القديم المحفوظ وسط الشاشة يُنقل إلى أقرب حافة)
         val right = if (prefs.contains("overlay_right")) prefs.getBoolean("overlay_right", true)
         else prefs.getInt("overlay_x", a.right) + dp(app, 80f) >= (a.left + a.right) / 2
-        pin(app, right, lp)
+        pin(app, right, lp.y, dp(app, 52f), lp)
         val o = OverlayOwner().apply { create() }
         val v = ComposeView(app)
         v.setViewTreeLifecycleOwner(o)
@@ -331,14 +340,18 @@ object TimerOverlay {
                                 // الإصبع لمس الحافة: تنطوي عند ارتفاع الإصبع ملتصقة بالحافة مباشرة.
                                 // النافذة الكاملة تُخفى حتى تصغر إلى الشريحة كي لا تُرى في مكانها الجديد بحجمها القديم.
                                 val chipH = dp(app, 52f)
-                                lp.y = fitY(app, lp.y + finger.y.roundToInt() - chipH / 2, chipH)
-                                pin(app, fx >= a.right - near, lp)
                                 val wasOpen = !AppController.pomoCollapsed
+                                pin(app, fx >= a.right - near, lp.y + finger.y.roundToInt() - chipH / 2, chipH, lp)
                                 if (wasOpen) {
+                                    // النافذة الكاملة تُخفى، وتصغر مباشرة إلى الشريحة (دون انكماش) ثم تظهر الشريحة عند الحافة
+                                    overlayFoldInstant = true
                                     v.alpha = 0f
-                                    val show = Runnable { foldPending = null; v.alpha = 1f }
+                                    val show = Runnable { foldPending = null; overlayFoldInstant = false; v.alpha = 1f }
                                     foldPending = show
                                     v.postDelayed(show, 400)
+                                } else {
+                                    // الشريحة نفسها: ركنها الأسفل يُقاس بارتفاعها الحالي
+                                    pin(app, anchorRight, lp.y + finger.y.roundToInt() - chipH / 2, v.height, lp)
                                 }
                                 try { wm.updateViewLayout(v, lp) } catch (_: Throwable) {}
                                 AppController.pomoCollapsed = true
@@ -364,9 +377,9 @@ object TimerOverlay {
                 // صغرت إلى الشريحة: تظهر في الإطار التالي ملتصقة بالحافة
                 v.removeCallbacks(show)
                 foldPending = null
-                v.postDelayed({ v.alpha = 1f }, 32)
+                v.postDelayed({ overlayFoldInstant = false; v.alpha = 1f }, 32)
             }
-            if (or_ - ol <= 0) v.post { clamp(app) } else v.post { resized(app, v, h) }
+            if (or_ - ol <= 0) v.post { clamp(app) } else v.post { resized(app, v) }
         }
         try {
             wm.addView(v, lp)
@@ -385,6 +398,7 @@ object TimerOverlay {
     fun hide(ctx: Context) {
         snapAnim?.cancel(); snapAnim = null
         foldPending = null
+        overlayFoldInstant = false
         hideTarget(ctx)
         callbacks?.let { ctx.applicationContext.unregisterComponentCallbacks(it) }
         callbacks = null

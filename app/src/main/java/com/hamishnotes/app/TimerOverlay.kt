@@ -42,6 +42,9 @@ object TimerOverlay {
     private var callbacks: ComponentCallbacks? = null
     private var snapAnim: ValueAnimator? = null
 
+    /** النافذة ملتصقة بالحافة اليمنى: يتغيّر حجمها (فتح/طيّ) وتبقى حافتها اليمنى مكانها. */
+    private var anchorRight = true
+
     /** أخفاها المستخدم بسحبها إلى ✕: لا تظهر حتى يعود إلى التطبيق ثم يخرج منه. */
     private var dismissed = false
 
@@ -120,12 +123,51 @@ object TimerOverlay {
             }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
+                    val vv = view ?: return
+                    anchorRight = dest != left
+                    // ربما تغيّر حجمها أثناء الحركة (طُويت): تُلصق بالحافة بحجمها الحالي
+                    lp.x = if (anchorRight) (a.right - vv.width - m).coerceAtLeast(left) else left
+                    try { wm(ctx).updateViewLayout(vv, lp) } catch (_: Throwable) {}
                     clamp(ctx)
                     save(ctx)
                 }
             })
             start()
         }
+    }
+
+    /** حجم النافذة تغيّر: الملتصقة يمينًا تحتفظ بحافتها اليمنى، ثم تبقى داخل الشاشة. */
+    private fun resized(ctx: Context, oldW: Int, newW: Int) {
+        val v = view ?: return
+        val lp = params ?: return
+        if (oldW <= 0) {
+            val a = area(ctx)
+            anchorRight = lp.x + newW / 2 > (a.left + a.right) / 2
+        } else if (anchorRight && snapAnim?.isRunning != true) {
+            lp.x += oldW - newW
+            try { wm(ctx).updateViewLayout(v, lp) } catch (_: Throwable) {}
+        }
+        clamp(ctx)
+    }
+
+    /** النافذة مدفوعة إلى طرف الشاشة (يمينًا أو يسارًا). */
+    private fun atEdge(ctx: Context): Boolean {
+        val v = view ?: return false
+        val lp = params ?: return false
+        val a = area(ctx)
+        val e = dp(ctx, 32f)
+        return lp.x <= a.left + e || lp.x + v.width >= a.right - e
+    }
+
+    /** يفتح التطبيق على المستند الحالي (زر «العودة إلى الدفتر» أو الضغط على الوقت). */
+    private fun openApp(ctx: Context) {
+        try {
+            ctx.startActivity(
+                android.content.Intent(ctx, StartActivity::class.java)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (_: Throwable) {}
+        hide(ctx)
     }
 
     // ---------- دائرة الإخفاء أسفل الشاشة ----------
@@ -187,7 +229,7 @@ object TimerOverlay {
     // ---------- الإظهار والإخفاء ----------
 
     fun show(ctx: Context) {
-        if (view != null || dismissed || AppController.pomoPhase == 0 || !canShow(ctx)) return
+        if (view != null || dismissed || AppController.pomoPhase == 0 || !AppController.pomoOverlay || !canShow(ctx)) return
         val app = ctx.applicationContext
         val wm = wm(app)
         val prefs = app.getSharedPreferences("mynotes_session", Context.MODE_PRIVATE)
@@ -225,14 +267,21 @@ object TimerOverlay {
                         if (drop) {
                             dismissed = true
                             hide(app)
-                        } else snap(app)
-                    }
+                        } else {
+                            // إفلات النافذة المفتوحة عند الطرف يطويها فورًا
+                            if (!AppController.pomoCollapsed && atEdge(app)) AppController.pomoCollapsed = true
+                            snap(app)
+                        }
+                    },
+                    onOpenApp = { openApp(app) }
                 )
             }
         }
         // حجم النافذة تغيّر (فُتحت من الشريحة أو طُويت): تبقى داخل الشاشة
         v.addOnLayoutChangeListener { _: View, l, t, r, b, ol, ot, or_, ob ->
-            if (r - l != or_ - ol || b - t != ob - ot) v.post { clamp(app) }
+            val w = r - l
+            val ow = or_ - ol
+            if (w != ow || b - t != ob - ot) v.post { resized(app, ow, w) }
         }
         try {
             wm.addView(v, lp)

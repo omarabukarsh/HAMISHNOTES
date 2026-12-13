@@ -54,6 +54,39 @@ object StudyTimer {
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
         )
+        val name = L("انتهاء الجلسة والراحة", "Session and break finished")
+        for ((suffix, extra) in listOf("_s" to L(" (صوت فقط)", " (sound only)"), "_v" to L(" (اهتزاز فقط)", " (vibration only)"), "_q" to L(" (بلا صوت)", " (silent)"))) {
+            nm.createNotificationChannel(
+                NotificationChannel(CH_ALERT + suffix, name + extra, NotificationManager.IMPORTANCE_HIGH).apply {
+                    if (suffix == "_v" || suffix == "_q") setSound(null, null)
+                    enableVibration(suffix == "_v")
+                    if (suffix == "_v") vibrationPattern = longArrayOf(0, 300, 150, 300)
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                }
+            )
+        }
+    }
+
+    /**
+     * قناة التنبيه حسب خياري الصوت والاهتزاز في الإعدادات (لا يمكن تغيير صوت قناة بعد إنشائها،
+     * فلكل تركيبة قناة خاصة بها).
+     */
+    private fun alertChannel(): String {
+        val c = AppController
+        return when {
+            c.pomoSound && c.pomoVibrate -> CH_ALERT
+            c.pomoSound -> CH_ALERT + "_s"
+            c.pomoVibrate -> CH_ALERT + "_v"
+            else -> CH_ALERT + "_q"
+        }
+    }
+
+    private fun legacyDefaults(): Int {
+        val c = AppController
+        var d = Notification.DEFAULT_LIGHTS
+        if (c.pomoSound) d = d or Notification.DEFAULT_SOUND
+        if (c.pomoVibrate) d = d or Notification.DEFAULT_VIBRATE
+        return d
     }
 
     /** يشغّل الخدمة أو يحدّث إشعارها أو يوقفها حسب حالة المؤقت. */
@@ -96,9 +129,20 @@ object StudyTimer {
     /** الإشعار الدائم: المرحلة، والعدّ التنازلي الحي، وشريط التقدّم، والأزرار. */
     fun build(ctx: Context): Notification {
         val c = AppController
+        if (!c.pomoLiveNotif) {
+            // أطفأ المستخدم الإشعار بالعدّ: إشعار بسيط صامت (يحتاجه النظام ليبقى المؤقت يعمل في الخلفية)
+            return (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(ctx, CH_LIVE) else @Suppress("DEPRECATION") Notification.Builder(ctx))
+                .setSmallIcon(R.drawable.ph_timer)
+                .setContentTitle(L("مؤقت الدراسة يعمل", "Study timer is running"))
+                .setContentIntent(openApp(ctx))
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .build()
+        }
         val study = c.pomoPhase == 1
         val paused = c.pomoPaused
-        val total = (if (study) c.studyMin else c.breakMin) * 60_000L
+        val total = c.pomoPhaseMin * 60_000L
         val left = if (paused) c.pomoLeftMs else (c.pomoEndsAtMs - System.currentTimeMillis()).coerceAtLeast(0L)
         val title = if (study) L("دراسة · الجلسة ${c.pomoSession}", "Studying · Session ${c.pomoSession}") else L("راحة", "Break")
         val text = when {
@@ -189,11 +233,12 @@ object StudyTimer {
         val c = AppController
         try {
             channels(ctx)
-            val title = if (studyDone) L("انتهت الجلسة ${c.pomoSession}، استرح ${c.breakMin} دقائق", "Session ${c.pomoSession} finished — take a ${c.breakMin}-minute break")
+            val title = if (studyDone) L("انتهت الجلسة ${c.pomoSession}، استرح ${c.pomoBreakNow} دقائق", "Session ${c.pomoSession} finished — take a ${c.pomoBreakNow}-minute break")
             else L("انتهت الراحة، ابدأ الجلسة ${c.pomoSession}", "Break over — start session ${c.pomoSession}")
             val text = if (studyDone) L("ذاكرت ${c.studyMin} دقيقة", "You studied ${c.studyMin} min")
-            else L("جلسة دراسة ${c.studyMin} دقيقة بدأت", "A ${c.studyMin}-minute study session has started")
-            val b = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(ctx, CH_ALERT) else @Suppress("DEPRECATION") Notification.Builder(ctx).setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL))
+            else if (c.pomoAutoNext) L("جلسة دراسة ${c.studyMin} دقيقة بدأت", "A ${c.studyMin}-minute study session has started")
+            else L("اضغط «متابعة» لبدء الجلسة", "Tap Resume to start the session")
+            val b = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(ctx, alertChannel()) else @Suppress("DEPRECATION") Notification.Builder(ctx).setPriority(Notification.PRIORITY_HIGH).setDefaults(legacyDefaults()))
                 .setSmallIcon(R.drawable.ph_timer)
                 .setContentTitle(title)
                 .setContentText(text)
@@ -215,7 +260,7 @@ object StudyTimer {
                 b.setStyle(Notification.DecoratedCustomViewStyle()).setCustomContentView(v).setCustomHeadsUpContentView(v)
             }
             // يختفي وحده قبل نهاية المرحلة التالية
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) b.setTimeoutAfter(((if (studyDone) c.breakMin else c.studyMin) * 60_000L - 5_000L).coerceAtLeast(30_000L))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) b.setTimeoutAfter((c.pomoPhaseMin * 60_000L - 5_000L).coerceAtLeast(30_000L))
             nm(ctx).notify(ID_ALERT, b.build())
         } catch (_: SecurityException) {
             // إذن الإشعارات مرفوض

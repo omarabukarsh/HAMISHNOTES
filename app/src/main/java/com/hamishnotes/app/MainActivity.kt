@@ -130,7 +130,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 }
             }
             // أزرار نافذة المؤقت والدخول التلقائي إليها تتبع حالة المؤقت
-            LaunchedEffect(AppController.pomoPhase, AppController.pomoPaused) { updatePip() }
+            LaunchedEffect(AppController.pomoPhase, AppController.pomoPaused, AppController.pomoOverlay) { updatePip() }
         }
     }
 
@@ -163,7 +163,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             .setActions(actions)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             // مع إذن «الظهور فوق التطبيقات» تظهر نافذة المؤقت العادية بدل «صورة داخل صورة»
-            b.setAutoEnterEnabled(c.pomoPhase != 0 && !TimerOverlay.canShow(this)).setSeamlessResizeEnabled(false)
+            b.setAutoEnterEnabled(c.pomoPhase != 0 && !AppController.overlayActive()).setSeamlessResizeEnabled(false)
         }
         return b.build()
     }
@@ -178,7 +178,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     /** Android 8–11: الدخول إلى النافذة الصغيرة عند الخروج بزر الشاشة الرئيسية (12+ يدخلها تلقائيًا). */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (pipSupported && Build.VERSION.SDK_INT < Build.VERSION_CODES.S && AppController.pomoPhase != 0 && !isInPictureInPictureMode && !TimerOverlay.canShow(this)) {
+        if (pipSupported && Build.VERSION.SDK_INT < Build.VERSION_CODES.S && AppController.pomoPhase != 0 && !isInPictureInPictureMode && !AppController.overlayActive()) {
             try { enterPictureInPictureMode(pipParams()) } catch (_: Throwable) {}
         }
     }

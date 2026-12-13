@@ -529,13 +529,82 @@ object AppController {
     var breakMin by mutableStateOf(5)
         private set
     private val STUDY_MS get() = studyMin * 60_000L
-    private val BREAK_MS get() = breakMin * 60_000L
+    private val LONG_BREAK_MIN = 15
 
     fun setPomodoro(study: Int, rest: Int) {
         studyMin = study.coerceIn(5, 180)
         breakMin = rest.coerceIn(1, 60)
         prefs.edit().putInt("pomo_study", studyMin).putInt("pomo_break", breakMin).apply()
     }
+
+    // ---------- خيارات المؤقت (الإعدادات ← المذاكرة) ----------
+
+    /** راحة طويلة (15 دقيقة) بعد كل 4 جلسات دراسة. */
+    var pomoLongBreak by mutableStateOf(false)
+        private set
+    /** تبدأ المرحلة التالية وحدها؛ إن أُطفئ ينتظر المؤقت ضغطة «متابعة» بعد كل مرحلة. */
+    var pomoAutoNext by mutableStateOf(true)
+        private set
+    /** صوت واهتزاز تنبيه انتهاء المرحلة. */
+    var pomoSound by mutableStateOf(true)
+        private set
+    var pomoVibrate by mutableStateOf(true)
+        private set
+    /** الإشعار الدائم بالعدّ والأزرار؛ إن أُطفئ يبقى إشعار بسيط (يحتاجه النظام ليعمل المؤقت في الخلفية). */
+    var pomoLiveNotif by mutableStateOf(true)
+        private set
+    /** نافذة المؤقت فوق التطبيقات الأخرى (وإلا «صورة داخل صورة»). */
+    var pomoOverlay by mutableStateOf(true)
+        private set
+    /** ثواني الطيّ التلقائي لنافذة المؤقت خارج التطبيق (0 = أبدًا). */
+    var pomoFoldSec by mutableStateOf(10)
+        private set
+    /** الضغط مرتين على شريحة المؤقت يوقفه مؤقتًا أو يستأنفه. */
+    var pomoDoubleTap by mutableStateOf(true)
+        private set
+
+    fun setPomoOption(key: String, on: Boolean) {
+        when (key) {
+            "pomo_long" -> pomoLongBreak = on
+            "pomo_auto" -> pomoAutoNext = on
+            "pomo_sound" -> pomoSound = on
+            "pomo_vib" -> pomoVibrate = on
+            "pomo_live" -> pomoLiveNotif = on
+            "pomo_dbl" -> pomoDoubleTap = on
+            "pomo_overlay" -> { pomoOverlay = on; prefs.edit().putBoolean("overlay_no", !on).apply() }
+        }
+        prefs.edit().putBoolean(key, on).apply()
+        if (key == "pomo_live" && pomoPhase != 0) StudyTimer.sync(appContext)
+    }
+
+    fun setPomoFold(sec: Int) {
+        pomoFoldSec = sec
+        prefs.edit().putInt("pomo_fold", sec).apply()
+    }
+
+    private fun loadPomoOptions() {
+        pomoLongBreak = prefs.getBoolean("pomo_long", false)
+        pomoAutoNext = prefs.getBoolean("pomo_auto", true)
+        pomoSound = prefs.getBoolean("pomo_sound", true)
+        pomoVibrate = prefs.getBoolean("pomo_vib", true)
+        pomoLiveNotif = prefs.getBoolean("pomo_live", true)
+        pomoOverlay = !prefs.getBoolean("overlay_no", false)
+        pomoFoldSec = prefs.getInt("pomo_fold", 10)
+        pomoDoubleTap = prefs.getBoolean("pomo_dbl", true)
+        if (prefs.contains("page_pill_x")) pagePillFrac = androidx.compose.ui.geometry.Offset(prefs.getFloat("page_pill_x", 0.5f), prefs.getFloat("page_pill_y", 0.9f))
+    }
+
+    /** النافذة فوق التطبيقات مفعّلة ومسموح بها. */
+    fun overlayActive(): Boolean = pomoOverlay && TimerOverlay.canShow(appContext)
+
+    /** مدة الراحة الحالية بالدقائق (قصيرة أو طويلة). */
+    var pomoBreakNow by mutableStateOf(5)
+        private set
+    /** مدة المرحلة الحالية بالدقائق، لحلقة التقدّم والإشعار. */
+    val pomoPhaseMin get() = if (pomoPhase == 2) pomoBreakNow else studyMin
+
+    /** اسم المستند المفتوح (لنافذة المؤقت خارج التطبيق). */
+    val activeDocTitle: String? get() = tabs.firstOrNull { it.id == activeId }?.title
 
     /** المؤقت متوقف مؤقتًا (يحتفظ بالوقت المتبقي). */
     var pomoPaused by mutableStateOf(false)
@@ -547,6 +616,15 @@ object AppController {
     var pomoCollapsed by mutableStateOf(false)
     /** موضع نافذة المؤقت العائمة (بالبكسل من أعلى يسار منطقة القراءة)؛ null = الموضع الافتراضي أعلى اليمين. */
     var pomoWindowPos by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
+
+    /** موضع نافذة رقم الصفحة العائمة (نسبة من عرض منطقة القراءة وارتفاعها)؛ null = أسفل الوسط. */
+    var pagePillFrac by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
+        private set
+
+    fun setPagePill(f: androidx.compose.ui.geometry.Offset) {
+        pagePillFrac = f
+        prefs.edit().putFloat("page_pill_x", f.x).putFloat("page_pill_y", f.y).apply()
+    }
 
     /** وقت انتهاء المرحلة الحالية (مللي ثانية)، للإشعار الدائم. */
     val pomoEndsAtMs get() = pomoEndsAt
@@ -561,12 +639,13 @@ object AppController {
     /** «ليس الآن»: لا يُسأل عن الإذن مرة أخرى (يبقى «صورة داخل صورة»). */
     fun declineOverlay() {
         askOverlay = false
-        prefs.edit().putBoolean("overlay_no", true).apply()
+        pomoOverlay = false
+        prefs.edit().putBoolean("overlay_no", true).putBoolean("pomo_overlay", false).apply()
     }
 
     fun startPomodoro() {
         askNotifications?.invoke()
-        if (!TimerOverlay.canShow(appContext) && !prefs.getBoolean("overlay_no", false)) askOverlay = true
+        if (!TimerOverlay.canShow(appContext) && pomoOverlay) askOverlay = true
         pomoPhase = 1
         pomoSession = 1
         pomoCollapsed = false
@@ -610,15 +689,22 @@ object AppController {
                 saveStats()
             }
             pomoPhase = 2
-            pomoEndsAt = now + BREAK_MS
-            if (!skipped) say(MsgKind.DONE, L("انتهت جلسة الدراسة. استرح $breakMin دقائق", "Study session finished. Take a $breakMin-minute break"))
+            pomoBreakNow = if (pomoLongBreak && pomoSession % 4 == 0) LONG_BREAK_MIN else breakMin
+            pomoEndsAt = now + pomoBreakNow * 60_000L
+            if (!skipped) say(MsgKind.DONE,
+                if (pomoAutoNext) L("انتهت جلسة الدراسة. استرح $pomoBreakNow دقائق", "Study session finished. Take a $pomoBreakNow-minute break")
+                else L("انتهت جلسة الدراسة. اضغط «متابعة» لبدء الراحة", "Study session finished. Tap Resume to start your break"))
         } else {
             pomoPhase = 1
             pomoSession++
             pomoEndsAt = now + STUDY_MS
-            if (!skipped) say(MsgKind.DONE, L("انتهت الراحة. جلسة دراسة جديدة $studyMin دقيقة", "Break over. New $studyMin-minute study session"))
+            if (!skipped) say(MsgKind.DONE,
+                if (pomoAutoNext) L("انتهت الراحة. جلسة دراسة جديدة $studyMin دقيقة", "Break over. New $studyMin-minute study session")
+                else L("انتهت الراحة. اضغط «متابعة» لبدء الجلسة", "Break over. Tap Resume to start the session"))
         }
         pomoLeftMs = pomoEndsAt - now
+        // بدون البدء التلقائي: تنتظر المرحلة الجديدة كاملةً ضغطة «متابعة»
+        if (!skipped && !pomoAutoNext) pomoPaused = true
         if (!skipped) {
             pomoCollapsed = false
             StudyTimer.phaseEnded(appContext, studyDone)
@@ -1065,6 +1151,7 @@ object AppController {
         I18n.english = prefs.getBoolean("lang_en", false)
         studyMin = prefs.getInt("pomo_study", 25)
         breakMin = prefs.getInt("pomo_break", 5)
+        loadPomoOptions()
         nightPages = prefs.getBoolean("night_pages", false)
         reminderOn = prefs.getBoolean("reminder_on", false)
         reminderMinute = prefs.getInt("reminder_min", 20 * 60)

@@ -146,7 +146,7 @@ fun BoxScope.FloatingTimerWindow(startAtBottom: Boolean = false) {
                 .onSizeChanged { size = it }
                 .shadow(10.dp, shape)
                 .background(Palette.BarBg, shape)
-                .border(1.dp, Palette.BarLine, shape)
+                .border(if (c.pomoCollapsed) 2.dp else 1.dp, if (c.pomoCollapsed) timerAccent() else Palette.BarLine, shape)
                 .clip(shape)
                 .pointerInput(maxW, maxH, size) {
                     detectDragGestures { ch, d ->
@@ -325,30 +325,43 @@ fun PipTimer() {
 
 /**
  * نافذة المؤقت فوق التطبيقات الأخرى: البطاقة نفسها التي داخل البرنامج (أو الشريحة المطوية)،
- * وسحبها يحرّك النافذة على الشاشة (onDrag بالبكسل).
+ * بإطار رفيع بلا ظل (الظل يُقطع عند حدود النافذة). سحبها يحرّك النافذة على الشاشة (بالبكسل).
+ * النافذة الكاملة تُطوى وحدها إلى الشريحة بعد 10 ثوانٍ دون لمس.
  */
 @Composable
-fun OverlayTimerCard(onDrag: (Offset) -> Unit, onDragEnd: () -> Unit) {
+fun OverlayTimerCard(onDragStart: () -> Unit, onDrag: (Offset) -> Unit, onDragEnd: () -> Unit) {
     val c = AppController
     if (c.pomoPhase == 0) return
+    // كل لمسة تعيد عدّ الثواني العشر
+    var touches by remember { mutableStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(c.pomoCollapsed, touches) {
+        if (!c.pomoCollapsed) {
+            kotlinx.coroutines.delay(10_000)
+            c.pomoCollapsed = true
+        }
+    }
     val shape = RoundedCornerShape(if (c.pomoCollapsed) 20.dp else 22.dp)
-    // هامش صغير كي يظهر الظل داخل حدود النافذة
-    Box(Modifier.padding(10.dp)) {
-        Box(
-            Modifier
-                .shadow(10.dp, shape)
-                .background(Palette.BarBg, shape)
-                .border(1.dp, Palette.BarLine, shape)
-                .clip(shape)
-                .pointerInput(Unit) {
-                    detectDragGestures(onDragEnd = onDragEnd) { ch, d ->
-                        ch.consume()
-                        onDrag(d)
+    Box(
+        Modifier
+            .background(Palette.BarBg, shape)
+            .border(if (c.pomoCollapsed) 2.dp else 1.dp, if (c.pomoCollapsed) timerAccent() else Palette.BarLine, shape)
+            .clip(shape)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        if (e.type == androidx.compose.ui.input.pointer.PointerEventType.Press) touches++
                     }
                 }
-        ) {
-            if (c.pomoCollapsed) TimerChip() else TimerPanel()
-        }
+            }
+            .pointerInput(Unit) {
+                detectDragGestures(onDragStart = { onDragStart() }, onDragEnd = onDragEnd, onDragCancel = onDragEnd) { ch, d ->
+                    ch.consume()
+                    onDrag(d)
+                }
+            }
+    ) {
+        if (c.pomoCollapsed) TimerChip() else TimerPanel()
     }
 }
 

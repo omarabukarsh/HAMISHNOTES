@@ -261,7 +261,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     override fun onStart() {
         super.onStart()
         // داخل التطبيق تظهر نافذة المؤقت الداخلية
-        TimerOverlay.hide(this)
+        TimerOverlay.onAppVisible(this)
     }
 
     override fun onResume() {

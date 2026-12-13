@@ -1379,6 +1379,12 @@ object AppController {
 
     fun commitTabOrder() = saveSession()
 
+    /** يغلق كل التبويبات عدا هذا. */
+    fun closeOtherTabs(id: String) {
+        tabs.map { it.id }.filter { it != id }.forEach { closeTab(it) }
+        activate(id)
+    }
+
     fun closeTab(id: String) {
         val idx = tabs.indexOfFirst { it.id == id }
         if (idx < 0) return

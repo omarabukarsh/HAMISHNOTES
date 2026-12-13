@@ -299,38 +299,20 @@ fun StatsDialog(onDismiss: () -> Unit) {
 private fun GoalDialog(current: Int, onSave: (Int) -> Unit, onDismiss: () -> Unit) {
     var hours by remember { mutableStateOf((current / 60).toString()) }
     var minutes by remember { mutableStateOf((current % 60).toString()) }
-    val total = (hours.toIntOrNull() ?: 0) * 60 + (minutes.toIntOrNull() ?: 0)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Lib.side,
-        titleContentColor = Lib.text,
-        textContentColor = Lib.text,
-        title = { Text(L("الهدف اليومي", "Daily goal")) },
-        text = {
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.material3.OutlinedTextField(
-                        value = hours, onValueChange = { v -> hours = v.filter { it.isDigit() }.take(2) },
-                        label = { Text(L("ساعات", "Hours")) }, singleLine = true, modifier = Modifier.weight(1f),
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    androidx.compose.material3.OutlinedTextField(
-                        value = minutes, onValueChange = { v -> minutes = v.filter { it.isDigit() }.take(2) },
-                        label = { Text(L("دقائق", "Minutes")) }, singleLine = true, modifier = Modifier.weight(1f),
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    if (total in 5..1440) L("الهدف: ${formatReading(total * 60_000L)} يوميًا", "Goal: ${formatReading(total * 60_000L)} a day") else L("اختر بين 5 دقائق و24 ساعة", "Choose between 5 minutes and 24 hours"),
-                    fontSize = 13.sp, color = Lib.muted
-                )
-            }
-        },
-        confirmButton = { TextButton(enabled = total in 5..1440, onClick = { onSave(total) }) { Text(L("حفظ", "Save"), color = goldText()) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(L("إلغاء", "Cancel"), color = Lib.muted) } }
-    )
+    val total = ((hours.toIntOrNull() ?: 0) * 60 + (minutes.toIntOrNull() ?: 0)).coerceIn(5, 1440)
+    AppDialog(
+        icon = R.drawable.ph_timer,
+        title = L("الهدف اليومي", "Daily goal"),
+        subtitle = L("${formatReading(total * 60_000L)} يوميًا", "${formatReading(total * 60_000L)} a day"),
+        confirm = L("حفظ", "Save"),
+        onConfirm = { onSave(total) },
+        onDismiss = onDismiss
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            DlgNumberField(L("الساعات", "Hours"), hours, { hours = it }, 0..24, { n -> L(if (n in 3..10) "ساعات" else "ساعة", if (n == 1) "hour" else "hours") }, Modifier.weight(1f))
+            DlgNumberField(L("الدقائق", "Minutes"), minutes, { minutes = it }, 0..59, ::minutesUnit, Modifier.weight(1f))
+        }
+    }
 }
 
 private class Kpi(val icon: Int, val color: Color, val value: String, val label: String, val sub: String? = null)

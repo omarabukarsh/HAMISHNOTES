@@ -349,29 +349,8 @@ fun LibraryScreen() {
     }
 
     val rt = renameTarget
-    if (rt != null) {
-        var name by remember(rt.id) { mutableStateOf(rt.name) }
-        AlertDialog(
-            onDismissRequest = { renameTarget = null },
-            title = { Text(L("إعادة تسمية المستند", "Rename document")) },
-            text = {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    singleLine = true
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    c.rename(rt.id, name)
-                    renameTarget = null
-                }) { Text(L("حفظ", "Save")) }
-            },
-            dismissButton = {
-                TextButton(onClick = { renameTarget = null }) { Text(L("إلغاء", "Cancel")) }
-            }
-        )
-    }
+    if (rt != null) RenameDocDialog(rt.id, rt.name) { renameTarget = null }
+
 
     ComposeImportHost(initialFolder = c.libraryFolder.orEmpty())
     if (showNewMap) NewMapDialog(initialFolder = c.libraryFolder.orEmpty()) { showNewMap = false }
@@ -895,18 +874,22 @@ private fun NewMapDialog(initialFolder: String, onDismiss: () -> Unit) {
 @Composable
 private fun NameDialog(title: String, initial: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf(initial) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text(L("الاسم", "Name")) }) },
-        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onSave(name) }) { Text(L("حفظ", "Save")) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(L("إلغاء", "Cancel")) } }
-    )
+    AppDialog(
+        icon = R.drawable.ph_folder,
+        title = title,
+        subtitle = L("الاسم الحالي: $initial", "Current name: $initial"),
+        confirm = L("حفظ", "Save"),
+        confirmEnabled = name.isNotBlank(),
+        onConfirm = { onSave(name) },
+        onDismiss = onDismiss
+    ) {
+        DlgTextField(name, { name = it.replace("/", "") }, L("الاسم", "Name"), onDone = { if (name.isNotBlank()) onSave(name) })
+    }
 }
 
 /** نقل مستند (أو عدة مستندات) إلى مادة أو مجلد، موجود أو جديد، أو إزالته من مادته. */
 @Composable
-private fun MoveToFolderDialog(entries: List<DocEntry>, onDismiss: () -> Unit) {
+internal fun MoveToFolderDialog(entries: List<DocEntry>, onDismiss: () -> Unit) {
     val c = AppController
     val one = entries.singleOrNull()
     val cur = if (entries.map { it.folder }.distinct().size == 1) entries.first().folder else null
@@ -1583,26 +1566,18 @@ private fun SectionFolders(subject: String, sections: List<String>, wide: Boolea
 fun NewSectionDialog(subject: String, onDismiss: () -> Unit) {
     val c = AppController
     var name by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(L("مجلد جديد في ${leafOf(subject)}", "New folder in ${leafOf(subject)}")) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(
-                    value = name, onValueChange = { name = it.replace("/", "") }, singleLine = true,
-                    label = { Text(L("اسم المجلد", "Folder name")) }
-                )
-                Text(L("مثال: الامتحان العملي، الفصل الأول", "e.g. Practical exam, Chapter 1"), fontSize = 12.sp, color = Lib.muted)
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = name.isNotBlank(), onClick = {
-                c.addSection(subject, name)
-                onDismiss()
-            }) { Text(L("إنشاء", "Create")) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(L("إلغاء", "Cancel")) } }
-    )
+    fun create() { if (name.isNotBlank()) { c.addSection(subject, name); onDismiss() } }
+    AppDialog(
+        icon = R.drawable.ph_folder,
+        title = L("مجلد جديد", "New folder"),
+        subtitle = L("داخل ${leafOf(subject)}", "Inside ${leafOf(subject)}"),
+        confirm = L("إنشاء", "Create"),
+        confirmEnabled = name.isNotBlank(),
+        onConfirm = { create() },
+        onDismiss = onDismiss
+    ) {
+        DlgTextField(name, { name = it.replace("/", "") }, L("اسم المجلد", "Folder name"), onDone = { create() })
+    }
 }
 
 /** تأكيد حذف مجلد: مستنداته ومجلداته ترجع إلى المجلد الأب. */
@@ -1723,5 +1698,23 @@ private fun DocQuickAction(modifier: Modifier, label: String, icon: Int, tint: C
         PhIcon(icon, tint, 20.dp)
         Spacer(Modifier.height(5.dp))
         Text(label, fontSize = 12.sp, color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** إعادة تسمية مستند (من المكتبة أو من قائمة التبويب). */
+@Composable
+internal fun RenameDocDialog(id: String, current: String, onDismiss: () -> Unit) {
+    var name by remember(id) { mutableStateOf(current) }
+    fun save() { if (name.isNotBlank()) { AppController.rename(id, name); onDismiss() } }
+    AppDialog(
+        icon = R.drawable.ph_pencil,
+        title = L("إعادة تسمية المستند", "Rename document"),
+        subtitle = current,
+        confirm = L("حفظ", "Save"),
+        confirmEnabled = name.isNotBlank(),
+        onConfirm = { save() },
+        onDismiss = onDismiss
+    ) {
+        DlgTextField(name, { name = it }, L("اسم المستند", "Document name"), onDone = { save() })
     }
 }

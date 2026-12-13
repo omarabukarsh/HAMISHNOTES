@@ -306,6 +306,8 @@ private fun ReaderContent(s: DocSession) {
                 if (!c.focusMode) FloatingTimerWindow()
                 // رقم الصفحة في نافذة عائمة صغيرة (تُسحب، وتبهت حين لا تمرير)
                 if (!c.focusMode && c.toolVisible("nav")) PageIndicator(s, pdf.count)
+                // نسبة التكبير: تظهر في الزاوية اليمنى السفلى أثناء التكبير والتصغير فقط، وتختفي بعد ثانيتين
+                ZoomPill(s, bottom = if (phone && !c.focusMode && !c.readOnly) 92.dp else 16.dp)
                 // علامات نتائج البحث على حافة الشاشة
                 SearchHitRail(s)
             }
@@ -490,6 +492,43 @@ private fun FocusOverlay(modifier: Modifier) {
  * ثم تبهت بعد ثانيتين. تُسحب إلى أي مكان ويُحفظ موضعها. الضغط يفتح «انتقل إلى صفحة»،
  * والضغط المطوّل يفتح درج الصفحات.
  */
+@Composable
+private fun BoxScope.ZoomPill(s: DocSession, bottom: androidx.compose.ui.unit.Dp) {
+    var shown by remember(s) { mutableStateOf(false) }
+    var stamp by remember(s) { mutableStateOf(0) }
+    LaunchedEffect(s) {
+        var last = s.scale
+        snapshotFlow { s.scale }.collect { v ->
+            if (abs(v - last) > 0.004f) { last = v; shown = true; stamp++ }
+        }
+    }
+    LaunchedEffect(stamp) { if (stamp > 0) { delay(2000); shown = false } }
+    val shape = RoundedCornerShape(16.dp)
+    AnimatedVisibility(
+        visible = shown,
+        modifier = Modifier.align(AbsoluteAlignment.BottomRight).absolutePadding(right = 16.dp, bottom = bottom),
+        enter = fadeIn(tween(Motion.ENTER)), exit = fadeOut(tween(Motion.EXIT))
+    ) {
+        val dim = Palette.BarMuted.copy(alpha = 0.35f)
+        val canOut = s.scale > MIN_SCALE + 0.01f
+        val canIn = s.scale < 3.99f
+        Row(
+            Modifier.shadow(6.dp, shape, ambientColor = Palette.Ink, spotColor = Palette.Ink)
+                .background(Palette.BarBg, shape).border(1.dp, Palette.BarLine, shape).clip(shape).blockTouches()
+                .padding(horizontal = 2.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TBtn(enabled = canOut, onClick = { s.zoomHook?.invoke(1f / 1.25f) }) { ZoomGlyph(if (canOut) Palette.BarFg else dim, plus = false) }
+            // نقرة على الرقم تعيده إلى 100%
+            Box(
+                Modifier.height(40.dp).clip(RoundedCornerShape(12.dp)).clickable { s.zoomHook?.invoke(1f / s.scale) }.padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center
+            ) { Text("${(s.scale * 100).roundToInt()}%", fontSize = 14.sp, color = Palette.BarFg, fontWeight = FontWeight.SemiBold) }
+            TBtn(enabled = canIn, onClick = { s.zoomHook?.invoke(1.25f) }) { ZoomGlyph(if (canIn) Palette.BarFg else dim, plus = true) }
+        }
+    }
+}
+
 @Composable
 private fun BoxScope.PageIndicator(s: DocSession, count: Int) {
     val c = AppController
@@ -757,6 +796,44 @@ internal fun ToolbarSep() {
     )
 }
 
+/** يضع «الوسط» في منتصف الشريط تمامًا، والطرفين على الجانبين؛ إن ضاق الوسط يتمرر داخل المساحة بينهما. */
+@Composable
+private fun CenteredBar(
+    modifier: Modifier,
+    start: @Composable () -> Unit,
+    center: @Composable () -> Unit,
+    end: @Composable () -> Unit
+) {
+    androidx.compose.ui.layout.Layout(contents = listOf(start, center, end), modifier = modifier) { (sm, cm, em), cons ->
+        val w = cons.maxWidth
+        val loose = cons.copy(minWidth = 0, minHeight = 0)
+        val sp = sm.map { it.measure(loose) }
+        val spW = sp.maxOfOrNull { it.width } ?: 0
+        val ep = em.map { it.measure(loose.copy(maxWidth = (w - spW).coerceAtLeast(0))) }
+        val epW = ep.maxOfOrNull { it.width } ?: 0
+        val gap = 4.dp.roundToPx()
+        val side = maxOf(spW, epW)
+        val cw = (w - 2 * side - 2 * gap).coerceAtLeast(0)
+        val cp = cm.map { it.measure(loose.copy(maxWidth = cw)) }
+        val h = maxOf(sp.maxOfOrNull { it.height } ?: 0, ep.maxOfOrNull { it.height } ?: 0, cp.maxOfOrNull { it.height } ?: 0)
+        layout(w, h) {
+            sp.forEach { it.placeRelative(0, (h - it.height) / 2) }
+            ep.forEach { it.placeRelative(w - it.width, (h - it.height) / 2) }
+            cp.forEach { it.placeRelative((w - it.width) / 2, (h - it.height) / 2) }
+        }
+    }
+}
+
+/** أزرار الأدوات أكبر قليلًا على الجهاز اللوحي (إلا في الحجم الصغير). */
+@Composable
+private fun ToolScale(fitAll: Boolean, content: @Composable () -> Unit) {
+    val d0 = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d0.density * (if (fitAll) 1f else 1.14f), d0.fontScale),
+        content = content
+    )
+}
+
 @Composable
 private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onExportSummary: () -> Unit) {
     val c = AppController
@@ -783,18 +860,21 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
             Modifier.fillMaxWidth().background(Palette.ChromeBg, ToolbarShape).padding(horizontal = 2.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val fitAll = UiPrefs.toolbarScale < 0.9f
+            if (phone) {
             // زر درج الصفحات
             ChromeBtn(selected = s.drawerOpen, selectedBg = Palette.ChromeChip, onClick = { s.drawerOpen = !s.drawerOpen }) {
                 PagesGlyph(chromeTint(s.drawerOpen))
             }
             ToolbarSep()
-            // الحجم الصغير (الإعدادات ← المظهر): كل الأدوات في سطر واحد بلا تمرير، تصغر لتتسع.
-            // وفي غيره: الأدوات الأساسية يسارًا و«⋮» يمينًا ثابتة، والوسط وحده يتمرر إن لم تتسع الشاشة.
-            val fitAll = UiPrefs.toolbarScale < 0.9f
-            if (phone) {
                 // الهاتف: الشريط العلوي للتنقل فقط، وأدوات الكتابة في الشريط السفلي (PhoneDock)
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     if (v("timer")) TimerToolbarButton()
+                    if (v("focus")) {
+                        TBtn(selected = c.readOnly, onClick = { c.toggleReadOnly() }) {
+                            PhIcon(R.drawable.ph_eye, chromeTint(c.readOnly), description = L("وضع القراءة فقط", "Read-only mode"))
+                        }
+                    }
                     Spacer(Modifier.weight(1f))
                     // بلا قلم: التبديل بين الكتابة بالإصبع والتمرير
                     if (PenInput.showToggle && !penKnown) {
@@ -812,219 +892,9 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                             )
                         }
                     }
-                    if (v("focus")) {
-                        TBtn(selected = c.readOnly, onClick = { c.toggleReadOnly() }) {
-                            PhIcon(R.drawable.ph_eye, chromeTint(c.readOnly), description = L("وضع القراءة فقط", "Read-only mode"))
-                        }
-                    }
-                }
-            } else {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-              val d0 = androidx.compose.ui.platform.LocalDensity.current
-              androidx.compose.runtime.CompositionLocalProvider(
-                  androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d0.density * (if (fitAll) 1f else 1.14f), d0.fontScale)
-              ) {
-            // إن اتسعت الأدوات كلها: في منتصف الشريط؛ وإلا يتمرر الوسط وحده
-            Row(
-                (if (fitAll) Modifier.fitWidth() else Modifier.fillMaxWidth()),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-
-                // علامة مرجعية للصفحة الحالية
-                if (v("bookmark")) {
-                    val marked = cur in s.bookmarks
-                    TBtn(selected = marked, onClick = { s.toggleBookmark(cur) }) {
-                        PhIcon(
-                            if (marked) R.drawable.ph_bookmark_fill else R.drawable.ph_bookmark,
-                            if (marked) Palette.GoldDeep else Palette.ChromeMuted
-                        )
-                    }
-                }
-                // مؤقت الدراسة: يعمل ويتوقف مؤقتًا هنا وفي وضع التركيز
-                if (v("timer")) TimerToolbarButton()
-                if (v("bookmark") || v("timer")) ToolbarSep()
-
-                // الأدوات الأساسية
-                if (c.toolbarStyle == ToolbarStyle.PEN_BAR) {
-                    // زر قلم واحد: يفتح شريط الأقلام والهايلايتر
-                    val writing = (c.tool.isPen() || c.tool == Tool.HIGHLIGHTER) && !c.lassoActive && !PenPrefs.shapeActive && !TapeTool.active && !c.readOnly
-                    val shown = if (writing) c.tool else c.lastWriting
-                    TBtn(selected = writing, onClick = {
-                        if (!writing) {
-                            c.selectTool(if (c.tool.isPen() || c.tool == Tool.HIGHLIGHTER) c.tool else c.lastWriting)
-                            c.penBarOpen = true
-                        } else {
-                            c.penBarOpen = !c.penBarOpen
-                        }
-                    }) {
-                        ToolGlyph(shown, chromeTint(writing), c.colorFor(shown), filled = writing)
-                    }
-                } else {
-                    // الأدوات: نقرة تختار الأداة، ونقرة ثانية على الأداة المختارة تفتح إعداداتها
-                    val penSelected = c.tool.isPen() && c.toolFree
-                    val shownPen = if (c.tool.isPen()) c.tool else c.lastPen
-                    ToolSlot(
-                        tool = shownPen, selected = penSelected, open = settingsFor == "pen",
-                        onTap = { if (penSelected) settingsFor = "pen" else c.selectToolWithHint(c.lastPen) },
-                        onDismiss = { settingsFor = null },
-                        onCustomColor = { settingsFor = null; showPicker = true }
-                    )
-                    ToolSlot(
-                        tool = Tool.HIGHLIGHTER, selected = c.tool == Tool.HIGHLIGHTER && c.toolFree, open = settingsFor == "hl",
-                        onTap = { if (c.tool == Tool.HIGHLIGHTER && c.toolFree) settingsFor = "hl" else c.selectToolWithHint(Tool.HIGHLIGHTER) },
-                        onDismiss = { settingsFor = null },
-                        onCustomColor = { settingsFor = null; showPicker = true }
-                    )
-                    // التقاط النص: اختصار سريع يظهر عند اختيار الهايلايتر (وموجود أيضًا في إعداداته)
-                    if (c.tool == Tool.HIGHLIGHTER && v("snap")) {
-                        TBtn(selected = c.highlightSnap && Premium.active, locked = !Premium.active, onClick = { if (Premium.require(PremiumFeature.SNAP)) c.toggleHighlightSnap() }) {
-                            SnapGlyph(chromeTint(c.highlightSnap), c.colorFor(Tool.HIGHLIGHTER))
-                        }
-                    }
-                }
-                ToolSlot(
-                    tool = Tool.ERASER, selected = c.tool == Tool.ERASER && c.toolFree, open = settingsFor == "er",
-                    onTap = { if (c.tool == Tool.ERASER && c.toolFree) settingsFor = "er" else c.selectToolWithHint(Tool.ERASER) },
-                    onDismiss = { settingsFor = null },
-                    onCustomColor = {}
-                )
-                ToolSlot(
-                    tool = Tool.LASER, selected = c.tool == Tool.LASER && c.toolFree, open = settingsFor == "ls",
-                    onTap = { if (c.tool == Tool.LASER && c.toolFree) settingsFor = "ls" else c.selectToolWithHint(Tool.LASER) },
-                    onDismiss = { settingsFor = null },
-                    onCustomColor = { settingsFor = null; showPicker = true }
-                )
-                // التحديد الحر (لاسو)
-                if (v("lasso")) {
-                    var lassoMenu by remember { mutableStateOf(false) }
-                    Box {
-                        // نقرة تفعّل التحديد، ونقرة ثانية تفتح إعداداته
-                        TBtn(selected = c.lassoActive, onClick = {
-                        c.readOnly = false
-                            if (c.lassoActive) {
-                                lassoMenu = true
-                            } else {
-                                c.lassoActive = true
-                                PenPrefs.shapeActive = false
-                                TapeTool.active = false
-                                c.say(MsgKind.TIP, L("أحِط بالقلم حول ما تريد تحديده، ونقرة ثانية على الزر لإعداداته", "Draw around what you want to select; tap the button again for options"))
-                            }
-                        }) { PhIcon(if (PenPrefs.lassoRect) R.drawable.ph_select_rect else R.drawable.ph_lasso, chromeTint(c.lassoActive)) }
-                        DropdownMenu(fromEdge = true,
-                            expanded = lassoMenu, onDismissRequest = { lassoMenu = false },
-                            shape = RoundedCornerShape(18.dp), containerColor = Palette.Surface, shadowElevation = 12.dp
-                        ) { LassoMenuContent(s, onOff = { lassoMenu = false; c.lassoActive = false }) }
-                    }
-                }
-                // الأشكال
-                if (v("shapetool")) {
-                    TBtn(selected = PenPrefs.shapeActive && !c.lassoActive && !c.readOnly, onClick = {
-                        c.readOnly = false
-                        if (PenPrefs.shapeActive && !c.lassoActive && !c.readOnly) {
-                            PenPrefs.shapeActive = false
-                        } else {
-                            c.lassoActive = false
-                            if (!(c.tool.isPen() || c.tool == Tool.HIGHLIGHTER)) c.selectTool(c.lastPen)
-                            TapeTool.active = false
-                            PenPrefs.shapeActive = true
-                        }
-                    }) { PhIcon(R.drawable.ph_shapes, chromeTint(PenPrefs.shapeActive && !c.lassoActive && !c.readOnly)) }
-                }
-                // الشريط اللاصق: سحب القلم يضع شريطًا يخفي ما تحته، ونقرة عليه تكشفه أو تخفيه
-                if (v("tape")) {
-                    TBtn(selected = TapeTool.active, onClick = {
-                        c.readOnly = false
-                        if (TapeTool.active) {
-                            // نقرة ثانية: تطفئ الأداة (نافذة الإعدادات تُفتح من أيقونتها في شريط الشريط اللاصق فقط)
-                            TapeTool.active = false
-                            TapeTool.menuOpen = false
-                        } else {
-                            s.finishInlineEdit()
-                            TapeTool.turnOn()
-                            c.say(MsgKind.TIP, L("اسحب بالقلم فوق الكلمات لتغطيتها، وانقر على الشريط لتكشف ما تحته", "Drag the pen over words to cover them; tap the tape to reveal what is under it"))
-                        }
-                    }) { PhIcon(R.drawable.ph_tape, chromeTint(TapeTool.active)) }
-                }
-                // «Aa تلقائي»: الكتابة اليدوية تتحول إلى الخط المختار بعد إنهاء الجملة
-                // في نمط «شريط الأقلام» ينتقل إلى شريط القلم
-                if (v("autofont") && c.toolbarStyle != ToolbarStyle.PEN_BAR) {
-                    var autoDlg by remember { mutableStateOf(false) }
-                    TBtn(selected = AutoFont.on, toggle = true, locked = !Premium.active, onClick = { if (Premium.require(PremiumFeature.TO_TEXT)) autoDlg = true }) {
-                        PhIcon(R.drawable.ph_beautify, if (AutoFont.on) Palette.GoldDeep else Palette.ChromeMuted, description = L("تجميل الخط", "Beautify handwriting"))
-                    }
-                    if (autoDlg) AutoFontDialog { autoDlg = false }
-                }
-                // التبديل بين الكتابة بالقلم فقط، والكتابة بالقلم والإصبع
-                if (PenInput.showToggle && !penKnown) {
-                    TBtn(selected = PenInput.fingerWrites, toggle = true, onClick = {
-                        val on = !PenInput.fingerWrites
-                        PenInput.chooseFingerWrites(on)
-                        c.say(MsgKind.TIP, 
-                            if (on) L("صار الإصبع يكتب · اسحب بإصبعين للتمرير", "Your finger now writes · drag with two fingers to scroll")
-                            else L("القلم يكتب، والإصبع للتمرير", "The pen writes; your finger scrolls")
-                        )
-                    }) {
-                        PhIcon(
-                            if (PenInput.fingerWrites) R.drawable.ph_hand_pointing_fill else R.drawable.ph_hand_pointing,
-                            if (PenInput.fingerWrites) Palette.GoldDeep else Palette.ChromeMuted
-                        )
-                    }
-                }
-
-                // بقية الأدوات: تتمرر وحدها (الأجزاء الثابتة على الطرفين لا تتحرك)
-                // سهم يفتح شريط الأدوات الثاني (الصورة … المشاركة)
-                if (insertKeys.any(v)) {
-                    TBtn(selected = c.insertBarOpen, toggle = true, onClick = { c.insertBarOpen = !c.insertBarOpen }) {
-                        ChevronGlyph(Palette.ChromeFg, up = c.insertBarOpen)
-                    }
-                    ToolbarSep()
-                }
-                Box(if (fitAll) Modifier else Modifier.weight(1f, fill = false)) {
-                Row(
-                    (if (fitAll) Modifier else { val sc = rememberScrollState(); Modifier.scrollFade(sc).horizontalScroll(sc) }),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-
-                // التكبير
-                if (v("zoom")) {
-                    val canOut = s.scale > MIN_SCALE + 0.01f
-                    val canIn = s.scale < 3.99f
-                    TBtn(enabled = canOut, onClick = { s.zoomHook?.invoke(1f / 1.25f) }) {
-                        ZoomGlyph(if (canOut) Palette.ChromeFg else dim, plus = false)
-                    }
-                    Box(
-                        Modifier.padding(horizontal = 2.dp).height(42.dp).clip(RoundedCornerShape(12.dp))
-                            .clickable { s.zoomHook?.invoke(1f / s.scale) }
-                            .padding(horizontal = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("${(s.scale * 100).roundToInt()}%", fontSize = 14.sp, color = Palette.ChromeFg)
-                    }
-                    TBtn(enabled = canIn, onClick = { s.zoomHook?.invoke(1.25f) }) {
-                        ZoomGlyph(if (canIn) Palette.ChromeFg else dim, plus = true)
-                    }
-                }
-                // ملاءمة الصفحة كاملة (مفيد في الوضع الأفقي)، ونقرة ثانية تعيد ملء العرض
-                if (v("fit")) TBtn(onClick = { s.fitHook?.invoke() }) { FitGlyph(Palette.ChromeFg) }
-                // القراءة الليلية
-                if (v("night")) {
-                    TBtn(selected = c.nightPages, onClick = { c.toggleNightPages() }) {
-                        PhIcon(R.drawable.ph_moon, chromeTint(c.nightPages))
-                    }
-                }
-                // وضع القراءة فقط: القلم لا يكتب (وضع التركيز انتقل إلى قائمة «⋮»)
-                if (v("focus")) {
-                    TBtn(selected = c.readOnly, onClick = { c.toggleReadOnly() }) {
-                        PhIcon(R.drawable.ph_eye, chromeTint(c.readOnly), description = L("وضع القراءة فقط", "Read-only mode"))
-                    }
-                }
-                }
                 }
             }
-              }
-            }
-            }
+            if (phone) {
             // «⋮» خيارات الصفحة والإعدادات: عند الطرف الأيمن بجوار زر الملخصات
             ToolbarSep()
         TBtn(selected = s.pageMenuOpen, onClick = {
@@ -1057,6 +927,225 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                         }
                     }
                 }
+            }
+            } else {
+            // الجهاز اللوحي: الطرف الأيسر (الصفحات، العلامة، المؤقت، العين) والأيمن (الملاءمة، ⋮، الملخصات)،
+            // وأدوات الكتابة في منتصف الشريط تمامًا، و«⌄» دائمًا آخرها.
+            CenteredBar(
+                Modifier.weight(1f),
+                start = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+        // زر درج الصفحات
+                        ChromeBtn(selected = s.drawerOpen, selectedBg = Palette.ChromeChip, onClick = { s.drawerOpen = !s.drawerOpen }) {
+                            PagesGlyph(chromeTint(s.drawerOpen))
+                        }
+                        ToolbarSep()
+                        ToolScale(fitAll) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (v("bookmark")) {
+                                    val marked = cur in s.bookmarks
+                                    TBtn(selected = marked, onClick = { s.toggleBookmark(cur) }) {
+                                        PhIcon(
+                                            if (marked) R.drawable.ph_bookmark_fill else R.drawable.ph_bookmark,
+                                            if (marked) Palette.GoldDeep else Palette.ChromeMuted
+                                        )
+                                    }
+                                }
+                                // مؤقت الدراسة
+                                if (v("timer")) TimerToolbarButton()
+                                // وضع القراءة فقط: القلم لا يكتب
+                                if (v("focus")) {
+                                    TBtn(selected = c.readOnly, onClick = { c.toggleReadOnly() }) {
+                                        PhIcon(R.drawable.ph_eye, chromeTint(c.readOnly), description = L("وضع القراءة فقط", "Read-only mode"))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                center = {
+                    ToolScale(fitAll) {
+                    val sc = rememberScrollState()
+                    Row(
+                        (if (fitAll) Modifier.fitWidth() else Modifier.scrollFade(sc).horizontalScroll(sc)),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // الأدوات الأساسية
+                        if (c.toolbarStyle == ToolbarStyle.PEN_BAR) {
+                            // زر قلم واحد: يفتح شريط الأقلام والهايلايتر
+                            val writing = (c.tool.isPen() || c.tool == Tool.HIGHLIGHTER) && !c.lassoActive && !PenPrefs.shapeActive && !TapeTool.active && !c.readOnly
+                            val shown = if (writing) c.tool else c.lastWriting
+                            TBtn(selected = writing, onClick = {
+                                if (!writing) {
+                                    c.selectTool(if (c.tool.isPen() || c.tool == Tool.HIGHLIGHTER) c.tool else c.lastWriting)
+                                    c.penBarOpen = true
+                                } else {
+                                    c.penBarOpen = !c.penBarOpen
+                                }
+                            }) {
+                                ToolGlyph(shown, chromeTint(writing), c.colorFor(shown), filled = writing)
+                            }
+                        } else {
+                            // الأدوات: نقرة تختار الأداة، ونقرة ثانية على الأداة المختارة تفتح إعداداتها
+                            val penSelected = c.tool.isPen() && c.toolFree
+                            val shownPen = if (c.tool.isPen()) c.tool else c.lastPen
+                            ToolSlot(
+                                tool = shownPen, selected = penSelected, open = settingsFor == "pen",
+                                onTap = { if (penSelected) settingsFor = "pen" else c.selectToolWithHint(c.lastPen) },
+                                onDismiss = { settingsFor = null },
+                                onCustomColor = { settingsFor = null; showPicker = true }
+                            )
+                            ToolSlot(
+                                tool = Tool.HIGHLIGHTER, selected = c.tool == Tool.HIGHLIGHTER && c.toolFree, open = settingsFor == "hl",
+                                onTap = { if (c.tool == Tool.HIGHLIGHTER && c.toolFree) settingsFor = "hl" else c.selectToolWithHint(Tool.HIGHLIGHTER) },
+                                onDismiss = { settingsFor = null },
+                                onCustomColor = { settingsFor = null; showPicker = true }
+                            )
+                            // التقاط النص: اختصار سريع يظهر عند اختيار الهايلايتر (وموجود أيضًا في إعداداته)
+                            if (c.tool == Tool.HIGHLIGHTER && v("snap")) {
+                                TBtn(selected = c.highlightSnap && Premium.active, locked = !Premium.active, onClick = { if (Premium.require(PremiumFeature.SNAP)) c.toggleHighlightSnap() }) {
+                                    SnapGlyph(chromeTint(c.highlightSnap), c.colorFor(Tool.HIGHLIGHTER))
+                                }
+                            }
+                        }
+                        ToolSlot(
+                            tool = Tool.ERASER, selected = c.tool == Tool.ERASER && c.toolFree, open = settingsFor == "er",
+                            onTap = { if (c.tool == Tool.ERASER && c.toolFree) settingsFor = "er" else c.selectToolWithHint(Tool.ERASER) },
+                            onDismiss = { settingsFor = null },
+                            onCustomColor = {}
+                        )
+                        ToolSlot(
+                            tool = Tool.LASER, selected = c.tool == Tool.LASER && c.toolFree, open = settingsFor == "ls",
+                            onTap = { if (c.tool == Tool.LASER && c.toolFree) settingsFor = "ls" else c.selectToolWithHint(Tool.LASER) },
+                            onDismiss = { settingsFor = null },
+                            onCustomColor = { settingsFor = null; showPicker = true }
+                        )
+                        // التحديد الحر (لاسو)
+                        if (v("lasso")) {
+                            var lassoMenu by remember { mutableStateOf(false) }
+                            Box {
+                                // نقرة تفعّل التحديد، ونقرة ثانية تفتح إعداداته
+                                TBtn(selected = c.lassoActive, onClick = {
+                                c.readOnly = false
+                                    if (c.lassoActive) {
+                                        lassoMenu = true
+                                    } else {
+                                        c.lassoActive = true
+                                        PenPrefs.shapeActive = false
+                                        TapeTool.active = false
+                                        c.say(MsgKind.TIP, L("أحِط بالقلم حول ما تريد تحديده، ونقرة ثانية على الزر لإعداداته", "Draw around what you want to select; tap the button again for options"))
+                                    }
+                                }) { PhIcon(if (PenPrefs.lassoRect) R.drawable.ph_select_rect else R.drawable.ph_lasso, chromeTint(c.lassoActive)) }
+                                DropdownMenu(fromEdge = true,
+                                    expanded = lassoMenu, onDismissRequest = { lassoMenu = false },
+                                    shape = RoundedCornerShape(18.dp), containerColor = Palette.Surface, shadowElevation = 12.dp
+                                ) { LassoMenuContent(s, onOff = { lassoMenu = false; c.lassoActive = false }) }
+                            }
+                        }
+                        // الأشكال
+                        if (v("shapetool")) {
+                            TBtn(selected = PenPrefs.shapeActive && !c.lassoActive && !c.readOnly, onClick = {
+                                c.readOnly = false
+                                if (PenPrefs.shapeActive && !c.lassoActive && !c.readOnly) {
+                                    PenPrefs.shapeActive = false
+                                } else {
+                                    c.lassoActive = false
+                                    if (!(c.tool.isPen() || c.tool == Tool.HIGHLIGHTER)) c.selectTool(c.lastPen)
+                                    TapeTool.active = false
+                                    PenPrefs.shapeActive = true
+                                }
+                            }) { PhIcon(R.drawable.ph_shapes, chromeTint(PenPrefs.shapeActive && !c.lassoActive && !c.readOnly)) }
+                        }
+                        // الشريط اللاصق: سحب القلم يضع شريطًا يخفي ما تحته، ونقرة عليه تكشفه أو تخفيه
+                        if (v("tape")) {
+                            TBtn(selected = TapeTool.active, onClick = {
+                                c.readOnly = false
+                                if (TapeTool.active) {
+                                    // نقرة ثانية: تطفئ الأداة (نافذة الإعدادات تُفتح من أيقونتها في شريط الشريط اللاصق فقط)
+                                    TapeTool.active = false
+                                    TapeTool.menuOpen = false
+                                } else {
+                                    s.finishInlineEdit()
+                                    TapeTool.turnOn()
+                                    c.say(MsgKind.TIP, L("اسحب بالقلم فوق الكلمات لتغطيتها، وانقر على الشريط لتكشف ما تحته", "Drag the pen over words to cover them; tap the tape to reveal what is under it"))
+                                }
+                            }) { PhIcon(R.drawable.ph_tape, chromeTint(TapeTool.active)) }
+                        }
+                        // «Aa تلقائي»: الكتابة اليدوية تتحول إلى الخط المختار بعد إنهاء الجملة
+                        // في نمط «شريط الأقلام» ينتقل إلى شريط القلم
+                        if (v("autofont") && c.toolbarStyle != ToolbarStyle.PEN_BAR) {
+                            var autoDlg by remember { mutableStateOf(false) }
+                            TBtn(selected = AutoFont.on, toggle = true, locked = !Premium.active, onClick = { if (Premium.require(PremiumFeature.TO_TEXT)) autoDlg = true }) {
+                                PhIcon(R.drawable.ph_beautify, if (AutoFont.on) Palette.GoldDeep else Palette.ChromeMuted, description = L("تجميل الخط", "Beautify handwriting"))
+                            }
+                            if (autoDlg) AutoFontDialog { autoDlg = false }
+                        }
+                        // التبديل بين الكتابة بالقلم فقط، والكتابة بالقلم والإصبع
+                        if (PenInput.showToggle && !penKnown) {
+                            TBtn(selected = PenInput.fingerWrites, toggle = true, onClick = {
+                                val on = !PenInput.fingerWrites
+                                PenInput.chooseFingerWrites(on)
+                                c.say(MsgKind.TIP, 
+                                    if (on) L("صار الإصبع يكتب · اسحب بإصبعين للتمرير", "Your finger now writes · drag with two fingers to scroll")
+                                    else L("القلم يكتب، والإصبع للتمرير", "The pen writes; your finger scrolls")
+                                )
+                            }) {
+                                PhIcon(
+                                    if (PenInput.fingerWrites) R.drawable.ph_hand_pointing_fill else R.drawable.ph_hand_pointing,
+                                    if (PenInput.fingerWrites) Palette.GoldDeep else Palette.ChromeMuted
+                                )
+                            }
+                        }
+
+                        // «⌄» شريط الإدراج: دائمًا آخر أدوات الكتابة
+                        if (insertKeys.any(v) || v("night")) {
+                            TBtn(selected = c.insertBarOpen, toggle = true, onClick = { c.insertBarOpen = !c.insertBarOpen }) {
+                                ChevronGlyph(Palette.ChromeFg, up = c.insertBarOpen)
+                            }
+                        }
+                    }
+                    }
+                },
+                end = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        // ملاءمة الصفحة كاملة، ونقرة ثانية تعيد ملء العرض
+                        if (v("fit")) ToolScale(fitAll) { TBtn(onClick = { s.fitHook?.invoke() }) { FitGlyph(Palette.ChromeFg) } }
+                        // «⋮» خيارات الصفحة والإعدادات: عند الطرف الأيمن بجوار زر الملخصات
+                        ToolbarSep()
+        TBtn(selected = s.pageMenuOpen, onClick = {
+                        s.pageMenuOpen = !s.pageMenuOpen
+                        if (s.pageMenuOpen) s.summaryOpen = false
+        }) { PhIcon(R.drawable.ph_more, chromeTint(s.pageMenuOpen)) }
+                        // زر درج الملخصات مع عدد التمييزات
+                        if (UiPrefs.summariesOn) {
+                            ToolbarSep()
+                            Box {
+                                ChromeBtn(selected = s.summaryOpen, selectedBg = Palette.GoldSoft, onClick = {
+                                    if (s.summaryOpen || Premium.require(PremiumFeature.SUMMARIES)) {
+                                        s.summaryOpen = !s.summaryOpen
+                                        if (s.summaryOpen) { s.pageMenuOpen = false; s.trayMode = null }
+                                    }
+                                }) {
+                                    SummaryGlyph(chromeTint(s.summaryOpen), Palette.Gold)
+                                    if (!Premium.active) PremiumBadge(Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 4.dp), 13.dp)
+                                }
+                                if (markCount > 0) {
+                                    Box(
+                                        Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp).size(18.dp).clip(CircleShape)
+                                            .background(Palette.GoldDeep).border(2.dp, Palette.ChromeBg, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            if (markCount > 99) "99" else "$markCount",
+                                            fontSize = 9.sp, color = Color.White, fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            )
             }
         }
     }
@@ -1234,6 +1323,12 @@ private fun InsertBar(s: DocSession, count: Int) {
                     ExportGlyph(Palette.BarMuted)
                 }
                 if (exportMenu) ShareExportDialog(s.id) { exportMenu = false }
+            }
+            // القراءة الليلية (انتقلت من الشريط العلوي إلى هنا)
+            if (v("night")) {
+                TBtn(selected = c.nightPages, onClick = { c.toggleNightPages() }) {
+                    PhIcon(R.drawable.ph_moon, barTint(c.nightPages))
+                }
             }
 
             }
@@ -2267,19 +2362,6 @@ private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
         // شريط التمرير بالصفحات على الحافة
         if (!s.summaryOpen) PageScrubber(s, pdf, Modifier.align(Alignment.TopEnd).padding(vertical = 10.dp))
 
-        // عداد وقت القراءة لهذا المستند
-        if (!s.drawerOpen && AppController.toolVisible("readtimer")) {
-            Row(
-                Modifier.align(Alignment.BottomStart).padding(14.dp)
-                    .shadow(3.dp, RoundedCornerShape(14.dp))
-                    .background(Color.White, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ReaderTimer(s.id)
-            }
-        }
-
         // أشرطة العنصر المحدد: فوق العنصر مباشرة (وتحته إن لم يتسع فوقه)
         s.selection?.let { sel -> s.selectionBounds()?.let { r -> AnchoredBar(s, sel.page, r, visible = !s.selecting) { SelectionBar(s) } } }
         s.lassoSel?.let { sel ->
@@ -2432,11 +2514,6 @@ private fun ImageBar(s: DocSession) {
 }
 
 /** معزول في دالة مستقلة كي لا تُعاد رسم الصفحات مع كل تحديث للعداد. */
-@Composable
-private fun ReaderTimer(id: String) {
-    ReadingTimeBadge(AppController.readMsOf(id), Palette.NavyText, 12)
-}
-
 @Composable
 private fun TextBoxBar(s: DocSession) {
     var fontPick by remember { mutableStateOf(false) }

@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <!-- نافذة المؤقت فوق التطبيقات الأخرى (يفعّله المستخدم من الإعدادات؛ بدونه تُستعمل «صورة داخل صورة») -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- لا أذونات للصور: الصور تُختار من أداة اختيار الصور في Android (Photo Picker)، شرط سياسة Google Play.
          tools:node="remove" يمنع أي مكتبة من إضافتها عند الدمج. -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" tools:node="remove" />

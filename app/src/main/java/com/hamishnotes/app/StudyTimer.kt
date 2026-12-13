@@ -61,6 +61,7 @@ object StudyTimer {
         val c = AppController
         try {
             if (c.pomoPhase == 0) {
+                TimerOverlay.hide(ctx)
                 ctx.stopService(Intent(ctx, StudyTimerService::class.java))
                 nm(ctx).cancel(ID_LIVE)
                 return
@@ -128,12 +129,59 @@ object StudyTimer {
             b.setWhen(c.pomoEndsAtMs).setShowWhen(true).setUsesChronometer(true)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) b.setChronometerCountDown(true)
         }
-        if (Build.VERSION.SDK_INT >= 36) {
-            // Android 16: «تحديث مباشر» يظهر كشريحة في شريط الحالة
+        if (useLiveUpdate()) {
+            // Android 16 الأصلي: «تحديث مباشر» يظهر كشريحة في شريط الحالة (يتطلب القالب العام)
             b.addExtras(android.os.Bundle().apply { putBoolean("android.requestPromotedOngoing", true) })
             if (paused) b.setShortCriticalText(L("متوقف", "Paused"))
+        } else {
+            // تصميم خاص: واجهات مثل هواوي تخفي العدّ التنازلي والأزرار في القالب العام
+            val skipLabel = if (study) L("تخطٍّ", "Skip") else L("تخطّي الراحة", "Skip break")
+            val small = timerViews(ctx, R.layout.notif_timer_small, title, text, paused, left, total, null)
+            val big = timerViews(ctx, R.layout.notif_timer_big, title, text, paused, left, total, skipLabel)
+            b.setStyle(Notification.DecoratedCustomViewStyle())
+                .setCustomContentView(small)
+                .setCustomBigContentView(big)
         }
         return b.build()
+    }
+
+    /** القالب العام مع «التحديث المباشر» على Android 16 الأصلي فقط؛ غيره يأخذ التصميم الخاص. */
+    private fun useLiveUpdate(): Boolean {
+        val m = Build.MANUFACTURER.lowercase()
+        return Build.VERSION.SDK_INT >= 36 && m != "huawei" && m != "honor"
+    }
+
+    private fun timerViews(
+        ctx: Context, layout: Int, title: String, sub: String, paused: Boolean, left: Long, total: Long, skipLabel: String?
+    ): android.widget.RemoteViews {
+        val c = AppController
+        val v = android.widget.RemoteViews(ctx.packageName, layout)
+        v.setTextViewText(R.id.n_title, if (paused) L("متوقف مؤقتًا · ", "Paused · ") + title else title)
+        v.setTextViewText(R.id.n_sub, if (paused) "" else sub)
+        if (paused) {
+            v.setViewVisibility(R.id.n_chrono, android.view.View.GONE)
+            v.setViewVisibility(R.id.n_time, android.view.View.VISIBLE)
+            v.setTextViewText(R.id.n_time, mmss(left))
+        } else {
+            v.setViewVisibility(R.id.n_time, android.view.View.GONE)
+            v.setViewVisibility(R.id.n_chrono, android.view.View.VISIBLE)
+            // عدّاد حي من النظام نفسه: يعدّ تنازليًا حتى وقت الانتهاء
+            val base = android.os.SystemClock.elapsedRealtime() + (c.pomoEndsAtMs - System.currentTimeMillis())
+            v.setChronometer(R.id.n_chrono, base, null, true)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) v.setChronometerCountDown(R.id.n_chrono, true)
+        }
+        if (layout == R.layout.notif_timer_big) {
+            v.setProgressBar(R.id.n_progress, total.toInt().coerceAtLeast(1), (total - left).toInt().coerceIn(0, total.toInt()), false)
+        }
+        v.setTextViewText(R.id.n_main, if (paused) L("متابعة", "Resume") else L("إيقاف مؤقت", "Pause"))
+        v.setOnClickPendingIntent(R.id.n_main, actionIntent(ctx, if (paused) A_RESUME else A_PAUSE))
+        v.setTextViewText(R.id.n_end, L("إنهاء", "End"))
+        v.setOnClickPendingIntent(R.id.n_end, actionIntent(ctx, A_END))
+        if (skipLabel != null) {
+            v.setTextViewText(R.id.n_skip, skipLabel)
+            v.setOnClickPendingIntent(R.id.n_skip, actionIntent(ctx, A_SKIP))
+        }
+        return v
     }
 
     /** تنبيه انتهاء الجلسة أو الراحة: يظهر داخل التطبيق وخارجه بصوت واهتزاز. */
@@ -155,6 +203,17 @@ object StudyTimer {
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .addAction(action(ctx, R.drawable.ph_redo, if (studyDone) L("تخطّي الراحة", "Skip break") else L("تخطٍّ إلى الراحة", "Skip to break"), A_SKIP))
                 .addAction(action(ctx, R.drawable.ph_stop, L("إنهاء", "End"), A_END))
+            if (!useLiveUpdate()) {
+                // تصميم خاص كي يظهر الزرّان مباشرة في واجهات مثل هواوي
+                val v = android.widget.RemoteViews(ctx.packageName, R.layout.notif_alert)
+                v.setTextViewText(R.id.n_title, title)
+                v.setTextViewText(R.id.n_sub, text)
+                v.setTextViewText(R.id.n_skip, if (studyDone) L("تخطّي الراحة", "Skip break") else L("تخطٍّ", "Skip"))
+                v.setOnClickPendingIntent(R.id.n_skip, actionIntent(ctx, A_SKIP))
+                v.setTextViewText(R.id.n_end, L("إنهاء", "End"))
+                v.setOnClickPendingIntent(R.id.n_end, actionIntent(ctx, A_END))
+                b.setStyle(Notification.DecoratedCustomViewStyle()).setCustomContentView(v).setCustomHeadsUpContentView(v)
+            }
             // يختفي وحده قبل نهاية المرحلة التالية
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) b.setTimeoutAfter(((if (studyDone) c.breakMin else c.studyMin) * 60_000L - 5_000L).coerceAtLeast(30_000L))
             nm(ctx).notify(ID_ALERT, b.build())

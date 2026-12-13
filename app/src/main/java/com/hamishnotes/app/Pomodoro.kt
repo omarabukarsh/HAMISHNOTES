@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -317,6 +318,64 @@ fun PipTimer() {
             )
             Box(Modifier.fillMaxWidth(0.8f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF2C3446))) {
                 Box(Modifier.fillMaxWidth(progress).height(4.dp).background(accent))
+            }
+        }
+    }
+}
+
+/**
+ * نافذة المؤقت فوق التطبيقات الأخرى: البطاقة نفسها التي داخل البرنامج (أو الشريحة المطوية)،
+ * وسحبها يحرّك النافذة على الشاشة (onDrag بالبكسل).
+ */
+@Composable
+fun OverlayTimerCard(onDrag: (Offset) -> Unit, onDragEnd: () -> Unit) {
+    val c = AppController
+    if (c.pomoPhase == 0) return
+    val shape = RoundedCornerShape(if (c.pomoCollapsed) 20.dp else 22.dp)
+    // هامش صغير كي يظهر الظل داخل حدود النافذة
+    Box(Modifier.padding(10.dp)) {
+        Box(
+            Modifier
+                .shadow(10.dp, shape)
+                .background(Palette.BarBg, shape)
+                .border(1.dp, Palette.BarLine, shape)
+                .clip(shape)
+                .pointerInput(Unit) {
+                    detectDragGestures(onDragEnd = onDragEnd) { ch, d ->
+                        ch.consume()
+                        onDrag(d)
+                    }
+                }
+        ) {
+            if (c.pomoCollapsed) TimerChip() else TimerPanel()
+        }
+    }
+}
+
+/** أول تشغيل للمؤقت: طلب إذن «الظهور فوق التطبيقات» كي تبقى نافذة المؤقت ظاهرة خارج التطبيق. */
+@Composable
+fun OverlayPermissionDialog(onOpenSettings: () -> Unit, onNotNow: () -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    androidx.compose.ui.window.Dialog(onDismissRequest = onNotNow) {
+        Column(
+            Modifier.widthIn(max = 420.dp).clip(shape).background(Lib.card).border(1.dp, Lib.line, shape)
+                .padding(start = 20.dp, end = 12.dp, top = 20.dp, bottom = 8.dp)
+        ) {
+            Text(L("إظهار المؤقت فوق التطبيقات الأخرى؟", "Show the timer over other apps?"), fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Lib.text)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                L(
+                    "تبقى نافذة المؤقت ظاهرة وأنت تستعمل تطبيقات أخرى. فعّل «الظهور فوق التطبيقات الأخرى» لهذا التطبيق.",
+                    "The study timer stays on screen while you use other apps. Turn on “Display over other apps” for this app."
+                ),
+                fontSize = 14.sp, lineHeight = 20.sp, color = Lib.muted, modifier = Modifier.padding(end = 8.dp)
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                androidx.compose.material3.TextButton(onClick = onNotNow) { Text(L("ليس الآن", "Not now"), color = Lib.muted) }
+                androidx.compose.material3.TextButton(onClick = onOpenSettings) {
+                    Text(L("فتح الإعدادات", "Open settings"), color = Lib.accentDeep, fontWeight = FontWeight.Bold)
+                }
             }
         }
     }

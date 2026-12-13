@@ -2134,46 +2134,109 @@ private fun PomodoroOptions() {
     }
 }
 
-/** مدة الدراسة والراحة: اختيارات جاهزة أو مدة يكتبها المستخدم. */
+/** مدة الدراسة والراحة: قائمة منسدلة بالمدد الجاهزة وآخر مدة مخصّصة، و«مخصّص…» يفتح نافذة لكتابتها. */
 @Composable
 private fun PomodoroSettings() {
     val c = AppController
+    var open by remember { mutableStateOf(false) }
     var custom by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(14.dp)
-    Column(
-        Modifier.fillMaxWidth().clip(shape).background(Palette.Surface).border(1.dp, Palette.Divider, shape).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text(
-            L("دراسة ${c.studyMin} دقيقة، ثم راحة ${c.breakMin} دقائق", "Study ${c.studyMin} min, then break ${c.breakMin} min"),
-            fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary
-        )
-        Row(
-            Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+    val presets = listOf(25 to 5, 45 to 10, 50 to 10, 90 to 15)
+    val saved = c.customPomo?.takeIf { it !in presets }
+    val current = c.studyMin to c.breakMin
+    SettingsGroup {
+        GroupRow(
+            R.drawable.ph_timer, TileGreen, L("الدراسة والراحة", "Study and break"),
+            L("دراسة ${c.studyMin} دقيقة، ثم راحة ${c.breakMin} دقائق", "Study ${c.studyMin} min, then a ${c.breakMin}-min break"),
+            onClick = { open = true }
         ) {
-            listOf(25 to 5, 45 to 10, 50 to 10, 90 to 15).forEach { (st, br) ->
-                ChoiceChip("$st / $br", c.studyMin == st && c.breakMin == br && !custom) { custom = false; c.setPomodoro(st, br) }
+            Box {
+                val shape = RoundedCornerShape(12.dp)
+                Row(
+                    Modifier.clip(shape).background(Palette.SoftFill)
+                        .border(1.dp, if (open) Palette.NavyText else Palette.Divider, shape)
+                        .clickable { open = true }.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "${c.studyMin} / ${c.breakMin}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary,
+                        style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    PhIcon(if (open) R.drawable.ph_caret_up else R.drawable.ph_caret_down, Palette.TextSecondary, 14.dp)
+                }
+                androidx.compose.material3.DropdownMenu(
+                    expanded = open, onDismissRequest = { open = false },
+                    containerColor = Palette.Surface, shape = RoundedCornerShape(14.dp)
+                ) {
+                    @Composable
+                    fun Item(p: Pair<Int, Int>, note: String?) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        "${p.first} / ${p.second}", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary,
+                                        modifier = Modifier.width(72.dp),
+                                        style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr)
+                                    )
+                                    Text(note ?: "", fontSize = 12.sp, color = Palette.TextSecondary, modifier = Modifier.width(110.dp), maxLines = 1)
+                                    Box(Modifier.width(20.dp)) {
+                                        if (p == current) PhIcon(R.drawable.ph_check, Palette.NavyText, 16.dp)
+                                    }
+                                }
+                            },
+                            onClick = { c.setPomodoro(p.first, p.second); open = false }
+                        )
+                    }
+                    Item(presets[0], L("بومودورو", "Pomodoro"))
+                    Item(presets[1], null)
+                    Item(presets[2], null)
+                    Item(presets[3], L("جلسة طويلة", "Long session"))
+                    if (saved != null) Item(saved, L("مخصّص", "Custom"))
+                    androidx.compose.material3.HorizontalDivider(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = Palette.Divider)
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(L("مخصّص…", "Custom…"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary) },
+                        onClick = { open = false; custom = true }
+                    )
+                }
             }
-            ChoiceChip(L("مدة أخرى", "Custom"), custom) { custom = true }
         }
-        if (custom) {
-            var st by remember { mutableStateOf(c.studyMin.toString()) }
-            var br by remember { mutableStateOf(c.breakMin.toString()) }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.OutlinedTextField(
-                    value = st, onValueChange = { st = it.filter { ch -> ch.isDigit() }.take(3) },
-                    label = { Text(L("دراسة (د)", "Study (min)")) }, singleLine = true, modifier = Modifier.weight(1f)
-                )
-                androidx.compose.material3.OutlinedTextField(
-                    value = br, onValueChange = { br = it.filter { ch -> ch.isDigit() }.take(2) },
-                    label = { Text(L("راحة (د)", "Break (min)")) }, singleLine = true, modifier = Modifier.weight(1f)
-                )
-                androidx.compose.material3.TextButton(onClick = {
-                    c.setPomodoro(st.toIntOrNull() ?: 25, br.toIntOrNull() ?: 5)
+    }
+    if (custom) {
+        var st by remember { mutableStateOf((c.customPomo?.first ?: c.studyMin).toString()) }
+        var br by remember { mutableStateOf((c.customPomo?.second ?: c.breakMin).toString()) }
+        val okSt = st.toIntOrNull()?.let { it in 5..180 } == true
+        val okBr = br.toIntOrNull()?.let { it in 1..60 } == true
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { custom = false },
+            containerColor = Palette.Surface,
+            title = { Text(L("مدة مخصّصة", "Custom duration"), color = Palette.TextPrimary) },
+            text = {
+                Column {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        androidx.compose.material3.OutlinedTextField(
+                            value = st, onValueChange = { st = it.filter { ch -> ch.isDigit() }.take(3) },
+                            label = { Text(L("دراسة (د)", "Study (min)")) }, singleLine = true, modifier = Modifier.weight(1f),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
+                        )
+                        androidx.compose.material3.OutlinedTextField(
+                            value = br, onValueChange = { br = it.filter { ch -> ch.isDigit() }.take(2) },
+                            label = { Text(L("راحة (د)", "Break (min)")) }, singleLine = true, modifier = Modifier.weight(1f),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(L("الدراسة من 5 إلى 180 دقيقة، والراحة من 1 إلى 60", "Study 5–180 minutes, break 1–60"), fontSize = 12.sp, color = Palette.TextSecondary)
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(enabled = okSt && okBr, onClick = {
+                    c.saveCustomPomodoro(st.toInt(), br.toInt())
                     custom = false
                 }) { Text(L("حفظ", "Save"), fontWeight = FontWeight.Bold, color = Palette.NavyText) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { custom = false }) { Text(L("إلغاء", "Cancel"), color = Palette.TextSecondary) }
             }
-        }
+        )
     }
 }

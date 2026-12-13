@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -103,10 +104,17 @@ private fun goldText(): Color = if (ThemeState.light) Lib.accentDeep else Lib.ac
 /** تقرير مادة واحدة في شهر. */
 private class SubjectReport(
     val name: String,
-    val total: Long,
+    /** "بدون مادة": تبقى في آخر القائمة. */
+    val none: Boolean,
+    /** وقت القراءة بدون جلسات التركيز. */
+    val reading: Long,
+    /** وقت جلسات التركيز المسجّلة لهذه المادة. */
+    val focus: Long,
     val days: Int,
     val docs: List<Pair<String, Long>>
-)
+) {
+    val total get() = reading + focus
+}
 
 @Composable
 fun StatsDialog(onDismiss: () -> Unit) {
@@ -124,34 +132,56 @@ fun StatsDialog(onDismiss: () -> Unit) {
     val studied = values.count { it >= 60_000L }
     val goalDays = values.count { it >= goalMs }
     val pomos = c.stats.entries.filter { it.key.startsWith("pomo|") && it.key.removePrefix("pomo|") in dayKeys }.sumOf { it.value }
+    // وقت التركيز لكل مادة ("focus|اليوم|المادة")
+    val focusBySubject = HashMap<String, Long>()
+    val focusDays = HashSet<String>()
+    c.stats.forEach { (k, v) ->
+        if (!k.startsWith("focus|")) return@forEach
+        val rest = k.removePrefix("focus|")
+        val bar = rest.indexOf('|')
+        if (bar <= 0) return@forEach
+        val day = rest.substring(0, bar)
+        if (day !in dayKeys) return@forEach
+        focusDays.add(day)
+        val subj = rest.substring(bar + 1)
+        focusBySubject[subj] = (focusBySubject[subj] ?: 0L) + v
+    }
+    // ساعات التركيز؛ الأيام القديمة (قبل تسجيل مدة التركيز) تُقدَّر بعدد الجلسات × مدة الجلسة
+    val focusMonth = focusBySubject.values.sum() + c.stats.entries
+        .filter { it.key.startsWith("pomo|") && it.key.removePrefix("pomo|").let { d -> d in dayKeys && d !in focusDays } }
+        .sumOf { it.value * c.studyMin * 60_000L }
 
     // وقت كل مستند في كل يوم من الشهر
     val perDocDay = HashMap<String, HashMap<String, Long>>()
     c.stats.forEach { (k, v) ->
         val bar = k.indexOf('|')
-        if (bar > 0 && !k.startsWith("pomo|")) {
+        if (bar > 0 && !k.startsWith("pomo|") && !k.startsWith("focus|")) {
             val day = k.substring(0, bar)
             if (day in dayKeys) perDocDay.getOrPut(k.substring(bar + 1)) { HashMap() }[day] = v
         }
     }
-    // التقرير حسب المادة
+    // التقرير حسب المادة: وقت القراءة (بدون التركيز) من المستندات، ووقت التركيز من المؤقت
     val reports = run {
         val byFolder = HashMap<String, MutableList<Pair<String, Map<String, Long>>>>()
         perDocDay.forEach { (id, m) ->
             val e = c.library.firstOrNull { it.id == id } ?: return@forEach
-            byFolder.getOrPut(subjectOf(e.folder).ifEmpty { L("بدون مادة", "No subject") }) { ArrayList() }.add(e.name to m)
+            byFolder.getOrPut(subjectOf(e.folder)) { ArrayList() }.add(e.name to m)
         }
-        byFolder.map { (f, docs) ->
+        (byFolder.keys + focusBySubject.keys).map { f ->
+            val docs = byFolder[f].orEmpty()
             val daySet = HashSet<String>()
             docs.forEach { (_, m) -> m.forEach { (d, ms) -> if (ms >= 60_000L) daySet.add(d) } }
             SubjectReport(
-                name = f,
-                total = docs.sumOf { it.second.values.sum() },
+                name = f.ifEmpty { L("بدون مادة", "No subject") },
+                none = f.isEmpty(),
+                reading = docs.sumOf { it.second.values.sum() },
+                focus = focusBySubject[f] ?: 0L,
                 days = daySet.size,
                 docs = docs.map { it.first to it.second.values.sum() }.sortedByDescending { it.second }
             )
-        }.sortedByDescending { it.total }
+        }.filter { it.total > 0L }.sortedWith(compareBy<SubjectReport> { it.none }.thenByDescending { it.total })
     }
+    var detail by remember { mutableStateOf<SubjectReport?>(null) }
 
     val locale = if (I18n.english) Locale.ENGLISH else Locale("ar")
     OriginDialog(onDismiss = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) { close ->
@@ -192,13 +222,14 @@ fun StatsDialog(onDismiss: () -> Unit) {
                         Kpi(R.drawable.ph_books, KpiBlue, "$studied", L("أيام الدراسة", "Study days")),
                         Kpi(R.drawable.ph_check_circle, KpiGreen, L("$goalDays يوم", "$goalDays days"), L("حققت الهدف", "Goal reached")),
                         Kpi(R.drawable.ph_recent, KpiPurple, if (studied > 0) formatReading(monthTotal / studied) else "—", L("متوسط يوم الدراسة", "Avg study day")),
-                        Kpi(R.drawable.ph_timer_fill, KpiRed, "$pomos", L("جلسات التركيز", "Focus sessions"))
+                        Kpi(R.drawable.ph_timer_fill, KpiRed, formatReading(focusMonth).takeIf { focusMonth >= 60_000L } ?: "0", L("ساعات التركيز", "Focus time"),
+                            L("$pomos ${if (pomos == 1L) "جلسة" else "جلسات"}", "$pomos ${if (pomos == 1L) "session" else "sessions"}"))
                     )
                     val perRow = if (wide) 5 else 2
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         tiles.chunked(perRow).forEach { row ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                row.forEach { KpiTile(it, Modifier.weight(1f)) }
+                            Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                row.forEach { KpiTile(it, Modifier.weight(1f).fillMaxHeight()) }
                                 repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
@@ -243,14 +274,13 @@ fun StatsDialog(onDismiss: () -> Unit) {
                             Text(L("لا توجد قراءة مسجلة في هذا الشهر.", "No reading recorded this month."), fontSize = 14.sp, color = Lib.muted)
                         }
                         val maxTotal = reports.maxOfOrNull { it.total }?.coerceAtLeast(1L) ?: 1L
-                        val cols = if (wide) 2 else 1
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            reports.withIndex().chunked(cols).forEach { row ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    row.forEach { (i, r) ->
-                                        SubjectCard(r, SubjectColors[i % SubjectColors.size], maxTotal, monthTotal, Modifier.weight(1f))
-                                    }
-                                    repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                        if (reports.isNotEmpty()) {
+                            val shape = RoundedCornerShape(18.dp)
+                            Column(Modifier.fillMaxWidth().clip(shape).background(Lib.card).border(1.dp, Lib.line, shape)) {
+                                reports.forEachIndexed { i, r ->
+                                    if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Lib.line))
+                                    val col = if (r.none) Color(0xFF6B7A90) else SubjectColors[i % SubjectColors.size]
+                                    SubjectRow(r, col, maxTotal, wide) { detail = r }
                                 }
                             }
                         }
@@ -260,6 +290,7 @@ fun StatsDialog(onDismiss: () -> Unit) {
         }
     }
 
+    detail?.let { r -> SubjectDetailDialog(r) { detail = null } }
     if (editGoal) GoalDialog(c.goalMinutes, onSave = { c.setGoal(it); editGoal = false }, onDismiss = { editGoal = false })
 }
 
@@ -302,7 +333,7 @@ private fun GoalDialog(current: Int, onSave: (Int) -> Unit, onDismiss: () -> Uni
     )
 }
 
-private class Kpi(val icon: Int, val color: Color, val value: String, val label: String)
+private class Kpi(val icon: Int, val color: Color, val value: String, val label: String, val sub: String? = null)
 
 private val KpiGold = Color(0xFFD9A21B)
 private val KpiBlue = Color(0xFF2F6FDB)
@@ -322,6 +353,7 @@ private fun KpiTile(k: Kpi, modifier: Modifier) {
         Spacer(Modifier.height(10.dp))
         Text(k.value, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Lib.text, maxLines = 1)
         Text(k.label, fontSize = 12.sp, color = Lib.muted, maxLines = 1, lineHeight = 16.sp)
+        if (k.sub != null) Text(k.sub, fontSize = 11.sp, color = Lib.muted.copy(alpha = 0.75f), maxLines = 1, lineHeight = 14.sp)
     }
 }
 
@@ -454,47 +486,85 @@ private fun Flame(size: Dp) {
     }
 }
 
+/** «بدون تركيز · تركيز» تحت اسم المادة. */
+private fun splitLine(r: SubjectReport): String =
+    if (r.focus <= 0L) L("قراءة فقط", "Reading only")
+    else L("بدون تركيز ${formatReading(r.reading)} · تركيز ${formatReading(r.focus)}", "Without focus ${formatReading(r.reading)} · Focus ${formatReading(r.focus)}")
+
+/** سطر المادة: اللون والاسم، ووقتها بدون التركيز ومع التركيز، وشريط نسبتها، والمجموع. الضغط يفتح التفاصيل. */
 @Composable
-private fun SubjectCard(r: SubjectReport, color: Color, maxTotal: Long, monthTotal: Long, modifier: Modifier) {
-    val shape = RoundedCornerShape(20.dp)
-    Column(modifier.clip(shape).background(Lib.card).border(1.dp, Lib.line, shape).padding(horizontal = 18.dp, vertical = 16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(12.dp).clip(RoundedCornerShape(4.dp)).background(color))
-            Spacer(Modifier.width(10.dp))
+private fun SubjectRow(r: SubjectReport, color: Color, maxTotal: Long, wide: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
             Text(
-                r.name, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Lib.text,
-                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                r.name, fontFamily = Fonts.Display, fontWeight = if (r.none) FontWeight.Medium else FontWeight.Bold, fontSize = 15.sp,
+                color = if (r.none) Lib.muted else Lib.text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
             )
-            Spacer(Modifier.width(10.dp))
-            Text(formatReading(r.total), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = goldText(), maxLines = 1)
+            Text(splitLine(r), fontSize = 12.sp, color = Lib.muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
-        Spacer(Modifier.height(12.dp))
-        Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(Lib.line)) {
-            Box(
-                Modifier.fillMaxWidth((r.total.toFloat() / maxTotal).coerceIn(0.02f, 1f)).height(8.dp)
-                    .clip(RoundedCornerShape(4.dp)).background(color)
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        val share = if (monthTotal > 0) (r.total * 100 / monthTotal) else 0
-        Text(
-            L("$share% من الشهر · ${r.days} ${if (r.days == 1) "يوم" else "أيام"}", "$share% of the month · ${r.days} ${if (r.days == 1) "day" else "days"}") +
-                (if (r.days > 0) L(" · بمتوسط ${formatReading(r.total / r.days)} لليوم", " · avg ${formatReading(r.total / r.days)}/day") else ""),
-            fontSize = 12.sp, color = Lib.muted
-        )
-        r.docs.take(5).forEach { (name, ms) ->
-            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                PhIcon(R.drawable.ph_note, Lib.muted, 14.dp)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    name, fontSize = 13.sp, color = Lib.text, maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+        if (wide) {
+            Spacer(Modifier.width(12.dp))
+            Box(Modifier.weight(0.8f).height(8.dp).clip(RoundedCornerShape(4.dp)).background(Lib.line)) {
+                Box(
+                    Modifier.fillMaxWidth((r.total.toFloat() / maxTotal).coerceIn(0.02f, 1f)).height(8.dp)
+                        .clip(RoundedCornerShape(4.dp)).background(color)
                 )
-                Spacer(Modifier.width(12.dp))
-                Text(formatReading(ms), fontSize = 12.sp, color = Lib.muted, maxLines = 1)
             }
         }
+        Spacer(Modifier.width(14.dp))
+        Text(formatReading(r.total), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = goldText(), maxLines = 1)
+        Spacer(Modifier.width(8.dp))
+        Text(if (I18n.english) "›" else "‹", fontSize = 18.sp, color = Lib.muted)
     }
+}
+
+/** تفاصيل المادة: المجموع، وتقسيمه، وعدد الأيام، ومستنداتها مرتبة بالوقت. */
+@Composable
+private fun SubjectDetailDialog(r: SubjectReport, onDismiss: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Lib.side,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(r.name, color = Lib.text, fontWeight = FontWeight.Bold, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(12.dp))
+                Text(formatReading(r.total), color = goldText(), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            }
+        },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                Text(
+                    splitLine(r) + if (r.days > 0) L(" · ${r.days} ${if (r.days == 1) "يوم" else "أيام"}", " · ${r.days} ${if (r.days == 1) "day" else "days"}") else "",
+                    fontSize = 13.sp, color = Lib.muted
+                )
+                val shown = r.docs.filter { it.second >= 60_000L }
+                val small = r.docs.size - shown.size
+                if (shown.isNotEmpty()) Spacer(Modifier.height(8.dp))
+                shown.forEachIndexed { i, (name, ms) ->
+                    if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Lib.line))
+                    Row(Modifier.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                        PhIcon(R.drawable.ph_note, Lib.muted, 14.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(name, fontSize = 14.sp, color = Lib.text, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Spacer(Modifier.width(12.dp))
+                        Text(formatReading(ms), fontSize = 13.sp, color = Lib.muted, maxLines = 1)
+                    }
+                }
+                if (small > 0) Text(
+                    L("+ $small ${if (small == 1) "مستند" else "مستندات"} أقل من دقيقة", "+ $small ${if (small == 1) "document" else "documents"} under a minute"),
+                    fontSize = 12.sp, color = Lib.muted, modifier = Modifier.padding(top = 6.dp)
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(L("إغلاق", "Close"), color = goldText()) } }
+    )
 }
 
 @Composable

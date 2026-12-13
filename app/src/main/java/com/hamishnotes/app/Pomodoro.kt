@@ -40,6 +40,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -264,7 +266,9 @@ private fun TimerPanel(onOpenApp: (() -> Unit)? = null) {
             Spacer(Modifier.width(12.dp))
             TimerRing(progress, accent)
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
+        SubjectPicker()
+        Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val lightMode = ThemeState.light
             // إيقاف مؤقت / متابعة
@@ -302,6 +306,56 @@ private fun TimerPanel(onOpenApp: (() -> Unit)? = null) {
                     .clickable { c.pomoCollapsed = true },
                 contentAlignment = Alignment.Center
             ) { PhIcon(R.drawable.ph_caret_up, Palette.BarFg, 16.dp, L("طيّ المؤقت", "Collapse timer")) }
+        }
+    }
+}
+
+/** المادة التي يُحسب لها وقت التركيز: سطر يفتح قائمة المواد داخل النافذة نفسها. */
+@Composable
+private fun SubjectPicker() {
+    val c = AppController
+    var open by remember { mutableStateOf(false) }
+    val none = L("بدون مادة", "No subject")
+    val shape = RoundedCornerShape(10.dp)
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clip(shape).background(Palette.SoftFill).clickable { open = !open }
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PhIcon(R.drawable.ph_books, Palette.BarMuted, 14.dp)
+            Spacer(Modifier.width(6.dp))
+            Text(L("المادة: ", "Subject: "), color = Palette.BarMuted, fontSize = 12.sp)
+            Text(
+                c.pomoSubject.ifEmpty { none }, color = Palette.BarFg, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+            )
+            PhIcon(if (open) R.drawable.ph_caret_up else R.drawable.ph_caret_down, Palette.BarMuted, 12.dp)
+        }
+        if (open) {
+            Column(
+                Modifier.padding(top = 4.dp).fillMaxWidth().heightIn(max = 168.dp).clip(shape)
+                    .border(1.dp, Palette.BarLine, shape)
+                    .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                    .padding(4.dp)
+            ) {
+                (c.folders.toList() + "").forEach { f ->
+                    val sel = f == c.pomoSubject
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                            .background(if (sel) timerAccent().copy(alpha = 0.18f) else Color.Transparent)
+                            .clickable { c.choosePomoSubject(f); open = false }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            f.ifEmpty { none }, color = if (f.isEmpty()) Palette.BarMuted else Palette.BarFg, fontSize = 13.sp,
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                        )
+                        if (sel) PhIcon(R.drawable.ph_check, timerAccent(), 14.dp)
+                    }
+                }
+            }
         }
     }
 }

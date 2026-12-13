@@ -81,55 +81,108 @@ object TimerOverlay {
 
     private fun dp(ctx: Context, v: Float) = (v * ctx.resources.displayMetrics.density).roundToInt()
 
-    /** يعيد النافذة إلى داخل الشاشة إن كان جزء منها خارجها. */
-    private fun clamp(ctx: Context, update: Boolean = true) {
+    /** عرض الشاشة كاملًا (مرجع الإزاحة حين تكون النافذة مثبّتة بالحافة اليمنى). */
+    private fun screenW(ctx: Context): Int {
+        val wm = wm(ctx)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) wm.currentWindowMetrics.bounds.width()
+        else {
+            val dm = android.util.DisplayMetrics()
+            @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(dm)
+            dm.widthPixels
+        }
+    }
+
+    /** المسافة بين النافذة والحافة التي التصقت بها (البطاقة نفسها لها هامش شفاف 6dp). */
+    private fun inset(ctx: Context) = dp(ctx, 4f)
+
+    private fun pinnedRight(lp: WindowManager.LayoutParams) =
+        lp.gravity and Gravity.HORIZONTAL_GRAVITY_MASK == Gravity.RIGHT
+
+    /** الحافة اليسرى للنافذة على الشاشة، أيًّا كانت الحافة المثبّتة بها. */
+    private fun leftOf(ctx: Context, v: View, lp: WindowManager.LayoutParams) =
+        if (pinnedRight(lp)) screenW(ctx) - lp.x - v.width else lp.x
+
+    /** تحرير النافذة من الحافة (للسحب والحركة): الإزاحة تُقاس من يسار الشاشة. */
+    private fun unpin(ctx: Context) {
         val v = view ?: return
         val lp = params ?: return
+        if (!pinnedRight(lp)) return
+        lp.x = leftOf(ctx, v, lp)
+        lp.gravity = Gravity.TOP or Gravity.LEFT
+        try { wm(ctx).updateViewLayout(v, lp) } catch (_: Throwable) {}
+    }
+
+    /**
+     * تثبيت النافذة بالحافة: الملتصقة يمينًا تُقاس من يمين الشاشة، فحين يتغيّر حجمها (فتح/طيّ)
+     * تبقى حافتها اليمنى مكانها ويكبر حجمها نحو داخل الشاشة، دون أن يخرج جزء منها ثم يعود.
+     */
+    private fun pin(ctx: Context, right: Boolean, lp: WindowManager.LayoutParams) {
+        anchorRight = right
+        overlayAnchorRight = right
+        val a = area(ctx)
+        if (right) {
+            lp.gravity = Gravity.TOP or Gravity.RIGHT
+            lp.x = screenW(ctx) - a.right + inset(ctx)
+        } else {
+            lp.gravity = Gravity.TOP or Gravity.LEFT
+            lp.x = a.left + inset(ctx)
+        }
+    }
+
+    /** الارتفاع داخل الشاشة لنافذة بهذا الارتفاع. */
+    private fun fitY(ctx: Context, y: Int, h: Int): Int {
         val a = area(ctx)
         val m = dp(ctx, 8f)
-        val w = v.width.takeIf { it > 0 } ?: return
-        val h = v.height.takeIf { it > 0 } ?: return
-        val nx = lp.x.coerceIn(a.left + m, (a.right - w - m).coerceAtLeast(a.left + m))
-        val ny = lp.y.coerceIn(a.top + m, (a.bottom - h - m).coerceAtLeast(a.top + m))
-        if (nx != lp.x || ny != lp.y) {
-            lp.x = nx; lp.y = ny
-            if (update) try { wm(ctx).updateViewLayout(v, lp) } catch (_: Throwable) {}
-        }
+        return y.coerceIn(a.top + m, (a.bottom - h - m).coerceAtLeast(a.top + m))
+    }
+
+    /** يعيد النافذة إلى حافتها وداخل الشاشة (بعد تدوير الجهاز مثلًا). */
+    private fun clamp(ctx: Context) {
+        val v = view ?: return
+        val lp = params ?: return
+        if (snapAnim?.isRunning == true) return
+        pin(ctx, anchorRight, lp)
+        if (v.height > 0) lp.y = fitY(ctx, lp.y, v.height)
+        try { wm(ctx).updateViewLayout(v, lp) } catch (_: Throwable) {}
     }
 
     private fun save(ctx: Context) {
         val lp = params ?: return
         ctx.applicationContext.getSharedPreferences("mynotes_session", Context.MODE_PRIVATE).edit()
-            .putInt("overlay_x", lp.x).putInt("overlay_y", lp.y).apply()
+            .putBoolean("overlay_right", anchorRight).putInt("overlay_y", lp.y).apply()
     }
 
-    /** يلصق النافذة بأقرب حافة (يمين أو يسار) بحركة قصيرة. */
+    /** يلصق النافذة (كاملة أو شريحة) بأقرب حافة يمينًا أو يسارًا بحركة قصيرة، على الارتفاع نفسه. */
     private fun snap(ctx: Context) {
         val v = view ?: return
         val lp = params ?: return
+        unpin(ctx)
         val a = area(ctx)
-        val m = dp(ctx, 8f)
-        val left = a.left + m
-        val right = (a.right - v.width - m).coerceAtLeast(left)
-        val dest = if (lp.x + v.width / 2 < (a.left + a.right) / 2) left else right
+        val right = lp.x + v.width / 2 >= (a.left + a.right) / 2
+        val dest = if (right) a.right - inset(ctx) - v.width else a.left + inset(ctx)
+        val y0 = lp.y
+        val y1 = fitY(ctx, lp.y, v.height)
         snapAnim?.cancel()
-        snapAnim = ValueAnimator.ofInt(lp.x, dest).apply {
+        snapAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+            val x0 = lp.x
             duration = 220
             interpolator = DecelerateInterpolator()
             addUpdateListener {
                 if (view == null) return@addUpdateListener
-                lp.x = it.animatedValue as Int
+                val f = it.animatedValue as Float
+                lp.x = (x0 + (dest - x0) * f).roundToInt()
+                lp.y = (y0 + (y1 - y0) * f).roundToInt()
                 try { wm(ctx).updateViewLayout(v, lp) } catch (_: Throwable) {}
             }
             addListener(object : android.animation.AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
                 override fun onAnimationEnd(animation: android.animation.Animator) {
                     val vv = view ?: return
-                    anchorRight = dest != left
-                    overlayAnchorRight = anchorRight
-                    // ربما تغيّر حجمها أثناء الحركة (طُويت): تُلصق بالحافة بحجمها الحالي
-                    lp.x = if (anchorRight) (a.right - vv.width - m).coerceAtLeast(left) else left
+                    if (cancelled) return
+                    pin(ctx, right, lp)
+                    lp.y = fitY(ctx, lp.y, vv.height)
                     try { wm(ctx).updateViewLayout(vv, lp) } catch (_: Throwable) {}
-                    clamp(ctx)
                     save(ctx)
                 }
             })
@@ -137,19 +190,23 @@ object TimerOverlay {
         }
     }
 
-    /** حجم النافذة تغيّر: الملتصقة يمينًا تحتفظ بحافتها اليمنى، ثم تبقى داخل الشاشة. */
-    private fun resized(ctx: Context, oldW: Int, newW: Int) {
-        val v = view ?: return
+    /** الطيّ عند الحافة ينتظر حتى تصغر النافذة إلى الشريحة: تبقى مخفية حتى ذلك الحين. */
+    private var foldPending: Runnable? = null
+
+    /**
+     * تغيّر حجم النافذة (فُتحت من الشريحة أو طُويت). الحافة الأفقية ثابتة بالتثبيت،
+     * وإن احتاجت أن تُرفع لتبقى داخل الشاشة تُخفى للحظة كي لا يُرى القفز.
+     */
+    private fun resized(ctx: Context, v: View, h: Int) {
         val lp = params ?: return
-        if (oldW <= 0) {
-            val a = area(ctx)
-            anchorRight = lp.x + newW / 2 > (a.left + a.right) / 2
-            overlayAnchorRight = anchorRight
-        } else if (anchorRight && snapAnim?.isRunning != true) {
-            lp.x += oldW - newW
+        if (snapAnim?.isRunning == true) return
+        val y = fitY(ctx, lp.y, h)
+        if (y != lp.y) {
+            v.alpha = 0f
+            lp.y = y
             try { wm(ctx).updateViewLayout(v, lp) } catch (_: Throwable) {}
+            v.postDelayed({ v.alpha = 1f }, 48)
         }
-        clamp(ctx)
     }
 
     /** يفتح التطبيق على المستند الحالي (زر «العودة إلى الدفتر» أو الضغط على الوقت). */
@@ -204,7 +261,7 @@ object TimerOverlay {
         val v = view ?: return false
         val lp = params ?: return false
         val a = area(ctx)
-        val cx = lp.x + v.width / 2f
+        val cx = leftOf(ctx, v, lp) + v.width / 2f
         val cy = lp.y + v.height / 2f
         val tx = (a.left + a.right) / 2f
         val ty = a.bottom - dp(ctx, 40f) - targetSize(ctx) / 2f
@@ -228,11 +285,13 @@ object TimerOverlay {
         val prefs = app.getSharedPreferences("mynotes_session", Context.MODE_PRIVATE)
         val a = area(app)
         val lp = baseParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT).apply {
-            gravity = Gravity.TOP or Gravity.START
             flags = flags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-            x = prefs.getInt("overlay_x", a.right - dp(app, 320f))
             y = prefs.getInt("overlay_y", a.top + dp(app, 72f))
         }
+        // تظهر دائمًا ملتصقة بحافة (الموضع القديم المحفوظ وسط الشاشة يُنقل إلى أقرب حافة)
+        val right = if (prefs.contains("overlay_right")) prefs.getBoolean("overlay_right", true)
+        else prefs.getInt("overlay_x", a.right) + dp(app, 80f) >= (a.left + a.right) / 2
+        pin(app, right, lp)
         val o = OverlayOwner().apply { create() }
         val v = ComposeView(app)
         v.setViewTreeLifecycleOwner(o)
@@ -242,6 +301,9 @@ object TimerOverlay {
                 OverlayTimerCard(
                     onDragStart = {
                         snapAnim?.cancel()
+                        foldPending?.let { v.removeCallbacks(it) }; foldPending = null
+                        v.alpha = 1f
+                        unpin(app)
                         showTarget(app)
                     },
                     onDrag = { d ->
@@ -266,15 +328,21 @@ object TimerOverlay {
                             val fx = lp.x + finger.x
                             val near = dp(app, 36f)
                             if (fx <= a.left + near || fx >= a.right - near) {
-                                // الإصبع لمس الحافة: تنطوي عند ارتفاع الإصبع، والشريحة داخل الشاشة
-                                anchorRight = fx >= a.right - near
-                                overlayAnchorRight = anchorRight
+                                // الإصبع لمس الحافة: تنطوي عند ارتفاع الإصبع ملتصقة بالحافة مباشرة.
+                                // النافذة الكاملة تُخفى حتى تصغر إلى الشريحة كي لا تُرى في مكانها الجديد بحجمها القديم.
                                 val chipH = dp(app, 52f)
-                                lp.y = (lp.y + finger.y.roundToInt() - chipH / 2).coerceIn(a.top, a.bottom - chipH)
-                                lp.x = if (anchorRight) a.right - v.width else a.left
+                                lp.y = fitY(app, lp.y + finger.y.roundToInt() - chipH / 2, chipH)
+                                pin(app, fx >= a.right - near, lp)
+                                val wasOpen = !AppController.pomoCollapsed
+                                if (wasOpen) {
+                                    v.alpha = 0f
+                                    val show = Runnable { foldPending = null; v.alpha = 1f }
+                                    foldPending = show
+                                    v.postDelayed(show, 400)
+                                }
                                 try { wm.updateViewLayout(v, lp) } catch (_: Throwable) {}
                                 AppController.pomoCollapsed = true
-                                v.post { clamp(app); save(app) }
+                                save(app)
                             } else snap(app)
                         }
                     },
@@ -290,8 +358,15 @@ object TimerOverlay {
         // حجم النافذة تغيّر (فُتحت من الشريحة أو طُويت): تبقى داخل الشاشة
         v.addOnLayoutChangeListener { _: View, l, t, r, b, ol, ot, or_, ob ->
             val w = r - l
-            val ow = or_ - ol
-            if (w != ow || b - t != ob - ot) v.post { resized(app, ow, w) }
+            val h = b - t
+            if (w == or_ - ol && h == ob - ot) return@addOnLayoutChangeListener
+            foldPending?.let { show ->
+                // صغرت إلى الشريحة: تظهر في الإطار التالي ملتصقة بالحافة
+                v.removeCallbacks(show)
+                foldPending = null
+                v.postDelayed({ v.alpha = 1f }, 32)
+            }
+            if (or_ - ol <= 0) v.post { clamp(app) } else v.post { resized(app, v, h) }
         }
         try {
             wm.addView(v, lp)
@@ -309,6 +384,7 @@ object TimerOverlay {
 
     fun hide(ctx: Context) {
         snapAnim?.cancel(); snapAnim = null
+        foldPending = null
         hideTarget(ctx)
         callbacks?.let { ctx.applicationContext.unregisterComponentCallbacks(it) }
         callbacks = null

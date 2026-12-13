@@ -111,7 +111,23 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * UiPrefs.textScale)
             ) {
                 // نافذة «صورة داخل صورة» تعرض المؤقت وحده
-                MyNotesTheme { if (AppController.inPip) PipTimer() else MyNotesApp() }
+                MyNotesTheme {
+                    if (AppController.inPip) PipTimer() else MyNotesApp()
+                    if (AppController.askOverlay) OverlayPermissionDialog(
+                        onOpenSettings = {
+                            AppController.askOverlay = false
+                            try {
+                                startActivity(
+                                    android.content.Intent(
+                                        android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                        android.net.Uri.parse("package:$packageName")
+                                    )
+                                )
+                            } catch (_: Throwable) {}
+                        },
+                        onNotNow = { AppController.declineOverlay() }
+                    )
+                }
             }
             // أزرار نافذة المؤقت والدخول التلقائي إليها تتبع حالة المؤقت
             LaunchedEffect(AppController.pomoPhase, AppController.pomoPaused) { updatePip() }
@@ -146,7 +162,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             .setAspectRatio(android.util.Rational(16, 10))
             .setActions(actions)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            b.setAutoEnterEnabled(c.pomoPhase != 0).setSeamlessResizeEnabled(false)
+            // مع إذن «الظهور فوق التطبيقات» تظهر نافذة المؤقت العادية بدل «صورة داخل صورة»
+            b.setAutoEnterEnabled(c.pomoPhase != 0 && !TimerOverlay.canShow(this)).setSeamlessResizeEnabled(false)
         }
         return b.build()
     }
@@ -161,7 +178,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     /** Android 8–11: الدخول إلى النافذة الصغيرة عند الخروج بزر الشاشة الرئيسية (12+ يدخلها تلقائيًا). */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (pipSupported && Build.VERSION.SDK_INT < Build.VERSION_CODES.S && AppController.pomoPhase != 0 && !isInPictureInPictureMode) {
+        if (pipSupported && Build.VERSION.SDK_INT < Build.VERSION_CODES.S && AppController.pomoPhase != 0 && !isInPictureInPictureMode && !TimerOverlay.canShow(this)) {
             try { enterPictureInPictureMode(pipParams()) } catch (_: Throwable) {}
         }
     }
@@ -241,8 +258,15 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    override fun onStart() {
+        super.onStart()
+        // داخل التطبيق تظهر نافذة المؤقت الداخلية
+        TimerOverlay.hide(this)
+    }
+
     override fun onResume() {
         super.onResume()
+        updatePip()
         requestHighRefreshRate()
         AppController.setVisible(true)
         Premium.attach(this)
@@ -258,6 +282,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     override fun onStop() {
         super.onStop()
         AppController.flush()
+        // خرج المستخدم من التطبيق والمؤقت يعمل: نافذة المؤقت فوق التطبيقات الأخرى
+        if (!isChangingConfigurations && !isInPictureInPictureMode && AppController.pomoPhase != 0) TimerOverlay.show(this)
     }
 }
 

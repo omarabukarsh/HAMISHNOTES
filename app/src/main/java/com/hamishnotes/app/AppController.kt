@@ -555,8 +555,18 @@ object AppController {
     /** يطلب إذن الإشعارات (تضبطه MainActivity). */
     var askNotifications: (() -> Unit)? = null
 
+    /** يُظهر نافذة طلب إذن «الظهور فوق التطبيقات». */
+    var askOverlay by mutableStateOf(false)
+
+    /** «ليس الآن»: لا يُسأل عن الإذن مرة أخرى (يبقى «صورة داخل صورة»). */
+    fun declineOverlay() {
+        askOverlay = false
+        prefs.edit().putBoolean("overlay_no", true).apply()
+    }
+
     fun startPomodoro() {
         askNotifications?.invoke()
+        if (!TimerOverlay.canShow(appContext) && !prefs.getBoolean("overlay_no", false)) askOverlay = true
         pomoPhase = 1
         pomoSession = 1
         pomoCollapsed = false

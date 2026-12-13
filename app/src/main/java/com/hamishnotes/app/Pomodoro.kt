@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -206,9 +208,8 @@ fun BoxScope.FloatingTimerWindow(startAtBottom: Boolean = false) {
                     }
                 }
                 .graphicsLayer {
-                    val sc = shrink * fold.scale.value
+                    val sc = shrink
                     scaleX = sc; scaleY = sc
-                    alpha = fold.content.value
                     transformOrigin = if (dragging && size.width > 0 && size.height > 0)
                         TransformOrigin((finger.x / size.width).coerceIn(0f, 1f), (finger.y / size.height).coerceIn(0f, 1f))
                     else TransformOrigin(if (rightSide) 1f else 0f, 0.5f)
@@ -217,8 +218,15 @@ fun BoxScope.FloatingTimerWindow(startAtBottom: Boolean = false) {
                 .background(Palette.BarBg, shape)
                 .border(if (c.pomoCollapsed) 2.dp else 1.dp, if (c.pomoCollapsed) timerAccent() else Palette.BarLine, shape)
                 .clip(shape)
+                .animateContentSize(foldSizeSpec(), if (rightSide) AbsoluteAlignment.TopRight else AbsoluteAlignment.TopLeft)
         ) {
-            if (c.pomoCollapsed) TimerChip() else TimerPanel()
+            Box(
+                Modifier
+                    .wrapContentSize(if (rightSide) AbsoluteAlignment.TopRight else AbsoluteAlignment.TopLeft, unbounded = true)
+                    .graphicsLayer { alpha = fold.content.value }
+            ) {
+                if (c.pomoCollapsed) TimerChip() else TimerPanel()
+            }
         }
     }
 }
@@ -234,12 +242,16 @@ internal fun edgeShrinkTarget(dist: Float, density: Float): Float {
     return 1f - 0.2f * t
 }
 
-/** حركة الطيّ والفتح: الطيّ بتجاوز خفيف ونبضة واحدة، والفتح يتمدد من الحافة ثم يظهر المحتوى. */
+/**
+ * حركة الفتح والإغلاق: حجم البطاقة نفسه يتمدد من الشريحة إلى النافذة (أو ينكمش إليها) بنابض خفيف،
+ * والمحتوى الجديد يظهر تدريجيًا: عند الفتح بعد أن يكاد التمدد ينتهي، وعند الإغلاق أثناء الانكماش. لا نبضة بعد الإغلاق.
+ */
 internal class FoldAnimation {
-    val scale = androidx.compose.animation.core.Animatable(1f)
     val content = androidx.compose.animation.core.Animatable(1f)
-    var origin = 1f
 }
+
+/** نابض تمدد البطاقة وانكماشها (نحو ثلث ثانية مع تجاوز خفيف). */
+internal fun <T> foldSizeSpec() = androidx.compose.animation.core.spring<T>(dampingRatio = 0.72f, stiffness = 380f)
 
 @Composable
 internal fun rememberFoldAnimation(): FoldAnimation {
@@ -248,18 +260,12 @@ internal fun rememberFoldAnimation(): FoldAnimation {
     var first by remember { mutableStateOf(true) }
     androidx.compose.runtime.LaunchedEffect(c.pomoCollapsed) {
         if (first) { first = false; return@LaunchedEffect }
-        if (c.pomoCollapsed) {
-            f.content.snapTo(1f)
-            f.scale.snapTo(0.55f)
-            f.scale.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 420f))
-            f.scale.animateTo(1.08f, androidx.compose.animation.core.tween(130))
-            f.scale.animateTo(1f, androidx.compose.animation.core.tween(170))
+        f.content.snapTo(0f)
+        if (!c.pomoCollapsed) {
+            kotlinx.coroutines.delay(150)
+            f.content.animateTo(1f, androidx.compose.animation.core.tween(180))
         } else {
-            // تكبر من الحافة نحو الداخل وتظهر البطاقة كلها معًا (لا مستطيل فارغ قبل المحتوى)
-            f.content.snapTo(0f)
-            f.scale.snapTo(0.85f)
-            launch { f.scale.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 520f)) }
-            f.content.animateTo(1f, androidx.compose.animation.core.tween(160))
+            f.content.animateTo(1f, androidx.compose.animation.core.tween(200))
         }
     }
     return f
@@ -534,6 +540,7 @@ fun OverlayTimerCard(
         shrinkTarget, androidx.compose.animation.core.spring(stiffness = 520f), label = "edgeShrink"
     )
     val fold = rememberFoldAnimation()
+    val corner = androidx.compose.ui.BiasAbsoluteAlignment(if (overlayAnchorRight) 1f else -1f, if (overlayAnchorBottom) 1f else -1f)
     val shape = RoundedCornerShape(if (c.pomoCollapsed) 20.dp else 22.dp)
     // هامش شفاف حول البطاقة كي لا تُقصّ حركة التجاوز والنبضة عند حدود النافذة
     val pad = 6.dp
@@ -562,9 +569,8 @@ fun OverlayTimerCard(
             }
             .padding(pad)
             .graphicsLayer {
-                val sc = shrink * fold.scale.value
+                val sc = shrink
                 scaleX = sc; scaleY = sc
-                alpha = fold.content.value
                 val p = pad.toPx()
                 val w = (size.width - 2 * p).coerceAtLeast(1f)
                 val h = (size.height - 2 * p).coerceAtLeast(1f)
@@ -574,13 +580,27 @@ fun OverlayTimerCard(
             .background(Palette.BarBg, shape)
             .border(if (c.pomoCollapsed) 2.dp else 1.dp, if (c.pomoCollapsed) timerAccent() else Palette.BarLine, shape)
             .clip(shape)
+            // يتمدد الحجم من الركن الملتصق بالحافة نحو داخل الشاشة (وينكمش إليه)
+            .animateContentSize(if (overlayFoldInstant) androidx.compose.animation.core.snap() else foldSizeSpec(), corner)
     ) {
-        if (c.pomoCollapsed) TimerChip() else TimerPanel(onOpenApp)
+        Box(
+            Modifier
+                .wrapContentSize(corner, unbounded = true)
+                .graphicsLayer { alpha = fold.content.value }
+        ) {
+            if (c.pomoCollapsed) TimerChip() else TimerPanel(onOpenApp)
+        }
     }
 }
 
 /** جهة الحافة التي التصقت بها نافذة المؤقت فوق التطبيقات (لحركة الطيّ والفتح). */
 internal var overlayAnchorRight by mutableStateOf(true)
+
+/** النافذة مثبّتة بالأسفل (في النصف السفلي من الشاشة): تتمدد نحو الأعلى. */
+internal var overlayAnchorBottom by mutableStateOf(false)
+
+/** طيّ عند الحافة بالسحب: الشريحة تظهر مباشرة دون حركة انكماش (النافذة مخفية حتى تصغر). */
+internal var overlayFoldInstant by mutableStateOf(false)
 
 /** أول تشغيل للمؤقت: طلب إذن «الظهور فوق التطبيقات» كي تبقى نافذة المؤقت ظاهرة خارج التطبيق. */
 @Composable

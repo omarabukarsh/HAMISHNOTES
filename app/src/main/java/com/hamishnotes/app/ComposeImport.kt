@@ -607,11 +607,13 @@ private fun ReviewSubjectPicker(selected: String, onSelect: (String) -> Unit) {
                 modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
             )
             val c = AppController
-            val all = c.folders.toList().flatMap { f -> listOf(f) + c.sections.filter { it.startsWith("$f/") } }
+            val all = c.folderTree()
             val q = query.trim()
-            val shown = all.filter { q.isEmpty() || folderLabel(it).contains(q, ignoreCase = true) }
+            val shown = all.filter { q.isEmpty() || leafOf(it).contains(q, ignoreCase = true) }
             if (q.isEmpty()) SubjectMenuItem(L("بلا مادة", "No subject"), selected.isEmpty()) { onSelect(""); open = false }
-            shown.forEach { f -> SubjectMenuItem(folderLabel(f), selected == f, indent = '/' in f) { onSelect(f); open = false } }
+            shown.forEach { f ->
+                SubjectMenuItem(if (q.isEmpty()) leafOf(f) else folderLabel(f), selected == f, depth = if (q.isEmpty()) depthOf(f) else 0) { onSelect(f); open = false }
+            }
             if (shown.isEmpty() && q.isNotEmpty()) Text(
                 L("لا توجد مادة بهذا الاسم", "No subject with this name"), fontSize = 13.sp, color = Lib.muted,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
@@ -621,10 +623,10 @@ private fun ReviewSubjectPicker(selected: String, onSelect: (String) -> Unit) {
 }
 
 @Composable
-private fun SubjectMenuItem(label: String, selected: Boolean, indent: Boolean = false, onClick: () -> Unit) {
+private fun SubjectMenuItem(label: String, selected: Boolean, depth: Int = 0, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (selected) Lib.accentSoft else Color.Transparent)
-            .clickable(onClick = onClick).padding(start = if (indent) 26.dp else 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+            .clickable(onClick = onClick).padding(start = (12 + 14 * depth.coerceAtMost(6)).dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(

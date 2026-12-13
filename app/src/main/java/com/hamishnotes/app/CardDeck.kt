@@ -71,6 +71,16 @@ object CardDeck {
         return true
     }
 
+    /** مسارات المجلدات تغيّرت (إعادة تسمية أو نقل): m تعيد المسار الجديد أو null إن لم يتغيّر. */
+    fun remapFolders(m: (String) -> String?) {
+        var changed = false
+        for (i in loose.indices) m(loose[i].folder)?.let {
+            loose[i] = loose[i].copy(folder = it)
+            changed = true
+        }
+        if (changed) save()
+    }
+
     /** المادة أُعيدت تسميتها أو حُذفت (new = "" للحذف). */
     fun onFolderRenamed(old: String, new: String) {
         var changed = false

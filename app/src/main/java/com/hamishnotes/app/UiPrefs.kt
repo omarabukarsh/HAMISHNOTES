@@ -8,6 +8,9 @@ import androidx.compose.runtime.setValue
 
 /** حجم شريط الأدوات، حجم الكتابة في التطبيق، وتفعيل الملخصات. */
 /** أنواع الرسائل المنبثقة أسفل الشاشة (لكل نوع مفتاح في الإعدادات). */
+/** رسالة منبثقة: نوعها ونصها، وزر اختياري (مثل «تراجع»). */
+class AppMsg(val kind: MsgKind, val text: String, val action: String? = null, val onAction: (() -> Unit)? = null)
+
 enum class MsgKind {
     /** إرشادات تشرح كيف تُستعمل الأداة. */
     TIP,

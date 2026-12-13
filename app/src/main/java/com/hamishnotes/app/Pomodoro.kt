@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -139,17 +140,29 @@ fun BoxScope.FloatingTimerWindow(startAtBottom: Boolean = false) {
         )
         // موضعه الأول: أعلى الصفحة في المحرر، وأسفلها في المكتبة كي لا يغطي أزرار الرأس
         val pos = clamp(c.pomoWindowPos ?: Offset(maxW - size.width - margin, if (startAtBottom) maxH - size.height - margin else margin))
+        val edge = with(density) { 24.dp.toPx() }
         val shape = RoundedCornerShape(if (c.pomoCollapsed) 20.dp else 22.dp)
         Box(
             Modifier.align(AbsoluteAlignment.TopLeft)
                 .absoluteOffset { IntOffset(pos.x.roundToInt(), pos.y.roundToInt()) }
-                .onSizeChanged { size = it }
+                .onSizeChanged { n ->
+                    // فتح الشريحة أو طيّ النافذة: تبقى ملتصقة بالحافة القريبة منها (اليمنى تحتفظ بحافتها اليمنى)
+                    val old = size
+                    if (old != IntSize.Zero && n.width != old.width && c.pomoWindowPos != null && pos.x + old.width / 2f > maxW / 2f) {
+                        c.pomoWindowPos = Offset(pos.x + old.width - n.width, pos.y)
+                    }
+                    size = n
+                }
                 .shadow(10.dp, shape)
                 .background(Palette.BarBg, shape)
                 .border(if (c.pomoCollapsed) 2.dp else 1.dp, if (c.pomoCollapsed) timerAccent() else Palette.BarLine, shape)
                 .clip(shape)
                 .pointerInput(maxW, maxH, size) {
-                    detectDragGestures { ch, d ->
+                    detectDragGestures(onDragEnd = {
+                        // إفلات النافذة المفتوحة عند الطرف يطويها فورًا
+                        val cur = clamp(c.pomoWindowPos ?: pos)
+                        if (!c.pomoCollapsed && (cur.x <= edge || cur.x + size.width >= maxW - edge)) c.pomoCollapsed = true
+                    }) { ch, d ->
                         ch.consume()
                         val cur = c.pomoWindowPos ?: pos
                         c.pomoWindowPos = clamp(cur + d)
@@ -167,11 +180,24 @@ private fun timerText(ms: Long): String { val s = ms / 1000; return "%02d:%02d".
 @Composable
 private fun TimerChip() {
     val c = AppController
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(
-        Modifier.clickable { c.pomoCollapsed = false }.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        Modifier
+            .pointerInput(c.pomoDoubleTap) {
+                // ضغطة: تفتح النافذة؛ ضغطتان (إن فُعّل في الإعدادات): إيقاف مؤقت / استئناف
+                if (c.pomoDoubleTap) detectTapGestures(
+                    onTap = { c.pomoCollapsed = false },
+                    onDoubleTap = {
+                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        if (c.pomoPaused) c.resumePomodoro() else c.pausePomodoro()
+                    }
+                ) else detectTapGestures(onTap = { c.pomoCollapsed = false })
+            }
+            .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(timerAccent()))
+        if (c.pomoPaused) PhIcon(R.drawable.ph_pause, timerAccent(), 12.dp)
+        else Box(Modifier.size(8.dp).clip(CircleShape).background(timerAccent()))
         Spacer(Modifier.width(8.dp))
         Text(timerText(c.pomoLeftMs), color = Palette.BarFg, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         Spacer(Modifier.width(8.dp))
@@ -195,10 +221,10 @@ private fun timerAccent(): Color {
 
 /** النافذة الكاملة: الحالة والوقت ورقم الجلسة، وحلقة التقدّم، وأزرار الإيقاف والإنهاء والطيّ. */
 @Composable
-private fun TimerPanel() {
+private fun TimerPanel(onOpenApp: (() -> Unit)? = null) {
     val c = AppController
     val accent = timerAccent()
-    val total = (if (c.pomoPhase == 2) c.breakMin else c.studyMin) * 60_000L
+    val total = c.pomoPhaseMin * 60_000L
     val progress = if (total > 0) (1f - c.pomoLeftMs.toFloat() / total).coerceIn(0f, 1f) else 0f
     Column(Modifier.width(290.dp).padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 14.dp)) {
         // مقبض السحب
@@ -223,12 +249,16 @@ private fun TimerPanel() {
                 Text(
                     timerText(c.pomoLeftMs), color = Palette.BarFg, fontSize = 32.sp, lineHeight = 36.sp,
                     fontWeight = FontWeight.ExtraBold,
+                    // خارج التطبيق: الضغط على الوقت يعيدك إلى الدفتر
+                    modifier = if (onOpenApp != null) Modifier.clickable { onOpenApp() } else Modifier,
                     style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr)
                 )
                 Text(
-                    if (c.pomoPhase == 2) L("ثم الجلسة ${c.pomoSession + 1}", "Then session ${c.pomoSession + 1}")
-                    else L("الجلسة ${c.pomoSession}", "Session ${c.pomoSession}"),
-                    color = Palette.BarMuted, fontSize = 12.sp
+                    (if (c.pomoPhase == 2) L("ثم الجلسة ${c.pomoSession + 1}", "Then session ${c.pomoSession + 1}")
+                    else L("الجلسة ${c.pomoSession}", "Session ${c.pomoSession}")) +
+                        (if (onOpenApp != null) c.activeDocTitle?.let { " · $it" } ?: "" else ""),
+                    color = Palette.BarMuted, fontSize = 12.sp, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
             }
             Spacer(Modifier.width(12.dp))
@@ -260,6 +290,12 @@ private fun TimerPanel() {
                 Spacer(Modifier.width(6.dp))
                 Text(L("إنهاء", "End"), color = red, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
+            // خارج التطبيق: العودة إلى الدفتر
+            if (onOpenApp != null) Box(
+                Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Palette.SoftFill)
+                    .clickable { onOpenApp() },
+                contentAlignment = Alignment.Center
+            ) { PhIcon(R.drawable.ph_note, Palette.BarFg, 18.dp, L("العودة إلى الدفتر", "Back to notebook")) }
             // طيّ النافذة
             Box(
                 Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Palette.SoftFill)
@@ -294,7 +330,7 @@ private fun TimerRing(progress: Float, accent: Color) {
 fun PipTimer() {
     val c = AppController
     val accent = timerAccent()
-    val total = (if (c.pomoPhase == 2) c.breakMin else c.studyMin) * 60_000L
+    val total = c.pomoPhaseMin * 60_000L
     val progress = if (total > 0) (1f - c.pomoLeftMs.toFloat() / total).coerceIn(0f, 1f) else 0f
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF141414)), contentAlignment = Alignment.Center) {
         val h = maxHeight.value
@@ -326,17 +362,17 @@ fun PipTimer() {
 /**
  * نافذة المؤقت فوق التطبيقات الأخرى: البطاقة نفسها التي داخل البرنامج (أو الشريحة المطوية)،
  * بإطار رفيع بلا ظل (الظل يُقطع عند حدود النافذة). سحبها يحرّك النافذة على الشاشة (بالبكسل).
- * النافذة الكاملة تُطوى وحدها إلى الشريحة بعد 10 ثوانٍ دون لمس.
+ * النافذة الكاملة تُطوى وحدها إلى الشريحة بعد مدة الطيّ التلقائي (الإعدادات) دون لمس.
  */
 @Composable
-fun OverlayTimerCard(onDragStart: () -> Unit, onDrag: (Offset) -> Unit, onDragEnd: () -> Unit) {
+fun OverlayTimerCard(onDragStart: () -> Unit, onDrag: (Offset) -> Unit, onDragEnd: () -> Unit, onOpenApp: () -> Unit) {
     val c = AppController
     if (c.pomoPhase == 0) return
     // كل لمسة تعيد عدّ الثواني العشر
     var touches by remember { mutableStateOf(0) }
-    androidx.compose.runtime.LaunchedEffect(c.pomoCollapsed, touches) {
-        if (!c.pomoCollapsed) {
-            kotlinx.coroutines.delay(10_000)
+    androidx.compose.runtime.LaunchedEffect(c.pomoCollapsed, touches, c.pomoFoldSec) {
+        if (!c.pomoCollapsed && c.pomoFoldSec > 0) {
+            kotlinx.coroutines.delay(c.pomoFoldSec * 1000L)
             c.pomoCollapsed = true
         }
     }
@@ -361,7 +397,7 @@ fun OverlayTimerCard(onDragStart: () -> Unit, onDrag: (Offset) -> Unit, onDragEn
                 }
             }
     ) {
-        if (c.pomoCollapsed) TimerChip() else TimerPanel()
+        if (c.pomoCollapsed) TimerChip() else TimerPanel(onOpenApp)
     }
 }
 

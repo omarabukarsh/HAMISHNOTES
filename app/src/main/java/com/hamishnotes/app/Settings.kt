@@ -104,7 +104,7 @@ object ToolCatalog {
         ToolInfo("snap", L("التقاط النص", "Text snap"), L("مرّر الهايلايتر على السطر فيلتصق التمييز بالكلمات بدقة ويُضاف نصها إلى الملخص.", "Run the highlighter over a line and it snaps precisely to the words and adds their text to the summary."), R.drawable.ph_snap, Demo.SNAP),
         ToolInfo("nosummary", L("تمييز بدون ملخص", "Highlight without summary"), L("خيار في الهايلايتر: ظلّل للتذكير على الصفحة فقط دون أن يدخل النص في الملخص.", "A highlighter option: highlight on the page as a reminder without adding the text to the summary."), R.drawable.ph_highlighter, Demo.NO_SUMMARY, tourOnly = true),
         ToolInfo("shapes", L("الأشكال", "Shapes"), L("ارسم خطًا أو سهمًا أو مستطيلًا أو دائرة باليد فيصبح شكلًا مرتبًا. يُفعّل من إعدادات القلم.", "Draw a line, arrow, rectangle or circle by hand and it becomes a neat shape. Enable it in pen settings."), R.drawable.ph_shapes, Demo.SHAPES, tourOnly = true),
-        ToolInfo("nav", L("التنقل بين الصفحات", "Page navigation"), L("السهمان ورقم الصفحة: اضغط الرقم لتنتقل مباشرة إلى أي صفحة.", "Arrows and page number: tap the number to jump to any page."), R.drawable.ph_pages, Demo.NAV),
+        ToolInfo("nav", L("رقم الصفحة", "Page number"), L("رقم الصفحة في نافذة عائمة صغيرة تبهت حين لا تمرّر. اسحبها إلى أي مكان، واضغطها لتنتقل إلى أي صفحة، واضغطها مطوّلًا لدرج الصفحات.", "The page number in a small floating window that fades when you are not scrolling. Drag it anywhere, tap it to jump to any page, and long-press it for the pages drawer."), R.drawable.ph_pages, Demo.NAV),
         ToolInfo("bookmark", L("العلامة المرجعية", "Bookmark"), L("علّم الصفحات المهمة بشريط ذهبي، وتجدها في «العلامات» داخل درج الصفحات.", "Mark important pages with a gold ribbon; find them under “Bookmarks” in the pages drawer."), R.drawable.ph_bookmark, Demo.BOOKMARK),
         ToolInfo("timer", L("مؤقت الدراسة", "Study timer"), L("جلسة دراسة ثم راحة بالمدة التي تختارها في الإعدادات. أوقفه مؤقتًا أو أنهه متى شئت، ووقته يُحسب في إحصاءاتك.", "A study session then a break, with durations you choose in Settings. Pause or stop it anytime; its time counts in your stats."), R.drawable.ph_timer, Demo.TIMER),
         ToolInfo("image", L("إضافة صورة", "Add image"), L("أضف صورة فوق الصفحة، ثم حرّكها وغيّر حجمها.", "Place an image on the page, then move and resize it."), R.drawable.ph_image, Demo.IMAGE),
@@ -578,6 +578,7 @@ private fun SettingsPane(
                 SettingsPage.STUDY -> {
                     GroupLabel(L("مؤقت الدراسة", "Study timer"))
                     PomodoroSettings()
+                    PomodoroOptions()
                     GroupLabel(L("التذكير اليومي", "Daily reminder"))
                     ReminderRow()
                 }
@@ -2032,6 +2033,96 @@ private fun DrawScope.demoNight(t: Float) {
         Color(0xFFFFE066).copy(alpha = 0.55f + 0.2f * (1f - dark)), Offset(o.x - 4f, o.y - hh * 0.32f), Size(w + 8f, hh),
         CornerRadius(hh * 0.32f), blendMode = if (dark > 0.5f) BlendMode.Screen else BlendMode.Multiply
     )
+}
+
+/** خيارات المؤقت: المراحل، والتنبيه، والنافذة خارج التطبيق. */
+@Composable
+private fun PomodoroOptions() {
+    val c = AppController
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // يُعاد فحص إذن «الظهور فوق التطبيقات» عند العودة من صفحة الإذن في النظام
+    var resumes by remember { mutableStateOf(0) }
+    val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumes++ }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+    val allowed = remember(resumes) { TimerOverlay.canShow(ctx) }
+    Spacer(Modifier.height(10.dp))
+    SettingsGroup {
+        SwitchRow(
+            R.drawable.ph_recent, TileBlue, L("راحة طويلة", "Long break"),
+            L("15 دقيقة بعد كل 4 جلسات", "15 minutes after every 4 sessions"),
+            c.pomoLongBreak
+        ) { c.setPomoOption("pomo_long", !c.pomoLongBreak) }
+        GroupDivider()
+        SwitchRow(
+            R.drawable.ph_play, TileGreen, L("ابدأ المرحلة التالية تلقائيًا", "Start the next phase automatically"),
+            L("إن أُطفئ: ينتظر ضغطة «متابعة» بعد كل مرحلة", "When off, it waits for you to tap Resume after each phase"),
+            c.pomoAutoNext
+        ) { c.setPomoOption("pomo_auto", !c.pomoAutoNext) }
+    }
+    GroupLabel(L("التنبيه عند انتهاء المرحلة", "When a phase ends"))
+    SettingsGroup {
+        SwitchRow(
+            R.drawable.ph_waveform, TileGold, L("صوت", "Sound"),
+            L("صوت التنبيه داخل التطبيق وخارجه", "Alert sound inside and outside the app"),
+            c.pomoSound
+        ) { c.setPomoOption("pomo_sound", !c.pomoSound) }
+        GroupDivider()
+        SwitchRow(
+            R.drawable.ph_sliders, TilePurple, L("اهتزاز", "Vibration"),
+            L("يهتز الجهاز عند انتهاء الجلسة أو الراحة", "The device vibrates when a session or break ends"),
+            c.pomoVibrate
+        ) { c.setPomoOption("pomo_vib", !c.pomoVibrate) }
+        GroupDivider()
+        SwitchRow(
+            R.drawable.ph_list, TileSlate, L("إشعار دائم بالعدّ", "Countdown notification"),
+            L("العدّ والأزرار في شريط الإشعارات. إن أُطفئ يبقى إشعار بسيط يحتاجه النظام ليعمل المؤقت في الخلفية",
+                "Countdown and buttons in the notification shade. When off, a simple notification stays so the timer keeps running in the background"),
+            c.pomoLiveNotif
+        ) { c.setPomoOption("pomo_live", !c.pomoLiveNotif) }
+    }
+    GroupLabel(L("خارج التطبيق", "Outside the app"))
+    SettingsGroup {
+        val on = c.pomoOverlay && allowed
+        SwitchRow(
+            R.drawable.ph_copy, TileBlue, L("نافذة فوق التطبيقات", "Window over other apps"),
+            when {
+                on -> L("مسموح ✓ · إن أُطفئت تُستخدم «صورة داخل صورة»", "Allowed ✓ · when off, picture-in-picture is used")
+                c.pomoOverlay -> L("يحتاج إذن «الظهور فوق التطبيقات»: اضغط لفتحه", "Needs “Display over other apps”: tap to allow")
+                else -> L("مطفأة: تُستخدم «صورة داخل صورة»", "Off: picture-in-picture is used")
+            },
+            on
+        ) {
+            if (on) c.setPomoOption("pomo_overlay", false)
+            else {
+                c.setPomoOption("pomo_overlay", true)
+                if (!allowed && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                    try {
+                        ctx.startActivity(
+                            android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + ctx.packageName))
+                        )
+                    } catch (_: Throwable) {}
+                }
+            }
+        }
+        GroupDivider()
+        val folds = listOf(0, 5, 10, 30)
+        GroupRow(R.drawable.ph_caret_up, TileGray, L("الطيّ التلقائي للنافذة", "Auto-collapse the window")) {
+            Segmented(
+                listOf(L("أبدًا", "Never"), L("5ث", "5s"), L("10ث", "10s"), L("30ث", "30s")),
+                folds.indexOf(c.pomoFoldSec)
+            ) { c.setPomoFold(folds[it]) }
+        }
+        GroupDivider()
+        SwitchRow(
+            R.drawable.ph_hand_pointing, TileGreen, L("الضغط مرتين على الشريحة", "Double-tap the chip"),
+            L("إيقاف مؤقت أو استئناف من الشريحة الصغيرة", "Pause or resume from the small chip"),
+            c.pomoDoubleTap
+        ) { c.setPomoOption("pomo_dbl", !c.pomoDoubleTap) }
+    }
 }
 
 /** مدة الدراسة والراحة: اختيارات جاهزة أو مدة يكتبها المستخدم. */

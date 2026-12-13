@@ -1,5 +1,7 @@
 package com.hamishnotes.app
 
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import android.os.SystemClock
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -302,6 +304,8 @@ private fun ReaderContent(s: DocSession) {
                 if (phone && !c.focusMode && !c.readOnly) PhoneDock(s, Modifier.align(Alignment.BottomCenter))
                 // نافذة مؤقت الدراسة العائمة (تُسحب إلى أي مكان فوق الصفحة)
                 if (!c.focusMode) FloatingTimerWindow()
+                // رقم الصفحة في نافذة عائمة صغيرة (تُسحب، وتبهت حين لا تمرير)
+                if (!c.focusMode && c.toolVisible("nav")) PageIndicator(s, pdf.count)
                 // علامات نتائج البحث على حافة الشاشة
                 SearchHitRail(s)
             }
@@ -478,6 +482,92 @@ private fun FocusOverlay(modifier: Modifier) {
                 if (c.readOnly) L("الخروج من وضع القراءة فقط", "Exit read-only mode") else L("الخروج من وضع التركيز", "Exit focus mode")
             )
         }
+    }
+}
+
+/**
+ * رقم الصفحة وعددها في نافذة عائمة صغيرة فوق الصفحة: واضحة أثناء التمرير وعند تغيّر الصفحة،
+ * ثم تبهت بعد ثانيتين. تُسحب إلى أي مكان ويُحفظ موضعها. الضغط يفتح «انتقل إلى صفحة»،
+ * والضغط المطوّل يفتح درج الصفحات.
+ */
+@Composable
+private fun BoxScope.PageIndicator(s: DocSession, count: Int) {
+    val c = AppController
+    val scope = rememberCoroutineScope()
+    val cur by remember(s) { derivedStateOf { s.currentPage() } }
+    var jump by remember { mutableStateOf(false) }
+    var awake by remember { mutableStateOf(true) }
+    var touch by remember { mutableStateOf(0) }
+    val scrolling = s.listState.isScrollInProgress
+    LaunchedEffect(cur, scrolling, touch) {
+        awake = true
+        if (!scrolling) {
+            kotlinx.coroutines.delay(2000)
+            awake = false
+        }
+    }
+    val alpha by androidx.compose.animation.core.animateFloatAsState(if (awake) 1f else 0.35f, tween(300), label = "pagePill")
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val phone = isPhoneWidth()
+    var size by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.matchParentSize()) {
+        val maxW = constraints.maxWidth.toFloat()
+        val maxH = constraints.maxHeight.toFloat()
+        val m = with(density) { 8.dp.toPx() }
+        val bottomGap = with(density) { (if (phone) PHONE_DOCK_SPACE + 8.dp else 20.dp).toPx() }
+        fun clamp(p: Offset) = Offset(
+            p.x.coerceIn(m, (maxW - size.width - m).coerceAtLeast(m)),
+            p.y.coerceIn(m, (maxH - size.height - m).coerceAtLeast(m))
+        )
+        val saved = c.pagePillFrac
+        val pos = clamp(
+            if (saved != null) Offset(saved.x * maxW, saved.y * maxH)
+            else Offset((maxW - size.width) / 2f, maxH - size.height - bottomGap)
+        )
+        val light = ThemeState.light
+        val bg = if (light) Color(0xE6202024) else Color(0xEBF0F0F2)
+        val fg = if (light) Color.White else Color(0xFF111111)
+        val shape = RoundedCornerShape(14.dp)
+        Box(
+            Modifier.align(androidx.compose.ui.AbsoluteAlignment.TopLeft)
+                .absoluteOffset { androidx.compose.ui.unit.IntOffset(pos.x.roundToInt(), pos.y.roundToInt()) }
+                .onSizeChanged { size = it }
+                .graphicsLayer { this.alpha = alpha }
+                .shadow(4.dp, shape)
+                .background(bg, shape)
+                .clip(shape)
+                .pointerInput(maxW, maxH, size) {
+                    detectDragGestures(
+                        onDragStart = { touch++ },
+                        onDragEnd = { touch++ }
+                    ) { ch, d ->
+                        ch.consume()
+                        val base = c.pagePillFrac?.let { clamp(Offset(it.x * maxW, it.y * maxH)) } ?: pos
+                        val n = clamp(base + d)
+                        c.setPagePill(Offset(n.x / maxW, n.y / maxH))
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = { touch++; jump = true },
+                        onLongPress = { touch++; s.drawerOpen = true }
+                    )
+                }
+                .padding(horizontal = 14.dp, vertical = 7.dp)
+        ) {
+            Text(
+                "${cur + 1} / $count", color = fg, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr)
+            )
+        }
+    }
+    if (jump) {
+        PageJumpDialog(
+            count = count,
+            current = cur,
+            onGo = { p -> scope.launch { s.listState.scrollToItem(p); s.activePage = p } },
+            onDismiss = { jump = false }
+        )
     }
 }
 
@@ -671,7 +761,6 @@ internal fun ToolbarSep() {
 private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onExportSummary: () -> Unit) {
     val c = AppController
     val scope = rememberCoroutineScope()
-    var jump by remember { mutableStateOf(false) }
     var settingsFor by remember { mutableStateOf<String?>(null) }
     // تغيّر الأداة (مثل زر القلم الجانبي) يغلق أي لوحة إعدادات مفتوحة
     LaunchedEffect(c.tool) { settingsFor = null }
@@ -705,23 +794,6 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
             if (phone) {
                 // الهاتف: الشريط العلوي للتنقل فقط، وأدوات الكتابة في الشريط السفلي (PhoneDock)
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    if (v("nav")) {
-                        TBtn(onClick = {
-                            val t = (cur - 1).coerceAtLeast(0)
-                            scope.launch { s.listState.animateScrollToItem(t); s.activePage = t }
-                        }) { ChevronGlyph(Palette.ChromeFg, up = true) }
-                        Box(
-                            Modifier.height(36.dp).clip(RoundedCornerShape(11.dp)).background(Palette.ChromeSel)
-                                .clickable { jump = true }.padding(horizontal = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("${cur + 1} / $count", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Palette.ChromeFg, maxLines = 1)
-                        }
-                        TBtn(onClick = {
-                            val t = (cur + 1).coerceAtMost(count - 1)
-                            scope.launch { s.listState.animateScrollToItem(t); s.activePage = t }
-                        }) { ChevronGlyph(Palette.ChromeFg, up = false) }
-                    }
                     if (v("timer")) TimerToolbarButton()
                     Spacer(Modifier.weight(1f))
                     // بلا قلم: التبديل بين الكتابة بالإصبع والتمرير
@@ -759,28 +831,6 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                 verticalAlignment = Alignment.CenterVertically
             ) {
 
-                // التنقل بين الصفحات
-                if (v("nav")) {
-                    TBtn(onClick = {
-                        val t = (cur - 1).coerceAtLeast(0)
-                        scope.launch { s.listState.animateScrollToItem(t); s.activePage = t }
-                    }) { ChevronGlyph(Palette.ChromeFg, up = true) }
-                    Box(
-                        Modifier.padding(horizontal = 2.dp).height(42.dp).clip(RoundedCornerShape(12.dp)).background(Palette.ChromeSel)
-                            .clickable { jump = true }
-                            .padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            "${cur + 1} / $count", fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium, color = Palette.ChromeFg
-                        )
-                    }
-                    TBtn(onClick = {
-                        val t = (cur + 1).coerceAtMost(count - 1)
-                        scope.launch { s.listState.animateScrollToItem(t); s.activePage = t }
-                    }) { ChevronGlyph(Palette.ChromeFg, up = false) }
-                }
                 // علامة مرجعية للصفحة الحالية
                 if (v("bookmark")) {
                     val marked = cur in s.bookmarks
@@ -793,7 +843,7 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                 }
                 // مؤقت الدراسة: يعمل ويتوقف مؤقتًا هنا وفي وضع التركيز
                 if (v("timer")) TimerToolbarButton()
-                if (v("nav") || v("bookmark") || v("timer")) ToolbarSep()
+                if (v("bookmark") || v("timer")) ToolbarSep()
 
                 // الأدوات الأساسية
                 if (c.toolbarStyle == ToolbarStyle.PEN_BAR) {
@@ -1011,14 +1061,6 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
         }
     }
 
-    if (jump) {
-        PageJumpDialog(
-            count = count,
-            current = cur,
-            onGo = { p -> scope.launch { s.listState.scrollToItem(p); s.activePage = p } },
-            onDismiss = { jump = false }
-        )
-    }
     if (showPicker) {
         ColorPickerDialog(
             initial = c.colorFor(c.tool),

@@ -610,6 +610,7 @@ object AppController {
     fun choosePomoSubject(subject: String) {
         if (pomoPhase == 1 && !pomoPaused) flushFocus()
         pomoSubject = subject
+        savePomoState()
     }
 
     /** آخر مدة مخصّصة حفظها المستخدم (دراسة، راحة)، تبقى في القائمة دائمًا. */
@@ -687,7 +688,7 @@ object AppController {
         pomoPaused = false
         pomoLeftMs = STUDY_MS
         runPomodoro()
-        StudyTimer.sync(appContext)
+        pomoChanged()
     }
 
     fun pausePomodoro() {
@@ -697,14 +698,14 @@ object AppController {
         pomoPaused = true
         pomoJob?.cancel()
         pomoJob = null
-        StudyTimer.sync(appContext)
+        pomoChanged()
     }
 
     fun resumePomodoro() {
         if (pomoPhase == 0 || !pomoPaused) return
         pomoPaused = false
         runPomodoro()
-        StudyTimer.sync(appContext)
+        pomoChanged()
     }
 
     /** تخطّي المرحلة الحالية (الدراسة إلى الراحة، أو الراحة إلى جلسة جديدة). */
@@ -746,7 +747,7 @@ object AppController {
             pomoCollapsed = false
             StudyTimer.phaseEnded(appContext, studyDone)
         }
-        StudyTimer.sync(appContext)
+        pomoChanged()
     }
 
     /** يشغّل العدّ التنازلي من الوقت المتبقي الحالي (أو من وقت الانتهاء المضبوط إن keepEnd). */
@@ -779,7 +780,69 @@ object AppController {
         pomoPaused = false
         pomoJob?.cancel()
         pomoJob = null
+        pomoChanged()
+    }
+
+    /** حالة المؤقت تغيّرت: تُحفظ على الجهاز (كي لا يضيع عند تثبيت تحديث أو إغلاق النظام للتطبيق) ويُحدَّث إشعاره. */
+    private fun pomoChanged() {
+        savePomoState()
         StudyTimer.sync(appContext)
+    }
+
+    private fun savePomoState() {
+        if (!::prefs.isInitialized) return
+        prefs.edit()
+            .putInt("pt_phase", pomoPhase)
+            .putBoolean("pt_paused", pomoPaused)
+            .putLong("pt_end", pomoEndsAt)
+            .putLong("pt_left", pomoLeftMs)
+            .putInt("pt_session", pomoSession)
+            .putString("pt_subject", pomoSubject)
+            .putInt("pt_break", pomoBreakNow)
+            .apply()
+    }
+
+    /**
+     * يستعيد المؤقت بعد أن أُغلق التطبيق (تحديث، أو إغلاق النظام له): يكمل من حيث كان،
+     * والمراحل التي انتهت أثناء الإغلاق تُتجاوز بهدوء إلى المرحلة الصحيحة الآن، لا جلسة جديدة من الصفر.
+     */
+    private fun restorePomoState() {
+        val phase = prefs.getInt("pt_phase", 0)
+        if (phase == 0) return
+        pomoPhase = phase
+        pomoPaused = prefs.getBoolean("pt_paused", false)
+        pomoSession = prefs.getInt("pt_session", 1).coerceAtLeast(1)
+        pomoSubject = prefs.getString("pt_subject", "") ?: ""
+        pomoBreakNow = prefs.getInt("pt_break", breakMin)
+        pomoEndsAt = prefs.getLong("pt_end", 0L)
+        pomoLeftMs = prefs.getLong("pt_left", 0L)
+        if (pomoPaused) {
+            pomoChanged()
+            return
+        }
+        val now = System.currentTimeMillis()
+        var guard = 0
+        while (pomoEndsAt <= now && guard++ < 500) {
+            if (pomoPhase == 1) {
+                pomoPhase = 2
+                pomoBreakNow = if (pomoLongBreak && pomoSession % 4 == 0) LONG_BREAK_MIN else breakMin
+                pomoEndsAt += pomoBreakNow * 60_000L
+            } else {
+                pomoPhase = 1
+                pomoSession++
+                pomoEndsAt += STUDY_MS
+            }
+            if (!pomoAutoNext) {
+                // بلا بدء تلقائي: المرحلة الجديدة تنتظر «متابعة» كاملة
+                pomoPaused = true
+                pomoLeftMs = (if (pomoPhase == 2) pomoBreakNow * 60_000L else STUDY_MS)
+                pomoChanged()
+                return
+            }
+        }
+        pomoLeftMs = (pomoEndsAt - now).coerceAtLeast(0L)
+        runPomodoro(keepEnd = true)
+        pomoChanged()
     }
 
     // ---------- ألوان التمييز كتصنيفات ----------
@@ -1198,6 +1261,7 @@ object AppController {
         studyMin = prefs.getInt("pomo_study", 25)
         breakMin = prefs.getInt("pomo_break", 5)
         loadPomoOptions()
+        try { restorePomoState() } catch (t: Throwable) {}
         nightPages = prefs.getBoolean("night_pages", false)
         reminderOn = prefs.getBoolean("reminder_on", false)
         reminderMinute = prefs.getInt("reminder_min", 20 * 60)

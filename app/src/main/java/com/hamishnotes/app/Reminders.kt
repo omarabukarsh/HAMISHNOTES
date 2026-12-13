@@ -122,6 +122,13 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action == Intent.ACTION_BOOT_COMPLETED || intent?.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             Reminders.schedule(context)
+            // بعد تثبيت تحديث: إن كان مؤقت الدراسة يعمل قبل التحديث يستمر وإشعاره يعود دون فتح التطبيق
+            if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                try {
+                    val p = context.getSharedPreferences("mynotes_session", Context.MODE_PRIVATE)
+                    if (p.getInt("pt_phase", 0) != 0) AppController.initialize(context.applicationContext)
+                } catch (_: Throwable) {}
+            }
         }
     }
 }

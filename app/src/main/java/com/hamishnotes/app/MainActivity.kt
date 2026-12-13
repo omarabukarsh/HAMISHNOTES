@@ -97,6 +97,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         Premium.init(applicationContext)
         requestHighRefreshRate()
         handleOpenIntent(intent)
+        AppController.askNotifications = {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) notifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
         setContent {
             val light = ThemeState.light
             SideEffect { applySystemBars(light) }
@@ -105,9 +110,65 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * UiPrefs.textScale)
             ) {
-                MyNotesTheme { MyNotesApp() }
+                // نافذة «صورة داخل صورة» تعرض المؤقت وحده
+                MyNotesTheme { if (AppController.inPip) PipTimer() else MyNotesApp() }
             }
+            // أزرار نافذة المؤقت والدخول التلقائي إليها تتبع حالة المؤقت
+            LaunchedEffect(AppController.pomoPhase, AppController.pomoPaused) { updatePip() }
         }
+    }
+
+    private val notifPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
+        // بعد الموافقة يظهر إشعار المؤقت فورًا
+        StudyTimer.sync(applicationContext)
+    }
+
+    // ---------- «صورة داخل صورة»: نافذة المؤقت الصغيرة عند الخروج من التطبيق والمؤقت يعمل ----------
+
+    private val pipSupported by lazy {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
+    private fun pipParams(): android.app.PictureInPictureParams {
+        val c = AppController
+        fun act(icon: Int, label: String, a: String) = android.app.RemoteAction(
+            android.graphics.drawable.Icon.createWithResource(this, icon), label, label, StudyTimer.actionIntent(this, a)
+        )
+        val actions = if (c.pomoPhase == 0) emptyList() else listOf(
+            if (c.pomoPaused) act(R.drawable.ph_play, L("متابعة", "Resume"), StudyTimer.A_RESUME)
+            else act(R.drawable.ph_pause, L("إيقاف مؤقت", "Pause"), StudyTimer.A_PAUSE),
+            act(R.drawable.ph_redo, L("تخطٍّ", "Skip"), StudyTimer.A_SKIP),
+            act(R.drawable.ph_stop, L("إنهاء", "End"), StudyTimer.A_END)
+        )
+        val b = android.app.PictureInPictureParams.Builder()
+            .setAspectRatio(android.util.Rational(16, 10))
+            .setActions(actions)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            b.setAutoEnterEnabled(c.pomoPhase != 0).setSeamlessResizeEnabled(false)
+        }
+        return b.build()
+    }
+
+    private fun updatePip() {
+        if (!pipSupported) return
+        try { setPictureInPictureParams(pipParams()) } catch (_: Throwable) {}
+        // انتهى المؤقت والنافذة الصغيرة مفتوحة: نرجع إلى التطبيق كاملًا
+        if (AppController.pomoPhase == 0 && isInPictureInPictureMode) moveTaskToBack(false)
+    }
+
+    /** Android 8–11: الدخول إلى النافذة الصغيرة عند الخروج بزر الشاشة الرئيسية (12+ يدخلها تلقائيًا). */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (pipSupported && Build.VERSION.SDK_INT < Build.VERSION_CODES.S && AppController.pomoPhase != 0 && !isInPictureInPictureMode) {
+            try { enterPictureInPictureMode(pipParams()) } catch (_: Throwable) {}
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        AppController.inPip = isInPictureInPictureMode
     }
 
     /**

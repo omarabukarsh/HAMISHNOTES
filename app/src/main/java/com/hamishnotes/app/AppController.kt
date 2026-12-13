@@ -591,6 +591,7 @@ object AppController {
         pomoOverlay = !prefs.getBoolean("overlay_no", false)
         pomoFoldSec = prefs.getInt("pomo_fold", 10)
         pomoDoubleTap = prefs.getBoolean("pomo_dbl", true)
+        if (prefs.contains("pomo_custom_study")) customPomo = prefs.getInt("pomo_custom_study", 25) to prefs.getInt("pomo_custom_break", 5)
         if (prefs.contains("page_pill_x")) pagePillFrac = androidx.compose.ui.geometry.Offset(prefs.getFloat("page_pill_x", 0.5f), prefs.getFloat("page_pill_y", 0.9f))
     }
 
@@ -602,6 +603,39 @@ object AppController {
         private set
     /** مدة المرحلة الحالية بالدقائق، لحلقة التقدّم والإشعار. */
     val pomoPhaseMin get() = if (pomoPhase == 2) pomoBreakNow else studyMin
+
+    /** المادة التي يُسجَّل لها وقت التركيز ("" = بدون مادة). تُضبط عند التشغيل على مادة المستند المفتوح. */
+    var pomoSubject by mutableStateOf("")
+
+    fun choosePomoSubject(subject: String) {
+        if (pomoPhase == 1 && !pomoPaused) flushFocus()
+        pomoSubject = subject
+    }
+
+    /** آخر مدة مخصّصة حفظها المستخدم (دراسة، راحة)، تبقى في القائمة دائمًا. */
+    var customPomo by mutableStateOf<Pair<Int, Int>?>(null)
+        private set
+
+    fun saveCustomPomodoro(study: Int, rest: Int) {
+        setPomodoro(study, rest)
+        customPomo = studyMin to breakMin
+        prefs.edit().putInt("pomo_custom_study", studyMin).putInt("pomo_custom_break", breakMin).apply()
+    }
+
+    // وقت التركيز: يُجمع كل ثانية ويُسجَّل في الإحصاءات دوريًا
+    private var focusPending = 0L
+    private var focusTickAt = 0L
+
+    /** يضيف وقت التركيز المتجمّع إلى وقت دراسة اليوم وإلى مادة الجلسة ("focus|اليوم|المادة"). */
+    private fun flushFocus() {
+        if (focusPending <= 0L) return
+        val day = todayKey()
+        stats[day] = (stats[day] ?: 0L) + focusPending
+        val k = "focus|$day|$pomoSubject"
+        stats[k] = (stats[k] ?: 0L) + focusPending
+        focusPending = 0L
+        saveStats()
+    }
 
     /** اسم المستند المفتوح (لنافذة المؤقت خارج التطبيق). */
     val activeDocTitle: String? get() = tabs.firstOrNull { it.id == activeId }?.title
@@ -648,6 +682,7 @@ object AppController {
         if (!TimerOverlay.canShow(appContext) && pomoOverlay) askOverlay = true
         pomoPhase = 1
         pomoSession = 1
+        pomoSubject = library.firstOrNull { it.id == activeId }?.let { subjectOf(it.folder) } ?: ""
         pomoCollapsed = false
         pomoPaused = false
         pomoLeftMs = STUDY_MS
@@ -658,6 +693,7 @@ object AppController {
     fun pausePomodoro() {
         if (pomoPhase == 0 || pomoPaused) return
         pomoLeftMs = (pomoEndsAt - System.currentTimeMillis()).coerceAtLeast(0L)
+        if (pomoPhase == 1) flushFocus()
         pomoPaused = true
         pomoJob?.cancel()
         pomoJob = null
@@ -682,6 +718,7 @@ object AppController {
     /** نهاية مرحلة: دراسة → راحة، أو راحة → جلسة جديدة، مع تنبيه. */
     private fun advancePomodoro(now: Long, skipped: Boolean = false) {
         val studyDone = pomoPhase == 1
+        if (studyDone) flushFocus()
         if (studyDone) {
             if (!skipped) {
                 val k = "pomo|" + todayKey()
@@ -716,12 +753,20 @@ object AppController {
     private fun runPomodoro(keepEnd: Boolean = false) {
         if (!keepEnd) pomoEndsAt = System.currentTimeMillis() + pomoLeftMs
         pomoJob?.cancel()
+        focusTickAt = System.currentTimeMillis()
         pomoJob = scope.launch {
+            var n = 0
             while (isActive && pomoPhase != 0 && !pomoPaused) {
                 delay(1000)
                 val now = System.currentTimeMillis()
-                // أثناء جلسة الدراسة يُحسب وقت القراءة حتى بدون لمس الشاشة
-                if (pomoPhase == 1) noteInteraction()
+                val dt = (now - focusTickAt).coerceIn(0L, 2000L)
+                focusTickAt = now
+                // أثناء جلسة الدراسة: يُحسب وقت التركيز (داخل التطبيق وخارجه) ضمن وقت الدراسة
+                if (pomoPhase == 1) {
+                    noteInteraction()
+                    focusPending += dt
+                    if (++n % 30 == 0) flushFocus()
+                }
                 pomoLeftMs = (pomoEndsAt - now).coerceAtLeast(0L)
                 if (now >= pomoEndsAt) advancePomodoro(now)
             }
@@ -729,6 +774,7 @@ object AppController {
     }
 
     fun stopPomodoro() {
+        if (pomoPhase == 1 && !pomoPaused) flushFocus()
         pomoPhase = 0
         pomoPaused = false
         pomoJob?.cancel()
@@ -1495,7 +1541,8 @@ object AppController {
                 val id = activeId ?: continue
                 if (now - lastInteractionAt > IDLE_MS) continue
                 updateEntry(id) { it.copy(readMs = it.readMs + dt) }
-                addStudy(id, dt)
+                // أثناء جلسة التركيز يُحسب الوقت مرة واحدة: للتركيز (في المؤقت) لا للقراءة
+                if (!(pomoPhase == 1 && !pomoPaused)) addStudy(id, dt)
                 ticks++
                 if (ticks % 4 == 0) {
                     saveLibrary()

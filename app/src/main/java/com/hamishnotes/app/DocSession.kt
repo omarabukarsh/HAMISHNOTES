@@ -1689,6 +1689,8 @@ class DocSession(entry: DocEntry) {
 
     fun runSearch(q: String, navigate: Boolean = true) {
         searchQuery = q
+        // قراءة النص تعمل تلقائيًا: إن بقيت صفحات غير مقروءة تُقرأ في الخلفية وتظهر نتائجها تباعًا
+        if (q.isNotBlank() && ocrJob?.isActive != true && ocr.size < (pdf?.count ?: 0)) startOcr()
         val tokens = q.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
         if (tokens.isEmpty()) {
             hits = emptyList()

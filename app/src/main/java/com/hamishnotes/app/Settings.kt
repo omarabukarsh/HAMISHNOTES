@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -104,7 +105,6 @@ object ToolCatalog {
         ToolInfo("snap", L("التقاط النص", "Text snap"), L("مرّر الهايلايتر على السطر فيلتصق التمييز بالكلمات بدقة ويُضاف نصها إلى الملخص.", "Run the highlighter over a line and it snaps precisely to the words and adds their text to the summary."), R.drawable.ph_snap, Demo.SNAP),
         ToolInfo("nosummary", L("تمييز بدون ملخص", "Highlight without summary"), L("خيار في الهايلايتر: ظلّل للتذكير على الصفحة فقط دون أن يدخل النص في الملخص.", "A highlighter option: highlight on the page as a reminder without adding the text to the summary."), R.drawable.ph_highlighter, Demo.NO_SUMMARY, tourOnly = true),
         ToolInfo("shapes", L("الأشكال", "Shapes"), L("ارسم خطًا أو سهمًا أو مستطيلًا أو دائرة باليد فيصبح شكلًا مرتبًا. يُفعّل من إعدادات القلم.", "Draw a line, arrow, rectangle or circle by hand and it becomes a neat shape. Enable it in pen settings."), R.drawable.ph_shapes, Demo.SHAPES, tourOnly = true),
-        ToolInfo("nav", L("رقم الصفحة", "Page number"), L("رقم الصفحة في نافذة عائمة صغيرة تبهت حين لا تمرّر. اسحبها إلى أي مكان، واضغطها لتنتقل إلى أي صفحة، واضغطها مطوّلًا لدرج الصفحات.", "The page number in a small floating window that fades when you are not scrolling. Drag it anywhere, tap it to jump to any page, and long-press it for the pages drawer."), R.drawable.ph_pages, Demo.NAV),
         ToolInfo("bookmark", L("العلامة المرجعية", "Bookmark"), L("علّم الصفحات المهمة بشريط ذهبي، وتجدها في «العلامات» داخل درج الصفحات.", "Mark important pages with a gold ribbon; find them under “Bookmarks” in the pages drawer."), R.drawable.ph_bookmark, Demo.BOOKMARK),
         ToolInfo("timer", L("مؤقت الدراسة", "Study timer"), L("جلسة دراسة ثم راحة بالمدة التي تختارها في الإعدادات. أوقفه مؤقتًا أو أنهه متى شئت، ووقته يُحسب في إحصاءاتك.", "A study session then a break, with durations you choose in Settings. Pause or stop it anytime; its time counts in your stats."), R.drawable.ph_timer, Demo.TIMER),
         ToolInfo("image", L("إضافة صورة", "Add image"), L("أضف صورة فوق الصفحة، ثم حرّكها وغيّر حجمها.", "Place an image on the page, then move and resize it."), R.drawable.ph_image, Demo.IMAGE),
@@ -121,7 +121,6 @@ object ToolCatalog {
         ToolInfo("night", L("القراءة الليلية", "Night reading"), L("صفحات داكنة ونص فاتح للمذاكرة ليلًا، مع بقاء ألوان كتابتك وتظليلك.", "Dark pages with light text for night study; your ink and highlight colors are kept."), R.drawable.ph_moon, Demo.NIGHT),
         ToolInfo("text", L("مربع نص", "Text box"), L("اكتب بلوحة المفاتيح في أي مكان من الصفحة.", "Type with the keyboard anywhere on the page."), R.drawable.ph_text, Demo.TEXT),
         ToolInfo("addpage", L("إضافة صفحات", "Add pages"), L("أضف صفحة فارغة (مسطرة أو مربعات) أو صفحات من ملف PDF آخر.", "Add a blank page (lined or grid) or pages from another PDF."), R.drawable.ph_add_page, Demo.ADD_PAGE),
-        ToolInfo("ocr", L("قراءة النص", "Read text"), L("يقرأ نص الصفحات (العربية مدعومة في ملفات PDF الرقمية) ليعمل البحث والتقاط النص.", "Reads page text (Arabic supported in digital PDFs) so search and text snap work."), R.drawable.ph_scan, Demo.OCR),
         ToolInfo("search", L("البحث", "Search"), L("ابحث عن كلمة داخل المستند وتنقّل بين النتائج.", "Find a word in the document and move between results."), R.drawable.ph_search, Demo.SEARCH),
         ToolInfo("export", L("الحفظ PDF", "Save as PDF"), L("احفظ المستند مع كتابتك وتظليلك، أو احفظ الملخص وحده كملف PDF.", "Save the document with your writing and highlights, or save the summary alone as a PDF."), R.drawable.ph_export, Demo.EXPORT),
         ToolInfo("undo", L("التراجع والإعادة", "Undo and redo"), L("تراجع عن آخر تعديل أو أعده. أو انقر الصفحة بإصبعين للتراجع وبثلاثة للإعادة.", "Undo or redo the last change. Or tap the page with two fingers to undo and three to redo."), R.drawable.ph_undo, Demo.UNDO),
@@ -847,12 +846,7 @@ private fun PenKeyLearnRow() {
 @Composable
 private fun ToolbarCustomizeDialog(onDismiss: () -> Unit) {
     val c = AppController
-    var learn by remember { mutableStateOf(false) }
     var learnIndex by remember { mutableStateOf(0) }
-    fun onInfo(id: String) {
-        val i = ToolCatalog.tour.indexOfFirst { it.id == id }
-        if (i >= 0) { learnIndex = i; learn = true }
-    }
     OriginDialog(onDismiss = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) { close ->
         Surface(
             Modifier.fillMaxWidth(0.92f).widthIn(max = 900.dp).fillMaxHeight(0.9f),
@@ -881,36 +875,39 @@ private fun ToolbarCustomizeDialog(onDismiss: () -> Unit) {
                         CloseButton(close)
                     }
                     Spacer(Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) {
-                        DialogTab(L("تخصيص", "Customize"), !learn) { learn = false }
-                        DialogTab(L("تعرّف على الأدوات", "Learn the tools"), learn) { learn = true }
-                    }
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Divider))
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val wide = maxWidth >= 640.dp
-                    if (learn) {
-                        LearnTools(learnIndex, wide) { learnIndex = it }
-                    } else {
-                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 26.dp, end = 26.dp, bottom = 28.dp)) {
-                            GroupLabel(L("معاينة", "Preview"))
-                            ToolbarLivePreview()
-                            GroupLabel(L("شكل الشريط", "Toolbar style"))
-                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                StyleOption(
-                                    Modifier.weight(1f), ToolbarStyle.PEN_BAR, L("شريط الأقلام", "Pen bar"),
-                                    L("زر قلم واحد؛ الضغط عليه يفتح شريطًا ثانيًا فيه كل الأقلام والهايلايتر والألوان والحجم.", "One pen button. Tapping it opens a second bar with all pens, the highlighter, colors and size.")
-                                )
-                                StyleOption(
-                                    Modifier.weight(1f), ToolbarStyle.CLASSIC, L("الكلاسيكي", "Classic"),
-                                    L("القلم والهايلايتر زرّان منفصلان؛ نقرة ثانية على الأداة تفتح إعداداتها.", "Pen and highlighter are separate buttons. Tap a tool again to open its settings.")
-                                )
+                    val penDesc = L("زر قلم واحد يفتح شريطًا فيه كل الأقلام والألوان", "One pen button opens a bar with all pens and colors")
+                    val classicDesc = L("القلم والهايلايتر زرّان منفصلان", "Pen and highlighter as separate buttons")
+                    if (wide) {
+                        // صفحة واحدة: المعاينة والشكل في الأعلى، ثم قائمة الأدوات بمفاتيحها وبجانبها شرح الأداة المختارة
+                        Column(Modifier.fillMaxSize().padding(start = 26.dp, end = 26.dp, top = 16.dp, bottom = 22.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.weight(1.5f)) { ToolbarLivePreview() }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    StyleChoice(ToolbarStyle.PEN_BAR, L("شريط الأقلام", "Pen bar"), penDesc)
+                                    StyleChoice(ToolbarStyle.CLASSIC, L("الكلاسيكي", "Classic"), classicDesc)
+                                }
                             }
-                            val cols = if (wide) 3 else 2
-                            GroupLabel(L("الأدوات الأساسية", "Essential tools"))
-                            ToolGrid(ToolCatalog.essentials, cols, ::onInfo, essential = true)
-                            GroupLabel(L("أدوات إضافية · اضغط لإظهارها أو إخفائها", "More tools · tap to show or hide"))
-                            ToolGrid(ToolCatalog.optional, cols, ::onInfo, essential = false)
+                            Spacer(Modifier.height(14.dp))
+                            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                ToolSwitchList(learnIndex, Modifier.width(300.dp).fillMaxHeight(), inline = false) { learnIndex = it }
+                                ToolExplainer(learnIndex, Modifier.weight(1f).fillMaxHeight()) { learnIndex = it }
+                            }
+                        }
+                    } else {
+                        // الهاتف: المعاينة والشكل، ثم القائمة؛ الضغط على أداة يفتح شرحها تحتها
+                        Column(Modifier.fillMaxSize().padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 18.dp)) {
+                            ToolbarLivePreview()
+                            Spacer(Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.weight(1f)) { StyleChoice(ToolbarStyle.PEN_BAR, L("شريط الأقلام", "Pen bar"), penDesc) }
+                                Box(Modifier.weight(1f)) { StyleChoice(ToolbarStyle.CLASSIC, L("الكلاسيكي", "Classic"), classicDesc) }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            ToolSwitchList(learnIndex, Modifier.fillMaxWidth().weight(1f), inline = true) { learnIndex = it }
                         }
                     }
                 }
@@ -919,19 +916,89 @@ private fun ToolbarCustomizeDialog(onDismiss: () -> Unit) {
     }
 }
 
+/** اختيار شكل الشريط: دائرة اختيار وعنوان وسطر شرح. */
 @Composable
-private fun DialogTab(label: String, selected: Boolean, onClick: () -> Unit) {
-    Column(Modifier.width(IntrinsicSize.Max).clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            label, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-            color = if (selected) Palette.NavyText else Palette.TextSecondary, modifier = Modifier.padding(bottom = 10.dp)
-        )
+private fun StyleChoice(style: ToolbarStyle, title: String, desc: String) {
+    val c = AppController
+    val sel = c.toolbarStyle == style
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape).background(Palette.Surface)
+            .border(if (sel) 2.dp else 1.dp, if (sel) Palette.NavyText else Palette.Divider, shape)
+            .clickable { c.updateToolbarStyle(style) }.padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Box(
-            Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp))
-                .background(if (selected) Palette.Gold else Color.Transparent)
-        )
+            Modifier.size(18.dp).clip(CircleShape).border(2.dp, if (sel) Palette.NavyText else Palette.TextSecondary, CircleShape),
+            contentAlignment = Alignment.Center
+        ) { if (sel) Box(Modifier.size(9.dp).clip(CircleShape).background(Palette.NavyText)) }
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary, maxLines = 1)
+            Text(desc, fontSize = 11.5.sp, lineHeight = 15.sp, color = Palette.TextSecondary, maxLines = 2)
+        }
     }
 }
+
+/** قائمة كل الأدوات: الأساسية «دائمًا ظاهرة»، والإضافية بمفتاح تشغيل؛ الضغط على السطر يعرض شرح الأداة. */
+@Composable
+private fun ToolSwitchList(index: Int, modifier: Modifier, inline: Boolean, onSelect: (Int) -> Unit) {
+    val c = AppController
+    val tools = ToolCatalog.tour
+    val shape = RoundedCornerShape(18.dp)
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = (index - 2).coerceAtLeast(0))
+    var open by remember { mutableStateOf(-1) }
+    LazyColumn(
+        modifier.clip(shape).background(Palette.Surface).border(1.dp, Palette.Divider, shape),
+        state = state,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)
+    ) {
+        items(tools.size) { i ->
+            val t = tools[i]
+            val on = if (inline) i == open else i == index
+            Column {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp))
+                        .background(if (on) Palette.NavySoft else Color.Transparent)
+                        .clickable { onSelect(i); open = if (open == i) -1 else i }
+                        .padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
+                        .heightIn(min = 40.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PhIcon(t.icon, if (on) Palette.NavyText else Palette.TextPrimary, 18.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        t.name, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
+                        color = if (on) Palette.NavyText else Palette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ToolRowControl(t)
+                }
+                if (inline && open == i) {
+                    Box(Modifier.padding(vertical = 6.dp)) {
+                        ToolExplainer(i, Modifier.fillMaxWidth(), showNav = false) { onSelect(it) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** شارة «دائمًا ظاهرة» للأدوات الأساسية، ومفتاح إظهار للإضافية، ولا شيء لما هو شرح فقط. */
+@Composable
+private fun ToolRowControl(t: ToolInfo) {
+    val c = AppController
+    when {
+        t.essential -> Text(
+            L("دائمًا ظاهرة", "Always on"), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Palette.GoldDeep,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Palette.CreamFill).padding(horizontal = 7.dp, vertical = 3.dp)
+        )
+        !t.tourOnly -> Box(Modifier.height(32.dp), contentAlignment = Alignment.Center) {
+            NavySwitch(c.toolVisible(t.id)) { c.setToolVisible(t.id, it) }
+        }
+    }
+}
+
 
 /**
  * شريط مصغّر يطابق شريط القارئ الحقيقي (أزرق بأيقونات بيضاء والأداة المختارة على شريحة بيضاء)
@@ -1005,106 +1072,15 @@ private fun ToolbarLivePreview() {
     }
 }
 
-/** شبكة بطاقات الأدوات: الأساسية بشارة «دائمًا ظاهرة»، والإضافية تُظهر وتُخفى بالضغط. */
-@Composable
-private fun ToolGrid(tools: List<ToolInfo>, cols: Int, onInfo: (String) -> Unit, essential: Boolean) {
-    val c = AppController
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        tools.chunked(cols).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { t ->
-                    val on = essential || c.toolVisible(t.id)
-                    val shape = RoundedCornerShape(16.dp)
-                    Row(
-                        Modifier.weight(1f).clip(shape).background(Palette.Surface).border(1.dp, Palette.Divider, shape)
-                            .let { if (essential) it else it.clickable { c.setToolVisible(t.id, !on) } }
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(if (on) Palette.NavySoft else Palette.SoftFill),
-                            contentAlignment = Alignment.Center
-                        ) { PhIcon(t.icon, if (on) Palette.NavyText else Color(0xFF9AA1AD), 20.dp) }
-                        Spacer(Modifier.width(11.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(t.name, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary, lineHeight = 17.sp, maxLines = 2)
-                            Text(
-                                L("ⓘ كيف تعمل", "ⓘ How it works"), fontSize = 11.sp, color = Palette.TextSecondary,
-                                modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { onInfo(t.id) }.padding(vertical = 2.dp)
-                            )
-                        }
-                        Spacer(Modifier.width(6.dp))
-                        if (essential) {
-                            Text(
-                                L("دائمًا ظاهرة", "Always on"), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Palette.GoldDeep,
-                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Palette.CreamFill).padding(horizontal = 7.dp, vertical = 3.dp)
-                            )
-                        } else {
-                            Box(
-                                Modifier.size(24.dp).clip(CircleShape)
-                                    .then(if (on) Modifier.background(Palette.Navy) else Modifier.border(2.dp, Color(0xFFCDD2DA), CircleShape)),
-                                contentAlignment = Alignment.Center
-                            ) { if (on) PhIcon(R.drawable.ph_check, Color.White, 14.dp) }
-                        }
-                    }
-                }
-                repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
-    }
-}
 
-/** تبويب «تعرّف على الأدوات»: قائمة الأدوات وبجانبها شرح الأداة المختارة. */
-@Composable
-private fun LearnTools(index: Int, wide: Boolean, onSelect: (Int) -> Unit) {
-    val tools = ToolCatalog.tour
-    val list: @Composable (Modifier) -> Unit = { m ->
-        val shape = RoundedCornerShape(18.dp)
-        val state = rememberLazyListState(initialFirstVisibleItemIndex = (index - 2).coerceAtLeast(0))
-        LazyColumn(
-            m.clip(shape).background(Palette.Surface).border(1.dp, Palette.Divider, shape),
-            state = state,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)
-        ) {
-            items(tools.size) { i ->
-                val t = tools[i]
-                val on = i == index
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp))
-                        .background(if (on) Palette.NavySoft else Color.Transparent)
-                        .clickable { onSelect(i) }.padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Background),
-                        contentAlignment = Alignment.Center
-                    ) { PhIcon(t.icon, Palette.NavyText, 16.dp) }
-                    Spacer(Modifier.width(10.dp))
-                    Text(t.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (on) Palette.NavyText else Palette.TextPrimary, maxLines = 1)
-                }
-            }
-        }
-    }
-    if (wide) {
-        Row(Modifier.fillMaxSize().padding(start = 26.dp, end = 26.dp, top = 18.dp, bottom = 26.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            list(Modifier.width(240.dp).fillMaxHeight())
-            ToolExplainer(index, Modifier.weight(1f).fillMaxHeight(), onSelect)
-        }
-    } else {
-        Column(Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            ToolExplainer(index, Modifier.fillMaxWidth(), onSelect)
-            list(Modifier.fillMaxWidth().weight(1f))
-        }
-    }
-}
 
 @Composable
-private fun ToolExplainer(index: Int, modifier: Modifier, onSelect: (Int) -> Unit) {
+private fun ToolExplainer(index: Int, modifier: Modifier, showNav: Boolean = true, onSelect: (Int) -> Unit) {
     val c = AppController
     val tools = ToolCatalog.tour
     val t = tools[index]
     val shape = RoundedCornerShape(18.dp)
-    Column(modifier.clip(shape).background(Palette.Surface).border(1.dp, Palette.Divider, shape).verticalScroll(rememberScrollState()).padding(18.dp)) {
+    Column(modifier.clip(shape).background(Palette.Surface).border(1.dp, Palette.Divider, shape).let { if (showNav) it.verticalScroll(rememberScrollState()) else it }.padding(18.dp)) {
         ToolDemo(t.demo, Modifier.fillMaxWidth().height(220.dp))
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1114,19 +1090,15 @@ private fun ToolExplainer(index: Int, modifier: Modifier, onSelect: (Int) -> Uni
             ) { PhIcon(t.icon, Palette.NavyText, 22.dp) }
             Spacer(Modifier.width(12.dp))
             Text(t.name, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Palette.TextPrimary, modifier = Modifier.weight(1f))
-            val inBar = t.essential || (!t.tourOnly && c.toolVisible(t.id))
-            if (!t.tourOnly) {
-                Text(
-                    if (inBar) L("في شريطك", "In your toolbar") else L("غير ظاهرة", "Hidden"),
-                    fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    color = if (inBar) Color(0xFF1F7A50) else Palette.TextSecondary,
-                    modifier = Modifier.clip(RoundedCornerShape(9.dp)).background(if (inBar) Color(0xFFE5F4EC) else Color(0xFFF1F2F5))
-                        .padding(horizontal = 9.dp, vertical = 4.dp)
-                )
+            if (!t.tourOnly && !t.essential) {
+                Text(L("إظهار في الشريط", "Show in toolbar"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary)
+                Spacer(Modifier.width(6.dp))
             }
+            ToolRowControl(t)
         }
         Spacer(Modifier.height(8.dp))
         Text(t.benefit, fontSize = 14.sp, lineHeight = 22.sp, color = Palette.TextSecondary)
+        if (showNav) {
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             RoundArrow(if (I18n.english) "‹" else "›", index > 0) { onSelect(index - 1) }
@@ -1135,6 +1107,7 @@ private fun ToolExplainer(index: Int, modifier: Modifier, onSelect: (Int) -> Uni
                 textAlign = TextAlign.Center, modifier = Modifier.weight(1f)
             )
             RoundArrow(if (I18n.english) "›" else "‹", index < tools.size - 1) { onSelect(index + 1) }
+        }
         }
     }
 }

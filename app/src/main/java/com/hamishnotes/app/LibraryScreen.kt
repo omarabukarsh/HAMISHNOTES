@@ -90,6 +90,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import androidx.compose.ui.composed
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -133,6 +140,8 @@ fun LibraryScreen() {
     var shareMany by remember { mutableStateOf(false) }
     var deleteMany by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
+    // الرجوع أثناء التحديد يُنهي التحديد أولًا
+    androidx.activity.compose.BackHandler(enabled = selecting) { selected.clear(); selecting = false }
     // الكيبورد الفيزيائي: المستند المختار بالأسهم (إطار أزرق)
     var cursor by remember { mutableStateOf<String?>(null) }
     val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
@@ -283,7 +292,10 @@ fun LibraryScreen() {
                             contentPadding = PaddingValues(start = 28.dp, end = 28.dp, top = 8.dp, bottom = 32.dp),
                             horizontalArrangement = Arrangement.spacedBy(24.dp),
                             verticalArrangement = Arrangement.spacedBy(26.dp),
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier.fillMaxSize().dragToSelect(
+                                gridState, docs.map { it.id }, selected, selecting,
+                                onStart = { selecting = true }
+                            )
                         ) {
                             if (resume != null || (wide && c.libraryFolder == null && c.folders.isNotEmpty() && query.isEmpty())) {
                                 item(key = "resume", span = { GridItemSpan(maxLineSpan) }) {
@@ -1020,47 +1032,60 @@ private fun SelectionBar(
     onDone: () -> Unit,
     onShare: () -> Unit = {}
 ) {
+    val shape = RoundedCornerShape(20.dp)
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)
-            .clip(RoundedCornerShape(18.dp)).background(Palette.Navy)
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
+            .shadow(10.dp, shape).clip(shape).background(DlgColors.card).border(1.dp, DlgColors.border, shape)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        // ✕ للخروج من التحديد
+        Box(
+            Modifier.size(36.dp).clip(CircleShape).background(DlgColors.secondary).clickable(onClick = onDone),
+            contentAlignment = Alignment.Center
+        ) { PhIcon(R.drawable.ph_close, DlgColors.sub, 16.dp, L("إنهاء التحديد", "Done selecting")) }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f, fill = false)) {
+            Text(
+                if (count == 0) L("اختر المستندات", "Choose documents") else L("$count محدد", "$count selected"),
+                fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = DlgColors.text, maxLines = 1
+            )
+            Text(
+                L("اضغط مطولًا ثم اسحب لتحديد المزيد", "Long-press, then drag to select more"),
+                fontSize = 11.5.sp, color = DlgColors.sub, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.width(10.dp))
         Text(
-            if (count == 0) L("اختر المستندات", "Choose documents") else L("$count محدد", "$count selected"),
-            fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White,
-            modifier = Modifier.padding(end = 10.dp)
+            if (allSelected) L("إلغاء الكل", "Deselect all") else L("تحديد الكل", "Select all"),
+            fontSize = 13.sp, fontWeight = FontWeight.Bold, color = DlgColors.focus, maxLines = 1,
+            modifier = Modifier.clip(RoundedCornerShape(12.dp)).border(1.dp, DlgColors.border, RoundedCornerShape(12.dp))
+                .clickable(onClick = onSelectAll).padding(horizontal = 12.dp, vertical = 7.dp)
         )
-        BarAction(if (allSelected) L("إلغاء تحديد الكل", "Deselect all") else L("تحديد الكل", "Select all"), true, onSelectAll)
-        BarAction(L("مشاركة أو حفظ", "Share or save"), count > 0, onShare)
-        BarAction(L("المفضلة", "Favorite"), count > 0, onFavorite)
-        BarAction(L("نقل إلى مادة", "Move to subject"), count > 0, onMove)
-        BarAction(L("نسخ", "Duplicate"), count > 0, onDuplicate)
-        BarAction(L("حذف", "Delete"), count > 0, onDelete, danger = true)
-        BarAction(L("تم", "Done"), true, onDone, gold = true)
+        Spacer(Modifier.weight(1f))
+        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            SelAction(R.drawable.ph_export, L("مشاركة", "Share"), count > 0, onShare)
+            SelAction(R.drawable.ph_star, L("مفضلة", "Favorite"), count > 0, onFavorite)
+            SelAction(R.drawable.ph_folder, L("نقل", "Move"), count > 0, onMove)
+            SelAction(R.drawable.ph_copy, L("نسخة", "Duplicate"), count > 0, onDuplicate)
+            Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(34.dp).background(DlgColors.border))
+            SelAction(R.drawable.ph_trash, L("حذف", "Delete"), count > 0, onDelete, danger = true)
+        }
     }
 }
 
+/** زر في شريط التحديد: أيقونة وتحتها اسمها. */
 @Composable
-private fun BarAction(label: String, enabled: Boolean, onClick: () -> Unit, danger: Boolean = false, gold: Boolean = false) {
-    val shape = RoundedCornerShape(14.dp)
-    Box(
-        Modifier.clip(shape)
-            .background(if (gold) Palette.Gold else Color.White.copy(alpha = if (enabled) 0.12f else 0.05f))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+private fun SelAction(icon: Int, label: String, enabled: Boolean, onClick: () -> Unit, danger: Boolean = false) {
+    val col = (if (danger) DlgColors.danger else DlgColors.text).copy(alpha = if (enabled) 1f else 0.35f)
+    Column(
+        Modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled, onClick = onClick)
+            .widthIn(min = 60.dp).padding(horizontal = 8.dp, vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            label, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-            color = when {
-                gold -> Palette.NavyText
-                !enabled -> Color.White.copy(alpha = 0.4f)
-                danger -> Color(0xFFFF8A80)
-                else -> Color.White
-            }
-        )
+        PhIcon(icon, col, 21.dp)
+        Spacer(Modifier.height(3.dp))
+        Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = col, maxLines = 1)
     }
 }
 
@@ -1716,5 +1741,97 @@ internal fun RenameDocDialog(id: String, current: String, onDismiss: () -> Unit)
         onDismiss = onDismiss
     ) {
         DlgTextField(name, { name = it }, L("اسم المستند", "Document name"), onDone = { save() })
+    }
+}
+
+/**
+ * التحديد بالسحب فوق الأغلفة: ضغط مطوّل على مستند ثم سحب دون رفع الإصبع، أو (أثناء التحديد) سحب أفقي يبدأ فوق مستند.
+ * يُحدَّد كل ما بين المستند الأول والمستند تحت الإصبع، فالرجوع يلغي تحديد ما تجاوزه. قرب الحافتين تتمرر القائمة وحدها.
+ */
+private fun Modifier.dragToSelect(
+    grid: androidx.compose.foundation.lazy.grid.LazyGridState,
+    ids: List<String>,
+    selected: androidx.compose.runtime.snapshots.SnapshotStateList<String>,
+    selecting: Boolean,
+    onStart: () -> Unit
+): Modifier = composed {
+    val scope = rememberCoroutineScope()
+    val idsNow by androidx.compose.runtime.rememberUpdatedState(ids)
+    val selectingNow by androidx.compose.runtime.rememberUpdatedState(selecting)
+    pointerInput(grid) {
+        fun hit(p: Offset): Int {
+            val info = grid.layoutInfo.visibleItemsInfo.firstOrNull {
+                p.x >= it.offset.x && p.x < it.offset.x + it.size.width && p.y >= it.offset.y && p.y < it.offset.y + it.size.height
+            } ?: return -1
+            return idsNow.indexOf(info.key as? String ?: return -1)
+        }
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            val anchor = hit(down.position)
+            if (anchor < 0) return@awaitEachGesture
+            val slop = viewConfiguration.touchSlop
+            var start = false
+            var last = down.position
+            // ننتظر: ضغط مطوّل دون حركة، أو (أثناء التحديد) سحب أفقي أولًا
+            val decided = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                while (true) {
+                    val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
+                    if (!ch.pressed) return@withTimeoutOrNull false
+                    val d = ch.position - down.position
+                    if (d.getDistance() > slop) {
+                        return@withTimeoutOrNull if (selectingNow && kotlin.math.abs(d.x) > kotlin.math.abs(d.y)) { last = ch.position; true } else false
+                    }
+                }
+                @Suppress("UNREACHABLE_CODE") false
+            }
+            when (decided) {
+                false -> return@awaitEachGesture
+                null -> start = true      // ضغط مطوّل: يحدد المستند نفسه زر الضغط المطوّل في البطاقة
+                true -> start = true
+            }
+            if (!start) return@awaitEachGesture
+            onStart()
+            val anchorId = idsNow.getOrNull(anchor) ?: return@awaitEachGesture
+            val base = selected.toSet() - anchorId
+            fun apply(p: Offset) {
+                val cur = hit(p)
+                if (cur < 0) return
+                val lo = minOf(anchor, cur); val hi = maxOf(anchor, cur)
+                val want = base + idsNow.subList(lo, hi + 1)
+                selected.removeAll { it !in want }
+                want.forEach { if (it !in selected) selected.add(it) }
+            }
+            if (decided == true) apply(last)
+            // تمرير تلقائي قرب الحافتين
+            var auto: kotlinx.coroutines.Job? = null
+            val edge = 64.dp.toPx()
+            while (true) {
+                val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                if (!ch.pressed) break
+                ch.consume()
+                last = ch.position
+                apply(last)
+                val h = size.height
+                val dir = when {
+                    last.y > h - edge -> 1f
+                    last.y < edge -> -1f
+                    else -> 0f
+                }
+                if (dir != 0f && auto?.isActive != true) {
+                    auto = scope.launch {
+                        while (true) {
+                            val d2 = if (last.y > size.height - edge) 1f else if (last.y < edge) -1f else 0f
+                            if (d2 == 0f) break
+                            grid.scrollBy(d2 * 18.dp.toPx())
+                            apply(last)
+                            kotlinx.coroutines.delay(16)
+                        }
+                    }
+                }
+            }
+            auto?.cancel()
+        }
     }
 }

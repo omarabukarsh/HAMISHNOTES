@@ -415,12 +415,15 @@ private fun TabBar() {
             if (!prevActive && c.activeId != s.id) TabSeparator()
             key(s.id) {
                 val dragging = dragId == s.id
+                var tabMenu by remember { mutableStateOf(false) }
+                Box {
                 TabItem(
                     title = s.title,
                     active = c.activeId == s.id,
                     home = false,
                     activeBg = activeBg,
-                    onClick = { c.activate(s.id) },
+                    // نقرة على التبويب المفتوح تفتح قائمته
+                    onClick = { if (c.activeId == s.id) tabMenu = true else c.activate(s.id) },
                     onClose = { c.closeTab(s.id) },
                     fixedWidth = tabW,
                     modifier = Modifier
@@ -453,11 +456,108 @@ private fun TabBar() {
                             }
                         }
                 )
+                TabMenu(s.id, tabMenu) { tabMenu = false }
+                }
             }
         }
         }
         }
     }
+}
+
+/** قائمة التبويب المفتوح: الاسم ووقت القراءة والمادة، ثم خيارات المستند. */
+@Composable
+private fun TabMenu(id: String, expanded: Boolean, onDismiss: () -> Unit) {
+    val c = AppController
+    var renameOpen by remember { mutableStateOf(false) }
+    var moveOpen by remember { mutableStateOf(false) }
+    var shareOpen by remember { mutableStateOf(false) }
+    var infoOpen by remember { mutableStateOf(false) }
+    val entry = c.library.firstOrNull { it.id == id }
+    androidx.compose.material3.DropdownMenu(
+        expanded = expanded && entry != null, onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(16.dp), containerColor = DlgColors.card, shadowElevation = 10.dp,
+        modifier = Modifier.width(290.dp).border(1.dp, DlgColors.border, RoundedCornerShape(16.dp)).padding(horizontal = 6.dp)
+    ) {
+        if (entry == null) return@DropdownMenu
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(entry.name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = DlgColors.text, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Spacer(Modifier.height(3.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PhIcon(R.drawable.ph_timer, DlgColors.sub, 14.dp)
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    if (entry.readMs >= 60_000L) formatReading(entry.readMs) else L("أقل من دقيقة", "Under a minute"),
+                    fontSize = 12.5.sp, color = DlgColors.sub
+                )
+                Text(" · ", fontSize = 12.5.sp, color = DlgColors.sub)
+                Text(
+                    if (entry.folder.isEmpty()) L("بدون مادة", "No subject") else entry.folder.replace("/", " › "),
+                    fontSize = 12.5.sp, color = DlgColors.sub, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+            }
+        }
+        TabMenuDivider()
+        TabMenuItem(L("إعادة تسمية", "Rename"), R.drawable.ph_pencil) { onDismiss(); renameOpen = true }
+        TabMenuItem(L("نقل إلى مجلد…", "Move to folder…"), R.drawable.ph_folder) { onDismiss(); moveOpen = true }
+        TabMenuItem(
+            if (entry.favorite) L("إزالة من المفضلة", "Remove from favorites") else L("إضافة إلى المفضلة", "Add to favorites"),
+            if (entry.favorite) R.drawable.ph_star_fill else R.drawable.ph_star,
+            tint = if (entry.favorite) Palette.GoldDeep else DlgColors.sub
+        ) { onDismiss(); c.toggleFavorite(id) }
+        TabMenuItem(L("حفظ PDF", "Save as PDF"), R.drawable.ph_export) {
+            onDismiss()
+            if (entry.locked && id !in c.unlocked) c.say(MsgKind.ERROR, L("افتح قفل المستند أولًا", "Unlock the document first")) else shareOpen = true
+        }
+        TabMenuItem(L("معلومات المستند", "Document info"), R.drawable.ph_info) { onDismiss(); infoOpen = true }
+        TabMenuDivider()
+        TabMenuItem(L("إغلاق التبويب", "Close tab"), R.drawable.ph_close) { onDismiss(); c.closeTab(id) }
+        if (c.tabs.size > 1) TabMenuItem(L("إغلاق التبويبات الأخرى", "Close other tabs"), R.drawable.ph_close) { onDismiss(); c.closeOtherTabs(id) }
+    }
+    if (renameOpen && entry != null) RenameDocDialog(id, entry.name) { renameOpen = false }
+    if (moveOpen && entry != null) MoveToFolderDialog(listOf(entry)) { moveOpen = false }
+    if (shareOpen) ShareExportDialog(id) { shareOpen = false }
+    if (infoOpen && entry != null) {
+        AppDialog(
+            icon = R.drawable.ph_info,
+            title = L("معلومات المستند", "Document info"),
+            subtitle = entry.name,
+            confirm = L("تم", "Done"),
+            onConfirm = { infoOpen = false },
+            onDismiss = { infoOpen = false },
+            dismissLabel = L("إغلاق", "Close")
+        ) {
+            @Composable
+            fun row(k: String, v: String) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                    Text(k, fontSize = 14.sp, color = DlgColors.sub, modifier = Modifier.weight(1f))
+                    Text(v, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = DlgColors.text)
+                }
+            }
+            row(L("عدد الصفحات", "Pages"), "${entry.pageCount}")
+            row(L("وقت القراءة", "Reading time"), if (entry.readMs >= 60_000L) formatReading(entry.readMs) else L("أقل من دقيقة", "Under a minute"))
+            row(L("المادة", "Subject"), if (entry.folder.isEmpty()) L("بدون مادة", "No subject") else entry.folder.replace("/", " › "))
+            if (entry.sizeBytes > 0L) row(L("الحجم", "Size"), android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, entry.sizeBytes))
+            row(L("أُضيف", "Added"), java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(entry.addedAt)))
+        }
+    }
+}
+
+@Composable
+private fun TabMenuItem(label: String, icon: Int, tint: Color = DlgColors.sub, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PhIcon(icon, tint, 19.dp)
+        Spacer(Modifier.width(14.dp))
+        Text(label, fontSize = 15.sp, color = DlgColors.text, maxLines = 1)
+    }
+}
+
+@Composable
+private fun TabMenuDivider() {
+    Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp).fillMaxWidth().height(1.dp).background(DlgColors.border))
 }
 
 /** تلاشٍ على طرف شريط التبويبات الذي فيه تبويبات مخفية (تُسحب لإظهارها). */

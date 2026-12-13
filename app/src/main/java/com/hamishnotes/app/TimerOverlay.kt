@@ -125,6 +125,7 @@ object TimerOverlay {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
                     val vv = view ?: return
                     anchorRight = dest != left
+                    overlayAnchorRight = anchorRight
                     // ربما تغيّر حجمها أثناء الحركة (طُويت): تُلصق بالحافة بحجمها الحالي
                     lp.x = if (anchorRight) (a.right - vv.width - m).coerceAtLeast(left) else left
                     try { wm(ctx).updateViewLayout(vv, lp) } catch (_: Throwable) {}
@@ -143,20 +144,12 @@ object TimerOverlay {
         if (oldW <= 0) {
             val a = area(ctx)
             anchorRight = lp.x + newW / 2 > (a.left + a.right) / 2
+            overlayAnchorRight = anchorRight
         } else if (anchorRight && snapAnim?.isRunning != true) {
             lp.x += oldW - newW
             try { wm(ctx).updateViewLayout(v, lp) } catch (_: Throwable) {}
         }
         clamp(ctx)
-    }
-
-    /** النافذة مدفوعة إلى طرف الشاشة (يمينًا أو يسارًا). */
-    private fun atEdge(ctx: Context): Boolean {
-        val v = view ?: return false
-        val lp = params ?: return false
-        val a = area(ctx)
-        val e = dp(ctx, 32f)
-        return lp.x <= a.left + e || lp.x + v.width >= a.right - e
     }
 
     /** يفتح التطبيق على المستند الحالي (زر «العودة إلى الدفتر» أو الضغط على الوقت). */
@@ -236,6 +229,7 @@ object TimerOverlay {
         val a = area(app)
         val lp = baseParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.TOP or Gravity.START
+            flags = flags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
             x = prefs.getInt("overlay_x", a.right - dp(app, 320f))
             y = prefs.getInt("overlay_y", a.top + dp(app, 72f))
         }
@@ -251,9 +245,9 @@ object TimerOverlay {
                         showTarget(app)
                     },
                     onDrag = { d ->
+                        // تتبع الإصبع وقد يخرج جزء منها من الشاشة أثناء السحب
                         lp.x += d.x.roundToInt()
                         lp.y += d.y.roundToInt()
-                        clamp(app, update = false)
                         try { wm.updateViewLayout(v, lp) } catch (_: Throwable) {}
                         target?.let { t ->
                             val on = overTarget(app)
@@ -261,17 +255,33 @@ object TimerOverlay {
                             t.scaleY = if (on) 1.25f else 1f
                         }
                     },
-                    onDragEnd = {
+                    onDragEnd = { finger ->
                         val drop = overTarget(app)
                         hideTarget(app)
                         if (drop) {
                             dismissed = true
                             hide(app)
                         } else {
-                            // إفلات النافذة المفتوحة عند الطرف يطويها فورًا
-                            if (!AppController.pomoCollapsed && atEdge(app)) AppController.pomoCollapsed = true
-                            snap(app)
+                            val a = area(app)
+                            val fx = lp.x + finger.x
+                            val near = dp(app, 36f)
+                            if (fx <= a.left + near || fx >= a.right - near) {
+                                // الإصبع لمس الحافة: تنطوي عند ارتفاع الإصبع، والشريحة داخل الشاشة
+                                anchorRight = fx >= a.right - near
+                                overlayAnchorRight = anchorRight
+                                val chipH = dp(app, 52f)
+                                lp.y = (lp.y + finger.y.roundToInt() - chipH / 2).coerceIn(a.top, a.bottom - chipH)
+                                lp.x = if (anchorRight) a.right - v.width else a.left
+                                try { wm.updateViewLayout(v, lp) } catch (_: Throwable) {}
+                                AppController.pomoCollapsed = true
+                                v.post { clamp(app); save(app) }
+                            } else snap(app)
                         }
+                    },
+                    edgeDist = { x ->
+                        val a = area(app)
+                        val fx = lp.x + x
+                        minOf(fx - a.left, a.right - fx)
                     },
                     onOpenApp = { openApp(app) }
                 )

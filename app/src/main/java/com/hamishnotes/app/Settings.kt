@@ -125,10 +125,9 @@ object ToolCatalog {
         ToolInfo("search", L("البحث", "Search"), L("ابحث عن كلمة داخل المستند وتنقّل بين النتائج.", "Find a word in the document and move between results."), R.drawable.ph_search, Demo.SEARCH),
         ToolInfo("export", L("الحفظ PDF", "Save as PDF"), L("احفظ المستند مع كتابتك وتظليلك، أو احفظ الملخص وحده كملف PDF.", "Save the document with your writing and highlights, or save the summary alone as a PDF."), R.drawable.ph_export, Demo.EXPORT),
         ToolInfo("undo", L("التراجع والإعادة", "Undo and redo"), L("تراجع عن آخر تعديل أو أعده. أو انقر الصفحة بإصبعين للتراجع وبثلاثة للإعادة.", "Undo or redo the last change. Or tap the page with two fingers to undo and three to redo."), R.drawable.ph_undo, Demo.UNDO),
-        ToolInfo("zoom", L("التكبير والتصغير", "Zoom"), L("كبّر الصفحة لقراءة التفاصيل أو صغّرها لرؤية أكثر. يعمل أيضًا بإصبعين.", "Zoom in for details or out to see more. Also works with two fingers."), R.drawable.ph_zoom_in, Demo.ZOOM),
+        ToolInfo("zoom", L("التكبير والتصغير", "Zoom"), L("كبّر أو صغّر بإصبعين؛ تظهر النسبة في الزاوية اليمنى السفلى مع − و+، ونقرة على الرقم تعيدها إلى 100%.", "Pinch with two fingers to zoom; the level shows in the bottom-right corner with − and +, and tapping the number resets to 100%."), R.drawable.ph_zoom_in, Demo.ZOOM, tourOnly = true),
         ToolInfo("fit", L("ملاءمة الصفحة", "Fit page"), L("اعرض الصفحة كاملة على الشاشة، ونقرة ثانية تعيد ملء العرض.", "Show the whole page on screen; tap again to fill the width."), R.drawable.ph_fit, Demo.FIT),
         ToolInfo("focus", L("وضع القراءة فقط", "Read-only mode"), L("زر العين يوقف الكتابة: القلم يمرّر الصفحة ولا يكتب ولا يمسح، فتقرأ دون أن تخطّ شيئًا بالخطأ. اختر أي أداة أو اضغط العين مرة ثانية للعودة. وضع التركيز (إخفاء الأشرطة) في قائمة «⋮».", "The eye button stops writing: the pen scrolls the page and never writes or erases, so you can read without stray marks. Pick any tool or tap the eye again to return. Focus mode (hide all bars) is in the “⋮” menu."), R.drawable.ph_eye, Demo.FOCUS),
-        ToolInfo("readtimer", L("عداد وقت القراءة", "Reading time counter"), L("يظهر في الزاوية كم قضيت في قراءة هذا المستند.", "Shows in the corner how long you have spent reading this document."), R.drawable.ph_timer, Demo.TIMER),
         ToolInfo("summary", L("الملخصات", "Summaries"), L("كل ما تلتقطه بالهايلايتر يُجمع مرتبًا في درج «ملخصات»: عناوين وفقرات وجداول تعدّلها بنفسك.", "Everything you snap with the highlighter is collected in the “Summaries” drawer: headings, paragraphs and tables you can edit."), R.drawable.ph_summary, Demo.SUMMARY, tourOnly = true),
         ToolInfo("presets", L("أقلامي المفضلة", "Favorite pens"), L("في شريط الأقلام: النجمة تحفظ القلم الحالي بلونه وحجمه، ونقرة واحدة تعيده. اضغط مطولًا لحذفه.", "In the pen bar: the star saves the current pen with its color and size; one tap brings it back. Long-press to remove."), R.drawable.ph_star_plus, Demo.PEN, tourOnly = true),
         ToolInfo("outline", L("فهرس المحاضرة", "Lecture contents"), L("إن كان في ملف PDF فهرس عناوين يظهر في درج الصفحات تحت «الفهرس»، والنقر ينقلك للفصل.", "If the PDF has a table of contents it appears under “Contents” in the pages drawer; tap to jump."), R.drawable.ph_list, Demo.NAV, tourOnly = true),
@@ -2131,6 +2130,7 @@ private fun PomodoroSettings() {
     val c = AppController
     var open by remember { mutableStateOf(false) }
     var custom by remember { mutableStateOf(false) }
+    var askSave by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val presets = listOf(25 to 5, 45 to 10, 50 to 10, 90 to 15)
     val saved = c.customPomo?.takeIf { it !in presets }
     val current = c.studyMin to c.breakMin
@@ -2193,41 +2193,49 @@ private fun PomodoroSettings() {
         }
     }
     if (custom) {
-        var st by remember { mutableStateOf((c.customPomo?.first ?: c.studyMin).toString()) }
-        var br by remember { mutableStateOf((c.customPomo?.second ?: c.breakMin).toString()) }
-        val okSt = st.toIntOrNull()?.let { it in 5..180 } == true
-        val okBr = br.toIntOrNull()?.let { it in 1..60 } == true
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { custom = false },
-            containerColor = Palette.Surface,
-            title = { Text(L("مدة مخصّصة", "Custom duration"), color = Palette.TextPrimary) },
-            text = {
-                Column {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        androidx.compose.material3.OutlinedTextField(
-                            value = st, onValueChange = { st = it.filter { ch -> ch.isDigit() }.take(3) },
-                            label = { Text(L("دراسة (د)", "Study (min)")) }, singleLine = true, modifier = Modifier.weight(1f),
-                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
-                        )
-                        androidx.compose.material3.OutlinedTextField(
-                            value = br, onValueChange = { br = it.filter { ch -> ch.isDigit() }.take(2) },
-                            label = { Text(L("راحة (د)", "Break (min)")) }, singleLine = true, modifier = Modifier.weight(1f),
-                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(L("الدراسة من 5 إلى 180 دقيقة، والراحة من 1 إلى 60", "Study 5–180 minutes, break 1–60"), fontSize = 12.sp, color = Palette.TextSecondary)
-                }
-            },
-            confirmButton = {
-                androidx.compose.material3.TextButton(enabled = okSt && okBr, onClick = {
-                    c.saveCustomPomodoro(st.toInt(), br.toInt())
-                    custom = false
-                }) { Text(L("حفظ", "Save"), fontWeight = FontWeight.Bold, color = Palette.NavyText) }
-            },
-            dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { custom = false }) { Text(L("إلغاء", "Cancel"), color = Palette.TextSecondary) }
-            }
+        CustomDurationDialog(
+            initial = c.customPomo ?: (c.studyMin to c.breakMin),
+            onDone = { st, br -> custom = false; askSave = st to br; c.setPomodoro(st, br) },
+            onDismiss = { custom = false }
         )
+    }
+    // بعد «تم»: هل تُحفظ المدة في القائمة دائمًا؟ (الإغلاق = هذه المرة فقط)
+    askSave?.let { (st, br) ->
+        AppDialog(
+            icon = R.drawable.ph_bookmark,
+            title = L("حفظ هذه المدة دائمًا؟", "Always keep this duration?"),
+            subtitle = L("دراسة $st ${minutesUnit(st)} · راحة $br ${minutesUnit(br)}", "Study $st min · break $br min"),
+            confirm = L("حفظ دائمًا", "Always keep"),
+            dismissLabel = L("هذه المرة فقط", "Just this time"),
+            onConfirm = { c.saveCustomPomodoro(st, br); askSave = null },
+            onDismiss = { askSave = null }
+        ) {
+            Text(
+                L("إذا حفظتها ستظهر في قائمة المدد في كل مرة بدل «مخصّص» السابقة.", "If you keep it, it appears in the durations list every time, replacing the previous “Custom”."),
+                fontSize = 14.sp, lineHeight = 22.sp, color = DlgColors.sub
+            )
+        }
+    }
+}
+
+/** نافذة «مدة مخصّصة»: رقمان يُكتبان مباشرة أو بـ − و+، والحدود تُطبَّق بصمت. */
+@Composable
+internal fun CustomDurationDialog(initial: Pair<Int, Int>, onDone: (Int, Int) -> Unit, onDismiss: () -> Unit) {
+    var st by remember { mutableStateOf(initial.first.toString()) }
+    var br by remember { mutableStateOf(initial.second.toString()) }
+    AppDialog(
+        icon = R.drawable.ph_timer,
+        title = L("مدة مخصّصة", "Custom duration"),
+        subtitle = L("مدة الدراسة والراحة", "Study and break length"),
+        confirm = L("تم", "Done"),
+        onConfirm = {
+            onDone((st.toIntOrNull() ?: 25).coerceIn(5, 180), (br.toIntOrNull() ?: 5).coerceIn(1, 60))
+        },
+        onDismiss = onDismiss
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            DlgNumberField(L("الدراسة", "Study"), st, { st = it }, 5..180, ::minutesUnit, Modifier.weight(1f))
+            DlgNumberField(L("الراحة", "Break"), br, { br = it }, 1..60, ::minutesUnit, Modifier.weight(1f))
+        }
     }
 }

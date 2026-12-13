@@ -208,6 +208,7 @@ fun BoxScope.FloatingTimerWindow(startAtBottom: Boolean = false) {
                 .graphicsLayer {
                     val sc = shrink * fold.scale.value
                     scaleX = sc; scaleY = sc
+                    alpha = fold.content.value
                     transformOrigin = if (dragging && size.width > 0 && size.height > 0)
                         TransformOrigin((finger.x / size.width).coerceIn(0f, 1f), (finger.y / size.height).coerceIn(0f, 1f))
                     else TransformOrigin(if (rightSide) 1f else 0f, 0.5f)
@@ -217,9 +218,7 @@ fun BoxScope.FloatingTimerWindow(startAtBottom: Boolean = false) {
                 .border(if (c.pomoCollapsed) 2.dp else 1.dp, if (c.pomoCollapsed) timerAccent() else Palette.BarLine, shape)
                 .clip(shape)
         ) {
-            Box(Modifier.graphicsLayer { alpha = fold.content.value }) {
-                if (c.pomoCollapsed) TimerChip() else TimerPanel()
-            }
+            if (c.pomoCollapsed) TimerChip() else TimerPanel()
         }
     }
 }
@@ -256,11 +255,11 @@ internal fun rememberFoldAnimation(): FoldAnimation {
             f.scale.animateTo(1.08f, androidx.compose.animation.core.tween(130))
             f.scale.animateTo(1f, androidx.compose.animation.core.tween(170))
         } else {
+            // تكبر من الحافة نحو الداخل وتظهر البطاقة كلها معًا (لا مستطيل فارغ قبل المحتوى)
             f.content.snapTo(0f)
-            f.scale.snapTo(0.72f)
-            launch { f.scale.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 420f)) }
-            kotlinx.coroutines.delay(70)
-            f.content.animateTo(1f, androidx.compose.animation.core.tween(220))
+            f.scale.snapTo(0.85f)
+            launch { f.scale.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 520f)) }
+            f.content.animateTo(1f, androidx.compose.animation.core.tween(160))
         }
     }
     return f
@@ -565,6 +564,7 @@ fun OverlayTimerCard(
             .graphicsLayer {
                 val sc = shrink * fold.scale.value
                 scaleX = sc; scaleY = sc
+                alpha = fold.content.value
                 val p = pad.toPx()
                 val w = (size.width - 2 * p).coerceAtLeast(1f)
                 val h = (size.height - 2 * p).coerceAtLeast(1f)
@@ -575,9 +575,7 @@ fun OverlayTimerCard(
             .border(if (c.pomoCollapsed) 2.dp else 1.dp, if (c.pomoCollapsed) timerAccent() else Palette.BarLine, shape)
             .clip(shape)
     ) {
-        Box(Modifier.graphicsLayer { alpha = fold.content.value }) {
-            if (c.pomoCollapsed) TimerChip() else TimerPanel(onOpenApp)
-        }
+        if (c.pomoCollapsed) TimerChip() else TimerPanel(onOpenApp)
     }
 }
 

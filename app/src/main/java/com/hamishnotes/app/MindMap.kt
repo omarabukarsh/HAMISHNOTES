@@ -136,6 +136,20 @@ object MindMap {
     }
 
     /** الأب والإخوة (بالترتيب) لعقدة ظاهرة. */
+    /** مفاتيح كل العقد بترتيب الخريطة (الفرع ثم ما تحته). */
+    fun order(model: MindMapModel): List<String> {
+        val out = ArrayList<String>()
+        fun walk(n: MapNode) { out.add(n.key); n.children.forEach { walk(it) } }
+        model.branches.forEach { walk(it) }
+        return out
+    }
+
+    /** هل العقدة key تحت العقدة ancestor (بأي عمق)؟ */
+    fun isUnder(model: MindMapModel, key: String, ancestor: String): Boolean {
+        fun has(n: MapNode): Boolean = n.children.any { it.key == key || has(it) }
+        return find(model, ancestor)?.let { has(it) } ?: false
+    }
+
     fun siblingsOf(model: MindMapModel, key: String): Pair<String?, List<MapNode>>? {
         if (model.branches.any { it.key == key }) return null to model.branches
         fun walk(n: MapNode): Pair<String?, List<MapNode>>? =

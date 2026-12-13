@@ -201,6 +201,18 @@ class DocSession(entry: DocEntry) {
 
     // ---- درج الملخصات ----
     var summaryOpen by mutableStateOf(false)
+    /** تظليل لُمس بالإصبع والملخص مفتوح: الملخص ينتقل إليه (المعرّف ووقت اللمس). */
+    var summaryFocus by mutableStateOf<Pair<String, Long>?>(null)
+    /** وقت آخر إصبع نزل على تظليل والملخص مفتوح: هذه اللمسة لا تغلق الملخص. */
+    @Volatile var markTapDownAt = 0L
+
+    /** التظليل الظاهر في الملخص عند نقطة على الصفحة (إحداثيات منسوبة لعرض الصفحة). */
+    fun markAt(page: Int, x: Float, y: Float): TextMark? {
+        val pad = 0.004f
+        return marks[page]?.firstOrNull { m ->
+            m.inSummary && m.rects.any { r -> x >= r.l - pad && x <= r.r + pad && y >= r.t - pad && y <= r.b + pad }
+        }
+    }
 
     /** درج خيارات الصفحة على اليمين. */
     var pageMenuOpen by mutableStateOf(false)
@@ -1585,6 +1597,20 @@ class DocSession(entry: DocEntry) {
 
     /** يحرك النص خطوة بين إخوته في الخريطة. */
     fun mapMove(key: String, delta: Int) = changeMap { MindMap.move(it, mapItems(), key, delta) }
+
+    /** يحرك عدة نصوص إخوة معًا خطوة واحدة (بترتيبها)، في خطوة تراجع واحدة. */
+    fun mapMoveMany(keys: List<String>, delta: Int) = changeMap { e0 ->
+        keys.fold(e0) { e, k -> MindMap.move(e, MindMap.allItems(allMarks(), e), k, delta) }
+    }
+
+    /** يزيل عدة نصوص وما تحتها في خطوة تراجع واحدة؛ يعيد عدد ما أُزيل. */
+    fun mapRemoveMany(keys: List<String>): Int {
+        var n = 0
+        changeMap { e0 ->
+            keys.fold(e0) { e, k -> MindMap.remove(e, MindMap.allItems(allMarks(), e), k).also { n += it.second }.first }
+        }
+        return n
+    }
 
     /** يزيل النص وما تحته من الخريطة؛ يعيد عدد ما أُزيل. */
     fun mapRemove(key: String): Int {

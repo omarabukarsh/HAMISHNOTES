@@ -25,6 +25,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -106,6 +113,32 @@ fun SummaryDrawer(
     // صنع بطاقة من النصوص المختارة: لكل نص دوره (true = عنوان). null = ليس في هذا الوضع
     var cardRoles by remember { mutableStateOf<Map<String, Boolean>?>(null) }
     var cardDraft by remember { mutableStateOf<Pair<String, String>?>(null) }
+    // التنقل داخل الملخص: زر «الصفحة الحالية» وزر «الأسفل»، والنص الذي يُميَّز لحظة بعد الانتقال إليه
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    var flashKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(flashKey) { if (flashKey != null) { delay(1600); flashKey = null } }
+    fun goToBlock(i: Int) {
+        if (i !in blocks.indices) return
+        scope.launch {
+            listState.animateScrollToItem(i + 1, -with(density) { 40.dp.roundToPx() })
+            flashKey = blocks[i].key
+        }
+    }
+    // نقرة إصبع على تظليل في الصفحة: الملخص ينتقل إلى نصه
+    val focus = s.summaryFocus
+    LaunchedEffect(focus) {
+        val f = focus ?: return@LaunchedEffect
+        s.summaryFocus = null
+        goToBlock(blocks.indexOfFirst { b -> b.marks.any { it.id == f.first } })
+    }
+    val curPage by remember(s) { derivedStateOf { s.currentPage() } }
+    val pinIdx = remember(blocks, curPage) { blocks.indexOfFirst { b -> b.marks.any { it.page == curPage } } }
+    val pinShown by remember(pinIdx) {
+        derivedStateOf { pinIdx >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == pinIdx + 1 } }
+    }
+    val downShown by remember { derivedStateOf { listState.canScrollForward } }
     fun endSelecting() {
         selecting = false
         selectForMap = false
@@ -294,8 +327,10 @@ fun SummaryDrawer(
             } else {
                 // ورقة واحدة متصلة
                 val paper = RoundedCornerShape(8.dp)
+                Box(Modifier.fillMaxSize()) {
                 LazyColumn(
-                    contentPadding = PaddingValues(14.dp),
+                    state = listState,
+                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 72.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     item(key = "top") {
@@ -310,9 +345,12 @@ fun SummaryDrawer(
                             val isSel = b.key in selected
                             val cr = cardRoles
                             val role = cr?.get(b.key)
+                            val flash by animateColorAsState(if (flashKey == b.key) Palette.GoldSoft else Palette.GoldSoft.copy(alpha = 0f), label = "flash")
+                            val flashLine by animateColorAsState(if (flashKey == b.key) Palette.Gold else Palette.Gold.copy(alpha = 0f), label = "flashLine")
                             Box(
                                 Modifier.fillMaxWidth().background(Palette.Ivory)
                                     .padding(horizontal = 14.dp)
+                                    .clip(RoundedCornerShape(8.dp)).background(flash).border(1.5.dp, flashLine, RoundedCornerShape(8.dp))
                                     .then(
                                         when {
                                             // صنع بطاقة: العنوان كحلي، والمحتوى أخضر، وغير المختار باهت
@@ -386,6 +424,34 @@ fun SummaryDrawer(
                                 .background(Palette.Ivory, RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp))
                         )
                     }
+                }
+                if (pinShown || downShown) {
+                    // شريط عائم بثيم البرنامج (مثل شريط التراجع): أبيض بأيقونات سوداء، أو أسود بأيقونات بيضاء
+                    val bar = RoundedCornerShape(18.dp)
+                    Row(
+                        Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 16.dp)
+                            .shadow(6.dp, bar).clip(bar).background(Palette.BarBg)
+                            .border(1.dp, Palette.BarFg.copy(alpha = 0.08f), bar).padding(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (pinShown) Row(
+                            Modifier.clip(RoundedCornerShape(14.dp)).clickable { goToBlock(pinIdx) }
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            PhIcon(R.drawable.ph_map_pin, Palette.BarFg, 19.dp, L("نصوص هذه الصفحة", "This page's texts"))
+                            Spacer(Modifier.width(6.dp))
+                            Text(L("ص ${curPage + 1}", "p.${curPage + 1}"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.BarFg)
+                        }
+                        if (pinShown && downShown) Box(Modifier.width(1.dp).height(22.dp).background(Palette.BarFg.copy(alpha = 0.12f)))
+                        if (downShown) Box(
+                            Modifier.clip(RoundedCornerShape(14.dp))
+                                .clickable { scope.launch { listState.animateScrollToItem(blocks.size + 1) } }
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) { PhIcon(R.drawable.ph_arrow_down, Palette.BarFg, 19.dp, L("أسفل الملخص", "Bottom of the summary")) }
+                    }
+                }
                 }
             }
         }

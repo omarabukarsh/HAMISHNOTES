@@ -2092,6 +2092,7 @@ private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
                     val inDrawer = (s.drawerOpen && drawerRects["pages"]?.contains(d.position) == true) ||
                         (s.summaryOpen && drawerRects["summary"]?.contains(d.position) == true)
                     if (inDrawer) return@awaitEachGesture
+                    val downAt = System.currentTimeMillis()
                     var tap = true
                     while (true) {
                         val e = awaitPointerEvent(PointerEventPass.Initial)
@@ -2100,7 +2101,8 @@ private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
                         if (!ch.pressed) break
                         if ((ch.position - d.position).getDistance() > viewConfiguration.touchSlop) tap = false
                     }
-                    if (tap) {
+                    // نقرة على تظليل والملخص مفتوح تنقل الملخص إليه ولا تغلقه
+                    if (tap && !(s.summaryOpen && s.markTapDownAt >= downAt)) {
                         s.drawerOpen = false
                         s.summaryOpen = false
                     }
@@ -2772,6 +2774,10 @@ private fun PageView(
     val tapeTapId = remember { arrayOfNulls<PointerId>(1) }
     val tapeTapAt = remember { arrayOfNulls<Offset>(1) }
     val tapeTapT = remember { longArrayOf(0L) }
+    // لمسة إصبع على تظليل والملخص مفتوح
+    val markTapId = remember { arrayOfNulls<PointerId>(1) }
+    val markTapAt = remember { arrayOfNulls<Offset>(1) }
+    val markTapMark = remember { arrayOfNulls<String>(1) }
     val live = remember { LiveInk() }
     /** موضع حدود الممحاة (بالبكسل) ونصف قطرها النسبي؛ null = مخفية. */
     val eraserCursor = remember { arrayOfNulls<Offset>(1) }
@@ -3217,6 +3223,34 @@ private fun PageView(
                                         if (w0 > 0f && System.currentTimeMillis() - tapeTapT[0] < 400L &&
                                             session.toggleTapeAt(index, ch.position.x / w0, ch.position.y / w0)
                                         ) ch.consume()
+                                    }
+                                }
+                            }
+
+                            // والملخص مفتوح: نقرة إصبع على تظليل تنقل الملخص إليه
+                            run {
+                                val touches = ev.changes.count { it.pressed && it.type == PointerType.Touch }
+                                val press = ev.changes.firstOrNull { it.type == PointerType.Touch && it.changedToDown() }
+                                val w0 = size.width.toFloat()
+                                if (press != null) {
+                                    val m = if (touches == 1 && session.summaryOpen && UiPrefs.summariesOn && w0 > 0f)
+                                        session.markAt(index, press.position.x / w0, press.position.y / w0) else null
+                                    if (m != null) {
+                                        markTapId[0] = press.id
+                                        markTapAt[0] = press.position
+                                        markTapMark[0] = m.id
+                                        session.markTapDownAt = System.currentTimeMillis()
+                                    } else markTapId[0] = null
+                                } else if (touches > 1) markTapId[0] = null
+                                val mid = markTapId[0]
+                                if (mid != null) {
+                                    val ch = ev.changes.firstOrNull { it.id == mid }
+                                    val start = markTapAt[0]
+                                    if (ch == null || start == null || (ch.position - start).getDistance() > viewConfiguration.touchSlop) {
+                                        markTapId[0] = null
+                                    } else if (!ch.pressed) {
+                                        markTapId[0] = null
+                                        markTapMark[0]?.let { session.summaryFocus = it to System.currentTimeMillis() }
                                     }
                                 }
                             }

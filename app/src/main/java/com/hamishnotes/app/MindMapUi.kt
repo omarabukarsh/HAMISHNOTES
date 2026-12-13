@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -145,7 +146,7 @@ private fun AddTextHeader(onCancel: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(L("أضف نصًا حرًا", "Add a free text"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = FreeInk)
             Text(
-                L("المس مكانه: فرع جديد، أو نقطة، أو نقطة فرعية تحت أي نص. لا يرتبط بالملخص.", "Tap where it goes: a new branch, a point, or a sub-point under any text. Not linked to the summary."),
+                L("المس النص الذي يُضاف تحته، أو «نقطة رئيسية». لا يرتبط بالملخص.", "Tap the text to add it under, or “Main point”. Not linked to the summary."),
                 fontSize = 12.sp, color = Palette.TextSecondary
             )
         }
@@ -307,6 +308,9 @@ fun MindMapDialog(
     }
     var selectedKey by remember { mutableStateOf<String?>(null) }
     val selected = selectedKey?.let { MindMap.find(model, it) }
+    // تحديد عدة نصوص: ضغطة مطوّلة تبدأه، وكل لمسة تضيف نصًا أو تزيله
+    var multi by remember { mutableStateOf<List<String>?>(null) }
+    val multiNow = multi?.filter { MindMap.find(model, it) != null }
     // العقدة التي يُعدَّل نصها الآن
     var editKey by remember { mutableStateOf<String?>(null) }
     // إضافة نص حر: اختيار المكان (أماكن «+»)، ثم كتابة النص
@@ -334,12 +338,14 @@ fun MindMapDialog(
     }
     val layer = rememberGraphicsLayer()
 
-    fun startMove(k: String) {
+    fun startMoveMany(ks: List<String>) {
         selectedKey = null
-        placingKeys = listOf(k)
+        multi = null
+        placingKeys = ks
         target = null
         fitted = false
     }
+    fun startMove(k: String) = startMoveMany(listOf(k))
     fun cancelPlacing() {
         if (fromSummary) onDismiss() else {
             placingKeys = null
@@ -374,7 +380,7 @@ fun MindMapDialog(
                         exportMenu = exportMenu,
                         onExportMenu = { exportMenu = it },
                         onBack = onDismiss,
-                        onAddText = { selectedKey = null; addingFree = true; fitted = false },
+                        onAddText = { selectedKey = null; multi = null; addingFree = true; fitted = false },
                         onFit = { fit() },
                         onCollapseAll = { open ->
                             val bk = model.branches.map { it.key }.toSet()
@@ -447,10 +453,34 @@ fun MindMapDialog(
                                 placing = keys != null || addingFree,
                                 ghosts = ghosts,
                                 target = target,
-                                selectedKey = selectedKey,
-                                onTap = { k -> if (keys == null && !addingFree) selectedKey = if (selectedKey == k) null else k },
+                                selectedKey = when {
+                                    keys != null -> target?.parent
+                                    else -> selectedKey
+                                },
+                                checked = multiNow?.toSet() ?: emptySet(),
+                                onTap = { k ->
+                                    val m = multiNow
+                                    when {
+                                        // وضع النصوص: لمس نص يجعلها تحته مباشرة، ولمسه ثانية يلغي الاختيار
+                                        keys != null -> { val t = MapTarget(k, null); target = if (target == t) null else t }
+                                        addingFree -> freeTarget = MapTarget(k, null)
+                                        m != null -> multi = (if (k in m) m - k else m + k).ifEmpty { null }
+                                        else -> selectedKey = if (selectedKey == k) null else k
+                                    }
+                                },
                                 onTarget = { t -> if (addingFree) freeTarget = t else target = if (target == t) null else t },
-                                onLongTap = { k -> if (keys == null && !addingFree) { selectedKey = k; editKey = k } },
+                                onLongTap = { k ->
+                                    when {
+                                        // عند اختيار المكان: الضغط المطوّل كاللمس
+                                        keys != null -> { val t = MapTarget(k, null); target = if (target == t) null else t }
+                                        addingFree -> freeTarget = MapTarget(k, null)
+                                        else -> {
+                                            selectedKey = null
+                                            val m = multiNow
+                                            multi = if (m == null) listOf(k) else if (k in m) m else m + k
+                                        }
+                                    }
+                                },
                                 modifier = Modifier
                                     .onSizeChanged { content = it }
                                     .drawWithContent {
@@ -464,8 +494,32 @@ fun MindMapDialog(
                     val bottom = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp, start = 12.dp, end = 12.dp)
                     when {
                         keys != null && target != null -> ConfirmBar(describe(model, target!!), bottom, onUndo = { target = null }, onConfirm = { confirmPlacing() })
-                        keys != null -> HintChip(L("المس أي «+» لتختار مكان النص", "Tap any “+” to choose where it goes"), bottom)
-                        addingFree -> HintChip(L("المس أي «+» ثم اكتب النص الجديد", "Tap any “+”, then type the new text"), bottom)
+                        keys != null -> HintChip(
+                            if (keys.size > 1) L("المس نصًا لتضعها تحته، أو زر «نقطة رئيسية»", "Tap a text to put them under it, or “+ Main point”")
+                            else L("المس نصًا لتضعه تحته، أو زر «نقطة رئيسية»", "Tap a text to put it under it, or “+ Main point”"), bottom)
+                        addingFree -> HintChip(L("المس نصًا ليُضاف تحته، أو زر «نقطة رئيسية»", "Tap a text to add under it, or “+ Main point”"), bottom)
+                        multiNow != null -> {
+                            // ما تحت نص محدد يتبعه، فلا يُحسب مرتين
+                            val roots = MindMap.order(model).filter { k -> k in multiNow && multiNow.none { o -> o != k && MindMap.isUnder(model, k, o) } }
+                            val sibs = roots.map { MindMap.siblingsOf(model, it) }
+                            val sameParent = sibs.all { it != null && it.first == sibs[0]?.first }
+                            val idxs = if (sameParent) roots.map { k -> sibs[0]!!.second.indexOfFirst { it.key == k } } else emptyList()
+                            MultiActions(
+                                count = multiNow.size,
+                                canUp = sameParent && idxs.isNotEmpty() && idxs.min() > 0,
+                                canDown = sameParent && idxs.isNotEmpty() && idxs.max() < sibs[0]!!.second.lastIndex,
+                                modifier = bottom,
+                                onMove = { startMoveMany(roots) },
+                                onUp = { s.mapMoveMany(roots, -1) },
+                                onDown = { s.mapMoveMany(roots.reversed(), 1) },
+                                onRemove = {
+                                    val n = s.mapRemoveMany(roots)
+                                    multi = null
+                                    c.say(MsgKind.DONE, L("أُزيل $n من الخريطة (نصوص الملخص تبقى في الملخص)", "Removed $n from the map (summary texts stay in the summary)"))
+                                },
+                                onClose = { multi = null }
+                            )
+                        }
                         selected != null -> {
                             val sib = MindMap.siblingsOf(model, selected.key)
                             val idx = sib?.second?.indexOfFirst { it.key == selected.key } ?: -1
@@ -497,7 +551,7 @@ fun MindMapDialog(
                                 onAddSub = { freeTarget = MapTarget(selected.key, null) }
                             )
                         }
-                        model.branches.isNotEmpty() -> HintChip(L("انقر أي نص لإجراءاته · حرّك وكبّر بإصبعين", "Tap a text for actions · pan and zoom with two fingers"), bottom)
+                        model.branches.isNotEmpty() -> HintChip(L("انقر نصًا لإجراءاته · اضغط مطوّلًا لتحديد عدة نصوص", "Tap a text for actions · long-press to select several"), bottom)
                     }
                 }
             }
@@ -779,6 +833,50 @@ private fun NodeActions(
     }
 }
 
+/** شارة ✓ على النص المحدد ضمن تحديد عدة نصوص. */
+@Composable
+private fun Checked(on: Boolean, content: @Composable () -> Unit) {
+    if (!on) { content(); return }
+    Box {
+        content()
+        Box(
+            Modifier.align(Alignment.TopEnd).offset(x = 7.dp, y = (-7).dp).size(20.dp).clip(CircleShape).background(Palette.Gold),
+            contentAlignment = Alignment.Center
+        ) { Text("✓", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White) }
+    }
+}
+
+/** شريط إجراءات النصوص المحددة معًا. */
+@Composable
+private fun MultiActions(
+    count: Int,
+    canUp: Boolean,
+    canDown: Boolean,
+    modifier: Modifier,
+    onMove: () -> Unit,
+    onUp: () -> Unit,
+    onDown: () -> Unit,
+    onRemove: () -> Unit,
+    onClose: () -> Unit
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier.shadow(12.dp, shape).clip(shape).background(BarDark).horizontalScroll(rememberScrollState()).padding(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            L("$count محددة", "$count selected"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = BarDark, maxLines = 1,
+            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Palette.Gold).padding(horizontal = 11.dp, vertical = 8.dp)
+        )
+        ActionChip(L("نقل إلى مكان آخر", "Move elsewhere"), onClick = onMove)
+        ActionChip("↑ " + L("أعلى", "Up"), enabled = canUp, onClick = onUp)
+        ActionChip("↓ " + L("أسفل", "Down"), enabled = canDown, onClick = onDown)
+        ActionChip(L("إزالة من الخريطة", "Remove from map"), danger = true, onClick = onRemove)
+        ActionChip("✕", onClick = onClose)
+    }
+}
+
 @Composable
 private fun ActionChip(label: String, primary: Boolean = false, danger: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     Text(
@@ -814,32 +912,24 @@ private fun MapLayout(
     onTap: (String) -> Unit,
     onTarget: (MapTarget) -> Unit,
     modifier: Modifier = Modifier,
+    checked: Set<String> = emptySet(),
     onLongTap: (String) -> Unit = {}
 ) {
     // قائمة مسطحة بترتيب ثابت: المركز، ثم كل فرع وما تحته بأي عمق، وأماكن «+»
     val entries = remember(model, placing, ghosts) {
         val out = ArrayList<Entry>()
         out.add(Entry(EKind.CENTER, null, -1, -1))
-        if (placing) out.add(Entry(EKind.PLUS_CENTER, null, -1, 0, MapTarget(null, null), label = L("فرع جديد", "New branch")))
+        // في وضع الاختيار يُلمس النص نفسه، ويبقى «+» واحد للمستوى الأعلى
+        if (placing) out.add(Entry(EKind.PLUS_CENTER, null, -1, 0, MapTarget(null, null), label = L("نقطة رئيسية", "Main point")))
         // أبناء عقدة (depth = عمق الأبناء)، ثم مكان «+» في آخرهم
         fun addKids(n: MapNode, nIdx: Int, depth: Int, bi: Int, nGhost: Boolean) {
             if (!n.collapsed || placing) {
-                var prevReal: MapNode? = null
                 n.children.forEach { ch ->
                     val g = ch.key in ghosts || nGhost
-                    // ⊕ بين نقطتين تحت الفرع: في هذا الموضع بالضبط
-                    if (placing && depth == 1 && !g && prevReal != null) {
-                        out.add(Entry(EKind.PLUS_ROW, null, bi, nIdx, MapTarget(n.key, ch.key), depth = depth))
-                    }
                     val idx = out.size
                     out.add(Entry(EKind.POINT, ch, bi, nIdx, ghost = g, depth = depth))
                     addKids(ch, idx, depth + 1, bi, g)
-                    if (!g) prevReal = ch
                 }
-            }
-            if (placing && !nGhost) {
-                val label = if (depth == 1) L("نقطة", "Point") else L("نقطة فرعية", "Sub-point")
-                out.add(Entry(EKind.PLUS_ROW, null, bi, nIdx, MapTarget(n.key, null), label = label, depth = depth))
             }
         }
         model.branches.forEachIndexed { bi, b ->
@@ -877,8 +967,12 @@ private fun MapLayout(
                 val col = mapBranchColor(e.branch)
                 when (e.kind) {
                     EKind.CENTER -> CenterNode(model)
-                    EKind.BRANCH -> BranchNode(e.node!!, col, right = e.branch < rightCount, ghost = e.ghost, selected = selectedKey == e.node.key, onLongClick = { onLongTap(e.node.key) }) { onTap(e.node.key) }
-                    EKind.POINT -> PointNode(e.node!!, col, depth = e.depth, ghost = e.ghost, selected = selectedKey == e.node.key, onLongClick = { onLongTap(e.node.key) }) { onTap(e.node.key) }
+                    EKind.BRANCH -> Checked(e.node!!.key in checked) {
+                        BranchNode(e.node, col, right = e.branch < rightCount, ghost = e.ghost, selected = selectedKey == e.node.key || e.node.key in checked, onLongClick = { onLongTap(e.node.key) }) { onTap(e.node.key) }
+                    }
+                    EKind.POINT -> Checked(e.node!!.key in checked) {
+                        PointNode(e.node, col, depth = e.depth, ghost = e.ghost, selected = selectedKey == e.node.key || e.node.key in checked, onLongClick = { onLongTap(e.node.key) }) { onTap(e.node.key) }
+                    }
                     else -> PlusChip(
                         label = e.label,
                         big = e.kind == EKind.PLUS_CENTER,

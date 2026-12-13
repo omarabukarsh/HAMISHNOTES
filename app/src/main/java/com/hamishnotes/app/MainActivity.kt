@@ -296,6 +296,17 @@ fun MyNotesApp() {
         if (c.themeFollowsSystem) ThemeState.theme = if (systemDark) AppTheme.NAVY else AppTheme.LIGHT
     }
 
+    // المكتبة خارج أي مجلد: سحبة الرجوع الأولى تنبّه، والثانية خلال ثانيتين تخرج من التطبيق
+    var exitArmed by remember { mutableStateOf(false) }
+    LaunchedEffect(exitArmed) { if (exitArmed) { kotlinx.coroutines.delay(2000); exitArmed = false } }
+    BackHandler(enabled = c.activeId == null && c.libraryFolder == null && !exitArmed && c.loginSeen) {
+        exitArmed = true
+        c.say(MsgKind.TIP, L("اسحب مرة أخرى للخروج", "Swipe back again to exit"))
+    }
+    // داخل مجلد: الرجوع يصعد إلى المجلد الأب، ومن المادة إلى المكتبة
+    BackHandler(enabled = c.activeId == null && c.libraryFolder != null) {
+        c.libraryFolder = c.libraryFolder?.let { parentOf(it) }?.takeIf { it.isNotEmpty() }
+    }
     // زر الرجوع من المستند يعيد إلى المكتبة بدل إغلاق التطبيق
     BackHandler(enabled = c.activeId != null) { c.activate(null) }
     // في وضع التركيز: الرجوع يخرج من الوضع أولًا

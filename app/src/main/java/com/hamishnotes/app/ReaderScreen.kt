@@ -305,7 +305,7 @@ private fun ReaderContent(s: DocSession) {
                 // نافذة مؤقت الدراسة العائمة (تُسحب إلى أي مكان فوق الصفحة)
                 if (!c.focusMode) FloatingTimerWindow()
                 // رقم الصفحة في نافذة عائمة صغيرة (تُسحب، وتبهت حين لا تمرير)
-                if (!c.focusMode && c.toolVisible("nav")) PageIndicator(s, pdf.count)
+                if (!c.focusMode) PageIndicator(s, pdf.count)
                 // نسبة التكبير: تظهر في الزاوية اليمنى السفلى أثناء التكبير والتصغير فقط، وتختفي بعد ثانيتين
                 ZoomPill(s, bottom = if (phone && !c.focusMode && !c.readOnly) 92.dp else 16.dp)
                 // علامات نتائج البحث على حافة الشاشة
@@ -854,7 +854,7 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
     val dim = Palette.ChromeMuted.copy(alpha = 0.35f)
     // زر اليد يظهر فقط إن لم يُعرف قلم في الجهاز (لا محوّل قلم، ولم يلمس قلم الشاشة من قبل)
     val penKnown = remember { PenInput.hasStylusHardware() } || PenInput.pens.isNotEmpty()
-    val insertKeys = listOf("image", "stickers", "text", "sticky", "link", "split", "record", "zoomwin", "addpage", "ocr", "search", "export")
+    val insertKeys = listOf("image", "stickers", "text", "sticky", "link", "split", "record", "zoomwin", "addpage", "search", "export")
     Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
         Row(
             Modifier.fillMaxWidth().background(Palette.ChromeBg, ToolbarShape).padding(horizontal = 2.dp, vertical = 4.dp),
@@ -1307,11 +1307,6 @@ private fun InsertBar(s: DocSession, count: Int) {
                 }) { PhIcon(R.drawable.ph_zoom_write, barTint(s.zoomBox != null)) }
             }
             if (v("addpage")) TBtn(onClick = { addDialog = true }) { AddPageGlyph(Palette.BarMuted) }
-            if (v("ocr")) {
-                TBtn(selected = s.ocrRunning, locked = !Premium.active, onClick = {
-                    if (s.ocrRunning) s.stopOcr() else if (Premium.require(PremiumFeature.OCR)) s.startOcr()
-                }) { OcrGlyph(barTint(s.ocrRunning)) }
-            }
             if (v("search")) {
                 TBtn(selected = s.searchOpen, onClick = {
                     if (s.searchOpen) s.closeSearch() else s.searchOpen = true

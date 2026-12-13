@@ -33,6 +33,8 @@ object AppController {
     lateinit var appContext: Context
         private set
     private var initialized = false
+    /** هل اكتملت التهيئة (للمستقبِلات والخدمة التي قد تعمل قبل فتح التطبيق). */
+    val ready get() = initialized
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val messages = MutableSharedFlow<AppMsg>(extraBufferCapacity = 8)
@@ -546,13 +548,22 @@ object AppController {
     /** موضع نافذة المؤقت العائمة (بالبكسل من أعلى يسار منطقة القراءة)؛ null = الموضع الافتراضي أعلى اليمين. */
     var pomoWindowPos by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
 
+    /** وقت انتهاء المرحلة الحالية (مللي ثانية)، للإشعار الدائم. */
+    val pomoEndsAtMs get() = pomoEndsAt
+    /** النشاط في وضع «صورة داخل صورة»: تُعرض نافذة المؤقت الصغيرة وحدها. */
+    var inPip by mutableStateOf(false)
+    /** يطلب إذن الإشعارات (تضبطه MainActivity). */
+    var askNotifications: (() -> Unit)? = null
+
     fun startPomodoro() {
+        askNotifications?.invoke()
         pomoPhase = 1
         pomoSession = 1
         pomoCollapsed = false
         pomoPaused = false
         pomoLeftMs = STUDY_MS
         runPomodoro()
+        StudyTimer.sync(appContext)
     }
 
     fun pausePomodoro() {
@@ -561,17 +572,53 @@ object AppController {
         pomoPaused = true
         pomoJob?.cancel()
         pomoJob = null
+        StudyTimer.sync(appContext)
     }
 
     fun resumePomodoro() {
         if (pomoPhase == 0 || !pomoPaused) return
         pomoPaused = false
         runPomodoro()
+        StudyTimer.sync(appContext)
     }
 
-    /** يشغّل العدّ التنازلي من الوقت المتبقي الحالي. */
-    private fun runPomodoro() {
-        pomoEndsAt = System.currentTimeMillis() + pomoLeftMs
+    /** تخطّي المرحلة الحالية (الدراسة إلى الراحة، أو الراحة إلى جلسة جديدة). */
+    fun skipPomodoroPhase() {
+        if (pomoPhase == 0) return
+        pomoPaused = false
+        advancePomodoro(System.currentTimeMillis(), skipped = true)
+        runPomodoro(keepEnd = true)
+    }
+
+    /** نهاية مرحلة: دراسة → راحة، أو راحة → جلسة جديدة، مع تنبيه. */
+    private fun advancePomodoro(now: Long, skipped: Boolean = false) {
+        val studyDone = pomoPhase == 1
+        if (studyDone) {
+            if (!skipped) {
+                val k = "pomo|" + todayKey()
+                stats[k] = (stats[k] ?: 0L) + 1L
+                saveStats()
+            }
+            pomoPhase = 2
+            pomoEndsAt = now + BREAK_MS
+            if (!skipped) say(MsgKind.DONE, L("انتهت جلسة الدراسة. استرح $breakMin دقائق", "Study session finished. Take a $breakMin-minute break"))
+        } else {
+            pomoPhase = 1
+            pomoSession++
+            pomoEndsAt = now + STUDY_MS
+            if (!skipped) say(MsgKind.DONE, L("انتهت الراحة. جلسة دراسة جديدة $studyMin دقيقة", "Break over. New $studyMin-minute study session"))
+        }
+        pomoLeftMs = pomoEndsAt - now
+        if (!skipped) {
+            pomoCollapsed = false
+            StudyTimer.phaseEnded(appContext, studyDone)
+        }
+        StudyTimer.sync(appContext)
+    }
+
+    /** يشغّل العدّ التنازلي من الوقت المتبقي الحالي (أو من وقت الانتهاء المضبوط إن keepEnd). */
+    private fun runPomodoro(keepEnd: Boolean = false) {
+        if (!keepEnd) pomoEndsAt = System.currentTimeMillis() + pomoLeftMs
         pomoJob?.cancel()
         pomoJob = scope.launch {
             while (isActive && pomoPhase != 0 && !pomoPaused) {
@@ -580,22 +627,7 @@ object AppController {
                 // أثناء جلسة الدراسة يُحسب وقت القراءة حتى بدون لمس الشاشة
                 if (pomoPhase == 1) noteInteraction()
                 pomoLeftMs = (pomoEndsAt - now).coerceAtLeast(0L)
-                if (now >= pomoEndsAt) {
-                    if (pomoPhase == 1) {
-                        val k = "pomo|" + todayKey()
-                        stats[k] = (stats[k] ?: 0L) + 1L
-                        saveStats()
-                        pomoPhase = 2
-                        pomoEndsAt = now + BREAK_MS
-                        say(MsgKind.DONE, L("انتهت جلسة الدراسة. استرح $breakMin دقائق", "Study session finished. Take a $breakMin-minute break"))
-                    } else {
-                        pomoPhase = 1
-                        pomoSession++
-                        pomoEndsAt = now + STUDY_MS
-                        say(MsgKind.DONE, L("انتهت الراحة. جلسة دراسة جديدة $studyMin دقيقة", "Break over. New $studyMin-minute study session"))
-                    }
-                    pomoLeftMs = pomoEndsAt - now
-                }
+                if (now >= pomoEndsAt) advancePomodoro(now)
             }
         }
     }
@@ -605,6 +637,7 @@ object AppController {
         pomoPaused = false
         pomoJob?.cancel()
         pomoJob = null
+        StudyTimer.sync(appContext)
     }
 
     // ---------- ألوان التمييز كتصنيفات ----------

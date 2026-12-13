@@ -6,6 +6,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- مؤقت الدراسة: إشعار دائم بعدّ تنازلي أثناء الجلسة، وشريحة «تحديث مباشر» في Android 16 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <!-- لا أذونات للصور: الصور تُختار من أداة اختيار الصور في Android (Photo Picker)، شرط سياسة Google Play.
          tools:node="remove" يمنع أي مكتبة من إضافتها عند الدمج. -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" tools:node="remove" />
@@ -77,6 +81,7 @@
         <activity
             android:name=".MainActivity"
             android:launchMode="singleTask"
+            android:supportsPictureInPicture="true"
             android:exported="false" />
 
         <provider
@@ -116,6 +121,20 @@
 
         <receiver
             android:name=".ReminderReceiver"
+            android:exported="false" />
+
+        <!-- مؤقت الدراسة: يعمل فقط أثناء جلسة بدأها المستخدم، ويتوقف مع «إنهاء» -->
+        <service
+            android:name=".StudyTimerService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-started study (Pomodoro) timer: keeps the countdown accurate and shows it with pause, skip and end controls while the user studies with the app in the background." />
+        </service>
+
+        <receiver
+            android:name=".TimerActionReceiver"
             android:exported="false" />
 
         <receiver

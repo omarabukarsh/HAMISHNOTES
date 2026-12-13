@@ -284,3 +284,40 @@ private fun TimerRing(progress: Float, accent: Color) {
         Text("${(progress * 100).roundToInt()}%", color = Palette.BarFg, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }
+
+/**
+ * نافذة «صورة داخل صورة» عند الخروج من التطبيق والمؤقت يعمل: المرحلة ورقم الجلسة، والوقت كبيرًا،
+ * وشريط التقدّم. أزرار الإيقاف والتخطّي والإنهاء يضيفها النظام فوق النافذة.
+ */
+@Composable
+fun PipTimer() {
+    val c = AppController
+    val accent = timerAccent()
+    val total = (if (c.pomoPhase == 2) c.breakMin else c.studyMin) * 60_000L
+    val progress = if (total > 0) (1f - c.pomoLeftMs.toFloat() / total).coerceIn(0f, 1f) else 0f
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF141414)), contentAlignment = Alignment.Center) {
+        val h = maxHeight.value
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(accent))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    when {
+                        c.pomoPhase == 0 -> L("انتهى المؤقت", "Timer ended")
+                        c.pomoPaused -> L("متوقف مؤقتًا", "Paused")
+                        c.pomoPhase == 2 -> L("راحة", "Break")
+                        else -> L("دراسة · الجلسة ${c.pomoSession}", "Studying · Session ${c.pomoSession}")
+                    },
+                    color = Color(0xFFB8BEC9), fontSize = (h * 0.09f).coerceIn(10f, 16f).sp, maxLines = 1
+                )
+            }
+            Text(
+                timerText(c.pomoLeftMs), color = Color.White, fontWeight = FontWeight.Bold,
+                fontSize = (h * 0.34f).coerceIn(22f, 72f).sp, maxLines = 1
+            )
+            Box(Modifier.fillMaxWidth(0.8f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF2C3446))) {
+                Box(Modifier.fillMaxWidth(progress).height(4.dp).background(accent))
+            }
+        }
+    }
+}

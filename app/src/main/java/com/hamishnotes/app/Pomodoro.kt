@@ -36,8 +36,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.layout
-import androidx.compose.animation.core.VectorConverter
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -262,12 +260,11 @@ internal fun rememberFoldAnimation(): FoldAnimation {
     var first by remember { mutableStateOf(true) }
     androidx.compose.runtime.LaunchedEffect(c.pomoCollapsed) {
         if (first) { first = false; return@LaunchedEffect }
+        f.content.snapTo(0f)
         if (!c.pomoCollapsed) {
-            f.content.snapTo(0f)
-            f.content.animateTo(1f, androidx.compose.animation.core.tween(220))
+            f.content.animateTo(1f, androidx.compose.animation.core.tween(200))
         } else {
-            // الطيّ: الشريحة تظهر فورًا والبطاقة تنكمش حولها (لا مستطيل فارغ أثناء الانكماش)
-            f.content.snapTo(1f)
+            f.content.animateTo(1f, androidx.compose.animation.core.tween(200))
         }
     }
     return f
@@ -570,84 +567,27 @@ fun OverlayTimerCard(
                 }
             }
             .padding(pad)
+            .graphicsLayer {
+                val sc = shrink
+                scaleX = sc; scaleY = sc
+                val p = pad.toPx()
+                val w = (size.width - 2 * p).coerceAtLeast(1f)
+                val h = (size.height - 2 * p).coerceAtLeast(1f)
+                transformOrigin = if (dragging) TransformOrigin(((finger.x - p) / w).coerceIn(0f, 1f), ((finger.y - p) / h).coerceIn(0f, 1f))
+                else TransformOrigin(if (overlayAnchorRight) 1f else 0f, 0.5f)
+            }
+            .background(Palette.BarBg, shape)
+            .border(if (c.pomoCollapsed) 2.dp else 1.dp, if (c.pomoCollapsed) timerAccent() else Palette.BarLine, shape)
+            .clip(shape)
+            // يتمدد الحجم من الركن الملتصق بالحافة نحو داخل الشاشة (وينكمش إليه)
+            .animateContentSize(if (overlayFoldInstant) androidx.compose.animation.core.snap() else foldSizeSpec(), corner)
     ) {
-        MorphCard(
-            corner = corner,
-            instant = overlayFoldInstant,
-            card = Modifier
-                .graphicsLayer {
-                    val sc = shrink
-                    scaleX = sc; scaleY = sc
-                    val p = pad.toPx()
-                    val w = (size.width - 2 * p).coerceAtLeast(1f)
-                    val h = (size.height - 2 * p).coerceAtLeast(1f)
-                    transformOrigin = if (dragging) TransformOrigin(((finger.x - p) / w).coerceIn(0f, 1f), ((finger.y - p) / h).coerceIn(0f, 1f))
-                    else TransformOrigin(if (overlayAnchorRight) 1f else 0f, 0.5f)
-                }
-                .background(Palette.BarBg, shape)
-                .border(if (c.pomoCollapsed) 2.dp else 1.dp, if (c.pomoCollapsed) timerAccent() else Palette.BarLine, shape)
-                .clip(shape)
+        Box(
+            Modifier
+                .wrapContentSize(corner, unbounded = true)
+                .graphicsLayer { alpha = fold.content.value }
         ) {
-            Box(Modifier.graphicsLayer { alpha = fold.content.value }) {
-                if (c.pomoCollapsed) TimerChip() else TimerPanel(onOpenApp)
-            }
-        }
-    }
-}
-
-/**
- * بطاقة يتمدد حجمها من [corner] نحو الداخل (وينكمش إليه) حين يتغيّر محتواها.
- * أثناء الحركة تحجز المساحة الأكبر (البطاقة الكاملة) مرة واحدة بدل أن يكبر حجمها إطارًا إطارًا:
- * نافذة النظام فوق التطبيقات تتأخر عن كل تغيير في حجمها، فلو كبرت مع كل إطار لتراكم التأخير
- * وبدا الفتح بطيئًا ومقصوصًا. هكذا تتغيّر النافذة مرة عند بدء الفتح، ومرة عند انتهاء الإغلاق.
- */
-@Composable
-private fun MorphCard(
-    corner: Alignment,
-    instant: Boolean,
-    card: Modifier,
-    content: @Composable () -> Unit
-) {
-    var target by remember { mutableStateOf(IntSize.Zero) }
-    val anim = remember { androidx.compose.animation.core.Animatable(IntSize.Zero, IntSize.VectorConverter) }
-    var hold by remember { mutableStateOf(IntSize.Zero) }
-    androidx.compose.runtime.LaunchedEffect(target) {
-        if (target == IntSize.Zero) return@LaunchedEffect
-        if (anim.value == IntSize.Zero || instant) {
-            anim.snapTo(target)
-            hold = IntSize.Zero
-            return@LaunchedEffect
-        }
-        hold = IntSize(maxOf(anim.value.width, target.width), maxOf(anim.value.height, target.height))
-        try {
-            anim.animateTo(target, foldSizeSpec())
-        } finally {
-            hold = IntSize.Zero
-        }
-    }
-    androidx.compose.ui.layout.Layout(
-        content = {
-            Box(
-                Modifier
-                    .layout { m, _ ->
-                        val sz = if (anim.value == IntSize.Zero) target else anim.value
-                        val pl = m.measure(androidx.compose.ui.unit.Constraints.fixed(sz.width, sz.height))
-                        layout(sz.width, sz.height) { pl.place(0, 0) }
-                    }
-                    .then(card)
-            ) {
-                Box(Modifier.wrapContentSize(corner, unbounded = true)) {
-                    Box(Modifier.onSizeChanged { target = it }) { content() }
-                }
-            }
-        }
-    ) { ms, _ ->
-        val pl = ms[0].measure(androidx.compose.ui.unit.Constraints())
-        val w = maxOf(pl.width, hold.width)
-        val h = maxOf(pl.height, hold.height)
-        layout(w, h) {
-            val at = corner.align(IntSize(pl.width, pl.height), IntSize(w, h), layoutDirection)
-            pl.place(at.x, at.y)
+            if (c.pomoCollapsed) TimerChip() else TimerPanel(onOpenApp)
         }
     }
 }

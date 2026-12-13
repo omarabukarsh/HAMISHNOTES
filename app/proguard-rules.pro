@@ -40,3 +40,7 @@
 
 # ويدجيز الشاشة الرئيسية: أزرار المراجعة تُنشأ باسم صنفها
 -keep class * implements androidx.glance.appwidget.action.ActionCallback { <init>(); }
+# ويدجيز الشاشة الرئيسية: Glance يتعرّف على كل ويدجت باسم صنفها، فلا تُدمج الأصناف ولا تُغيَّر أسماؤها
+# (دُمجت في نسخة سابقة تحت اسم واحد فصارت ويدجت تُرسم مكان أخرى)
+-keep class * extends androidx.glance.appwidget.GlanceAppWidget { *; }
+-keep class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver { *; }

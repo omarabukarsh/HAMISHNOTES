@@ -1388,6 +1388,8 @@ object AppController {
             }
             activeId = active?.takeIf { a -> tabs.any { it.id == a } }
             libraryLoaded = true
+            // الويدجيز على الشاشة تُعاد بأحدث البيانات (وتُصلَح أي ويدجت رُسمت مكان أخرى في نسخة سابقة)
+            Widgets.refreshAll(appContext)
         }
     }
 

@@ -202,9 +202,6 @@ object TimerOverlay {
     /** الطيّ عند الحافة بالسحب: النافذة مخفية حتى تصغر إلى الشريحة. */
     private var foldPending: Runnable? = null
 
-    /** إظهار النافذة بعد أن تستقر في ركنها إثر تمددها. */
-    private var growReveal: Runnable? = null
-
     /**
      * تغيّر حجم النافذة (تتمدد أو تنكمش). الركن المثبّت يبقى مكانه؛ وإن خرج طرفها الآخر من الشاشة
      * (شاشة قصيرة) تُزاح بقدر ذلك فقط.
@@ -286,7 +283,20 @@ object TimerOverlay {
         else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
         PixelFormat.TRANSLUCENT
-    )
+    ).also { noMoveAnimation(it) }
+
+    /**
+     * بعض الأنظمة (مثل هواوي) تحرّك النافذة بانزلاق خاص بها كلما تغيّر موضعها، فتتأخر عن حركة
+     * الفتح والطيّ وتخرج لحظةً عن الشاشة. هذا الخيار يطلب منها ألا تفعل (إن لم يتوفر يُتجاهل).
+     */
+    private fun noMoveAnimation(lp: WindowManager.LayoutParams) {
+        try {
+            val cls = WindowManager.LayoutParams::class.java
+            val flag = try { cls.getField("PRIVATE_FLAG_NO_MOVE_ANIMATION").getInt(null) } catch (_: Throwable) { 0x40 }
+            val f = cls.getField("privateFlags")
+            f.setInt(lp, f.getInt(lp) or flag)
+        } catch (_: Throwable) {}
+    }
 
     // ---------- الإظهار والإخفاء ----------
 
@@ -376,13 +386,6 @@ object TimerOverlay {
             val w = r - l
             val h = b - t
             if (w == or_ - ol && h == ob - ot) return@addOnLayoutChangeListener
-            // تتمدد (فتح البطاقة): بعض الأجهزة ترسم الإطار الأول بالحجم الجديد قبل أن تنقل النافذة إلى ركنها،
-            // فيظهر جزء منها خارج الشاشة لحظة. تُخفى إطارين حتى يستقر موضعها
-            if (or_ - ol > 0 && (w > or_ - ol || h > ob - ot) && foldPending == null) {
-                v.alpha = 0f
-                growReveal?.let { v.removeCallbacks(it) }
-                growReveal = Runnable { growReveal = null; if (foldPending == null) v.alpha = 1f }.also { v.postDelayed(it, 48) }
-            }
             foldPending?.let { show ->
                 // صغرت إلى الشريحة: تظهر في الإطار التالي ملتصقة بالحافة
                 v.removeCallbacks(show)
@@ -408,7 +411,6 @@ object TimerOverlay {
     fun hide(ctx: Context) {
         snapAnim?.cancel(); snapAnim = null
         foldPending = null
-        growReveal = null
         overlayFoldInstant = false
         hideTarget(ctx)
         callbacks?.let { ctx.applicationContext.unregisterComponentCallbacks(it) }

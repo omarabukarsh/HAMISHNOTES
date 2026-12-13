@@ -8,7 +8,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.ColorFilter
@@ -33,7 +32,6 @@ import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionSendBroadcast
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
-import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -197,13 +195,10 @@ private fun Ring(sizeDp: Int, strokeDp: Float, frac: Float, color: Int, track: I
     }
 }
 
-// أحجام الويدجيز (بوحدة dp كما يحسبها النظام للخلايا)
-private val S21 = DpSize(110.dp, 40.dp)
-private val S22 = DpSize(110.dp, 110.dp)
-private val S41 = DpSize(250.dp, 40.dp)
-private val S42 = DpSize(250.dp, 110.dp)
-private val S43 = DpSize(250.dp, 190.dp)
-
+/**
+ * فئة مقاس الويدجت حسب حجمها الحقيقي على الشاشة (بوحدة dp): صف واحد، صفّان، ثلاثة صفوف فأكثر؛
+ * وعرض ضيّق (خانتان) أو عريض (أربع خانات).
+ */
 private enum class Sz { S21, S22, S41, S42, S43 }
 
 /** المساحة الداخلية (بعد هامش البطاقة) بوحدة dp. */
@@ -216,10 +211,10 @@ private fun inner(pad: Int = 14): Pair<Float, Float> {
 @Composable
 private fun size(): Sz {
     val s = LocalSize.current
-    val wide = s.width >= 230.dp
+    val wide = s.width >= 200.dp
     return when {
-        s.height >= 180.dp && wide -> Sz.S43
-        s.height >= 100.dp -> if (wide) Sz.S42 else Sz.S22
+        s.height >= 235.dp && wide -> Sz.S43
+        s.height >= 130.dp -> if (wide) Sz.S42 else Sz.S22
         else -> if (wide) Sz.S41 else Sz.S21
     }
 }
@@ -241,8 +236,9 @@ private fun timerAction(ctx: Context, a: String): Action =
     actionSendBroadcast(Intent(ctx, TimerActionReceiver::class.java).setAction(a))
 
 /** أساس كل الويدجيز: يضبط اللغة ويقرأ البيانات خارج الخيط الرئيسي ثم يرسم. */
-abstract class BaseWidget(sizes: Set<DpSize>) : GlanceAppWidget() {
-    override val sizeMode: SizeMode = SizeMode.Responsive(sizes)
+abstract class BaseWidget : GlanceAppWidget() {
+    // تُرسم بحجمها الحقيقي على الشاشة (لا بمقاس تقديري) فلا يُقص منها شيء
+    override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         WidgetData.applyLang(context)
@@ -265,7 +261,7 @@ private class GoalData(
     val week: Long, val due: Int, val exam: WidgetData.Exam?, val days: List<Pair<String, Int>>
 )
 
-class GoalWidget : BaseWidget(setOf(S22, S41, S42, S43)) {
+class GoalWidget : BaseWidget() {
     override fun load(ctx: Context): Any {
         val st = WidgetData.stats(ctx)
         val lib = WidgetData.library(ctx)
@@ -291,13 +287,13 @@ class GoalWidget : BaseWidget(setOf(S22, S41, S42, S43)) {
         val g = data as GoalData
         val frac = (g.today.toFloat() / g.goal).coerceIn(0f, 1f)
         val left = (g.goal - g.today).coerceAtLeast(0L)
-        val title = if (left > 0) L("باقي ${WidgetData.short(left)} لهدف اليوم", "${WidgetData.short(left)} left for today's goal")
-        else L("أتممت هدف اليوم", "Today's goal done")
+        val title = if (left > 0) L("باقي ${WidgetData.short(left)}", "${WidgetData.short(left)} left")
+        else L("أتممت الهدف", "Goal done")
         val ringCenter: @Composable ColumnScope.() -> Unit = {
             T(WidgetData.short(g.today), 18, WC.white, true, align = TextAlign.Center)
             T(L("من ", "of ") + WidgetData.short(g.goal), 11, WC.white85, align = TextAlign.Center)
         }
-        val streakLine = L("سلسلة دراسة: ${g.streak} ${WidgetData.daysWord(g.streak.toLong())}", "Study streak: ${g.streak} ${WidgetData.daysWord(g.streak.toLong())}")
+        val streakLine = L("${g.streak} ${WidgetData.daysWord(g.streak.toLong())} متتالية", "${g.streak}-day streak")
         when (size()) {
             Sz.S22, Sz.S21 -> WCard(hero = true, onClick = open(ctx, "last")) {
                 val (iw, ih) = inner()
@@ -322,28 +318,30 @@ class GoalWidget : BaseWidget(setOf(S22, S41, S42, S43)) {
                 ))
             }
             else -> WCard(hero = true) {
+                // 4×2: الحلقة والعنوان وزر الملف، وتحتها الأرقام الثلاثة إن اتسعت. 4×3: ومعها أيام الأسبوع
                 val big = size() == Sz.S43
                 val ih = inner().second
-                val rs = if (big) 104 else minOf(96f, ih).toInt().coerceAtLeast(60)
+                val mini = ih >= 140f
+                val rs = if (big) 108 else minOf(92f, ih).toInt().coerceAtLeast(60)
                 DRow(GlanceModifier.fillMaxWidth(), items = listOf(
                     {
                         Column(GlanceModifier.defaultWeight(), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
-                            if (big || ih >= 130f) T("Special notebook", 12, WC.white85, true, GlanceModifier.fillMaxWidth())
-                            T(title, 19, WC.white, true, GlanceModifier.fillMaxWidth())
-                            Gap(h = 6)
+                            if (big) T("Special notebook", 12, WC.white85, true, GlanceModifier.fillMaxWidth())
+                            T(title, 18, WC.white, true, GlanceModifier.fillMaxWidth())
+                            Gap(h = 5)
                             Box(GlanceModifier.background(WC.whiteChip).cornerRadius(20.dp).padding(horizontal = 10.dp, vertical = 3.dp)) {
                                 DRow(items = listOf({ Icon(R.drawable.wg_flame, WC.flameOnHero, 12) }, { Gap(w = 5) }, { T(streakLine, 12, WC.white) }))
                             }
-                            Gap(h = 10)
+                            Gap(h = 8)
                             val last = g.last
                             Box(
-                                GlanceModifier.fillMaxWidth().background(WC.white).cornerRadius(20.dp).padding(vertical = 7.dp, horizontal = 12.dp)
+                                GlanceModifier.fillMaxWidth().background(WC.white).cornerRadius(20.dp).padding(vertical = 6.dp, horizontal = 12.dp)
                                     .clickable(if (last != null) open(ctx, "doc", last.id) else open(ctx, "home")),
                                 contentAlignment = Alignment.Center
                             ) {
                                 DRow(items = listOf(
                                     { Icon(R.drawable.ph_play, WC.heroBlue, 12) }, { Gap(w = 6) },
-                                    { T(if (last != null) L("متابعة: ${last.name}", "Continue: ${last.name}") else L("افتح المكتبة", "Open library"), 13, WC.heroBlue, true) }
+                                    { T(last?.name ?: L("افتح المكتبة", "Open library"), 13, WC.heroBlue, true) }
                                 ))
                             }
                         }
@@ -351,24 +349,27 @@ class GoalWidget : BaseWidget(setOf(S22, S41, S42, S43)) {
                     { Gap(w = 12) },
                     { Ring(rs, 9f, frac, 0xFFFFFFFF.toInt(), 0x40FFFFFF, ringCenter) }
                 ))
-                if (big) {
-                    Gap(h = 12)
+                if (mini || big) {
+                    if (big) Spacer(GlanceModifier.defaultWeight()) else Gap(h = 10)
                     DRow(GlanceModifier.fillMaxWidth(), items = listOf(
-                        { Mini(WidgetData.short(g.week), L("هذا الأسبوع", "This week"), GlanceModifier.defaultWeight()) }, { Gap(w = 8) },
-                        { Mini("${g.due}", L("بطاقة مستحقة", "Cards due"), GlanceModifier.defaultWeight()) }, { Gap(w = 8) },
+                        { Mini(WidgetData.short(g.week), L("هذا الأسبوع", "This week"), GlanceModifier.defaultWeight()) }, { Gap(w = 6) },
+                        { Mini("${g.due}", L("بطاقة مستحقة", "Cards due"), GlanceModifier.defaultWeight()) }, { Gap(w = 6) },
                         {
                             val e = g.exam
                             Mini(if (e != null) "${e.daysLeft} ${WidgetData.daysWord(e.daysLeft)}" else "—",
                                 if (e != null) L("امتحان ${e.subject}", "${e.subject} exam") else L("لا امتحانات", "No exams"), GlanceModifier.defaultWeight())
                         }
                     ))
+                }
+                if (big) {
                     Spacer(GlanceModifier.defaultWeight())
                     val ctxDots = LocalContext.current
                     DRow(GlanceModifier.fillMaxWidth(), horizontal = Alignment.CenterHorizontally, items = g.days.mapIndexed { i, (name, st) ->
                         val item: @Composable RowScope.() -> Unit = {
                             Column(GlanceModifier.defaultWeight(), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Image(ImageProvider(WidgetData.dayDot(ctxDots, st)), null, GlanceModifier.size(22.dp))
-                                T(name, 11, WC.white85, align = TextAlign.Center)
+                                Gap(h = 2)
+                                T(name, 10, WC.white85, align = TextAlign.Center)
                             }
                         }
                         item
@@ -380,9 +381,9 @@ class GoalWidget : BaseWidget(setOf(S22, S41, S42, S43)) {
 
     @Composable
     private fun Mini(big: String, label: String, modifier: GlanceModifier) {
-        Column(modifier.background(WC.whiteChip).cornerRadius(14.dp).padding(horizontal = 10.dp, vertical = 8.dp), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
-            T(big, 16, WC.white, true, GlanceModifier.fillMaxWidth())
-            T(label, 11, WC.white85, modifier = GlanceModifier.fillMaxWidth())
+        Column(modifier.background(WC.whiteChip).cornerRadius(12.dp).padding(horizontal = 8.dp, vertical = 6.dp), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
+            T(big, 15, WC.white, true, GlanceModifier.fillMaxWidth())
+            T(label, 10, WC.white85, modifier = GlanceModifier.fillMaxWidth())
         }
     }
 }
@@ -396,7 +397,7 @@ class StudyWidget : GlanceAppWidgetReceiver() {
 // 2. المؤقت
 // ======================================================================
 
-class TimerWidget : BaseWidget(setOf(S21, S22, S42)) {
+class TimerWidget : BaseWidget() {
     override fun load(ctx: Context): Any = WidgetData.timer(ctx)
 
     @Composable
@@ -504,7 +505,7 @@ class TimerWidget : BaseWidget(setOf(S21, S22, S42)) {
 // 3. البطاقات المستحقة
 // ======================================================================
 
-class CardsWidget : BaseWidget(setOf(S21, S22)) {
+class CardsWidget : BaseWidget() {
     override fun load(ctx: Context): Any = try { WidgetData.due(ctx).size } catch (t: Throwable) { 0 }
 
     @Composable
@@ -542,7 +543,7 @@ class CardsWidget : BaseWidget(setOf(S21, S22)) {
 // 4. امتحان قريب
 // ======================================================================
 
-class ExamWidget : BaseWidget(setOf(S21, S22)) {
+class ExamWidget : BaseWidget() {
     override fun load(ctx: Context): Any? = WidgetData.nearestExam(ctx)
 
     @Composable
@@ -595,7 +596,7 @@ class ExamWidget : BaseWidget(setOf(S21, S22)) {
 // 5. الاختصارات
 // ======================================================================
 
-class QuickWidget : BaseWidget(setOf(S22, S41)) {
+class QuickWidget : BaseWidget() {
     override fun load(ctx: Context): Any? = null
 
     @Composable
@@ -645,7 +646,7 @@ private fun SmallStat(ctx: Context, badge: @Composable () -> Unit, big: String, 
     }
 }
 
-class StreakWidget : BaseWidget(setOf(S21, S22)) {
+class StreakWidget : BaseWidget() {
     override fun load(ctx: Context): Any = WidgetData.streak(WidgetData.stats(ctx))
 
     @Composable
@@ -656,7 +657,7 @@ class StreakWidget : BaseWidget(setOf(S21, S22)) {
     }
 }
 
-class WeekWidget : BaseWidget(setOf(S21, S22)) {
+class WeekWidget : BaseWidget() {
     override fun load(ctx: Context): Any = WidgetData.weekMs(WidgetData.stats(ctx))
 
     @Composable
@@ -671,7 +672,7 @@ class WeekWidget : BaseWidget(setOf(S21, S22)) {
 
 private val CoverColors = listOf(0xFF2B4E8C, 0xFF23885A, 0xFF7B4FD6, 0xFFD14848, 0xFFB07A00, 0xFF0E7C86)
 
-class RecentWidget : BaseWidget(setOf(S22, S42, S43)) {
+class RecentWidget : BaseWidget() {
     override fun load(ctx: Context): Any = WidgetData.recents(WidgetData.library(ctx), 4)
 
     @Composable
@@ -704,7 +705,8 @@ class RecentWidget : BaseWidget(setOf(S22, S42, S43)) {
                     Bar(frac(e), WC.blueBar)
                 }
             } else {
-                val n = if (sz == Sz.S43) 4 else 2
+                // عدد الملفات الذي يتسع للارتفاع الحقيقي (العنوان نحو 34، وكل ملف نحو 56)
+                val n = ((inner().second - 34f) / 56f).toInt().coerceIn(1, 4)
                 docs.take(n).forEachIndexed { i, e ->
                     if (i > 0) Box(GlanceModifier.fillMaxWidth().height(1.dp).background(WC.divider)) {}
                     DRow(GlanceModifier.fillMaxWidth().padding(vertical = 5.dp).clickable(open(ctx, "doc", e.id)), items = listOf(
@@ -737,7 +739,7 @@ class RecentWidget : BaseWidget(setOf(S22, S42, S43)) {
 
 private class ReviewData(val card: WidgetData.WCard?, val shown: Boolean, val done: Int, val total: Int, val labels: List<String>)
 
-class ReviewWidget : BaseWidget(setOf(S42, S43)) {
+class ReviewWidget : BaseWidget() {
     override fun load(ctx: Context): Any {
         val p = WidgetData.prefs(ctx)
         val due = try { WidgetData.due(ctx) } catch (t: Throwable) { emptyList() }
@@ -839,7 +841,7 @@ class RevealCardAction : ActionCallback {
         val cur = p.getString("wg_rev_id", null)
         val card = due.firstOrNull { it.card.id == cur } ?: due.firstOrNull() ?: return
         p.edit().putString("wg_rev_id", card.card.id).putBoolean("wg_rev_show", true).apply()
-        ReviewWidget().updateAll(context)
+        Widgets.update(context, Widgets.Kind.REVIEW)
     }
 }
 
@@ -861,9 +863,9 @@ class RateCardAction : ActionCallback {
             .putString("wg_rev_day", today).putInt("wg_rev_done", done + 1)
             .putString("wg_rev_id", next?.card?.id).putBoolean("wg_rev_show", false)
             .apply()
-        ReviewWidget().updateAll(context)
-        CardsWidget().updateAll(context)
-        GoalWidget().updateAll(context)
+        Widgets.update(context, Widgets.Kind.REVIEW)
+        Widgets.update(context, Widgets.Kind.CARDS)
+        Widgets.update(context, Widgets.Kind.GOAL)
     }
 }
 
@@ -873,7 +875,7 @@ class RateCardAction : ActionCallback {
 
 private class HeatData(val stats: Map<String, Long>, val goal: Long, val streak: Int, val week: Long)
 
-class HeatWidget : BaseWidget(setOf(S22, S42)) {
+class HeatWidget : BaseWidget() {
     override fun load(ctx: Context): Any {
         val st = WidgetData.stats(ctx)
         return HeatData(st, WidgetData.goalMs(ctx), WidgetData.streak(st), WidgetData.weekMs(st))
@@ -903,7 +905,7 @@ class HeatWidget : BaseWidget(setOf(S22, S42)) {
     }
 }
 
-class SubjectsWidget : BaseWidget(setOf(S22, S42)) {
+class SubjectsWidget : BaseWidget() {
     override fun load(ctx: Context): Any = WidgetData.subjectsMonth(WidgetData.stats(ctx), WidgetData.library(ctx))
 
     @Composable
@@ -968,15 +970,41 @@ class SubjectsWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAp
 object Widgets {
     enum class Group { STUDY, TIMER, CARDS, EXAM, LIBRARY }
 
+    /** كل ويدجت ومستقبِلها: التحديث يمرّ بأرقام نسخها المثبتة على الشاشة، فلا تختلط ويدجت بأخرى. */
+    internal enum class Kind(val make: () -> GlanceAppWidget, val receiver: Class<*>) {
+        GOAL({ GoalWidget() }, StudyWidget::class.java),
+        TIMER({ TimerWidget() }, TimerWidgetReceiver::class.java),
+        CARDS({ CardsWidget() }, CardsWidgetReceiver::class.java),
+        EXAM({ ExamWidget() }, ExamWidgetReceiver::class.java),
+        STREAK({ StreakWidget() }, StreakWidgetReceiver::class.java),
+        WEEK({ WeekWidget() }, WeekWidgetReceiver::class.java),
+        RECENT({ RecentWidget() }, RecentWidgetReceiver::class.java),
+        REVIEW({ ReviewWidget() }, ReviewWidgetReceiver::class.java),
+        HEAT({ HeatWidget() }, HeatWidgetReceiver::class.java),
+        SUBJECTS({ SubjectsWidget() }, SubjectsWidgetReceiver::class.java)
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val jobs = HashMap<Group, Job>()
 
-    private fun widgets(g: Group): List<GlanceAppWidget> = when (g) {
-        Group.STUDY -> listOf(GoalWidget(), StreakWidget(), WeekWidget(), HeatWidget(), SubjectsWidget())
-        Group.TIMER -> listOf(TimerWidget())
-        Group.CARDS -> listOf(CardsWidget(), ReviewWidget(), GoalWidget())
-        Group.EXAM -> listOf(ExamWidget(), GoalWidget())
-        Group.LIBRARY -> listOf(RecentWidget(), GoalWidget(), SubjectsWidget())
+    private fun kinds(g: Group): List<Kind> = when (g) {
+        Group.STUDY -> listOf(Kind.GOAL, Kind.STREAK, Kind.WEEK, Kind.HEAT, Kind.SUBJECTS)
+        Group.TIMER -> listOf(Kind.TIMER)
+        Group.CARDS -> listOf(Kind.CARDS, Kind.REVIEW, Kind.GOAL)
+        Group.EXAM -> listOf(Kind.EXAM, Kind.GOAL)
+        Group.LIBRARY -> listOf(Kind.RECENT, Kind.GOAL, Kind.SUBJECTS)
+    }
+
+    /** يحدّث نسخ هذه الويدجت المثبتة على الشاشة الآن. */
+    internal suspend fun update(ctx: Context, k: Kind) {
+        val app = ctx.applicationContext
+        val ids = try {
+            android.appwidget.AppWidgetManager.getInstance(app).getAppWidgetIds(android.content.ComponentName(app, k.receiver))
+        } catch (_: Throwable) { IntArray(0) }
+        if (ids.isEmpty()) return
+        val gm = androidx.glance.appwidget.GlanceAppWidgetManager(app)
+        val w = k.make()
+        ids.forEach { id -> try { w.update(app, gm.getGlanceIdBy(id)) } catch (_: Throwable) {} }
     }
 
     fun refresh(ctx: Context, vararg groups: Group) {
@@ -987,7 +1015,7 @@ object Widgets {
                 jobs[g]?.cancel()
                 jobs[g] = scope.launch {
                     delay(1500)
-                    widgets(g).forEach { w -> try { w.updateAll(app) } catch (_: Throwable) {} }
+                    kinds(g).forEach { update(app, it) }
                 }
             }
         }

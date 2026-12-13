@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- عدّ تنازلي حيّ لويدجت المؤقت (يعدّ كل ثانية دون تحديث الويدجت) -->
+<Chronometer xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/wg_chrono"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:countDown="true"
+    android:textColor="@color/wg_text"
+    android:textSize="22sp"
+    android:textStyle="bold" />

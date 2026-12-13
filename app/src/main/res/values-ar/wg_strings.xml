@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wg_goal">الهدف اليومي</string>
+    <string name="wg_goal_desc">تقدّمك اليوم في الدراسة وسلسلتك</string>
+    <string name="wg_timer">مؤقت التركيز</string>
+    <string name="wg_timer_desc">جلسة الدراسة الجارية مع الإيقاف والإنهاء</string>
+    <string name="wg_cards">البطاقات المستحقة</string>
+    <string name="wg_cards_desc">البطاقات التي تنتظر المراجعة</string>
+    <string name="wg_exam">امتحان قريب</string>
+    <string name="wg_exam_desc">الأيام الباقية لأقرب امتحان</string>
+    <string name="wg_quick">اختصارات</string>
+    <string name="wg_quick_desc">خريطة ذهنية، بطاقة، ملاحظة واستيراد PDF</string>
+    <string name="wg_streak">سلسلة الدراسة</string>
+    <string name="wg_streak_desc">الأيام المتتالية التي درست فيها</string>
+    <string name="wg_week">وقت الأسبوع</string>
+    <string name="wg_week_desc">وقت الدراسة هذا الأسبوع</string>
+    <string name="wg_recent">آخر ما قرأت</string>
+    <string name="wg_recent_desc">آخر ملفاتك، بضغطة تكمل القراءة</string>
+    <string name="wg_review">مراجعة سريعة</string>
+    <string name="wg_review_desc">راجع البطاقات من الشاشة الرئيسية مباشرة</string>
+    <string name="wg_heat">خريطة الدراسة</string>
+    <string name="wg_heat_desc">أيام دراستك في الأسابيع الماضية</string>
+    <string name="wg_subjects">المواد هذا الشهر</string>
+    <string name="wg_subjects_desc">وقت الدراسة لكل مادة هذا الشهر</string>
+</resources>

@@ -91,17 +91,127 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
-        <!-- أداة الشاشة الرئيسية -->
+        <!-- ويدجيز الشاشة الرئيسية -->
         <receiver
             android:name=".StudyWidget"
             android:exported="false"
-            android:label="@string/app_name">
+            android:label="@string/wg_goal">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_study_info" />
+                android:resource="@xml/wg_goal_info" />
+        </receiver>
+        <receiver
+            android:name=".TimerWidgetReceiver"
+            android:exported="false"
+            android:label="@string/wg_timer">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wg_timer_info" />
+        </receiver>
+        <receiver
+            android:name=".CardsWidgetReceiver"
+            android:exported="false"
+            android:label="@string/wg_cards">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wg_cards_info" />
+        </receiver>
+        <receiver
+            android:name=".ExamWidgetReceiver"
+            android:exported="false"
+            android:label="@string/wg_exam">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wg_exam_info" />
+        </receiver>
+        <receiver
+            android:name=".QuickWidgetReceiver"
+            android:exported="false"
+            android:label="@string/wg_quick">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wg_quick_info" />
+        </receiver>
+        <receiver
+            android:name=".StreakWidgetReceiver"
+            android:exported="false"
+            android:label="@string/wg_streak">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wg_streak_info" />
+        </receiver>
+        <receiver
+            android:name=".WeekWidgetReceiver"
+            android:exported="false"
+            android:label="@string/wg_week">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wg_week_info" />
+        </receiver>
+        <receiver
+            android:name=".RecentWidgetReceiver"
+            android:exported="false"
+            android:label="@string/wg_recent">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wg_recent_info" />
+        </receiver>
+        <receiver
+            android:name=".ReviewWidgetReceiver"
+            android:exported="false"
+            android:label="@string/wg_review">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wg_review_info" />
+        </receiver>
+        <receiver
+            android:name=".HeatWidgetReceiver"
+            android:exported="false"
+            android:label="@string/wg_heat">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wg_heat_info" />
+        </receiver>
+        <receiver
+            android:name=".SubjectsWidgetReceiver"
+            android:exported="false"
+            android:label="@string/wg_subjects">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wg_subjects_info" />
         </receiver>
 
         <receiver

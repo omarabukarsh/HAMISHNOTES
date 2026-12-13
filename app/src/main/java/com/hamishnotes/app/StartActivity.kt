@@ -48,6 +48,9 @@ class StartActivity : Activity() {
             next.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         if (src?.getBooleanExtra("open_last", false) == true) next.putExtra("open_last", true)
+        // ضغطة في ويدجت: ما المطلوب، والمستند إن وُجد
+        src?.getStringExtra("w_action")?.let { next.putExtra("w_action", it) }
+        src?.getStringExtra("w_doc")?.let { next.putExtra("w_doc", it) }
         next.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         startActivity(next)
         finish()

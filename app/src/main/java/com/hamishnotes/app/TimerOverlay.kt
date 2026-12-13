@@ -202,6 +202,9 @@ object TimerOverlay {
     /** الطيّ عند الحافة بالسحب: النافذة مخفية حتى تصغر إلى الشريحة. */
     private var foldPending: Runnable? = null
 
+    /** إظهار النافذة بعد أن تستقر في ركنها إثر تمددها. */
+    private var growReveal: Runnable? = null
+
     /**
      * تغيّر حجم النافذة (تتمدد أو تنكمش). الركن المثبّت يبقى مكانه؛ وإن خرج طرفها الآخر من الشاشة
      * (شاشة قصيرة) تُزاح بقدر ذلك فقط.
@@ -373,6 +376,13 @@ object TimerOverlay {
             val w = r - l
             val h = b - t
             if (w == or_ - ol && h == ob - ot) return@addOnLayoutChangeListener
+            // تتمدد (فتح البطاقة): بعض الأجهزة ترسم الإطار الأول بالحجم الجديد قبل أن تنقل النافذة إلى ركنها،
+            // فيظهر جزء منها خارج الشاشة لحظة. تُخفى إطارين حتى يستقر موضعها
+            if (or_ - ol > 0 && (w > or_ - ol || h > ob - ot) && foldPending == null) {
+                v.alpha = 0f
+                growReveal?.let { v.removeCallbacks(it) }
+                growReveal = Runnable { growReveal = null; if (foldPending == null) v.alpha = 1f }.also { v.postDelayed(it, 48) }
+            }
             foldPending?.let { show ->
                 // صغرت إلى الشريحة: تظهر في الإطار التالي ملتصقة بالحافة
                 v.removeCallbacks(show)
@@ -398,6 +408,7 @@ object TimerOverlay {
     fun hide(ctx: Context) {
         snapAnim?.cancel(); snapAnim = null
         foldPending = null
+        growReveal = null
         overlayFoldInstant = false
         hideTarget(ctx)
         callbacks?.let { ctx.applicationContext.unregisterComponentCallbacks(it) }

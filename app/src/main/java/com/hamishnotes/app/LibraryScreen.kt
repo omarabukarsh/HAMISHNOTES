@@ -133,6 +133,14 @@ fun LibraryScreen() {
     var showNewNote by remember { mutableStateOf(false) }
     var showNewMap by remember { mutableStateOf(false) }
     var showNewCard by remember { mutableStateOf(false) }
+    // طلبات ويدجيز الشاشة الرئيسية: استيراد، خريطة ذهنية، مراجعة البطاقات
+    androidx.compose.runtime.LaunchedEffect(c.widgetRequest) {
+        when (c.widgetRequest) {
+            "import" -> { c.widgetRequest = null; startImport() }
+            "map" -> { c.widgetRequest = null; showNewMap = true }
+            "review" -> { c.widgetRequest = null; CardDeck.openDeck = CardDeck.ALL }
+        }
+    }
     // تحديد أكثر من مستند (MyNotes Pro)
     var selecting by remember { mutableStateOf(false) }
     val selected = remember { androidx.compose.runtime.mutableStateListOf<String>() }

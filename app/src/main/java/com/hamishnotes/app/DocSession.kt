@@ -243,6 +243,7 @@ class DocSession(entry: DocEntry) {
         if (f.isEmpty() || b.isEmpty()) return
         customCards = customCards + Card("u:" + UUID.randomUUID().toString(), f, b)
         persist()
+        Widgets.refresh(AppController.appContext, Widgets.Group.CARDS)
         AppController.say(MsgKind.DONE, L("أُضيفت البطاقة", "Card added"))
     }
 
@@ -252,12 +253,14 @@ class DocSession(entry: DocEntry) {
         if (f.isEmpty() || b.isEmpty()) return
         customCards = customCards.map { if (it.id == cardId) it.copy(front = f, back = b) else it }
         persist()
+        Widgets.refresh(AppController.appContext, Widgets.Group.CARDS)
     }
 
     fun deleteCustomCard(cardId: String) {
         customCards = customCards.filter { it.id != cardId }
         starred = starred - cardId
         persist()
+        Widgets.refresh(AppController.appContext, Widgets.Group.CARDS)
     }
 
     fun toggleStar(cardId: String) {

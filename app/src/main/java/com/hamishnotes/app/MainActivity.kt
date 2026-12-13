@@ -113,6 +113,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 // نافذة «صورة داخل صورة» تعرض المؤقت وحده
                 MyNotesTheme {
                     if (AppController.inPip) PipTimer() else MyNotesApp()
+                    // «بطاقة» من ويدجت الاختصارات: نافذة بطاقة جديدة فوق آخر مستند، بمادته
+                    if (AppController.widgetRequest == "card" && !AppController.inPip) {
+                        val folder = AppController.library.firstOrNull { it.id == AppController.activeId }?.folder.orEmpty()
+                        NewLooseCardDialog(initialFolder = folder) { AppController.widgetRequest = null }
+                    }
                     if (AppController.askOverlay) OverlayPermissionDialog(
                         onOpenSettings = {
                             AppController.askOverlay = false
@@ -232,6 +237,14 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         if (i?.getBooleanExtra("open_last", false) == true) {
             i.removeExtra("open_last")
             AppController.openLast()
+            return
+        }
+        // ويدجيز الشاشة الرئيسية
+        i?.getStringExtra("w_action")?.let { a ->
+            val doc = i.getStringExtra("w_doc")
+            i.removeExtra("w_action")
+            i.removeExtra("w_doc")
+            AppController.widgetAction(a, doc)
             return
         }
         if (i?.action != android.content.Intent.ACTION_VIEW) return

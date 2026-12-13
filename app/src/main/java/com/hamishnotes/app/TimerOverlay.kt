@@ -11,11 +11,14 @@ import android.os.Build
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.TextView
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -30,23 +33,33 @@ import kotlin.math.roundToInt
 /**
  * نافذة المؤقت فوق التطبيقات الأخرى (إذن «الظهور فوق التطبيقات»): تظهر حين يخرج المستخدم من التطبيق
  * والمؤقت يعمل، وتختفي حين يعود إليه أو ينتهي المؤقت.
+ * - الشريحة والبطاقة نافذتان منفصلتان. البطاقة تُضاف مباشرة في مكانها وبحجمها النهائي فوق الشريحة،
+ *   وتتمدد داخلها من ركن الشريحة؛ وعند الطيّ تنكمش إلى الركن ثم تظهر الشريحة وتُزال نافذة البطاقة.
+ *   لا يتغيّر حجم أي نافذة ولا موضعها أثناء الحركة، فلا يضيف النظام انزلاقه (هواوي) ولا يتأخر الفتح.
  * - تبقى كاملة داخل الشاشة دائمًا (حتى عند فتحها من الشريحة أو تدوير الجهاز).
  * - عند إفلاتها بعد السحب تلتصق بأقرب حافة يمينًا أو يسارًا، ويُحفظ موضعها.
  * - سحبها إلى دائرة ✕ أسفل الشاشة يخفيها حتى المرة التالية التي يُترك فيها التطبيق.
  */
 object TimerOverlay {
-    private var view: ComposeView? = null
-    private var owner: OverlayOwner? = null
-    private var params: WindowManager.LayoutParams? = null
+    private class Win(val view: ComposeView, val owner: OverlayOwner, val lp: WindowManager.LayoutParams, val isCard: Boolean)
+
+    private var chip: Win? = null
+    private var card: Win? = null
     private var target: TextView? = null
     private var callbacks: ComponentCallbacks? = null
     private var snapAnim: ValueAnimator? = null
 
-    /** النافذة ملتصقة بالحافة اليمنى: يتغيّر حجمها (فتح/طيّ) وتبقى حافتها اليمنى مكانها. */
+    /** النافذة ملتصقة بالحافة اليمنى. */
     private var anchorRight = true
 
     /** أخفاها المستخدم بسحبها إلى ✕: لا تظهر حتى يعود إلى التطبيق ثم يخرج منه. */
     private var dismissed = false
+
+    /** مقاس الشريحة الداخلي بالبكسل: منه تبدأ البطاقة تمددها. */
+    private var chipInner = IntSize.Zero
+
+    /** البطاقة طُويت عند الحافة بالسحب: تختفي مباشرة دون حركة انكماش. */
+    private var instantFold = false
 
     fun canShow(ctx: Context): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(ctx)
@@ -58,6 +71,8 @@ object TimerOverlay {
     }
 
     private fun wm(ctx: Context) = ctx.applicationContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+
+    private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("mynotes_session", Context.MODE_PRIVATE)
 
     /** المساحة المتاحة على الشاشة (بإحداثيات النافذة) دون شريطي النظام. */
     private fun area(ctx: Context): Rect {
@@ -101,30 +116,34 @@ object TimerOverlay {
         lp.gravity and Gravity.VERTICAL_GRAVITY_MASK == Gravity.BOTTOM
 
     /** الحافة اليسرى للنافذة على الشاشة، أيًّا كان الركن المثبّتة به. */
-    private fun leftOf(ctx: Context, v: View, lp: WindowManager.LayoutParams) =
-        if (pinnedRight(lp)) bounds(ctx).width() - lp.x - v.width else lp.x
+    private fun leftOf(ctx: Context, w: Win) =
+        if (pinnedRight(w.lp)) bounds(ctx).width() - w.lp.x - w.view.width else w.lp.x
 
     /** الحافة العليا للنافذة على الشاشة، أيًّا كان الركن المثبّتة به. */
-    private fun topOf(ctx: Context, v: View, lp: WindowManager.LayoutParams) =
-        if (pinnedBottom(lp)) bounds(ctx).height() - lp.y - v.height else lp.y
+    private fun topOf(ctx: Context, w: Win) = topOf(ctx, w.lp, w.view.height)
+
+    private fun topOf(ctx: Context, lp: WindowManager.LayoutParams, h: Int) =
+        if (pinnedBottom(lp)) bounds(ctx).height() - lp.y - h else lp.y
+
+    private fun update(ctx: Context, w: Win) {
+        try { wm(ctx).updateViewLayout(w.view, w.lp) } catch (_: Throwable) {}
+    }
 
     /** تحرير النافذة من ركنها (للسحب والحركة): الإزاحة تُقاس من أعلى يسار الشاشة. */
-    private fun unpin(ctx: Context) {
-        val v = view ?: return
-        val lp = params ?: return
+    private fun unpin(ctx: Context, w: Win) {
+        val lp = w.lp
         if (!pinnedRight(lp) && !pinnedBottom(lp)) return
-        val x = leftOf(ctx, v, lp)
-        val y = topOf(ctx, v, lp)
+        val x = leftOf(ctx, w)
+        val y = topOf(ctx, w)
         lp.x = x; lp.y = y
         lp.gravity = Gravity.TOP or Gravity.LEFT
-        try { wm(ctx).updateViewLayout(v, lp) } catch (_: Throwable) {}
+        update(ctx, w)
     }
 
     /**
      * تثبيت النافذة بالركن الأقرب: أفقيًا بحافتها الجانبية، وعموديًا بالأعلى إن كانت في النصف العلوي
-     * وبالأسفل إن كانت في النصف السفلي. حين يتغيّر حجمها (فتح/طيّ) يبقى ذلك الركن مكانه،
-     * فتتمدد دائمًا عكس الحواف نحو داخل الشاشة.
-     * [top] و[h]: موضع النافذة العلوي على الشاشة وارتفاعها الحالي.
+     * وبالأسفل إن كانت في النصف السفلي، فتتمدد البطاقة دائمًا عكس الحواف نحو داخل الشاشة.
+     * [top] و[h]: موضع النافذة العلوي على الشاشة وارتفاعها.
      */
     private fun pin(ctx: Context, right: Boolean, top: Int, h: Int, lp: WindowManager.LayoutParams) {
         val a = area(ctx)
@@ -146,77 +165,70 @@ object TimerOverlay {
         return y.coerceIn(a.top + m, (a.bottom - h - m).coerceAtLeast(a.top + m))
     }
 
-    /** يعيد النافذة إلى ركنها وداخل الشاشة (بعد ظهورها أول مرة أو تدوير الجهاز). */
-    private fun clamp(ctx: Context) {
-        val v = view ?: return
-        val lp = params ?: return
-        if (snapAnim?.isRunning == true || v.height <= 0) return
-        pin(ctx, anchorRight, topOf(ctx, v, lp), v.height, lp)
-        try { wm(ctx).updateViewLayout(v, lp) } catch (_: Throwable) {}
+    /** يعيد الشريحة إلى ركنها وداخل الشاشة (بعد ظهورها أول مرة أو تدوير الجهاز). */
+    private fun clamp(ctx: Context, w: Win) {
+        if (snapAnim?.isRunning == true || w.view.height <= 0) return
+        pin(ctx, anchorRight, topOf(ctx, w), w.view.height, w.lp)
+        update(ctx, w)
     }
 
-    private fun save(ctx: Context) {
-        val v = view ?: return
-        val lp = params ?: return
-        ctx.applicationContext.getSharedPreferences("mynotes_session", Context.MODE_PRIVATE).edit()
-            .putBoolean("overlay_right", anchorRight).putInt("overlay_y", topOf(ctx, v, lp)).apply()
+    /**
+     * البطاقة خرج طرفها من الشاشة (شاشة قصيرة أو كبر محتواها): تُزاح بقدر ذلك فقط ويبقى ركنها المثبّت.
+     */
+    private fun fitCard(ctx: Context, w: Win) {
+        if (snapAnim?.isRunning == true || w.view.height <= 0) return
+        val h = w.view.height
+        val top = topOf(ctx, w)
+        val t = fitY(ctx, top, h)
+        if (t != top) {
+            w.lp.y = if (pinnedBottom(w.lp)) bounds(ctx).height() - (t + h) else t
+            update(ctx, w)
+        }
     }
 
-    /** يلصق النافذة (كاملة أو شريحة) بأقرب حافة يمينًا أو يسارًا بحركة قصيرة، على الارتفاع نفسه. */
-    private fun snap(ctx: Context) {
-        val v = view ?: return
-        val lp = params ?: return
-        unpin(ctx)
+    /** يحفظ موضع النافذة (بموضع الشريحة المقابل لها) لتظهر فيه في المرة القادمة. */
+    private fun save(ctx: Context, w: Win) {
+        val chipH = chip?.view?.height?.takeIf { it > 0 } ?: dp(ctx, 52f)
+        val top = if (w.isCard && pinnedBottom(w.lp)) topOf(ctx, w) + w.view.height - chipH else topOf(ctx, w)
+        prefs(ctx).edit().putBoolean("overlay_right", anchorRight).putInt("overlay_y", top).apply()
+    }
+
+    /** يلصق النافذة (البطاقة أو الشريحة) بأقرب حافة يمينًا أو يسارًا بحركة قصيرة، على الارتفاع نفسه. */
+    private fun snap(ctx: Context, w: Win) {
+        val lp = w.lp
+        unpin(ctx, w)
         val a = area(ctx)
-        val right = lp.x + v.width / 2 >= (a.left + a.right) / 2
-        val dest = if (right) a.right - inset(ctx) - v.width else a.left + inset(ctx)
+        val right = lp.x + w.view.width / 2 >= (a.left + a.right) / 2
+        val dest = if (right) a.right - inset(ctx) - w.view.width else a.left + inset(ctx)
         val y0 = lp.y
-        val y1 = fitY(ctx, lp.y, v.height)
+        val y1 = fitY(ctx, lp.y, w.view.height)
         snapAnim?.cancel()
         snapAnim = ValueAnimator.ofFloat(0f, 1f).apply {
             val x0 = lp.x
             duration = 220
             interpolator = DecelerateInterpolator()
             addUpdateListener {
-                if (view == null) return@addUpdateListener
+                if (!alive(w)) return@addUpdateListener
                 val f = it.animatedValue as Float
                 lp.x = (x0 + (dest - x0) * f).roundToInt()
                 lp.y = (y0 + (y1 - y0) * f).roundToInt()
-                try { wm(ctx).updateViewLayout(v, lp) } catch (_: Throwable) {}
+                update(ctx, w)
             }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 private var cancelled = false
                 override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
                 override fun onAnimationEnd(animation: android.animation.Animator) {
-                    val vv = view ?: return
-                    if (cancelled) return
-                    pin(ctx, right, lp.y, vv.height, lp)
-                    try { wm(ctx).updateViewLayout(vv, lp) } catch (_: Throwable) {}
-                    save(ctx)
+                    if (cancelled || !alive(w)) return
+                    pin(ctx, right, lp.y, w.view.height, lp)
+                    update(ctx, w)
+                    save(ctx, w)
                 }
             })
             start()
         }
     }
 
-    /** الطيّ عند الحافة بالسحب: النافذة مخفية حتى تصغر إلى الشريحة. */
-    private var foldPending: Runnable? = null
-
-    /**
-     * تغيّر حجم النافذة (تتمدد أو تنكمش). الركن المثبّت يبقى مكانه؛ وإن خرج طرفها الآخر من الشاشة
-     * (شاشة قصيرة) تُزاح بقدر ذلك فقط.
-     */
-    private fun resized(ctx: Context, v: View) {
-        val lp = params ?: return
-        if (snapAnim?.isRunning == true) return
-        val h = v.height
-        val top = topOf(ctx, v, lp)
-        val t = fitY(ctx, top, h)
-        if (t != top) {
-            lp.y = if (pinnedBottom(lp)) bounds(ctx).height() - (t + h) else t
-            try { wm(ctx).updateViewLayout(v, lp) } catch (_: Throwable) {}
-        }
-    }
+    private fun alive(w: Win) = w === chip || w === card
 
     /** يفتح التطبيق على المستند الحالي (زر «العودة إلى الدفتر» أو الضغط على الوقت). */
     private fun openApp(ctx: Context) {
@@ -266,12 +278,10 @@ object TimerOverlay {
     }
 
     /** هل مركز النافذة فوق دائرة الإخفاء؟ */
-    private fun overTarget(ctx: Context): Boolean {
-        val v = view ?: return false
-        val lp = params ?: return false
+    private fun overTarget(ctx: Context, w: Win): Boolean {
         val a = area(ctx)
-        val cx = leftOf(ctx, v, lp) + v.width / 2f
-        val cy = lp.y + v.height / 2f
+        val cx = leftOf(ctx, w) + w.view.width / 2f
+        val cy = topOf(ctx, w) + w.view.height / 2f
         val tx = (a.left + a.right) / 2f
         val ty = a.bottom - dp(ctx, 40f) - targetSize(ctx) / 2f
         return hypot(cx - tx, cy - ty) < dp(ctx, 90f)
@@ -283,11 +293,22 @@ object TimerOverlay {
         else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
         PixelFormat.TRANSLUCENT
-    ).also { noMoveAnimation(it) }
+    ).also {
+        // بلا حركة نظام عند الظهور والاختفاء
+        it.windowAnimations = 0
+        noMoveAnimation(it)
+    }
+
+    /** نافذة الشريحة أو البطاقة: ملتصقة بركن، بحجم محتواها. */
+    private fun windowParams(from: WindowManager.LayoutParams? = null) =
+        baseParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT).apply {
+            flags = flags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+            if (from != null) { gravity = from.gravity; x = from.x; y = from.y }
+        }
 
     /**
-     * بعض الأنظمة (مثل هواوي) تحرّك النافذة بانزلاق خاص بها كلما تغيّر موضعها، فتتأخر عن حركة
-     * الفتح والطيّ وتخرج لحظةً عن الشاشة. هذا الخيار يطلب منها ألا تفعل (إن لم يتوفر يُتجاهل).
+     * بعض الأنظمة (مثل هواوي) تحرّك النافذة بانزلاق خاص بها كلما تغيّر موضعها. هذا الخيار يطلب منها
+     * ألا تفعل (إن لم يتوفر يُتجاهل). الفتح والطيّ لا يغيّران موضع أي نافذة أصلًا.
      */
     private fun noMoveAnimation(lp: WindowManager.LayoutParams) {
         try {
@@ -298,80 +319,63 @@ object TimerOverlay {
         } catch (_: Throwable) {}
     }
 
-    // ---------- الإظهار والإخفاء ----------
-
-    fun show(ctx: Context) {
-        if (view != null || dismissed || AppController.pomoPhase == 0 || !AppController.pomoOverlay || !canShow(ctx)) return
-        val app = ctx.applicationContext
-        val wm = wm(app)
-        val prefs = app.getSharedPreferences("mynotes_session", Context.MODE_PRIVATE)
-        val a = area(app)
-        val lp = baseParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT).apply {
-            flags = flags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-            y = prefs.getInt("overlay_y", a.top + dp(app, 72f))
+    /** ينفّذ [block] بعد أن تُرسم النافذة على الشاشة أول مرة (أو بعد 300ms على الأكثر). */
+    private fun afterDraw(v: View, block: () -> Unit) {
+        var done = false
+        val run = { if (!done) { done = true; block() } }
+        val l = object : ViewTreeObserver.OnDrawListener {
+            override fun onDraw() {
+                val self = this
+                v.post {
+                    v.viewTreeObserver.removeOnDrawListener(self)
+                    // إطار إضافي: ما رُسم يصل إلى الشاشة
+                    v.postDelayed({ run() }, 16)
+                }
+            }
         }
-        // تظهر دائمًا ملتصقة بحافة (الموضع القديم المحفوظ وسط الشاشة يُنقل إلى أقرب حافة)
-        val right = if (prefs.contains("overlay_right")) prefs.getBoolean("overlay_right", true)
-        else prefs.getInt("overlay_x", a.right) + dp(app, 80f) >= (a.left + a.right) / 2
-        pin(app, right, lp.y, dp(app, 52f), lp)
+        v.viewTreeObserver.addOnDrawListener(l)
+        v.invalidate()
+        v.postDelayed({ run() }, 300)
+    }
+
+    // ---------- النوافذ ----------
+
+    /** ينشئ نافذة الشريحة أو البطاقة ويضيفها. */
+    private fun addWin(app: Context, lp: WindowManager.LayoutParams, isCard: Boolean, startOpen: Boolean = false, shift: Int = 0): Win? {
+        val wm = wm(app)
         val o = OverlayOwner().apply { create() }
         val v = ComposeView(app)
         v.setViewTreeLifecycleOwner(o)
         v.setViewTreeSavedStateRegistryOwner(o)
+        val w = Win(v, o, lp, isCard)
         v.setContent {
             MyNotesTheme {
                 OverlayTimerCard(
+                    asCard = isCard,
+                    startOpen = startOpen,
+                    chipInner = { chipInner },
+                    chipShift = shift,
+                    skipCollapse = { instantFold },
+                    onChipSize = { chipInner = it },
+                    onExpand = { openCard(app, w) },
+                    onCollapsed = { closeCard(app, w) },
                     onDragStart = {
                         snapAnim?.cancel()
-                        foldPending?.let { v.removeCallbacks(it) }; foldPending = null
-                        v.alpha = 1f
-                        unpin(app)
+                        unpin(app, w)
                         showTarget(app)
                     },
                     onDrag = { d ->
                         // تتبع الإصبع وقد يخرج جزء منها من الشاشة أثناء السحب
                         lp.x += d.x.roundToInt()
                         lp.y += d.y.roundToInt()
-                        try { wm.updateViewLayout(v, lp) } catch (_: Throwable) {}
+                        update(app, w)
                         target?.let { t ->
-                            val on = overTarget(app)
+                            val on = overTarget(app, w)
                             t.scaleX = if (on) 1.25f else 1f
                             t.scaleY = if (on) 1.25f else 1f
                         }
                     },
-                    onDragEnd = { finger ->
-                        val drop = overTarget(app)
-                        hideTarget(app)
-                        if (drop) {
-                            dismissed = true
-                            hide(app)
-                        } else {
-                            val a = area(app)
-                            val fx = lp.x + finger.x
-                            val near = dp(app, 36f)
-                            if (fx <= a.left + near || fx >= a.right - near) {
-                                // الإصبع لمس الحافة: تنطوي عند ارتفاع الإصبع ملتصقة بالحافة مباشرة.
-                                // النافذة الكاملة تُخفى حتى تصغر إلى الشريحة كي لا تُرى في مكانها الجديد بحجمها القديم.
-                                val chipH = dp(app, 52f)
-                                val wasOpen = !AppController.pomoCollapsed
-                                pin(app, fx >= a.right - near, lp.y + finger.y.roundToInt() - chipH / 2, chipH, lp)
-                                if (wasOpen) {
-                                    // النافذة الكاملة تُخفى، وتصغر مباشرة إلى الشريحة (دون انكماش) ثم تظهر الشريحة عند الحافة
-                                    overlayFoldInstant = true
-                                    v.alpha = 0f
-                                    val show = Runnable { foldPending = null; overlayFoldInstant = false; v.alpha = 1f }
-                                    foldPending = show
-                                    v.postDelayed(show, 400)
-                                } else {
-                                    // الشريحة نفسها: ركنها الأسفل يُقاس بارتفاعها الحالي
-                                    pin(app, anchorRight, lp.y + finger.y.roundToInt() - chipH / 2, v.height, lp)
-                                }
-                                try { wm.updateViewLayout(v, lp) } catch (_: Throwable) {}
-                                AppController.pomoCollapsed = true
-                                save(app)
-                            } else snap(app)
-                        }
-                    },
+                    onDragEnd = { finger -> dragEnd(app, w, finger) },
                     edgeDist = { x ->
                         val a = area(app)
                         val fx = lp.x + x
@@ -381,46 +385,168 @@ object TimerOverlay {
                 )
             }
         }
-        // حجم النافذة تغيّر (فُتحت من الشريحة أو طُويت): تبقى داخل الشاشة
+        // أول ظهور أو تغيّر الحجم: تبقى داخل الشاشة
         v.addOnLayoutChangeListener { _: View, l, t, r, b, ol, ot, or_, ob ->
-            val w = r - l
-            val h = b - t
-            if (w == or_ - ol && h == ob - ot) return@addOnLayoutChangeListener
-            foldPending?.let { show ->
-                // صغرت إلى الشريحة: تظهر في الإطار التالي ملتصقة بالحافة
-                v.removeCallbacks(show)
-                foldPending = null
-                v.postDelayed({ overlayFoldInstant = false; v.alpha = 1f }, 32)
+            if (r - l == or_ - ol && b - t == ob - ot) return@addOnLayoutChangeListener
+            if (!isCard) { if (or_ - ol <= 0) v.post { if (alive(w)) clamp(app, w) } }
+            else v.post {
+                if (!alive(w)) return@post
+                if (b - t > 0) prefs(app).edit().putInt("overlay_card_h", b - t).apply()
+                fitCard(app, w)
             }
-            if (or_ - ol <= 0) v.post { clamp(app) } else v.post { resized(app, v) }
         }
-        try {
+        return try {
             wm.addView(v, lp)
             o.resume()
-            view = v; owner = o; params = lp
-            // تدوير الجهاز أو تغيّر حجم الشاشة
-            callbacks = object : ComponentCallbacks {
-                override fun onConfigurationChanged(newConfig: Configuration) { view?.post { clamp(app) } }
-                @Deprecated("Deprecated in Java") override fun onLowMemory() {}
-            }.also { app.registerComponentCallbacks(it) }
+            w
         } catch (_: Throwable) {
             o.destroy()
+            null
         }
+    }
+
+    private fun removeWin(ctx: Context, w: Win?) {
+        w ?: return
+        try { wm(ctx).removeView(w.view) } catch (_: Throwable) {}
+        w.owner.destroy()
+    }
+
+    /** انتهى السحب: إخفاء فوق ✕، أو طيّ عند الحافة، أو التصاق بأقرب حافة. */
+    private fun dragEnd(app: Context, w: Win, finger: Offset) {
+        val drop = overTarget(app, w)
+        hideTarget(app)
+        if (drop) {
+            dismissed = true
+            hide(app)
+            return
+        }
+        val a = area(app)
+        val fx = w.lp.x + finger.x
+        val near = dp(app, 36f)
+        if (fx <= a.left + near || fx >= a.right - near) {
+            // الإصبع لمس الحافة: الشريحة تلتصق بها عند ارتفاع الإصبع
+            val right = fx >= a.right - near
+            val chipH = chip?.view?.height?.takeIf { it > 0 } ?: dp(app, 52f)
+            val top = w.lp.y + finger.y.roundToInt() - chipH / 2
+            if (!w.isCard) {
+                pin(app, right, top, w.view.height, w.lp)
+                update(app, w)
+                save(app, w)
+            } else {
+                // البطاقة: تختفي مباشرة، وتظهر الشريحة عند الحافة في نافذتها
+                instantFold = true
+                w.view.alpha = 0f
+                AppController.pomoCollapsed = true
+                val lp = windowParams()
+                pin(app, right, top, chipH, lp)
+                showChipAt(app, lp) { removeCard(app, w) }
+            }
+        } else snap(app, w)
+    }
+
+    /** تُظهر الشريحة بهذا الموضع: تُضاف من جديد إن تغيّر موضعها (الإضافة لا ينزلق فيها النظام). */
+    private fun showChipAt(app: Context, lp: WindowManager.LayoutParams, then: () -> Unit) {
+        val ch = chip
+        if (ch != null && ch.lp.gravity == lp.gravity && ch.lp.x == lp.x && ch.lp.y == lp.y) {
+            setChipVisible(app, ch, true)
+            ch.view.post { then() }
+            return
+        }
+        removeWin(app, ch)
+        chip = null
+        val nw = addWin(app, lp, isCard = false)
+        chip = nw
+        if (nw == null) { then(); return }
+        afterDraw(nw.view) {
+            save(app, nw)
+            then()
+        }
+    }
+
+    /** الشريحة المخفية تحت البطاقة لا تستقبل اللمس (موضعها لا يتغيّر). */
+    private fun setChipVisible(app: Context, w: Win, visible: Boolean) {
+        w.view.alpha = if (visible) 1f else 0f
+        val f = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        val nf = if (visible) w.lp.flags and f.inv() else w.lp.flags or f
+        if (nf != w.lp.flags) { w.lp.flags = nf; update(app, w) }
+    }
+
+    private fun removeCard(app: Context, w: Win) {
+        if (card === w) card = null
+        removeWin(app, w)
+        instantFold = false
+    }
+
+    /**
+     * فتح البطاقة من الشريحة: نافذتها تُضاف في مكانها النهائي بحجمها النهائي فوق الشريحة، مثبّتة بالركن نفسه
+     * (وتُزاح عموديًا إن لم تتسع الشاشة)، ثم تتمدد داخلها من الشريحة. [instant]: تظهر مفتوحة مباشرة.
+     */
+    private fun openCard(app: Context, from: Win?, instant: Boolean = false) {
+        if (card != null) return
+        val ch = chip ?: return
+        if (from != null && from !== ch) return
+        instantFold = false
+        val lp = windowParams(ch.lp)
+        val chipH = ch.view.height.takeIf { it > 0 } ?: dp(app, 52f)
+        val h = prefs(app).getInt("overlay_card_h", 0).takeIf { it > 0 } ?: dp(app, 340f)
+        val bottom = pinnedBottom(lp)
+        val chipTop = topOf(app, ch.lp, chipH)
+        val wanted = if (bottom) chipTop + chipH - h else chipTop
+        val t = fitY(app, wanted, h)
+        // إزاحة الشريحة عن ركن البطاقة (موجبة للأسفل)
+        val shift = if (bottom) (chipTop + chipH) - (t + h) else chipTop - t
+        lp.y = if (bottom) bounds(app).height() - (t + h) else t
+        val w = addWin(app, lp, isCard = true, startOpen = instant, shift = shift) ?: return
+        card = w
+        // البطاقة رُسمت فوق الشريحة بمقاسها: تُخفى الشريحة (دون تغيير موضعها)
+        afterDraw(w.view) { if (card === w && alive(ch)) setChipVisible(app, ch, false) }
+    }
+
+    /** انتهى انكماش البطاقة إلى ركنها: تظهر الشريحة مكانها وتُزال نافذة البطاقة. */
+    private fun closeCard(app: Context, w: Win) {
+        if (card !== w) return
+        showChipAt(app, windowParams(w.lp)) { removeCard(app, w) }
+    }
+
+    // ---------- الإظهار والإخفاء ----------
+
+    fun show(ctx: Context) {
+        if (chip != null || dismissed || AppController.pomoPhase == 0 || !AppController.pomoOverlay || !canShow(ctx)) return
+        val app = ctx.applicationContext
+        val prefs = prefs(app)
+        val a = area(app)
+        val lp = windowParams().apply { y = prefs.getInt("overlay_y", a.top + dp(app, 72f)) }
+        // تظهر دائمًا ملتصقة بحافة (الموضع القديم المحفوظ وسط الشاشة يُنقل إلى أقرب حافة)
+        val right = if (prefs.contains("overlay_right")) prefs.getBoolean("overlay_right", true)
+        else prefs.getInt("overlay_x", a.right) + dp(app, 80f) >= (a.left + a.right) / 2
+        pin(app, right, lp.y, dp(app, 52f), lp)
+        val w = addWin(app, lp, isCard = false) ?: return
+        chip = w
+        // خرج المستخدم والبطاقة مفتوحة: تظهر مفتوحة مباشرة فوق الشريحة
+        if (!AppController.pomoCollapsed) openCard(app, w, instant = true)
+        // تدوير الجهاز أو تغيّر حجم الشاشة
+        callbacks = object : ComponentCallbacks {
+            override fun onConfigurationChanged(newConfig: Configuration) {
+                chip?.let { c -> c.view.post { if (alive(c)) clamp(app, c) } }
+                card?.let { c -> c.view.post { if (alive(c)) fitCard(app, c) } }
+            }
+            @Deprecated("Deprecated in Java") override fun onLowMemory() {}
+        }.also { app.registerComponentCallbacks(it) }
     }
 
     fun hide(ctx: Context) {
         snapAnim?.cancel(); snapAnim = null
-        foldPending = null
-        overlayFoldInstant = false
+        instantFold = false
         hideTarget(ctx)
         callbacks?.let { ctx.applicationContext.unregisterComponentCallbacks(it) }
         callbacks = null
-        val v = view ?: return
-        try { wm(ctx).removeView(v) } catch (_: Throwable) {}
-        owner?.destroy()
-        view = null; owner = null; params = null
+        val c = card; val s = chip
+        card = null; chip = null
+        removeWin(ctx, c)
+        removeWin(ctx, s)
     }
 }
+
 
 /** دورة حياة بسيطة لـ ComposeView خارج أي Activity. */
 private class OverlayOwner : LifecycleOwner, SavedStateRegistryOwner {

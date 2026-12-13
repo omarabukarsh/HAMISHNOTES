@@ -26,6 +26,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.launch
@@ -295,7 +297,7 @@ private fun TimerChip() {
         if (c.pomoPaused) PhIcon(R.drawable.ph_pause, timerAccent(), 12.dp)
         else Box(Modifier.size(8.dp).clip(CircleShape).background(timerAccent()))
         Spacer(Modifier.width(8.dp))
-        Text(timerText(c.pomoLeftMs), color = Palette.BarFg, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text(timerText(c.pomoLeftMs), color = Palette.BarFg, fontWeight = FontWeight.Bold, fontSize = 15.sp, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
         Spacer(Modifier.width(8.dp))
         Box(
             Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(Palette.SoftFill),
@@ -510,10 +512,25 @@ fun PipTimer() {
 /**
  * نافذة المؤقت فوق التطبيقات الأخرى: البطاقة نفسها التي داخل البرنامج (أو الشريحة المطوية)،
  * بإطار رفيع بلا ظل (الظل يُقطع عند حدود النافذة). سحبها يحرّك النافذة على الشاشة (بالبكسل).
- * النافذة الكاملة تُطوى وحدها إلى الشريحة بعد مدة الطيّ التلقائي (الإعدادات) دون لمس.
+ *
+ * الشريحة والبطاقة نافذتان منفصلتان، وحجم كل نافذة وموضعها لا يتغيّران أثناء الفتح والطيّ
+ * (بعض الأنظمة مثل هواوي تحرّك النافذة بانزلاق بطيء كلما تغيّر حجمها أو موضعها):
+ * - [asCard] = false: الشريحة. الضغط عليها يطلب فتح البطاقة ([onExpand]).
+ * - [asCard] = true: البطاقة، ونافذتها بحجمها النهائي من البداية. تتمدد داخلها من ركن الشريحة
+ *   (مقاسها [chipInner] وإزاحتها العمودية [chipShift] بالبكسل) إلى حجمها الكامل، وعند الطيّ تنكمش إلى الركن
+ *   ثم تُبلغ [onCollapsed]. [startOpen]: تظهر مفتوحة دون حركة.
+ * البطاقة تُطوى وحدها إلى الشريحة بعد مدة الطيّ التلقائي (الإعدادات) دون لمس.
  */
 @Composable
 fun OverlayTimerCard(
+    asCard: Boolean,
+    startOpen: Boolean = false,
+    chipInner: () -> IntSize = { IntSize.Zero },
+    chipShift: Int = 0,
+    skipCollapse: () -> Boolean = { false },
+    onChipSize: (IntSize) -> Unit = {},
+    onExpand: () -> Unit = {},
+    onCollapsed: () -> Unit = {},
     onDragStart: () -> Unit,
     onDrag: (Offset) -> Unit,
     onDragEnd: (finger: Offset) -> Unit,
@@ -523,14 +540,43 @@ fun OverlayTimerCard(
     val c = AppController
     if (c.pomoPhase == 0) return
     val density = LocalDensity.current
-    // كل لمسة تعيد عدّ الثواني العشر
+    // كل لمسة تعيد عدّ ثواني الطيّ التلقائي
     var touches by remember { mutableStateOf(0) }
-    androidx.compose.runtime.LaunchedEffect(c.pomoCollapsed, touches, c.pomoFoldSec) {
+    if (asCard) androidx.compose.runtime.LaunchedEffect(c.pomoCollapsed, touches, c.pomoFoldSec) {
         if (!c.pomoCollapsed && c.pomoFoldSec > 0) {
             kotlinx.coroutines.delay(c.pomoFoldSec * 1000L)
             c.pomoCollapsed = true
         }
     }
+    // الشريحة: طُلب الفتح (ضغطة عليها)
+    if (!asCard) androidx.compose.runtime.LaunchedEffect(c.pomoCollapsed) { if (!c.pomoCollapsed) onExpand() }
+
+    // البطاقة: نسبة التمدد (0 = بمقاس الشريحة عند الركن، 1 = كاملة) وظهور المحتوى تدريجيًا
+    val prog = remember { androidx.compose.animation.core.Animatable(if (asCard && !startOpen) 0f else 1f) }
+    val contentAlpha = remember { androidx.compose.animation.core.Animatable(if (asCard && !startOpen) 0f else 1f) }
+    var shift by remember { mutableStateOf(chipShift) }
+    // أثناء الانكماش يظهر محتوى الشريحة داخل البطاقة، فتتطابق مع الشريحة حين تظهر مكانها
+    var chipContent by remember { mutableStateOf(false) }
+    var fullSize by remember { mutableStateOf(IntSize.Zero) }
+    if (asCard) androidx.compose.runtime.LaunchedEffect(c.pomoCollapsed) {
+        if (!c.pomoCollapsed) {
+            if (prog.value < 1f) {
+                chipContent = false
+                contentAlpha.snapTo(0f)
+                launch { contentAlpha.animateTo(1f, androidx.compose.animation.core.tween(200)) }
+                prog.animateTo(1f, foldSizeSpec())
+            }
+        } else {
+            if (skipCollapse()) return@LaunchedEffect
+            shift = 0
+            chipContent = true
+            contentAlpha.snapTo(0f)
+            launch { contentAlpha.animateTo(1f, androidx.compose.animation.core.tween(200)) }
+            prog.animateTo(0f, foldSizeSpec())
+            onCollapsed()
+        }
+    }
+
     var dragging by remember { mutableStateOf(false) }
     var finger by remember { mutableStateOf(Offset.Zero) }
     var size by remember { mutableStateOf(IntSize.Zero) }
@@ -538,9 +584,14 @@ fun OverlayTimerCard(
     val shrink by androidx.compose.animation.core.animateFloatAsState(
         shrinkTarget, androidx.compose.animation.core.spring(stiffness = 520f), label = "edgeShrink"
     )
-    val fold = rememberFoldAnimation()
-    val corner = androidx.compose.ui.BiasAbsoluteAlignment(if (overlayAnchorRight) 1f else -1f, if (overlayAnchorBottom) 1f else -1f)
-    val shape = RoundedCornerShape(if (c.pomoCollapsed) 20.dp else 22.dp)
+    val right = overlayAnchorRight
+    val bottom = overlayAnchorBottom
+    val corner = androidx.compose.ui.BiasAbsoluteAlignment(if (right) 1f else -1f, if (bottom) 1f else -1f)
+    val chipStyle = !asCard || chipContent
+    val radius = with(density) { (if (chipStyle) 20.dp else 22.dp).toPx() }
+    val borderW = with(density) { (if (chipStyle) 2.dp else 1.dp).toPx() }
+    val borderColor = if (chipStyle) timerAccent() else Palette.BarLine
+    val bg = Palette.BarBg
     // هامش شفاف حول البطاقة كي لا تُقصّ حركة التجاوز والنبضة عند حدود النافذة
     val pad = 6.dp
     Box(
@@ -567,6 +618,7 @@ fun OverlayTimerCard(
                 }
             }
             .padding(pad)
+            .then(if (!asCard) Modifier.onSizeChanged { onChipSize(it) } else Modifier)
             .graphicsLayer {
                 val sc = shrink
                 scaleX = sc; scaleY = sc
@@ -574,20 +626,45 @@ fun OverlayTimerCard(
                 val w = (size.width - 2 * p).coerceAtLeast(1f)
                 val h = (size.height - 2 * p).coerceAtLeast(1f)
                 transformOrigin = if (dragging) TransformOrigin(((finger.x - p) / w).coerceIn(0f, 1f), ((finger.y - p) / h).coerceIn(0f, 1f))
-                else TransformOrigin(if (overlayAnchorRight) 1f else 0f, 0.5f)
+                else TransformOrigin(if (right) 1f else 0f, 0.5f)
             }
-            .background(Palette.BarBg, shape)
-            .border(if (c.pomoCollapsed) 2.dp else 1.dp, if (c.pomoCollapsed) timerAccent() else Palette.BarLine, shape)
-            .clip(shape)
-            // يتمدد الحجم من الركن الملتصق بالحافة نحو داخل الشاشة (وينكمش إليه)
-            .animateContentSize(if (overlayFoldInstant) androidx.compose.animation.core.snap() else foldSizeSpec(), corner)
+            .drawWithContent {
+                // المستطيل الظاهر: من مقاس الشريحة عند الركن (مع إزاحتها) إلى الحجم الكامل
+                val fw = this.size.width
+                val fh = this.size.height
+                val p = prog.value
+                val chip = chipInner()
+                val cw = if (asCard && chip.width > 0) chip.width.toFloat().coerceAtMost(fw) else fw
+                val chh = if (asCard && chip.height > 0) chip.height.toFloat().coerceAtMost(fh) else fh
+                val sx = if (right) fw - cw else 0f
+                val sy = (if (bottom) fh - chh else 0f) + shift
+                val m = pad.toPx()
+                val l = (sx + (0f - sx) * p).coerceAtLeast(-m)
+                val t = (sy + (0f - sy) * p).coerceAtLeast(-m)
+                val r = (sx + cw + (fw - sx - cw) * p).coerceAtMost(fw + m)
+                val b = (sy + chh + (fh - sy - chh) * p).coerceAtMost(fh + m)
+                if (r - l < 1f || b - t < 1f) return@drawWithContent
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    addRoundRect(androidx.compose.ui.geometry.RoundRect(l, t, r, b, androidx.compose.ui.geometry.CornerRadius(radius)))
+                }
+                clipPath(path) {
+                    drawRect(bg)
+                    this@drawWithContent.drawContent()
+                }
+                val h = borderW / 2
+                drawRoundRect(
+                    borderColor, Offset(l + h, t + h), Size(r - l - borderW, b - t - borderW),
+                    androidx.compose.ui.geometry.CornerRadius((radius - h).coerceAtLeast(0f)), style = Stroke(borderW)
+                )
+            }
     ) {
-        Box(
-            Modifier
-                .wrapContentSize(corner, unbounded = true)
-                .graphicsLayer { alpha = fold.content.value }
-        ) {
-            if (c.pomoCollapsed) TimerChip() else TimerPanel(onOpenApp)
+        val fixed = if (asCard && chipContent && fullSize != IntSize.Zero)
+            with(density) { Modifier.size(fullSize.width.toDp(), fullSize.height.toDp()) } else Modifier
+        Box(fixed, contentAlignment = corner) {
+            Box(Modifier.graphicsLayer { alpha = contentAlpha.value }) {
+                if (asCard && !chipContent) Box(Modifier.onSizeChanged { fullSize = it }) { TimerPanel(onOpenApp) }
+                else TimerChip()
+            }
         }
     }
 }
@@ -597,9 +674,6 @@ internal var overlayAnchorRight by mutableStateOf(true)
 
 /** النافذة مثبّتة بالأسفل (في النصف السفلي من الشاشة): تتمدد نحو الأعلى. */
 internal var overlayAnchorBottom by mutableStateOf(false)
-
-/** طيّ عند الحافة بالسحب: الشريحة تظهر مباشرة دون حركة انكماش (النافذة مخفية حتى تصغر). */
-internal var overlayFoldInstant by mutableStateOf(false)
 
 /** أول تشغيل للمؤقت: طلب إذن «الظهور فوق التطبيقات» كي تبقى نافذة المؤقت ظاهرة خارج التطبيق. */
 @Composable

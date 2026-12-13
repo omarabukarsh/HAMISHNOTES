@@ -301,8 +301,11 @@ class StudyTimerService : Service() {
 class TimerActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val c = AppController
-        if (!c.ready) {
+        // التطبيق مغلق (زر في الويدجت أو الإشعار): يُحمَّل ويستعيد المؤقت المحفوظ
+        if (!c.ready) c.initialize(context.applicationContext)
+        if (c.pomoPhase == 0) {
             (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(StudyTimer.ID_LIVE)
+            Widgets.refresh(context, Widgets.Group.TIMER)
             return
         }
         when (intent?.action) {

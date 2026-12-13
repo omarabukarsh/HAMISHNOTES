@@ -344,7 +344,7 @@ object AppController {
         val snap = stats.toMap()
         scope.launch {
             repo.saveStats(snap)
-            StudyWidget.refresh(appContext)
+            Widgets.refresh(appContext, Widgets.Group.STUDY)
         }
     }
     var librarySort by mutableStateOf(SortMode.LAST_OPENED)
@@ -757,6 +757,7 @@ object AppController {
         focusTickAt = System.currentTimeMillis()
         pomoJob = scope.launch {
             var n = 0
+            var ticks = 0
             while (isActive && pomoPhase != 0 && !pomoPaused) {
                 delay(1000)
                 val now = System.currentTimeMillis()
@@ -769,6 +770,8 @@ object AppController {
                     if (++n % 30 == 0) flushFocus()
                 }
                 pomoLeftMs = (pomoEndsAt - now).coerceAtLeast(0L)
+                // حلقة ويدجت المؤقت تتقدّم كل دقيقة (الأرقام تعدّ وحدها كل ثانية)
+                if (++ticks % 60 == 0) Widgets.refresh(appContext, Widgets.Group.TIMER)
                 if (now >= pomoEndsAt) advancePomodoro(now)
             }
         }
@@ -787,6 +790,7 @@ object AppController {
     private fun pomoChanged() {
         savePomoState()
         StudyTimer.sync(appContext)
+        Widgets.refresh(appContext, Widgets.Group.TIMER)
     }
 
     private fun savePomoState() {
@@ -941,6 +945,7 @@ object AppController {
         examDates.forEach { (k, v) -> o.put(k, v) }
         prefs.edit().putString("exam_dates", o.toString()).apply()
         Reminders.schedule(appContext)
+        Widgets.refresh(appContext, Widgets.Group.EXAM)
     }
 
     fun setExamDate(folder: String, epochDay: Long?) {
@@ -1024,6 +1029,42 @@ object AppController {
         scope.launch {
             while (!libraryLoaded) kotlinx.coroutines.delay(50)
             library.filter { !it.locked }.maxByOrNull { it.lastOpened }?.let { openDocument(it.id) }
+        }
+    }
+
+    /** طلب من ويدجت ينتظر شاشته: "import" أو "map" أو "review" (في المكتبة)، أو "card" (فوق المستند). */
+    var widgetRequest by mutableStateOf<String?>(null)
+
+    /** ضغطة في ويدجت الشاشة الرئيسية. */
+    fun widgetAction(action: String, doc: String?) {
+        scope.launch {
+            while (!libraryLoaded) kotlinx.coroutines.delay(50)
+            val last = library.filter { !it.locked }.maxByOrNull { it.lastOpened }
+            when (action) {
+                "doc" -> if (doc != null && library.any { it.id == doc }) openDocument(doc) else activate(null)
+                "last" -> if (last != null) openDocument(last.id)
+                "note" -> {
+                    if (last == null) { activate(null); return@launch }
+                    openDocument(last.id)
+                    readOnly = false
+                    lassoActive = false
+                    PenPrefs.shapeActive = false
+                    PenPrefs.textActive = false
+                    TapeTool.active = false
+                    PenPrefs.stickyActive = true
+                    say(MsgKind.TIP, L("اختر لونًا ثم انقر على الصفحة لتضع الملاحظة", "Pick a color and tap the page to place the note"))
+                }
+                "card" -> {
+                    if (last != null) openDocument(last.id)
+                    widgetRequest = "card"
+                }
+                "timer" -> if (pomoPhase == 0) startPomodoro()
+                "import", "map", "review" -> {
+                    activate(null)
+                    widgetRequest = action
+                }
+                else -> {}
+            }
         }
     }
 
@@ -2026,7 +2067,10 @@ object AppController {
     private fun saveLibrary() {
         if (!libraryLoaded) return
         val snap = library.toList()
-        scope.launch { repo.saveIndex(snap) }
+        scope.launch {
+            repo.saveIndex(snap)
+            Widgets.refresh(appContext, Widgets.Group.LIBRARY)
+        }
     }
 
     private fun saveSession() {

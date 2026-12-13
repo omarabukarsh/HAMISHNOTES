@@ -262,11 +262,12 @@ internal fun rememberFoldAnimation(): FoldAnimation {
     var first by remember { mutableStateOf(true) }
     androidx.compose.runtime.LaunchedEffect(c.pomoCollapsed) {
         if (first) { first = false; return@LaunchedEffect }
-        f.content.snapTo(0f)
         if (!c.pomoCollapsed) {
+            f.content.snapTo(0f)
             f.content.animateTo(1f, androidx.compose.animation.core.tween(220))
         } else {
-            f.content.animateTo(1f, androidx.compose.animation.core.tween(200))
+            // الطيّ: الشريحة تظهر فورًا والبطاقة تنكمش حولها (لا مستطيل فارغ أثناء الانكماش)
+            f.content.snapTo(1f)
         }
     }
     return f

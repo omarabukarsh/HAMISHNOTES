@@ -37,3 +37,6 @@
 -keep class androidx.credentials.playservices.** {
   *;
 }
+
+# ويدجيز الشاشة الرئيسية: أزرار المراجعة تُنشأ باسم صنفها
+-keep class * implements androidx.glance.appwidget.action.ActionCallback { <init>(); }

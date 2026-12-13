@@ -60,6 +60,7 @@ object CardDeck {
         }
         sp.edit().putString("loose", arr.toString()).putString("starred", JSONArray(looseStarred.toList()).toString()).apply()
         version++
+        Widgets.refresh(AppController.appContext, Widgets.Group.CARDS)
     }
 
     fun addLoose(front: String, back: String, folder: String): Boolean {

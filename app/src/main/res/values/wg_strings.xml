@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wg_goal">Daily goal</string>
+    <string name="wg_goal_desc">Today\'s study progress and your streak</string>
+    <string name="wg_timer">Focus timer</string>
+    <string name="wg_timer_desc">The running study session, with pause and end</string>
+    <string name="wg_cards">Cards due</string>
+    <string name="wg_cards_desc">Flashcards waiting for review</string>
+    <string name="wg_exam">Upcoming exam</string>
+    <string name="wg_exam_desc">Days left until your nearest exam</string>
+    <string name="wg_quick">Shortcuts</string>
+    <string name="wg_quick_desc">Mind map, card, note and PDF import</string>
+    <string name="wg_streak">Study streak</string>
+    <string name="wg_streak_desc">Days in a row you studied</string>
+    <string name="wg_week">This week</string>
+    <string name="wg_week_desc">Study time this week</string>
+    <string name="wg_recent">Recently read</string>
+    <string name="wg_recent_desc">Your latest files, one tap to continue</string>
+    <string name="wg_review">Quick review</string>
+    <string name="wg_review_desc">Review cards right from the home screen</string>
+    <string name="wg_heat">Study map</string>
+    <string name="wg_heat_desc">Your study days over the past weeks</string>
+    <string name="wg_subjects">Subjects this month</string>
+    <string name="wg_subjects_desc">Study time per subject this month</string>
+</resources>

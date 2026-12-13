@@ -170,6 +170,8 @@ dependencies {
     // 19.0.0: مكتبتها الأصلية تدعم صفحات الذاكرة 16 KB (شرط Google Play)
     implementation("com.google.mlkit:digital-ink-recognition:19.0.0")
     implementation("androidx.core:core-ktx:1.13.1")
+    // ويدجيز الشاشة الرئيسية
+    implementation("androidx.glance:glance-appwidget:1.2.0")
     // تسجيل الدخول بحساب Google (Credential Manager)
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")

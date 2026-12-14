@@ -158,11 +158,11 @@ fun FolderTile(
 
 /** عنوان كبير بخط أصفر منحنٍ تحته. */
 @Composable
-fun UnderlinedTitle(text: String, size: Int = 40) {
+fun UnderlinedTitle(text: String, size: Int = 40, modifier: Modifier = Modifier) {
     Text(
         text, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = size.sp, lineHeight = (size + 6).sp,
         color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.drawBehind {
+        modifier = modifier.drawBehind {
             val y = size.toFloat() * 0f + this.size.height - 4f
             val p = Path().apply {
                 moveTo(0f, y)
@@ -198,6 +198,7 @@ fun IconPlainButton(icon: Int, description: String, onClick: () -> Unit) {
 @Composable
 fun NewMenuButton(onNewNote: () -> Unit, onImport: () -> Unit, onNewMap: () -> Unit = {}, onNewCard: () -> Unit = {}) {
     var open by remember { mutableStateOf(false) }
+    val importSubject = rememberSubjectImporter()
     val caret by animateFloatAsState(if (open) 180f else 0f, Motion.grow(), label = "newCaret")
     Box {
         Row(
@@ -226,6 +227,11 @@ fun NewMenuButton(onNewNote: () -> Unit, onImport: () -> Unit, onNewMap: () -> U
                 text = { Text(L("استيراد", "Import"), color = Lib.text) },
                 leadingIcon = { PhIcon(R.drawable.ph_export, Lib.text, 20.dp, modifier = Modifier.rotate(180f)) },
                 onClick = { open = false; onImport() }
+            )
+            DropdownMenuItem(
+                text = { Text(L("استيراد مادة", "Import subject"), color = Lib.text) },
+                leadingIcon = { PhIcon(R.drawable.ph_folder_down, Lib.text, 20.dp) },
+                onClick = { open = false; importSubject() }
             )
             DropdownMenuItem(
                 text = { Text(L("خريطة ذهنية جديدة", "New mind map"), color = Lib.text) },

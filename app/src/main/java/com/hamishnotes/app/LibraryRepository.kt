@@ -82,6 +82,14 @@ class LibraryRepository(context: Context) {
 
     fun extrasDir(docId: String): File = File(extrasRoot, docId)
 
+    // مسارات ملفات المستند (لحزمة المادة)
+    fun annFile(docId: String): File = File(annDir, "$docId.json")
+    fun thumbFile(docId: String): File = File(thumbDir, "$docId.jpg")
+    fun pagesFile(docId: String): File = File(pagesDir, "$docId.json")
+    fun imagesDir(docId: String): File = File(imgRoot, docId)
+    fun mainFile(fileName: String): File = File(docsDir, fileName)
+    fun dropThumb(docId: String) = thumbCache.remove(docId)
+
     // ---------- أدوات مساعدة ----------
 
     private fun atomicWrite(target: File, text: String) {

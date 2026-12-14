@@ -41,7 +41,7 @@ import androidx.compose.ui.unit.sp
  * أو نسخة نهائية؛ ثم مشاركة مباشرة (تلغرام، واتساب…) أو حفظ على الجهاز. وكذلك الملخصات.
  */
 @Composable
-fun ShareExportDialog(docId: String, onDismiss: () -> Unit) {
+fun ShareExportDialog(docId: String, background: Boolean = false, onDismiss: () -> Unit) {
     val c = AppController
     val ctx = LocalContext.current
     val entry = c.library.firstOrNull { it.id == docId } ?: return
@@ -49,7 +49,7 @@ fun ShareExportDialog(docId: String, onDismiss: () -> Unit) {
     // النافذة تبقى مفتوحة حتى يعود اختيار مكان الحفظ: إغلاقها قبل ذلك يُلغي استقبال النتيجة
     // فيُنشأ الملف فارغًا (0 بايت) دون أن يُكتب فيه
     val docSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri: Uri? ->
-        if (uri != null) c.shareOrSaveDoc(ctx, docId, editable, uri)
+        if (uri != null) c.shareOrSaveDoc(ctx, docId, editable, uri, background)
         onDismiss()
     }
     val sumSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri: Uri? ->
@@ -81,7 +81,7 @@ fun ShareExportDialog(docId: String, onDismiss: () -> Unit) {
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = { onDismiss(); c.shareOrSaveDoc(ctx, docId, editable, null) },
+                        onClick = { onDismiss(); c.shareOrSaveDoc(ctx, docId, editable, null, background) },
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(containerColor = Palette.Navy)
                     ) {

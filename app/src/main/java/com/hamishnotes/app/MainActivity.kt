@@ -379,6 +379,7 @@ fun MyNotesApp() {
     if (c.settingsOpen) SettingsDialog(onDismiss = { c.settingsOpen = false })
     PremiumHost()
     ImportProgressDialog()
+    SubjectImportConflictDialog()
     // عرض باوربوينت فُتح من تطبيق آخر: تحويله إلى PDF
     PresentationConvertDialog()
     LockDialogs()

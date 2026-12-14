@@ -650,6 +650,7 @@ private fun FolderSection() {
     var sectionFor by remember { mutableStateOf<String?>(null) }
     var movingFolder by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<String?>(null) }
+    var sharingSubject by remember { mutableStateOf<String?>(null) }
     val act: (FolderAct, String) -> Unit = { a, p ->
         when (a) {
             FolderAct.NEW -> sectionFor = p
@@ -678,6 +679,7 @@ private fun FolderSection() {
             }
             if (open) subs.forEach { SidebarSubfolder(it, 1, act) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text(L("مشاركة المادة", "Share subject")) }, onClick = { menu = false; sharingSubject = f })
                 DropdownMenuItem(text = { Text(L("مجلد جديد بداخلها…", "New folder inside…")) }, onClick = { menu = false; sectionFor = f })
                 DropdownMenuItem(text = { Text(L("حفظ ملخص المادة كاملة (PDF)", "Save the whole subject summary (PDF)")) }, onClick = {
                     menu = false
@@ -700,6 +702,7 @@ private fun FolderSection() {
     sectionFor?.let { f -> NewSectionDialog(f) { sectionFor = null } }
     movingFolder?.let { f -> MoveFolderDialog(f) { movingFolder = null } }
     deleting?.let { d -> DeleteSectionDialog(d) { deleting = null } }
+    sharingSubject?.let { f -> SubjectShareDialog(f) { sharingSubject = null } }
     if (adding) {
         NameDialog(L("مادة جديدة", "New subject"), "", onSave = { c.addFolder(it); adding = false }, onDismiss = { adding = false })
     }
@@ -957,27 +960,149 @@ private fun StudyCard() {
 
 // ---------------------------------------------------------------- الترويسة والتصفية
 
+/** الهاتف: «الأحدث / الكل / المفضلة» أزرار متصلة، وتحتها صف: كل البطاقات | + مادة ثم المواد (ضغطة طويلة = قائمة المادة). */
 @Composable
 private fun FilterRow() {
     val c = AppController
+    var adding by remember { mutableStateOf(false) }
+    val segShape = RoundedCornerShape(14.dp)
+    Column {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 4.dp)
+                .clip(segShape).background(Lib.card).border(1.dp, Lib.line, segShape).padding(3.dp)
+        ) {
+            LibraryFilter.values().forEach { f ->
+                val on = c.libraryFolder == null && c.libraryFilter == f
+                val col = if (on) Color.White else Lib.muted
+                Row(
+                    Modifier.weight(1f).clip(RoundedCornerShape(11.dp)).background(if (on) Lib.accent else Color.Transparent)
+                        .clickable {
+                            c.libraryFolder = null
+                            c.libraryFilter = f
+                        }.padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PhIcon(
+                        when (f) {
+                            LibraryFilter.RECENT -> R.drawable.ph_clock
+                            LibraryFilter.ALL -> R.drawable.ph_books
+                            LibraryFilter.FAVORITES -> R.drawable.ph_star
+                        }, col, 16.dp
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        filterTitle(f), fontSize = 14.sp, color = col, maxLines = 1,
+                        fontWeight = if (on) FontWeight.Bold else FontWeight.Normal
+                    )
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            LibChip(L("كل البطاقات", "All cards"), R.drawable.ph_cards, Lib.card, Lib.text, border = Lib.line) {
+                CardDeck.openDeck = CardDeck.ALL
+            }
+            Box(Modifier.width(1.dp).height(22.dp).background(Lib.line))
+            LibChip(L("مادة", "Subject"), R.drawable.ph_plus, Color.Transparent, Lib.accent, dashed = true, bold = true) { adding = true }
+            c.folders.toList().forEach { f -> SubjectChip(f) }
+        }
+    }
+    if (adding) {
+        NameDialog(L("مادة جديدة", "New subject"), "", onSave = { c.addFolder(it); adding = false }, onDismiss = { adding = false })
+    }
+}
+
+/** شريحة في صف المكتبة (الهاتف). dashed = إطار متقطع لزر «+ مادة». */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LibChip(
+    label: String, icon: Int, bg: Color, fg: Color, border: Color? = null, dashed: Boolean = false, bold: Boolean = false,
+    onLongClick: (() -> Unit)? = null, onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(18.dp)
+    val dash = fg
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Modifier.clip(shape).background(bg)
+            .then(if (border != null) Modifier.border(1.dp, border, shape) else Modifier)
+            .then(
+                if (dashed) Modifier.drawBehind {
+                    val w = 1.2.dp.toPx()
+                    drawRoundRect(
+                        dash, topLeft = androidx.compose.ui.geometry.Offset(w / 2, w / 2),
+                        size = androidx.compose.ui.geometry.Size(size.width - w, size.height - w),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(18.dp.toPx()),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                            w, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 3.dp.toPx()))
+                        )
+                    )
+                } else Modifier
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 13.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        LibraryFilter.values().forEach { f ->
-            ChoiceChip(filterTitle(f), c.libraryFolder == null && c.libraryFilter == f) {
-                c.libraryFolder = null
-                c.libraryFilter = f
-            }
+        PhIcon(icon, fg, 16.dp)
+        Spacer(Modifier.width(6.dp))
+        Text(label, fontSize = 14.sp, color = fg, maxLines = 1, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
+    }
+}
+
+/** شريحة مادة: نقرة تفتحها، وضغطة طويلة تفتح قائمتها (مشاركة، موعد الامتحان، إعادة تسمية، نقل، حذف). */
+@Composable
+private fun SubjectChip(f: String) {
+    val c = AppController
+    val on = c.libraryFolder?.let { subjectOf(it) } == f
+    var menu by remember(f) { mutableStateOf(false) }
+    var sharing by remember(f) { mutableStateOf(false) }
+    var exam by remember(f) { mutableStateOf(false) }
+    var renaming by remember(f) { mutableStateOf(false) }
+    var moving by remember(f) { mutableStateOf(false) }
+    Box {
+        LibChip(
+            f, R.drawable.ph_book, if (on) Lib.accent else Lib.accentSoft, if (on) Color.White else Lib.accentDeep,
+            bold = on, onLongClick = { menu = true }
+        ) {
+            c.libraryFolder = f
+            c.libraryFilter = LibraryFilter.ALL
         }
-        c.folders.toList().forEach { f ->
-            ChoiceChip(f, c.libraryFolder == f) {
-                c.libraryFolder = f
-                c.libraryFilter = LibraryFilter.ALL
-            }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Lib.card) {
+            DropdownMenuItem(
+                text = { Text(L("مشاركة المادة", "Share subject"), color = Lib.text) },
+                leadingIcon = { PhIcon(R.drawable.ph_export, Lib.accentDeep, 20.dp) },
+                onClick = { menu = false; sharing = true }
+            )
+            DropdownMenuItem(
+                text = { Text(L("موعد الامتحان…", "Exam date…"), color = Lib.text) },
+                leadingIcon = { PhIcon(R.drawable.ph_timer, Lib.text, 20.dp) },
+                onClick = { menu = false; exam = true }
+            )
+            DropdownMenuItem(
+                text = { Text(L("إعادة تسمية", "Rename"), color = Lib.text) },
+                leadingIcon = { PhIcon(R.drawable.ph_pencil, Lib.text, 20.dp) },
+                onClick = { menu = false; renaming = true }
+            )
+            DropdownMenuItem(
+                text = { Text(L("نقل المادة إلى مجلد…", "Move subject into a folder…"), color = Lib.text) },
+                leadingIcon = { PhIcon(R.drawable.ph_folder, Lib.text, 20.dp) },
+                onClick = { menu = false; moving = true }
+            )
+            DropdownMenuItem(
+                text = { Text(L("حذف المادة (تبقى المستندات)", "Delete subject (documents stay)"), color = Palette.Danger) },
+                leadingIcon = { PhIcon(R.drawable.ph_trash, Palette.Danger, 20.dp) },
+                onClick = { menu = false; c.deleteFolder(f) }
+            )
         }
-        ChoiceChip("▤ " + L("كل البطاقات", "All cards"), false) { CardDeck.openDeck = CardDeck.ALL }
+    }
+    if (sharing) SubjectShareDialog(f) { sharing = false }
+    if (exam) ExamDateDialog(f) { exam = false }
+    if (moving) MoveFolderDialog(f) { moving = false }
+    if (renaming) {
+        NameDialog(L("إعادة تسمية المادة", "Rename subject"), f, onSave = { c.renameFolder(f, it); renaming = false }, onDismiss = { renaming = false })
     }
 }
 
@@ -994,13 +1119,24 @@ private fun LibraryHeader(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    UnderlinedTitle(title, if (wide) 40 else 30)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    UnderlinedTitle(title, if (wide) 40 else 30, modifier = Modifier.weight(1f, fill = false))
+                    // مشاركة المادة كاملة كملف واحد
+                    c.libraryFolder?.let { f ->
+                        var sharing by remember(f) { mutableStateOf(false) }
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).clickable { sharing = true },
+                            contentAlignment = Alignment.Center
+                        ) { PhIcon(R.drawable.ph_export, Lib.accentDeep, 20.dp, L("مشاركة المادة", "Share subject")) }
+                        if (sharing) SubjectShareDialog(subjectOf(f)) { sharing = false }
+                    }
                 }
                 c.libraryFolder?.let { FolderBreadcrumb(it) }
             }
             // أيقونات بلا إطار: بحث، الإعدادات (في الهاتف)، تحديد
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                BgTaskRing()
                 IconPlainButton(R.drawable.ph_search, L("بحث", "Search"), onClick = onSearch)
                 if (!wide) {
                     IconPlainButton(R.drawable.ph_sliders, L("الإعدادات", "Settings")) { c.settingsOpen = true }
@@ -1418,7 +1554,7 @@ private fun DocCard(
                     DocMenuItem(L("حذف", "Delete"), R.drawable.ph_trash, tint = Palette.Danger, textColor = Palette.Danger) { menu = false; onDelete() }
                 }
             }
-            if (shareOpen) ShareExportDialog(entry.id) { shareOpen = false }
+            if (shareOpen) ShareExportDialog(entry.id, background = true) { shareOpen = false }
             if (coverOpen) NotebookSettingsDialog(entry) { coverOpen = false }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {

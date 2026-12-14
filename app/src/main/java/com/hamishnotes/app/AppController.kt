@@ -89,7 +89,7 @@ object AppController {
     /** داخل المجلد: true = كل مستنداته مع ما في مجلداته الفرعية، false = المباشرة فقط. */
     var subjectShowAll by mutableStateOf(false)
 
-    private fun saveFolders() {
+    internal fun saveFolders() {
         prefs.edit().putString("folders", org.json.JSONArray(folders.toList()).toString())
             .putString("sections", org.json.JSONArray(sections.toList()).toString())
             .putString("expanded_subjects", org.json.JSONArray(expandedSubjects.toList()).toString())
@@ -109,7 +109,7 @@ object AppController {
     }
 
     /** يضمن وجود المسار وكل المجلدات فوقه (دون حفظ). */
-    private fun ensurePath(path: String) {
+    internal fun ensurePath(path: String) {
         if (path.isEmpty()) return
         val parts = path.split('/')
         if (parts[0] !in folders) folders.add(parts[0])
@@ -940,7 +940,7 @@ object AppController {
     /** موعد امتحان كل مادة (epochDay). */
     val examDates = mutableStateMapOf<String, Long>()
 
-    private fun saveExamDates() {
+    internal fun saveExamDates() {
         val o = org.json.JSONObject()
         examDates.forEach { (k, v) -> o.put(k, v) }
         prefs.edit().putString("exam_dates", o.toString()).apply()
@@ -1788,8 +1788,39 @@ object AppController {
     var exporting by mutableStateOf<String?>(null)
         private set
 
+    /**
+     * عملية تجري في الخلفية والتطبيق يبقى قابلًا للاستخدام (مشاركة/حفظ من المكتبة، مشاركة مادة، استيراد مادة).
+     * تظهر كحلقة صغيرة بجانب البحث، وبالضغط عليها قائمة الملفات.
+     */
+    class BgTask(val upload: Boolean, val title: String, val items: List<String>) {
+        var index by mutableStateOf(0)
+        var fraction by mutableStateOf(0f)
+        var done by mutableStateOf(false)
+        @Volatile var cancelled = false
+        val overall: Float get() = if (items.isEmpty()) 0f else ((index + fraction.coerceIn(0f, 1f)) / items.size).coerceIn(0f, 1f)
+        fun step(i: Int, f: Float) {
+            AppController.scope.launch { index = i; fraction = f }
+        }
+    }
+    var bgTask by mutableStateOf<BgTask?>(null)
+        private set
+
+    /** يبدأ مهمة خلفية، أو يرفض إن كانت هناك أخرى جارية. */
+    fun startBg(upload: Boolean, title: String, items: List<String>): BgTask? {
+        if (bgTask?.done == false) {
+            say(MsgKind.ERROR, L("انتظر حتى تنتهي العملية الجارية", "Wait for the current task to finish"))
+            return null
+        }
+        return BgTask(upload, title, items).also { bgTask = it }
+    }
+
+    fun endBg(t: BgTask) {
+        t.done = true
+        if (bgTask === t) bgTask = null
+    }
+
     /** يكتب PDF المستند مع التعليقات. editable = نسخة قابلة للتعديل عند فتحها في التطبيق. يعيد true إن كان النص قابلًا للتحديد. */
-    private suspend fun writeDocPdf(context: Context, s: DocSession, uri: Uri, editable: Boolean): Boolean {
+    private suspend fun writeDocPdf(context: Context, s: DocSession, uri: Uri, editable: Boolean, onPage: ((Float) -> Unit)? = null): Boolean {
         val snap = Exporter.snapshotOf(s) ?: throw IllegalStateException("not ready")
         val total = snap.pages.size
         val data = if (editable) repo.docDataJson(
@@ -1808,12 +1839,12 @@ object AppController {
                         src.startsWith("part:") -> File(partsDir, src.removePrefix("part:"))
                         else -> null
                     }
-                }, uri, { i -> exporting = L("جارٍ تجهيز PDF: صفحة ${i + 1} من $total", "Preparing PDF: page ${i + 1} of $total") }, data, imgs, extras)
+                }, uri, { i -> if (onPage != null) onPage((i + 1f) / total.coerceAtLeast(1)) else exporting = L("جارٍ تجهيز PDF: صفحة ${i + 1} من $total", "Preparing PDF: page ${i + 1} of $total") }, data, imgs, extras)
                 true
             } catch (t: Throwable) {
                 // احتياط: صفحات كصور (نسخة نهائية فقط)
                 Exporter.exportAnnotated(context.applicationContext, snap, uri) { i ->
-                    exporting = L("جارٍ تجهيز PDF كصور: صفحة ${i + 1} من $total", "Preparing PDF as images: page ${i + 1} of $total")
+                    if (onPage != null) onPage((i + 1f) / total.coerceAtLeast(1)) else exporting = L("جارٍ تجهيز PDF كصور: صفحة ${i + 1} من $total", "Preparing PDF as images: page ${i + 1} of $total")
                 }
                 false
             }
@@ -1855,7 +1886,9 @@ object AppController {
      * مشاركة المستند (تلغرام، واتساب…) أو حفظه على الجهاز.
      * saveUri = null للمشاركة. editable = نسخة قابلة للتعديل عند فتحها في التطبيق.
      */
-    fun shareOrSaveDoc(context: Context, docId: String, editable: Boolean, saveUri: Uri?) {
+    fun shareOrSaveDoc(context: Context, docId: String, editable: Boolean, saveUri: Uri?, background: Boolean = false) {
+        // من المكتبة: في الخلفية مع الحلقة الصغيرة بجانب البحث
+        if (background) return shareOrSaveDocs(context, listOf(docId), editable, null, saveUri)
         if (exporting != null) return
         val name = library.firstOrNull { it.id == docId }?.name ?: "document"
         exporting = L("جارٍ تجهيز PDF…", "Preparing PDF…")
@@ -1910,31 +1943,36 @@ object AppController {
      * مشاركة عدة مستندات معًا (ملف PDF لكل مستند) أو حفظها في مجلد يختاره المستخدم.
      * folderUri = null للمشاركة. المستندات المقفلة تُتخطى.
      */
-    fun shareOrSaveDocs(context: Context, ids: List<String>, editable: Boolean, folderUri: Uri?) {
-        if (exporting != null) return
+    fun shareOrSaveDocs(context: Context, ids: List<String>, editable: Boolean, folderUri: Uri?, saveUri: Uri? = null) {
         val entries = ids.mapNotNull { id -> library.firstOrNull { it.id == id } }
-        val open = entries.filter { !it.locked }
+        val open = entries.filter { !it.locked || it.id in unlocked }
         val skipped = entries.size - open.size
         if (open.isEmpty()) {
             say(MsgKind.ERROR, L("افتح قفل المستندات أولًا", "Unlock the documents first"))
             return
         }
-        exporting = L("جارٍ تجهيز ${open.size} ملفات…", "Preparing ${open.size} files…")
+        val task = startBg(
+            true,
+            if (folderUri != null || saveUri != null) L("حفظ ${open.size} ملفات", "Saving ${open.size} files") else L("مشاركة ${open.size} ملفات", "Sharing ${open.size} files"),
+            open.map { it.name }
+        ) ?: return
         scope.launch {
             val resolver = context.contentResolver
             val done = ArrayList<File>()
             var saved = 0
             var failed = 0
             try {
-                val dir = if (folderUri == null) {
+                val dir = if (folderUri == null && saveUri == null) {
                     File(appContext.cacheDir, "share").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
                 } else null
                 val parent = folderUri?.let {
                     android.provider.DocumentsContract.buildDocumentUriUsingTree(it, android.provider.DocumentsContract.getTreeDocumentId(it))
                 }
                 val used = HashSet<String>()
-                open.forEachIndexed { i, e ->
-                    exporting = L("جارٍ تجهيز ${i + 1} من ${open.size}…", "Preparing ${i + 1} of ${open.size}…")
+                for ((i, e) in open.withIndex()) {
+                    if (task.cancelled) break
+                    task.index = i
+                    task.fraction = 0f
                     // أسماء غير مكررة داخل المجموعة نفسها
                     val base = (e.name + if (editable) "" else L(" - نهائي", " - final"))
                         .replace(Regex("[\\\\/:*?\"<>|]"), "_").take(80).ifBlank { "document" }
@@ -1942,25 +1980,33 @@ object AppController {
                     var n = 2
                     while (!used.add(name.lowercase())) name = "$base ($n)".also { n++ }
                     try {
-                        val target: Uri = if (dir != null) {
-                            Uri.fromFile(File(dir, "$name.pdf"))
-                        } else {
-                            withContext(Dispatchers.IO) {
+                        val target: Uri = when {
+                            saveUri != null -> saveUri
+                            dir != null -> Uri.fromFile(File(dir, "$name.pdf"))
+                            else -> withContext(Dispatchers.IO) {
                                 android.provider.DocumentsContract.createDocument(resolver, parent!!, "application/pdf", "$name.pdf")
                             } ?: throw IllegalStateException("create failed")
                         }
-                        withDocSession(e.id) { s -> writeDocPdf(context, s, target, editable) } ?: throw IllegalStateException("not ready")
+                        withDocSession(e.id) { s -> writeDocPdf(context, s, target, editable) { f -> task.step(i, f) } } ?: throw IllegalStateException("not ready")
                         if (dir != null) done.add(File(dir, "$name.pdf")) else saved++
+                        task.index = i + 1
+                        task.fraction = 0f
                     } catch (c: kotlinx.coroutines.CancellationException) {
                         throw c
                     } catch (t: Throwable) {
                         failed++
                     }
                 }
-                if (dir != null) {
+                if (task.cancelled) {
+                    say(MsgKind.TIP, L("أُلغيت العملية", "Cancelled"))
+                } else if (dir != null) {
                     if (done.isNotEmpty()) launchShareMany(context, done)
                 } else if (saved > 0) {
-                    say(MsgKind.DONE, L("حُفظت $saved ملفات في المجلد الذي اخترته", "Saved $saved files to the folder you chose"))
+                    say(
+                        MsgKind.DONE,
+                        if (saveUri != null) L("حُفظ الملف", "File saved")
+                        else L("حُفظت $saved ملفات في المجلد الذي اخترته", "Saved $saved files to the folder you chose")
+                    )
                 }
                 if (failed > 0) say(MsgKind.ERROR, L("تعذر تجهيز $failed من الملفات", "Could not prepare $failed of the files"))
                 if (skipped > 0) say(MsgKind.ERROR, L("تُخطي $skipped مستند مقفل", "Skipped $skipped locked document(s)"))
@@ -1969,7 +2015,7 @@ object AppController {
             } catch (t: Throwable) {
                 say(MsgKind.ERROR, L("تعذر تجهيز الملفات", "Could not prepare the files"))
             } finally {
-                exporting = null
+                endBg(task)
             }
         }
     }
@@ -2066,7 +2112,7 @@ object AppController {
         library[i] = transform(library[i])
     }
 
-    private fun saveLibrary() {
+    internal fun saveLibrary() {
         if (!libraryLoaded) return
         val snap = library.toList()
         scope.launch {
@@ -2344,6 +2390,15 @@ object AppController {
             appContext.contentResolver.getType(uri)
         } catch (t: Throwable) {
             null
+        }
+        // ملف مادة من التطبيق (.hamish): تلغرام وواتساب قد يرسلانه كملف عام أو zip
+        val fname = info?.first.orEmpty().lowercase()
+        if (fname.endsWith("." + SubjectPackage.EXT) ||
+            ((realMime == null || realMime == "application/octet-stream" || realMime.contains("zip")) && !fname.endsWith(".pdf") &&
+                withContext(Dispatchers.IO) { SubjectPackage.isPackage(appContext, uri) })
+        ) {
+            SubjectPackage.open(appContext, uri)
+            return
         }
         // باوربوينت: نسخة مؤقتة تُرسل إلى أداة التحويل
         if (Presentations.isPresentation(realMime, info?.first)) {

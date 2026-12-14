@@ -14,3 +14,4 @@
 2. الرفع إلى `claude/google-play-app-uqqp8k`.
 3. `git cherry-pick -x` إلى `android-app` في worktree منفصل يتبع `origin/android-app` (منيفست android-app بلا خدمة صور Google Play)، والتأكد من `compileDebugKotlin` ثم الرفع.
 4. تحديث `google-play-app` بتقديم سريع فقط: `git merge-base --is-ancestor` ثم `git push origin origin/claude/google-play-app-uqqp8k:refs/heads/google-play-app`.
+5. نسخة APK للمتجر (إعدادات Google Play وموقّعة بمفتاح الرفع، للتثبيت اليدوي فقط): تُبنى على GitHub بـ commit رسالته فيها `[store-apk]`، والـ AAB بتشغيل «Play Store bundle (AAB)» يدويًا.

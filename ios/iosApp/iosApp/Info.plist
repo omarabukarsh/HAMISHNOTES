@@ -105,7 +105,7 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Hamish subject</string>
+			<string>Special notes subject</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
@@ -122,7 +122,7 @@
 			<key>UTTypeIdentifier</key>
 			<string>com.omarabukarsh.hamish.subject</string>
 			<key>UTTypeDescription</key>
-			<string>Hamish subject</string>
+			<string>Special notes subject</string>
 			<key>UTTypeConformsTo</key>
 			<array>
 				<string>public.zip-archive</string>

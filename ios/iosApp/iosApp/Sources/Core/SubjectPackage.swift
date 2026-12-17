@@ -216,7 +216,7 @@ enum SubjectPackage {
     /// يفتح ملف مادة (من «استيراد مادة» أو «فتح بـ»).
     static func open(_ url: URL) {
         guard let m = readManifest(url) else {
-            app.say(.error, L("هذا الملف ليس مادة من هامش", "This file isn’t a Hamish subject"))
+            app.say(.error, L("هذا الملف ليس مادة من Special notes", "This file isn’t a Special notes subject"))
             return
         }
         let subject = subjectName(m)

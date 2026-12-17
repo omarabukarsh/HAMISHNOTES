@@ -886,8 +886,8 @@ struct SubjectShareSheet: View {
         SheetScaffold(title: L("مشاركة المادة «\(subject)»", "Share the subject “\(subject)”")) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(L("ملف واحد يفتحه هامش على الآيباد أو أندرويد فتظهر المادة بمجلداتها وكل ملف في مكانه.",
-                           "One file that Hamish opens on iPad or Android, recreating the subject with its folders and every file in place."))
+                    Text(L("ملف واحد يفتحه Special notes على الآيباد أو أندرويد فتظهر المادة بمجلداتها وكل ملف في مكانه.",
+                           "One file that Special notes opens on iPad or Android, recreating the subject with its folders and every file in place."))
                         .font(Fonts.sans(13)).foregroundColor(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
                     option(L("الملفات فقط", "Files only"),
                            L("\(stats.filesOnly) ملفات · \(size(stats.bytesFiles)) — بلا الكتابة والخرائط", "\(stats.filesOnly) files · \(size(stats.bytesFiles)) — without writing or maps"),

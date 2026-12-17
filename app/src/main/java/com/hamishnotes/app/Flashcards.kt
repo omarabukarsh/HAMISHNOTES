@@ -394,6 +394,7 @@ fun DeckDialog(folder: String?, onDismiss: () -> Unit) {
     var shuffled by remember { mutableStateOf<List<String>?>(null) }
     var flipped by remember { mutableStateOf(setOf<String>()) }
     var adding by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<DeckCard?>(null) }
     val loaded = all ?: emptyList()
     val base = loaded.filter { (subject == null || it.folder == subject) && (!hardOnly || it.starred) }
@@ -428,6 +429,9 @@ fun DeckDialog(folder: String?, onDismiss: () -> Unit) {
                         PhIcon(R.drawable.ph_plus, Palette.NavyText, 16.dp)
                         Spacer(Modifier.width(4.dp))
                         Text(L("بطاقة جديدة", "New card"), color = Palette.NavyText, fontWeight = FontWeight.Bold)
+                    }
+                    IconButton(onClick = { importing = true }) {
+                        PhIcon(R.drawable.ph_cards_down, Palette.NavyText, 20.dp, L("استيراد بطاقات", "Import cards"))
                     }
                     if (deck.size > 1) {
                         TextButton(onClick = { shuffled = deck.map { it.card.id }.shuffled(); restart() }) {
@@ -514,6 +518,7 @@ fun DeckDialog(folder: String?, onDismiss: () -> Unit) {
         }
     }
     if (adding) NewLooseCardDialog(initialFolder = folder ?: subject.orEmpty()) { adding = false }
+    if (importing) CardImportDialog(initialFolder = folder ?: subject.orEmpty()) { importing = false }
     editing?.let { ec ->
         AddCardDialog(ec.card.front, ec.card.back, title = L("تعديل البطاقة", "Edit card"), confirm = L("حفظ", "Save"), onSave = { f, b ->
             scope.launch { CardDeck.update(ec, f, b) }

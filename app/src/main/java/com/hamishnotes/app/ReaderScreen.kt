@@ -294,18 +294,20 @@ private fun ReaderContent(s: DocSession) {
                 // نافذة التراجع والإعادة: عائمة في أقصى اليسار دائمًا (في العربية والإنجليزية)
                 // في الهاتف: فوق الشريط السفلي يسارًا، قرب الإبهام
                 val phone = isPhoneWidth()
+                // الهاتف: قائمة ⋮ تغطي الشريط السفلي، فيختفي تحتها شريط القلم والتراجع ورقم الصفحة
+                val menuCovers = phone && s.pageMenuOpen
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = !c.focusMode && c.toolVisible("undo") && !s.drawerOpen && !(phone && c.readOnly),
+                    visible = !c.focusMode && c.toolVisible("undo") && !s.drawerOpen && !(phone && c.readOnly) && !menuCovers,
                     modifier = if (phone) Modifier.align(androidx.compose.ui.AbsoluteAlignment.BottomLeft).padding(bottom = PHONE_DOCK_SPACE - 18.dp)
                         else Modifier.align(androidx.compose.ui.AbsoluteAlignment.TopLeft),
                     enter = fadeIn(tween(Motion.ENTER)), exit = fadeOut(tween(Motion.EXIT))
                 ) { UndoRedoWindow(s) }
                 // الهاتف: أدوات الكتابة في شريط سفلي عائم قرب الإبهام
-                if (phone && !c.focusMode && !c.readOnly) PhoneDock(s, Modifier.align(Alignment.BottomCenter))
+                if (phone && !c.focusMode && !c.readOnly && !menuCovers) PhoneDock(s, Modifier.align(Alignment.BottomCenter))
                 // نافذة مؤقت الدراسة العائمة (تُسحب إلى أي مكان فوق الصفحة)
                 if (!c.focusMode) FloatingTimerWindow()
                 // رقم الصفحة في نافذة عائمة صغيرة (تُسحب، وتبهت حين لا تمرير)
-                if (!c.focusMode) PageIndicator(s, pdf.count)
+                if (!c.focusMode && !menuCovers) PageIndicator(s, pdf.count)
                 // نسبة التكبير: تظهر في الزاوية اليمنى السفلى أثناء التكبير والتصغير فقط، وتختفي بعد ثانيتين
                 ZoomPill(s, bottom = if (phone && !c.focusMode && !c.readOnly) 92.dp else 16.dp)
                 // علامات نتائج البحث على حافة الشاشة
@@ -2025,6 +2027,8 @@ private fun Modifier.multiFingerTap(onTwo: () -> Unit, onThree: () -> Unit): Mod
 
 private fun Modifier.zoomAndPan(
     zoomed: () -> Boolean,
+    busy: () -> Boolean,
+    listScrolling: () -> Boolean,
     onPinch: (Float, Offset, Offset) -> Unit,
     onPinchEnd: () -> Unit,
     onPanX: (Float) -> Unit
@@ -2033,15 +2037,20 @@ private fun Modifier.zoomAndPan(
         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         var prevDist = 0f
         var prevCentroid = Offset.Zero
-        var mode = 0 // 0 غير محدد، 1 سحب أفقي، 2 تمرير رأسي، 3 قرصة
-        var total = Offset.Zero
+        var pinched = false
         var pinching = false
+        // السحب بإصبع واحد والصفحة مكبّرة: يُقرأ في المرحلة الأخيرة بعد الصفحة نفسها،
+        // فإن استهلكت الصفحة اللمسة (تحديد نص، كتابة بالإصبع، لاسو، ممحاة...) لا تتحرك الصفحة.
+        // التمرير الرأسي تقوم به القائمة، والأفقي هنا معه في الوقت نفسه (حركة حرّة بكل الاتجاهات).
+        var blocked = false
+        var moving = false
+        var total = Offset.Zero
         do {
             val event = awaitPointerEvent(PointerEventPass.Initial)
             val stylusDown = event.changes.any { it.pressed && it.type != PointerType.Touch }
             val touches = event.changes.filter { it.pressed && it.type == PointerType.Touch }
             if (!stylusDown && touches.size >= 2) {
-                mode = 3
+                pinched = true
                 pinching = true
                 val c = (touches[0].position + touches[1].position) / 2f
                 val d = (touches[0].position - touches[1].position).getDistance()
@@ -2056,20 +2065,22 @@ private fun Modifier.zoomAndPan(
                     pinching = false
                     onPinchEnd()
                 }
-                if (!stylusDown && touches.size == 1 && mode != 3 && zoomed()) {
-                    val t = touches[0]
-                    val delta = t.positionChange()
+            }
+            val fin = awaitPointerEvent(PointerEventPass.Final)
+            val ft = fin.changes.filter { it.pressed && it.type == PointerType.Touch }
+            val anyStylus = fin.changes.any { it.pressed && it.type != PointerType.Touch }
+            if (!pinched && !blocked && !anyStylus && ft.size == 1 && zoomed()) {
+                val t = ft[0]
+                if (busy() || (t.isConsumed && !listScrolling())) {
+                    blocked = true
+                } else {
+                    val delta = t.position - t.previousPosition
                     total += delta
-                    if (mode == 0 && total.getDistance() > viewConfiguration.touchSlop) {
-                        mode = if (abs(total.x) > abs(total.y)) 1 else 2
-                    }
-                    if (mode == 1) {
-                        onPanX(delta.x)
-                        t.consume()
-                    }
+                    if (!moving && total.getDistance() > viewConfiguration.touchSlop) moving = true
+                    if (moving) onPanX(delta.x)
                 }
             }
-        } while (event.changes.any { it.pressed })
+        } while (fin.changes.any { it.pressed })
         if (pinching) onPinchEnd()
     }
 }
@@ -2280,6 +2291,8 @@ private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
                 onThree = { if (AppController.fingerUndo && s.redoStack.isNotEmpty()) s.redo() }
             ).zoomAndPan(
                 zoomed = { s.scale > 1.01f },
+                busy = { s.selecting },
+                listScrolling = { s.listState.isScrollInProgress },
                 onPinch = { r, a, b -> zoomFn.value(r, a, b) },
                 onPinchEnd = { pinchEndFn.value() },
                 onPanX = { dx -> panFn.value(dx) }

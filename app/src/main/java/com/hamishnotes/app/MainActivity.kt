@@ -401,9 +401,11 @@ private fun TabBar() {
     var dragDx by remember { mutableStateOf(0f) }
     val widths = remember { mutableMapOf<String, Int>() }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // الهاتف: المكتبة أيقونة فقط، ويظهر تبويبان للمستندات في الشاشة (يُسحب الشريط للباقي)
+    val phone = isPhoneWidth()
     Row(
         Modifier.fillMaxWidth().background(railBg)
-            .padding(start = 26.dp, end = 26.dp, top = 8.dp),
+            .padding(start = if (phone) 6.dp else 26.dp, end = if (phone) 6.dp else 26.dp, top = 8.dp),
         verticalAlignment = Alignment.Bottom
     ) {
         // «المكتبة» ثابتة في البداية؛ تبويبات المستندات بعدها تتقاسم العرض ثم تثبت وتُسحب
@@ -413,12 +415,15 @@ private fun TabBar() {
             home = true,
             activeBg = activeBg,
             onClick = { c.activate(null) },
-            onClose = null
+            onClose = null,
+            iconOnly = phone && c.tabs.isNotEmpty()
         )
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f)) {
         val n = c.tabs.size
         // عرض التبويب: يتقاسم المستندون الشريط (حتى 240)، ويصغر حتى 170 ثم يثبت ويُسحب الباقي
-        val tabW = if (n == 0) 0.dp else ((maxWidth - 36.dp - (n * 1).dp) / n).coerceIn(170.dp, 240.dp)
+        val tabW = if (n == 0) 0.dp
+            else if (phone) ((maxWidth - 36.dp - 2.dp) / 2).coerceAtLeast(96.dp)
+            else ((maxWidth - 36.dp - (n * 1).dp) / n).coerceIn(170.dp, 240.dp)
         val scroll = rememberScrollState()
         val density = androidx.compose.ui.platform.LocalDensity.current
         // التبويب النشط يظهر دائمًا (عند فتحه أو التنقل إليه)
@@ -620,6 +625,7 @@ private fun TabItem(
     onClick: () -> Unit,
     onClose: (() -> Unit)?,
     fixedWidth: androidx.compose.ui.unit.Dp? = null,
+    iconOnly: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val r = 18.dp
@@ -669,21 +675,21 @@ private fun TabItem(
                     }
                 }
                 .clickable(interactionSource = press, indication = null, onClick = onClick)
-                .padding(start = 14.dp, end = if (onClose == null) 16.dp else 4.dp),
+                .padding(start = 14.dp, end = if (iconOnly) 14.dp else if (onClose == null) 16.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (home) {
                 PhIcon(
                     if (active) R.drawable.ph_books_fill else R.drawable.ph_books,
-                    if (active) Palette.Gold else fgMuted, 18.dp
+                    if (active) Palette.Gold else fgMuted, 18.dp, if (iconOnly) title else null
                 )
-                Spacer(Modifier.width(7.dp))
+                if (!iconOnly) Spacer(Modifier.width(7.dp))
             } else if (active) {
                 // نقطة ذهبية تميّز المستند المفتوح حاليًا
                 Box(Modifier.size(6.dp).clip(CircleShape).background(Palette.Gold))
                 Spacer(Modifier.width(8.dp))
             }
-            Text(
+            if (!iconOnly) Text(
                 title,
                 fontSize = 14.sp,
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,

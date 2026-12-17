@@ -507,7 +507,7 @@ private struct Spine: View {
             HStack(spacing: 10) {
                 Art(name: "ic_logo", size: 42)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(L("Special notes", "Special notes")).font(Fonts.display(26)).foregroundColor(Lib.text)
+                    Text(L("Special notebook", "Special notebook")).font(Fonts.display(26)).foregroundColor(Lib.text)
                     Text(L("مكتبة الدراسة", "Study library")).font(Fonts.sans(12)).foregroundColor(Lib.muted)
                 }
             }
@@ -551,7 +551,7 @@ private struct Spine: View {
             .animation(.easeOut(duration: 0.2), value: subjectsBottom > subjectsHeight + 4)
 
             if !pm.active {
-                PremiumTeaser(title: L("Special notes Premium", "Special notes Premium"), desc: L("\(Premium.trialDays) أيام مجانًا", "\(Premium.trialDays) days free"))
+                PremiumTeaser(title: L("Special notebook Premium", "Special notebook Premium"), desc: L("\(Premium.trialDays) أيام مجانًا", "\(Premium.trialDays) days free"))
                 Spacer().frame(height: 10)
             }
             // إحصاءات الدراسة في أسفل الشريط الجانبي (المظهر انتقل إلى الإعدادات)

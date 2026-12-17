@@ -943,7 +943,7 @@ struct PhotoGalleryGrid: View {
                     }
                 }
             default:
-                Text(L("اسمح لـ Special notes بعرض صورك لتسحبها إلى الصفحة.", "Allow Special notes to show your photos so you can drag them in."))
+                Text(L("اسمح لـ Special notebook بعرض صورك لتسحبها إلى الصفحة.", "Allow Special notebook to show your photos so you can drag them in."))
                     .font(Fonts.sans(12.5)).foregroundColor(Palette.textSecondary)
                 Button {
                     if gallery.status == .notDetermined { gallery.request() }

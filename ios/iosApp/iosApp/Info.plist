@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>ar</string>
 	<key>CFBundleDisplayName</key>
-	<string>Special notes</string>
+	<string>Special notebook</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -105,7 +105,7 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Special notes subject</string>
+			<string>Special notebook subject</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
@@ -122,7 +122,7 @@
 			<key>UTTypeIdentifier</key>
 			<string>com.omarabukarsh.hamish.subject</string>
 			<key>UTTypeDescription</key>
-			<string>Special notes subject</string>
+			<string>Special notebook subject</string>
 			<key>UTTypeConformsTo</key>
 			<array>
 				<string>public.zip-archive</string>

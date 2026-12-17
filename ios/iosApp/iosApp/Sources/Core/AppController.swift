@@ -1783,7 +1783,7 @@ final class AppController: ObservableObject {
                 }
                 let c = UNMutableNotificationContent()
                 c.title = L("وقت المذاكرة", "Study time")
-                c.body = L("افتح Special notes وتابع من حيث توقفت", "Open Special notes and continue where you left off")
+                c.body = L("افتح Special notebook وتابع من حيث توقفت", "Open Special notebook and continue where you left off")
                 c.sound = .default
                 var dc = DateComponents()
                 dc.hour = self.reminderMinute / 60

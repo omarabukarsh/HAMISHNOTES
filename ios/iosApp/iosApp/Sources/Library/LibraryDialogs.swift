@@ -714,7 +714,7 @@ struct SubjectShareSheet: View {
             if st.folders > 0 { s += L(" في ", " in ") + Self.foldersWord(st.folders) }
             s += " · "
         }
-        return s + L("تُفتح في Special notes كمادة واحدة", "Opens in Special notes as one subject")
+        return s + L("تُفتح في Special notebook كمادة واحدة", "Opens in Special notebook as one subject")
     }
 
     var body: some View {

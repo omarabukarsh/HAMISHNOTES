@@ -19,12 +19,12 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
     var lead: String {
         switch self {
-        case .account: return L("حسابك المرتبط بـ Special notes واشتراكك.", "Your account linked to Special notes and your subscription.")
+        case .account: return L("حسابك المرتبط بـ Special notebook واشتراكك.", "Your account linked to Special notebook and your subscription.")
         case .general: return L("اللغة والمستندات وطريقة فتح التطبيق.", "Language, documents and how the app opens.")
         case .pen: return L("Apple Pencil، والكتابة بالقلم أو الإصبع، وشريط الأدوات.", "Apple Pencil, pen or finger writing, and the toolbar.")
         case .highlights: return L("كيف يعمل الهايلايتر والملخصات.", "How the highlighter and summaries work.")
         case .study: return L("مؤقت الدراسة والتذكير اليومي.", "Study timer and your daily reminder.")
-        case .appearance: return L("اجعل Special notes يبدو كما تحب.", "Make Special notes look and feel the way you like.")
+        case .appearance: return L("اجعل Special notebook يبدو كما تحب.", "Make Special notebook look and feel the way you like.")
         case .privacy: return L("قفل المستندات وما يحفظه التطبيق.", "Document lock and what the app stores.")
         case .about: return L("الإصدار والتراخيص والشروط.", "Version, licenses and terms.")
         }
@@ -148,7 +148,7 @@ struct SettingsView: View {
                     }
                 }
             }
-            Text(L("Special notes", "Special notes") + " " + appVersion).font(Fonts.sans(11)).foregroundColor(Palette.textSecondary).padding(.leading, 10).padding(.top, 8)
+            Text(L("Special notebook", "Special notebook") + " " + appVersion).font(Fonts.sans(11)).foregroundColor(Palette.textSecondary).padding(.leading, 10).padding(.top, 8)
         }
         .padding(.horizontal, 12).padding(.vertical, 16)
         .frame(maxHeight: .infinity)
@@ -378,7 +378,7 @@ struct SettingsView: View {
                 HStack(spacing: 14) {
                     AppLogo(size: 56)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(L("Special notes", "Special notes")).font(Fonts.display(20)).foregroundColor(Palette.textPrimary)
+                        Text(L("Special notebook", "Special notebook")).font(Fonts.display(20)).foregroundColor(Palette.textPrimary)
                         Text(L("الإصدار", "Version") + " " + appVersion).font(Fonts.sans(13)).foregroundColor(Palette.textSecondary)
                     }
                     Spacer()
@@ -424,7 +424,7 @@ private struct AccountPane: View {
                             .background(RoundedRectangle(cornerRadius: 10).fill(Color(hex: 0xFFF8E7E6)))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(L("حذف حسابي", "Delete my account")).font(Fonts.sans(15, .bold)).foregroundColor(Lib.exam)
-                            Text(L("يحذف حسابك وبيانات اشتراكك من Special notes", "Deletes your account and subscription data from Special notes"))
+                            Text(L("يحذف حسابك وبيانات اشتراكك من Special notebook", "Deletes your account and subscription data from Special notebook"))
                                 .font(Fonts.sans(12)).foregroundColor(Palette.textSecondary)
                         }
                         Spacer()
@@ -447,12 +447,12 @@ private struct AccountPane: View {
         GroupLabel(L("الاشتراك", "Subscription"))
         SettingsGroup {
             if pm.active && pm.testMode && pm.product == nil {
-                GroupRow(icon: "ph_star_fill", color: TileGold, title: L("Special notes Premium", "Special notes Premium"), desc: L("وضع تجريبي · كل المزايا مفتوحة", "Test mode · every feature unlocked")) {
+                GroupRow(icon: "ph_star_fill", color: TileGold, title: L("Special notebook Premium", "Special notebook Premium"), desc: L("وضع تجريبي · كل المزايا مفتوحة", "Test mode · every feature unlocked")) {
                     Button(L("إنهاء التجربة", "End test")) { pm.endTest() }.font(Fonts.sans(13, .bold)).foregroundColor(Palette.goldDeep)
                 }
             } else if pm.active {
                 let end = pm.expires.map { $0.formatted(date: .abbreviated, time: .omitted) }
-                GroupRow(icon: "ph_star_fill", color: TileGold, title: L("Special notes Premium", "Special notes Premium"),
+                GroupRow(icon: "ph_star_fill", color: TileGold, title: L("Special notebook Premium", "Special notebook Premium"),
                          desc: end == nil ? L("كل المزايا مفتوحة", "Every feature unlocked") : pm.trial ? L("فترة تجربة · تنتهي \(end!)", "Free trial · ends \(end!)") : L("يتجدد في \(end!)", "Renews on \(end!)")) {
                     Button(L("إدارة", "Manage")) {
                         if let u = URL(string: "https://apps.apple.com/account/subscriptions") { UIApplication.shared.open(u) }
@@ -706,10 +706,10 @@ private struct DeleteAccountSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             PhIcon("ph_trash", Lib.exam, 26).frame(width: 52, height: 52).background(Circle().fill(Color(hex: 0xFFF8E7E6)))
             Text(L("حذف حسابك نهائيًا؟", "Delete your account for good?")).font(Fonts.display(20)).foregroundColor(Palette.textPrimary)
-            (Text(L("سيُحذف حساب ", "The account ")) + Text(app.accountEmail ?? "").bold() + Text(L(" من Special notes.\nلا يمكن التراجع عن الحذف.", " will be deleted from Special notes.\nThis can’t be undone.")))
+            (Text(L("سيُحذف حساب ", "The account ")) + Text(app.accountEmail ?? "").bold() + Text(L(" من Special notebook.\nلا يمكن التراجع عن الحذف.", " will be deleted from Special notebook.\nThis can’t be undone.")))
                 .font(Fonts.sans(14)).foregroundColor(Palette.textSecondary)
             VStack(alignment: .leading, spacing: 8) {
-                line(false, L("حسابك في Special notes (البريد والاسم)", "Your Special notes account (email and name)"))
+                line(false, L("حسابك في Special notebook (البريد والاسم)", "Your Special notebook account (email and name)"))
                 line(false, L("ربط تسجيل الدخول بـ Apple في هذا التطبيق", "The Sign in with Apple link in this app"))
                 line(true, L("مستنداتك وملاحظاتك تبقى على هذا الجهاز", "Your documents and notes stay on this device"))
             }
@@ -731,7 +731,7 @@ private struct DeleteAccountSheet: View {
                 }
                 Button {
                     app.deleteAccount()
-                    app.say(.done, L("حُذف حسابك من Special notes. ملاحظاتك باقية على هذا الجهاز", "Your Special notes account was deleted. Your notes stay on this device"))
+                    app.say(.done, L("حُذف حسابك من Special notebook. ملاحظاتك باقية على هذا الجهاز", "Your Special notebook account was deleted. Your notes stay on this device"))
                     dismiss()
                 } label: {
                     Text(L("حذف الحساب", "Delete account")).font(Fonts.sans(15, .bold)).foregroundColor(.white)

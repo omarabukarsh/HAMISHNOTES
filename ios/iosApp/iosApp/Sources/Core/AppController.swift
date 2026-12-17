@@ -36,6 +36,10 @@ final class AppController: ObservableObject {
     @Published var subjectShowAll = false
     @Published var librarySort: SortMode = .lastOpened { didSet { prefs.set(librarySort.rawValue, forKey: "lib_sort") } }
     @Published var libraryQuery = ""
+    /// طلب فتح صفحة البحث في المكتبة (من اختصار لوحة المفاتيح أو لقطات المعاينة).
+    @Published var librarySearchRequest: String? = nil
+    /// طلب فتح نافذة النقل لهذه المستندات (لقطات المعاينة).
+    @Published var libraryMoveRequest: [String] = []
 
     // ---------- التبويبات ----------
     @Published var tabs: [DocSession] = []
@@ -51,6 +55,8 @@ final class AppController: ObservableObject {
     @Published var toast: String? = nil
     /// زر في الرسالة المنبثقة (مثل «↶ تراجع» بعد نقل صفحة).
     @Published var toastAction: (String, () -> Void)? = nil
+    /// نوع الرسالة الظاهرة (لأيقونتها)؛ nil = رسالة عامة.
+    @Published var toastKind: MsgKind? = nil
     @Published var openDeck: String? = nil   // "*" = كل البطاقات
     @Published var statsOpen = false
     /// نافذة المراجعة (ملاحظة من الصور، أو عدة ملفات PDF). الطلب يبقى حتى يُستبدل كي لا تفرغ النافذة أثناء انكماشها.
@@ -374,10 +380,7 @@ final class AppController: ObservableObject {
 
         library = repo.loadLibrary()
         // مستندات في أقسام لم تُسجَّل هنا (مثلًا من نسخة احتياطية أو جهاز آخر): تظهر أقسامها
-        for f in Set(library.map { $0.folder }) where f.contains("/") && !sections.contains(f) {
-            if !folders.contains(subjectOf(f)) { folders.append(subjectOf(f)) }
-            sections.append(f)
-        }
+        for f in Set(library.map { $0.folder }) where f.contains("/") && !sections.contains(f) { ensurePath(f) }
         libraryLoaded = true
         if repo.libraryRepaired {
             // الفهرس كان تالفًا أو ناقصًا وأُصلح: يُحفظ الآن كي لا يتكرر الإصلاح في كل تشغيل
@@ -448,22 +451,29 @@ final class AppController: ObservableObject {
         case .done: if !doneOn { return }
         case .error: if !errorsOn { return }
         }
-        message(s)
+        message(s, kind: kind)
     }
 
     /// رسالة بزر (تبقى أطول قليلًا).
     func message(_ s: String, action: String, _ run: @escaping () -> Void) {
-        message(s)
+        message(s, kind: .done, duration: 5)
         toastAction = (action, run)
     }
 
-    func message(_ s: String) {
+    /// الرسالة الجديدة تحل محل القديمة.
+    func message(_ s: String, kind: MsgKind? = nil, duration: Double = 3.2) {
         toastAction = nil
+        toastKind = kind
         toastWork?.cancel()
         withAnimation(Motion.enter) { toast = s }
-        let w = DispatchWorkItem { [weak self] in withAnimation(Motion.exit) { self?.toast = nil; self?.toastAction = nil } }
+        let w = DispatchWorkItem { [weak self] in self?.dismissToast() }
         toastWork = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.2, execute: w)
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: w)
+    }
+
+    func dismissToast() {
+        toastWork?.cancel()
+        withAnimation(Motion.exit) { toast = nil; toastAction = nil }
     }
 
     // ======================================================== الحساب والمظهر
@@ -548,73 +558,101 @@ final class AppController: ObservableObject {
         return n
     }
 
-    /// يضيف قسمًا داخل المادة ويعيد مساره «المادة/القسم».
+    /// يضمن وجود المسار وكل المجلدات فوقه (دون حفظ).
+    func ensurePath(_ path: String) {
+        guard !path.isEmpty else { return }
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        if !folders.contains(parts[0]) { folders.append(parts[0]) }
+        var p = parts[0]
+        for part in parts.dropFirst() {
+            p += "/" + part
+            if !sections.contains(p) { sections.append(p) }
+        }
+    }
+
+    /// يضيف مجلدًا داخل parent (مادة أو مجلد بأي عمق) ويعيد مساره.
     @discardableResult
-    func addSection(_ subject: String, _ name: String) -> String? {
+    func addSection(_ parent: String, _ name: String) -> String? {
         let n = Self.cleanName(name)
-        guard !n.isEmpty, !subject.isEmpty else { return nil }
-        addFolder(subject)
-        let path = subject + "/" + n
+        guard !n.isEmpty, !parent.isEmpty else { return nil }
+        ensurePath(parent)
+        let path = parent + "/" + n
         if !sections.contains(path) { sections.append(path) }
-        if !expandedSubjects.contains(subject) { expandedSubjects.append(subject) }
+        if !expandedSubjects.contains(parent) { expandedSubjects.append(parent) }
         saveFolders()
         return path
     }
 
-    /// مجلد وصل من استيراد أو نقل: مادة أو «مادة/قسم»، يُسجَّل إن لم يكن موجودًا.
+    /// مجلد وصل من استيراد أو نقل: يُسجَّل بكل ما فوقه إن لم يكن موجودًا.
     func registerFolder(_ folder: String) {
         guard !folder.isEmpty else { return }
-        if folder.contains("/") { addSection(subjectOf(folder), sectionOf(folder)) } else { addFolder(folder) }
+        ensurePath(folder)
+        saveFolders()
     }
 
+    /// المجلدات المباشرة داخل parent.
+    func childrenOf(_ parent: String) -> [String] { sections.filter { parentOf($0) == parent } }
+
+    /// كل المجلدات داخل المادة بأي عمق (للتوافق مع الاستعمالات القديمة).
     func sectionsOf(_ subject: String) -> [String] { sections.filter { subjectOf($0) == subject } }
+
+    /// كل المجلدات بترتيب الشجرة: كل مادة ثم ما بداخلها.
+    func folderTree() -> [String] {
+        let byParent = Dictionary(grouping: sections, by: { parentOf($0) })
+        var out: [String] = []
+        func walk(_ p: String) {
+            out.append(p)
+            byParent[p]?.forEach { walk($0) }
+        }
+        folders.forEach { walk($0) }
+        return out
+    }
 
     func toggleSubjectExpanded(_ subject: String) {
         if let i = expandedSubjects.firstIndex(of: subject) { expandedSubjects.remove(at: i) } else { expandedSubjects.append(subject) }
         saveFolders()
     }
 
-    /// عدد مستندات المادة مع أقسامها، أو مستندات القسم وحده.
+    /// عدد مستندات المجلد مع كل ما تحته.
     func countIn(_ folder: String) -> Int { library.filter { inFolder($0.folder, folder) }.count }
+
+    /// يغيّر بادئة المسار old إلى new في كل مكان: المجلدات الفرعية والمستندات والمفتوح والبطاقات.
+    private func remapPrefix(_ old: String, _ new: String) {
+        func m(_ p: String) -> String? {
+            if p == old { return new }
+            if p.hasPrefix(old + "/") { return new + p.dropFirst(old.count) }
+            return nil
+        }
+        var ns: [String] = []
+        for p in sections { let q = m(p) ?? p; if q.contains("/") && !ns.contains(q) { ns.append(q) } }
+        sections = ns
+        var ne: [String] = []
+        for p in expandedSubjects { let q = m(p) ?? p; if !q.isEmpty && !ne.contains(q) { ne.append(q) } }
+        expandedSubjects = ne
+        var lib = library
+        for k in lib.indices { if let q = m(lib[k].folder) { lib[k].folder = q } }
+        library = lib
+        if let lf = libraryFolder, let q = m(lf) { libraryFolder = q.isEmpty ? nil : q }
+        if cards.contains(where: { m($0.folder) != nil }) {
+            var cs = cards
+            for k in cs.indices { if let q = m(cs[k].folder) { cs[k].folder = q } }
+            cards = cs
+        }
+    }
 
     func renameFolder(_ old: String, _ new: String) {
         let n = Self.cleanName(new)
-        // قسم: يتغير اسمه داخل المادة نفسها
-        if old.contains("/") {
-            let path = subjectOf(old) + "/" + n
-            guard !n.isEmpty, path != old, let i = sections.firstIndex(of: old) else { return }
-            if sections.contains(path) { sections.remove(at: i) } else { sections[i] = path }
-            for k in library.indices where library[k].folder == old { library[k].folder = path }
-            if libraryFolder == old { libraryFolder = path }
-            saveFolders()
-            saveLibrary()
-            return
-        }
-        guard !n.isEmpty, n != old, let i = folders.firstIndex(of: old) else { return }
-        // الاسم الجديد موجود: تُدمج المادتان في واحدة بدل ظهور مادتين بالاسم نفسه
-        let merging = folders.contains(n)
-        if merging { folders.remove(at: i) } else { folders[i] = n }
-        // أقسام المادة ومستنداتها تنتقل معها
-        var moved: [String] = []
-        for p in sections {
-            let q = subjectOf(p) == old ? n + "/" + sectionOf(p) : p
-            if !moved.contains(q) { moved.append(q) }
-        }
-        sections = moved
-        if let j = expandedSubjects.firstIndex(of: old) {
-            expandedSubjects.remove(at: j)
-            if !expandedSubjects.contains(n) { expandedSubjects.append(n) }
-        }
+        guard !n.isEmpty, n != leafOf(old) else { return }
+        let parent = parentOf(old)
+        let path = parent.isEmpty ? n : parent + "/" + n
+        if parent.isEmpty {
+            guard let i = folders.firstIndex(of: old) else { return }
+            // الاسم الجديد موجود: تُدمج المادتان في واحدة بدل ظهور مادتين بالاسم نفسه
+            if folders.contains(n) { folders.remove(at: i) } else { folders[i] = n }
+            if let d = examDates.removeValue(forKey: old), examDates[n] == nil { examDates[n] = d }
+        } else if !sections.contains(old) { return }
+        remapPrefix(old, path)
         saveFolders()
-        for k in library.indices {
-            let f = library[k].folder
-            if f == old { library[k].folder = n } else if f.hasPrefix(old + "/") { library[k].folder = n + f.dropFirst(old.count) }
-        }
-        if let d = examDates.removeValue(forKey: old), examDates[n] == nil { examDates[n] = d }
-        if let lf = libraryFolder {
-            if lf == old { libraryFolder = n } else if lf.hasPrefix(old + "/") { libraryFolder = n + lf.dropFirst(old.count) }
-        }
-        for k in cards.indices where cards[k].folder == old { cards[k].folder = n }
         saveLibrary()
     }
 
@@ -622,13 +660,11 @@ final class AppController: ObservableObject {
     func folderCardCount(_ name: String) -> Int { cards.filter { $0.folder == name }.count }
 
     /// deleteCards: تُحذف بطاقات المادة معها؛ وإلا تبقى البطاقات بلا مادة.
-    /// القسم: مستنداته ترجع إلى المادة نفسها ولا تُحذف.
+    /// المجلد الداخلي: مستنداته ومجلداته الفرعية تصعد إلى المجلد الأب، ولا يُحذف شيء منها.
     func deleteFolder(_ name: String, deleteCards: Bool = false) {
-        if name.contains("/") {
-            let subject = subjectOf(name)
-            sections.removeAll { $0 == name }
-            for k in library.indices where library[k].folder == name { library[k].folder = subject }
-            if libraryFolder == name { libraryFolder = subject }
+        let parent = parentOf(name)
+        if !parent.isEmpty {
+            remapPrefix(name, parent)
             saveFolders()
             saveLibrary()
             return
@@ -644,7 +680,7 @@ final class AppController: ObservableObject {
         }
         folders.removeAll { $0 == name }
         sections.removeAll { subjectOf($0) == name }
-        expandedSubjects.removeAll { $0 == name }
+        expandedSubjects.removeAll { subjectOf($0) == name }
         saveFolders()
         for k in library.indices where inFolder(library[k].folder, name) { library[k].folder = "" }
         examDates.removeValue(forKey: name)
@@ -652,11 +688,86 @@ final class AppController: ObservableObject {
         saveLibrary()
     }
 
-    func moveToFolder(_ id: String, _ folder: String) {
-        registerFolder(folder)
-        update(id) { $0.folder = folder }
-        say(.done, folder.isEmpty ? L("أُزيل المستند من المادة", "Document removed from the subject")
-                                  : L("نُقل المستند إلى «\(folderLabel(folder))»", "Document moved to “\(folderLabel(folder))”"))
+    /// هل يمكن نقل المجلد path إلى داخل newParent ("" = مادة مستقلة)؟
+    func canMoveFolder(_ path: String, _ newParent: String) -> Bool {
+        newParent != path && !newParent.hasPrefix(path + "/") && parentOf(path) != newParent
+    }
+
+    /// ينقل المجلد بكل ما فيه إلى داخل newParent، أو يجعله مادة مستقلة إن كان newParent = "".
+    func moveFolder(_ path: String, _ newParent: String) {
+        guard canMoveFolder(path, newParent) else { return }
+        let leaf = leafOf(path)
+        let dest = newParent.isEmpty ? leaf : newParent + "/" + leaf
+        if !path.contains("/") {
+            folders.removeAll { $0 == path }
+            examDates.removeValue(forKey: path)
+        }
+        if newParent.isEmpty { if !folders.contains(dest) { folders.append(dest) } } else { ensurePath(newParent) }
+        if dest.contains("/") && !sections.contains(dest) { sections.append(dest) }
+        remapPrefix(path, dest)
+        if !newParent.isEmpty && !expandedSubjects.contains(newParent) { expandedSubjects.append(newParent) }
+        saveFolders()
+        saveLibrary()
+        say(.done, L("نُقل المجلد إلى «\(newParent.isEmpty ? "المواد" : folderLabel(newParent))»",
+                     "Folder moved to “\(newParent.isEmpty ? "Subjects" : folderLabel(newParent))”"))
+    }
+
+    func moveToFolder(_ id: String, _ folder: String) { moveDocs([id], folder) }
+
+    /// ينقل المستندات إلى folder ("" = بلا مادة) دفعة واحدة، ثم رسالة واحدة بعدد ما نُقل فعلًا
+    /// (ما كان في المجلد من قبل لا يُحسب)، مع زر «تراجع».
+    func moveDocs(_ ids: [String], _ folder: String) {
+        if !folder.isEmpty { ensurePath(folder); saveFolders() }
+        var prev: [(String, String)] = []
+        var lib = library
+        for id in ids {
+            guard let i = lib.firstIndex(where: { $0.id == id }), lib[i].folder != folder else { continue }
+            prev.append((id, lib[i].folder))
+            lib[i].folder = folder
+        }
+        if !prev.isEmpty { library = lib; saveLibrary() }
+        let text = Self.moveMessage(total: ids.count, moved: prev.count, folder: folder)
+        guard !prev.isEmpty else { say(.done, text); return }
+        guard doneOn else { return }
+        message(text, action: L("تراجع", "Undo")) { [weak self] in
+            guard let self = self else { return }
+            var lib = self.library
+            for (id, f) in prev {
+                if !f.isEmpty { self.ensurePath(f) }
+                if let i = lib.firstIndex(where: { $0.id == id }) { lib[i].folder = f }
+            }
+            self.library = lib
+            self.saveFolders()
+            self.saveLibrary()
+        }
+    }
+
+    /// «مستند واحد / مستندان / 3 مستندات / 11 مستندًا».
+    static func docsAr(_ n: Int) -> String {
+        if n == 1 { return "مستند واحد" }
+        if n == 2 { return "مستندان" }
+        return (3...10).contains(n % 100) ? "\(n) مستندات" : "\(n) مستندًا"
+    }
+
+    /// نص رسالة النقل (منفصل كي يُختبر).
+    static func moveMessage(total: Int, moved: Int, folder: String) -> String {
+        let label = folderLabel(folder)
+        let en = moved == 1 ? "document" : "documents"
+        let skipped = total - moved
+        var text: String
+        if moved == 0 && folder.isEmpty { text = L("المستندات بلا مادة من قبل", "Already without a subject") }
+        else if moved == 0 { text = L("المستندات في «\(label)» من قبل", "Already in “\(label)”") }
+        else if total == 1 && folder.isEmpty { text = L("أُزيل المستند من المادة", "Document removed from the subject") }
+        else if total == 1 { text = L("نُقل المستند إلى «\(label)»", "Document moved to “\(label)”") }
+        else if folder.isEmpty { text = L("أُزيل \(docsAr(moved)) من المادة", "\(moved) \(en) removed from their subject") }
+        else {
+            let verb = moved == 1 ? "نُقل مستند واحد" : moved == 2 ? "نُقل مستندان" : "نُقل " + docsAr(moved)
+            text = L("\(verb) إلى «\(label)»", "\(moved) \(en) moved to “\(label)”")
+        }
+        if moved > 0 && skipped > 0 {
+            text += L(" · \(skipped) كانت فيه من قبل", skipped == 1 ? " · 1 was already there" : " · \(skipped) were already there")
+        }
+        return text
     }
 
     // ======================================================== المستندات

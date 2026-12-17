@@ -141,6 +141,13 @@ jobs:
           shot 53-settings-study settings-study -hamishLight
           shot 54-settings-study-dark settings-study -hamishDark
           shot 55-timer-window-dark timer -hamishDark
+          # المرحلة 3: المكتبة (مجلدات متداخلة، صفحة البحث، نافذة النقل، الرسالة الجديدة)
+          shot 56-nested-folders nested -hamishLight
+          shot 57-nested-folders-dark nested -hamishDark
+          shot 58-library-search libsearch -hamishLight
+          shot 59-library-search-dark libsearch -hamishDark
+          shot 60-move-dialog movedoc -hamishLight
+          shot 61-move-toast toast -hamishDark
           fi
           # تقارير الانهيار إن وُجدت
           cp ~/Library/Logs/DiagnosticReports/*Hamish* shots/ 2>/dev/null || true

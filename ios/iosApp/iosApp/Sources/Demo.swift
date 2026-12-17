@@ -41,6 +41,13 @@ enum Demo {
         c.addFolder(subject)
         c.addFolder(I18n.english ? "Anatomy" : "التشريح")
         c.addFolder(I18n.english ? "Physiology" : "علم وظائف الأعضاء")
+        // مجلدات متداخلة (المرحلة 3)
+        if let lab = c.addSection(subject, I18n.english ? "Practical" : "العملي") {
+            c.addSection(lab, I18n.english ? "Week 1" : "الأسبوع 1")
+            c.addSection(lab, I18n.english ? "Week 2" : "الأسبوع 2")
+            if !c.expandedSubjects.contains(lab) { c.expandedSubjects.append(lab) }
+        }
+        c.addSection(subject, I18n.english ? "Lectures" : "المحاضرات")
         c.update(e.id) { d in
             d.folder = subject
             d.coverColor = 0xFF1F6F6B
@@ -137,6 +144,7 @@ enum Demo {
         c.shapeActive = false
         c.selectTool(.fountain)
         if ["library", "subject", "cards", "stats", "settings", "paywall", "signin", "compose", "timerlib", "settings-study",
+            "nested", "libsearch", "movedoc", "toast",
             "anim-settings", "anim-stats", "anim-compose"].contains(screen) { c.activate(nil) }
         if screen == "library" { return }
         if screen == "compose" { c.openCompose(demoCompose()); return }
@@ -148,6 +156,12 @@ enum Demo {
         if screen == "settings" { c.settingsOpen = true; return }
         if screen == "settings-study" { SettingsView.startPage = .study; c.settingsOpen = true; return }
         if screen == "timerlib" { c.startPomodoro(); return }
+        if screen == "nested", let lab = c.sections.first(where: { depthOf($0) == 1 && !c.childrenOf($0).isEmpty }) {
+            c.libraryFolder = lab; c.libraryFilter = .all; return
+        }
+        if screen == "libsearch" { c.librarySearchRequest = I18n.english ? "pharm" : "الأدوية"; return }
+        if screen == "toast" { c.moveDocs([e.id], c.sections.first(where: { depthOf($0) == 2 }) ?? ""); return }
+        if screen == "movedoc" { c.libraryMoveRequest = [e.id]; return }
         if screen == "stats" { c.statsOpen = true; return }
         if screen == "cards" { c.openDeck = "*"; return }
         if screen == "paywall" {

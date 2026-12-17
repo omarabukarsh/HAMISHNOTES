@@ -477,27 +477,38 @@ extension PenPreset {
     }
 }
 
-// ---------- أقسام المواد: حقل folder = «المادة» أو «المادة/القسم» ----------
+// ---------- المجلدات: حقل folder = «المادة» أو «المادة/مجلد/مجلد…» بلا حد للعمق (كما في أندرويد) ----------
 
-/// المادة من مسار المجلد («PH343/Practical exam» ← «PH343»).
+/// المادة (المستوى الأعلى) من مسار المجلد («PH343/Practical/Week 1» ← «PH343»).
 func subjectOf(_ folder: String) -> String {
     folder.firstIndex(of: "/").map { String(folder[..<$0]) } ?? folder
 }
 
-/// القسم من مسار المجلد، أو "" إن كان المستند في المادة مباشرة.
+/// اسم المجلد الأخير في المسار، أو "" إن كان المسار مادة.
 func sectionOf(_ folder: String) -> String {
-    folder.firstIndex(of: "/").map { String(folder[folder.index(after: $0)...]) } ?? ""
+    folder.lastIndex(of: "/").map { String(folder[folder.index(after: $0)...]) } ?? ""
 }
 
-/// هل المستند (مجلده docFolder) داخل target؟ المادة تشمل أقسامها، والقسم نفسه فقط.
+/// المجلد الأب، أو "" إن كان المسار مادة.
+func parentOf(_ folder: String) -> String {
+    folder.lastIndex(of: "/").map { String(folder[..<$0]) } ?? ""
+}
+
+/// اسم المجلد نفسه (آخر جزء من المسار).
+func leafOf(_ folder: String) -> String {
+    folder.lastIndex(of: "/").map { String(folder[folder.index(after: $0)...]) } ?? folder
+}
+
+/// عمق المجلد: 0 للمادة، 1 لما بداخلها، وهكذا.
+func depthOf(_ folder: String) -> Int { folder.reduce(0) { $1 == "/" ? $0 + 1 : $0 } }
+
+/// هل المستند (مجلده docFolder) داخل target؟ كل مجلد يشمل كل ما تحته.
 func inFolder(_ docFolder: String, _ target: String) -> Bool {
-    docFolder == target || (!target.contains("/") && docFolder.hasPrefix(target + "/"))
+    docFolder == target || docFolder.hasPrefix(target + "/")
 }
 
-/// اسم يُعرض للمستخدم: «PH343 › Practical exam».
-func folderLabel(_ folder: String) -> String {
-    folder.contains("/") ? subjectOf(folder) + " › " + sectionOf(folder) : folder
-}
+/// اسم يُعرض للمستخدم: «PH343 › Practical › Week 1».
+func folderLabel(_ folder: String) -> String { folder.replacingOccurrences(of: "/", with: " › ") }
 
 /// مدة مؤقت الدراسة: دقائق الدراسة ثم دقائق الراحة.
 struct PomoPreset: Equatable, Hashable {

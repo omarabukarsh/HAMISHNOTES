@@ -44,54 +44,138 @@ struct NameSheet: View {
     }
 }
 
-/// نقل مستند إلى مادة موجودة أو جديدة، أو إزالته من مادته.
+/// نقل مستند أو أكثر إلى مادة أو مجلد (بحث وشجرة بالأعداد)، أو إزالتها من مادتها.
 struct MoveToFolderSheet: View {
     @EnvironmentObject var app: AppController
     let entries: [DocEntry]
     let onDone: () -> Void
-    @State private var newName = ""
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let one = entries.count == 1 ? entries.first : nil
         let cur: String? = Set(entries.map { $0.folder }).count == 1 ? entries.first?.folder : nil
-        SheetScaffold(title: one != nil ? L("نقل «\(one!.name)» إلى مادة", "Move “\(one!.name)” to a subject")
-                      : L("نقل \(entries.count) مستندات إلى مادة", "Move \(entries.count) documents to a subject")) {
-            VStack(alignment: .leading, spacing: 14) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ChoiceChip(label: L("بدون مادة", "No subject"), selected: cur == "") { move("") }
-                        ForEach(app.folders, id: \.self) { f in ChoiceChip(label: f, selected: cur == f) { move(f) } }
-                    }
-                }
-                // أقسام كل مادة تحت اسمها
-                ForEach(app.folders.filter { !app.sectionsOf($0).isEmpty }, id: \.self) { f in
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            Text(f + " ›").font(Fonts.sans(13)).foregroundColor(Lib.muted).lineLimit(1)
-                            ForEach(app.sectionsOf(f), id: \.self) { path in
-                                ChoiceChip(label: sectionOf(path), selected: cur == path) { move(path) }
-                            }
-                        }
-                        .padding(.leading, 12)
-                    }
-                }
-                FieldBox(placeholder: L("أو اكتب اسم مادة جديدة", "or type a new subject name"), text: $newName)
-                HStack {
-                    Spacer()
-                    NavyButton(label: L("إلغاء", "Cancel"), filled: false) { dismiss() }
-                    NavyButton(label: L("نقل", "Move")) { if !newName.trimmingCharacters(in: .whitespaces).isEmpty { move(newName.trimmingCharacters(in: .whitespaces)) } }
-                }
+        SheetScaffold(title: one != nil ? L("نقل «\(one!.name)»", "Move “\(one!.name)”")
+                      : L("نقل \(AppController.docsAr(entries.count))", "Move \(entries.count) documents")) {
+            FolderPickerList(current: cur, noneLabel: L("بدون مادة", "No subject"), noneIcon: "ph_close",
+                             hint: L("اختر مادة أو مجلدًا", "Choose a subject or a folder")) { f in
+                app.moveDocs(entries.map { $0.id }, f)
+                onDone()
+                dismiss()
             }
-            .padding(.horizontal, 22)
         }
-        .presentationDetents([.height(300 + CGFloat(min(4, app.folders.filter { !app.sectionsOf($0).isEmpty }.count)) * 44)])
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// نقل مجلد بكل ما فيه إلى داخل مجلد آخر، أو جعله مادة مستقلة.
+struct MoveFolderSheet: View {
+    @EnvironmentObject var app: AppController
+    let path: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        SheetScaffold(title: L("نقل «\(leafOf(path))» إلى…", "Move “\(leafOf(path))” to…")) {
+            FolderPickerList(current: parentOf(path), noneLabel: L("مادة مستقلة", "Its own subject"), noneIcon: "ph_folder",
+                             hint: L("اختر المجلد الذي سيوضع بداخله", "Choose the folder to put it in"),
+                             allowCreate: false, disabled: { !app.canMoveFolder(path, $0) }) { f in
+                app.moveFolder(path, f)
+                dismiss()
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// قائمة اختيار مجلد: بحث، ثم «بدون مادة»، ثم شجرة المواد والمجلدات بأعدادها وعلامة على الحالي،
+/// ومن البحث: إنشاء مادة جديدة بالاسم المكتوب.
+struct FolderPickerList: View {
+    @EnvironmentObject var app: AppController
+    let current: String?
+    let noneLabel: String
+    var noneIcon = "ph_close"
+    let hint: String
+    var allowCreate = true
+    var disabled: (String) -> Bool = { _ in false }
+    let onPick: (String) -> Void
+    @State private var query = ""
+
+    /// المجلدات المطابقة للبحث مع ما فوقها (كي تبقى الشجرة مفهومة).
+    static func filter(_ tree: [String], _ q: String) -> [String] {
+        let t = q.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty else { return tree }
+        let hits = tree.filter { leafOf($0).localizedCaseInsensitiveContains(t) }
+        var keep = Set<String>()
+        for h in hits {
+            var p = h
+            while !p.isEmpty { keep.insert(p); p = parentOf(p) }
+        }
+        return tree.filter { keep.contains($0) }
     }
 
-    private func move(_ f: String) {
-        entries.forEach { app.moveToFolder($0.id, f) }
-        onDone()
-        dismiss()
+    var body: some View {
+        let tree = Self.filter(app.folderTree(), query)
+        let typed = query.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "/", with: "-")
+        VStack(alignment: .leading, spacing: 10) {
+            Text(hint).font(Fonts.sans(13)).foregroundColor(Lib.muted).padding(.horizontal, 22)
+            HStack(spacing: 8) {
+                PhIcon("ph_search", Lib.muted, 18)
+                TextField(L("ابحث أو اكتب اسم مادة جديدة", "Search or type a new subject"), text: $query)
+                    .font(Fonts.sans(15)).foregroundColor(Lib.text)
+                    .submitLabel(.done)
+                    .onSubmit { if allowCreate, !typed.isEmpty, !app.folders.contains(typed) { onPick(typed) } }
+                if !query.isEmpty {
+                    Button { query = "" } label: { PhIcon("ph_close", Lib.muted, 14, L("مسح", "Clear")) }.buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 14).frame(height: 44)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Lib.card))
+            .roundedBorder(Lib.line, radius: 12)
+            .padding(.horizontal, 22)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    if allowCreate, !typed.isEmpty, !app.folders.contains(typed) {
+                        row(icon: "ph_plus", label: L("مادة جديدة «\(typed)»", "New subject “\(typed)”"), depth: 0, count: nil,
+                            selected: false, accent: true) { onPick(typed) }
+                    }
+                    if query.isEmpty {
+                        row(icon: noneIcon, label: noneLabel, depth: 0, count: nil, selected: current == "") { onPick("") }
+                            .disabled(disabled(""))
+                            .opacity(disabled("") ? 0.4 : 1)
+                    }
+                    ForEach(tree, id: \.self) { path in
+                        let off = disabled(path)
+                        row(icon: "ph_folder", label: leafOf(path), depth: depthOf(path), count: app.countIn(path),
+                            selected: current == path) { onPick(path) }
+                            .disabled(off)
+                            .opacity(off ? 0.4 : 1)
+                    }
+                    if tree.isEmpty && !query.isEmpty && !allowCreate {
+                        Text(L("لا توجد مجلدات بهذا الاسم", "No folders with this name")).font(Fonts.sans(14)).foregroundColor(Lib.muted).padding(16)
+                    }
+                }
+                .padding(.horizontal, 14).padding(.bottom, 20)
+            }
+        }
+    }
+
+    private func row(icon: String, label: String, depth: Int, count: Int?, selected: Bool, accent: Bool = false,
+                     _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                PhIcon(icon, accent ? Lib.accentDeep : (depth == 0 ? Lib.iconBlue : Lib.muted), 18)
+                Text(label).font(Fonts.sans(15, depth == 0 || accent ? .bold : .regular))
+                    .foregroundColor(accent ? Lib.accentDeep : Lib.text).lineLimit(1)
+                Spacer(minLength: 8)
+                if let c = count { Text("\(c)").font(Fonts.sans(13)).foregroundColor(Lib.muted).monospacedDigit() }
+                if selected { PhIcon("ph_check", Lib.accentDeep, 16, L("الحالي", "Current")) }
+            }
+            .padding(.leading, 10 + CGFloat(min(depth, 6)) * 20).padding(.trailing, 10)
+            .frame(height: 44)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(selected ? Lib.accent.opacity(0.14) : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

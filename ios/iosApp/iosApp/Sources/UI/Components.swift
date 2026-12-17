@@ -356,27 +356,58 @@ struct GoalRing: View {
     }
 }
 
-/// تنبيه صغير أسفل الشاشة (وزر اختياري مثل «↶ تراجع»).
+/// تنبيه صغير أسفل الشاشة (وزر اختياري مثل «تراجع»)، بألوان بطاقات المكتبة (داكن في الداكن وفاتح في الفاتح)
+/// وأيقونة حسب نوعه. يُغلق بالسحب إلى الأسفل أو بالنقر.
 struct ToastView: View {
     let text: String
+    var kind: MsgKind? = nil
     var action: (String, () -> Void)? = nil
+    @State private var drag: CGFloat = 0
+
+    private var icon: (String, Color)? {
+        switch kind {
+        case .done: return ("ph_check_circle", Color(hex: 0xFF2E9D6B))
+        case .error: return ("ph_info", Color(hex: 0xFFD9534F))
+        case .tip: return ("ph_info", Lib.accent)
+        case nil: return nil
+        }
+    }
+
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
+            if let i = icon { PhIcon(i.0, i.1, 20) }
             Text(text)
                 .font(Fonts.sans(14, .medium))
-                .foregroundColor(.white)
-                .multilineTextAlignment(.center)
+                .foregroundColor(Lib.text)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
             if let a = action {
-                Button { a.1(); AppController.shared.toast = nil; AppController.shared.toastAction = nil } label: {
-                    Text(a.0).font(Fonts.sans(14, .bold)).foregroundColor(Palette.gold)
+                Button { a.1(); AppController.shared.dismissToast() } label: {
+                    Text(a.0).font(Fonts.sans(14, .bold)).foregroundColor(Lib.accentDeep)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(Capsule().fill(Lib.accent.opacity(0.14)))
                 }
+                .buttonStyle(PressScale())
             }
         }
-            .padding(.horizontal, 18).padding(.vertical, 12)
-            .background(Capsule().fill(Color(hex: 0xFF1E2A44).opacity(0.94)))
-            .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
-            .padding(.bottom, 24)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .frame(maxWidth: 560)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Lib.card))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Lib.line, lineWidth: 1))
+        .shadow(color: .black.opacity(ThemeState.light ? 0.12 : 0.35), radius: 14, y: 5)
+        .offset(y: max(0, drag))
+        .opacity(1 - Double(min(1, max(0, drag) / 120)))
+        .onTapGesture { if action == nil { AppController.shared.dismissToast() } }
+        .gesture(DragGesture(minimumDistance: 6)
+            .onChanged { drag = $0.translation.height }
+            .onEnded { v in
+                if v.translation.height > 40 { AppController.shared.dismissToast() }
+                withAnimation(Motion.soft) { drag = 0 }
+            })
+        .padding(.horizontal, 20)
+        .padding(.bottom, 24)
+        .accessibilityElement(children: .combine)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 }
 

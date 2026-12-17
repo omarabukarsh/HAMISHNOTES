@@ -12,10 +12,36 @@ enum ColorMath {
         return 0xFF00_0000 | (q(r) << 16) | (q(g) << 8) | q(b)
     }
 
-    /// مزج خطي بين لونين (t = 0 يعطي a، و1 يعطي b).
+    /// مزج بين لونين (t = 0 يعطي a، و1 يعطي b) في فضاء Oklab، كما تفعل lerp في Compose (أندرويد)،
+    /// فتخرج الألوان المشتقة (الكحلي الأغمق، الأزرق الفاتح، المكتب...) مطابقة لنسخة أندرويد.
     static func lerp(_ a: UInt32, _ b: UInt32, _ t: Double) -> UInt32 {
-        let x = channels(a), y = channels(b)
-        return pack(x.r + (y.r - x.r) * t, x.g + (y.g - x.g) * t, x.b + (y.b - x.b) * t)
+        let x = oklab(a), y = oklab(b)
+        return fromOklab(x.0 + (y.0 - x.0) * t, x.1 + (y.1 - x.1) * t, x.2 + (y.2 - x.2) * t)
+    }
+
+    private static func toLinear(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+    private static func toSRGB(_ v: Double) -> Double { v <= 0.0031308 ? 12.92 * v : 1.055 * pow(v, 1 / 2.4) - 0.055 }
+
+    static func oklab(_ c: UInt32) -> (Double, Double, Double) {
+        let ch = channels(c)
+        let r = toLinear(ch.r), g = toLinear(ch.g), b = toLinear(ch.b)
+        let l = cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+        let m = cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+        let s = cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+        return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+                1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
+    }
+
+    static func fromOklab(_ L: Double, _ A: Double, _ B: Double) -> UInt32 {
+        let l1 = L + 0.3963377774 * A + 0.2158037573 * B
+        let m1 = L - 0.1055613458 * A - 0.0638541728 * B
+        let s1 = L - 0.0894841775 * A - 1.2914855480 * B
+        let l = l1 * l1 * l1, m = m1 * m1 * m1, s = s1 * s1 * s1
+        let r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
+        let g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
+        let b = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+        return pack(toSRGB(max(0, r)), toSRGB(max(0, g)), toSRGB(max(0, b)))
     }
 
     /// الإضاءة النسبية بتعريف WCAG (بعد إزالة جاما sRGB).

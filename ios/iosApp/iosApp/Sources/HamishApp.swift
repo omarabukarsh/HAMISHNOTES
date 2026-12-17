@@ -114,11 +114,11 @@ struct RootView: View {
             }
             .background {
                 // شريط التبويبات أزرق داكن في المظهرين، أما نص شريط الحالة فيتبع المظهر (داكن في الفاتح):
-                // في الفاتح تبقى المنطقة خلف شريط الحالة فاتحة كي تُقرأ الساعة والبطارية
+                // في الفاتح تبقى المنطقة خلف شريط الحالة فاتحة (لون الدرج كما في أندرويد) كي تُقرأ الساعة والبطارية
                 let base = app.tabs.isEmpty ? Lib.bg : Palette.tabRail
                 GeometryReader { g in
                     VStack(spacing: 0) {
-                        (ThemeState.light ? Lib.bg : base).frame(height: g.safeAreaInsets.top)
+                        (ThemeState.light ? (app.tabs.isEmpty ? Lib.bg : Scheme.drawer) : base).frame(height: g.safeAreaInsets.top)
                         base
                     }
                     .ignoresSafeArea()

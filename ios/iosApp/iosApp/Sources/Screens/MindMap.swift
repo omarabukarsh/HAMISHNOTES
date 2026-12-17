@@ -137,6 +137,25 @@ enum MindMap {
         return m.branches.lazy.compactMap(walk).first
     }
 
+    /// مفاتيح كل العقد بترتيب الخريطة (الفرع ثم ما تحته).
+    static func order(_ m: MindMapModel) -> [String] {
+        var out: [String] = []
+        func walk(_ n: MapNode) { out.append(n.key); n.children.forEach(walk) }
+        m.branches.forEach(walk)
+        return out
+    }
+
+    /// هل العقدة key تحت ancestor (بأي عمق)؟
+    static func isUnder(_ m: MindMapModel, _ key: String, _ ancestor: String) -> Bool {
+        func has(_ n: MapNode) -> Bool { n.children.contains { $0.key == key || has($0) } }
+        return find(m, ancestor).map(has) ?? false
+    }
+
+    /// النصوص المحددة بلا ما يقع تحت نص محدد آخر (يتبعه)، بترتيب الخريطة.
+    static func roots(_ m: MindMapModel, _ keys: Set<String>) -> [String] {
+        order(m).filter { k in keys.contains(k) && !keys.contains { o in o != k && isUnder(m, k, o) } }
+    }
+
     static func siblingsOf(_ m: MindMapModel, _ key: String) -> (String?, [MapNode])? {
         if m.branches.contains(where: { $0.key == key }) { return (nil, m.branches) }
         func walk(_ n: MapNode) -> (String?, [MapNode])? {
@@ -246,6 +265,18 @@ extension DocSession {
 
     func mapPlace(_ keys: [String], _ t: MapTarget) { changeMap { MindMap.place($0, mapItems(), keys, t) } }
     func mapMove(_ key: String, _ d: Int) { changeMap { MindMap.move($0, mapItems(), key, d) } }
+    /// يحرك عدة نصوص إخوة معًا خطوة واحدة، في خطوة تراجع واحدة.
+    func mapMoveMany(_ keys: [String], _ d: Int) {
+        changeMap { e0 in keys.reduce(e0) { e, k in MindMap.move(e, MindMap.allItems(allMarks(), e), k, d) } }
+    }
+    /// يزيل عدة نصوص وما تحتها في خطوة تراجع واحدة؛ يعيد عدد ما أُزيل.
+    func mapRemoveMany(_ keys: [String]) -> Int {
+        var n = 0
+        changeMap { e0 in
+            keys.reduce(e0) { e, k in let r = MindMap.remove(e, MindMap.allItems(allMarks(), e), k); n += r.1; return r.0 }
+        }
+        return n
+    }
     func mapRemove(_ key: String) -> Int {
         var n = 0
         changeMap { e in let r = MindMap.remove(e, mapItems(), key); n = r.1; return r.0 }
@@ -328,24 +359,16 @@ private struct MapPlan {
 
     init(model: MindMapModel, placing: Bool, ghosts: Set<String>) {
         var out: [MapEntry] = [MapEntry(kind: .center, node: nil, branch: -1, parent: -1)]
-        if placing { out.append(MapEntry(kind: .plusCenter, node: nil, branch: -1, parent: 0, target: MapTarget(parent: nil, before: nil), label: L("فرع جديد", "New branch"))) }
+        if placing { out.append(MapEntry(kind: .plusCenter, node: nil, branch: -1, parent: 0, target: MapTarget(parent: nil, before: nil), label: L("نقطة رئيسية", "Main point"))) }
         func addKids(_ n: MapNode, _ nIdx: Int, _ depth: Int, _ bi: Int, _ nGhost: Bool) {
+            // عند اختيار المكان يُلمس النص نفسه، ويبقى «+» واحد للمستوى الأعلى
             if !n.collapsed || placing {
-                var prevReal: MapNode? = nil
                 for ch in n.children {
                     let g = ghosts.contains(ch.key) || nGhost
-                    if placing && depth == 1 && !g && prevReal != nil {
-                        out.append(MapEntry(kind: .plusRow, node: nil, branch: bi, parent: nIdx, target: MapTarget(parent: n.key, before: ch.key), depth: depth))
-                    }
                     let idx = out.count
                     out.append(MapEntry(kind: .point, node: ch, branch: bi, parent: nIdx, ghost: g, depth: depth))
                     addKids(ch, idx, depth + 1, bi, g)
-                    if !g { prevReal = ch }
                 }
-            }
-            if placing && !nGhost {
-                out.append(MapEntry(kind: .plusRow, node: nil, branch: bi, parent: nIdx, target: MapTarget(parent: n.key, before: nil),
-                                    label: depth == 1 ? L("نقطة", "Point") : L("نقطة فرعية", "Sub-point"), depth: depth))
             }
         }
         for (bi, b) in model.branches.enumerated() {
@@ -468,6 +491,7 @@ private struct MapCanvas: View {
     let plan: MapPlan
     let target: MapTarget?
     let selectedKey: String?
+    var checked: Set<String> = []
     var onTap: (String) -> Void = { _ in }
     var onLongTap: (String) -> Void = { _ in }
     var onTarget: (MapTarget) -> Void = { _ in }
@@ -520,8 +544,17 @@ private struct MapCanvas: View {
         Text(s).font(font).foregroundColor(color).lineSpacing(max(0, (lineHeight - base * 1.2) * MapPlan.k)).fixedSize(horizontal: false, vertical: true)
     }
 
+    /// شارة ✓ على النص المحدد ضمن تحديد عدة نصوص.
+    private func checkBadge(_ key: String) -> some View {
+        Text("✓").font(.system(size: 12, weight: .bold)).foregroundColor(.white)
+            .frame(width: 20, height: 20).background(Circle().fill(Palette.gold))
+            .offset(x: 7, y: -7)
+            .opacity(checked.contains(key) ? 1 : 0)
+            .allowsHitTesting(false)
+    }
+
     private func branchNode(_ n: MapNode, col: Color, right: Bool, ghost: Bool, ts: CGSize) -> some View {
-        let sel = selectedKey == n.key
+        let sel = selectedKey == n.key || checked.contains(n.key)
         return ZStack(alignment: right ? .topTrailing : .topLeading) {
             nodeText(n.text, Fonts.display(15), lineHeight: 23, base: 15, color: ghost ? ghostInk : (ThemeState.light ? Palette.navy : Palette.textPrimary))
                 .frame(width: ts.width, alignment: .leading)
@@ -543,6 +576,7 @@ private struct MapCanvas: View {
                 .contentShape(Rectangle())
                 .onTapGesture { if !ghost { onTap(n.key) } }
                 .onLongPressGesture { if !ghost { onLongTap(n.key) } }
+                .overlay(alignment: .topTrailing) { checkBadge(n.key).padding(.top, 6) }
             if n.collapsed && !n.children.isEmpty {
                 Text("\(n.count())").font(Fonts.sans(11, .bold)).foregroundColor(.white)
                     .frame(width: 22, height: 22).background(Circle().fill(Palette.navy))
@@ -551,7 +585,7 @@ private struct MapCanvas: View {
     }
 
     private func pointNode(_ n: MapNode, col: Color, depth: Int, ghost: Bool, ts: CGSize) -> some View {
-        let sel = selectedKey == n.key
+        let sel = selectedKey == n.key || checked.contains(n.key)
         let kid = depth >= 2
         let txt = n.text + (n.collapsed && !n.children.isEmpty ? "  (+\(n.count()))" : "")
         return nodeText(txt, Fonts.sans(kid ? 12.5 : 13.5), lineHeight: 20, base: kid ? 12.5 : 13.5, color: ghost ? ghostInk : Palette.textPrimary)
@@ -567,6 +601,7 @@ private struct MapCanvas: View {
             .contentShape(Rectangle())
             .onTapGesture { if !ghost { onTap(n.key) } }
             .onLongPressGesture { if !ghost { onLongTap(n.key) } }
+            .overlay(alignment: .topTrailing) { checkBadge(n.key) }
     }
 
     private func plusChip(_ e: MapEntry, big: Bool) -> some View {
@@ -604,6 +639,8 @@ struct MindMapView: View {
     @State private var placingKeys: [String]? = nil
     @State private var target: MapTarget? = nil
     @State private var selectedKey: String? = nil
+    /// تحديد عدة نصوص: ضغطة مطوّلة تبدأه، وكل لمسة تضيف نصًا أو تزيله.
+    @State private var multi: [String]? = nil
     @State private var editKey: EditKey? = nil
     @State private var addingFree = false
     @State private var freeTarget: FreeTarget? = nil
@@ -618,6 +655,8 @@ struct MindMapView: View {
     @State private var started = false
 
     private var fromSummary: Bool { placing != nil }
+    /// لقطات المعاينة: تفتح الخريطة وفيها نصوص محددة.
+    static var demoMultiSelect = false
 
     var body: some View {
         let all = session.allMarks()
@@ -657,9 +696,10 @@ struct MindMapView: View {
                         Color.clear
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .overlay(alignment: .topLeading) {
-                                MapCanvas(model: model, plan: plan, target: target, selectedKey: selectedKey,
-                                          onTap: { k in if keys == nil && !addingFree { selectedKey = selectedKey == k ? nil : k } },
-                                          onLongTap: { k in if keys == nil && !addingFree { selectedKey = k; editKey = EditKey(id: k) } },
+                                MapCanvas(model: model, plan: plan, target: target, selectedKey: keys != nil ? target?.parent : selectedKey,
+                                          checked: Set(multiNow(model) ?? []),
+                                          onTap: { k in tapNode(k, model: model, keys: keys) },
+                                          onLongTap: { k in longTapNode(k, model: model, keys: keys) },
                                           onTarget: { t in if addingFree { freeTarget = FreeTarget(target: t) } else { target = target == t ? nil : t } })
                                     .fixedSize()
                                     .scaleEffect(scale, anchor: .topLeading)
@@ -708,6 +748,11 @@ struct MindMapView: View {
                 started = true
                 session.migrateLegacyMap()
                 placingKeys = placing?.filter { k in items.contains { $0.key == k } }
+                if Self.demoMultiSelect {
+                    let m = MindMap.build(session.title, session.allMarks(), session.mapEdits)
+                    let ks = Array(MindMap.order(m).prefix(3))
+                    if !ks.isEmpty { multi = ks }
+                }
             }
         }
         .dialogSheet(item: $freeTarget) { ft in
@@ -762,7 +807,7 @@ struct MindMapView: View {
                 Text(session.title).font(Fonts.sans(12)).foregroundColor(Palette.textSecondary).lineLimit(1)
             }
             Spacer()
-            Button { selectedKey = nil; addingFree = true; fitted = false } label: {
+            Button { selectedKey = nil; multi = nil; addingFree = true; fitted = false } label: {
                 HStack(spacing: 4) {
                     Text("＋").font(.system(size: 15, weight: .bold))
                     Text(L("أضف نصًا", "Add text")).font(Fonts.sans(13, .bold))
@@ -859,14 +904,17 @@ struct MindMapView: View {
             .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)
             .frame(maxWidth: 640)
             .background(RoundedRectangle(cornerRadius: 18).fill(barDark).shadow(color: .black.opacity(0.25), radius: 12, y: 4))
-        } else if keys != nil {
-            hint(L("المس أي «+» لتختار مكان النص", "Tap any “+” to choose where it goes"))
+        } else if let k = keys {
+            hint(k.count > 1 ? L("المس نصًا لتضعها تحته، أو زر «نقطة رئيسية»", "Tap a text to put them under it, or “+ Main point”")
+                 : L("المس نصًا لتضعه تحته، أو زر «نقطة رئيسية»", "Tap a text to put it under it, or “+ Main point”"))
         } else if addingFree {
-            hint(L("المس أي «+» ثم اكتب النص الجديد", "Tap any “+”, then type the new text"))
+            hint(L("المس نصًا ليُضاف تحته، أو زر «نقطة رئيسية»", "Tap a text to add under it, or “+ Main point”"))
+        } else if let m = multiNow(model) {
+            multiActions(model, m)
         } else if let sk = selectedKey, let n = MindMap.find(model, sk) {
             nodeActions(model, n)
         } else if !model.branches.isEmpty {
-            hint(L("انقر أي نص لإجراءاته · حرّك وكبّر بإصبعين", "Tap a text for actions · pan and zoom with two fingers"))
+            hint(L("انقر نصًا لإجراءاته · اضغط مطوّلًا لتحديد عدة نصوص", "Tap a text for actions · long-press to select several"))
         }
     }
 
@@ -967,8 +1015,75 @@ struct MindMapView: View {
         if let i = session.index(of: m.page) { session.goTo(page: i) }
     }
 
+    private func multiNow(_ model: MindMapModel) -> [String]? {
+        guard let m = multi else { return nil }
+        let live = m.filter { MindMap.find(model, $0) != nil }
+        return live.isEmpty ? nil : live
+    }
+
+    private func tapNode(_ k: String, model: MindMapModel, keys: [String]?) {
+        if keys != nil {
+            // اختيار المكان: لمس نص يجعل النصوص تحته مباشرة، ولمسه ثانية يلغي الاختيار
+            let t = MapTarget(parent: k, before: nil)
+            target = target == t ? nil : t
+        } else if addingFree {
+            freeTarget = FreeTarget(target: MapTarget(parent: k, before: nil))
+        } else if let m = multiNow(model) {
+            let n = m.contains(k) ? m.filter { $0 != k } : m + [k]
+            multi = n.isEmpty ? nil : n
+        } else {
+            selectedKey = selectedKey == k ? nil : k
+        }
+    }
+
+    private func longTapNode(_ k: String, model: MindMapModel, keys: [String]?) {
+        if keys != nil || addingFree { tapNode(k, model: model, keys: keys); return }
+        selectedKey = nil
+        let m = multiNow(model) ?? []
+        multi = m.contains(k) ? m : m + [k]
+    }
+
+    /// شريط إجراءات النصوص المحددة معًا.
+    private func multiActions(_ model: MindMapModel, _ m: [String]) -> some View {
+        let roots = MindMap.roots(model, Set(m))
+        let sibs = roots.map { MindMap.siblingsOf(model, $0) }
+        let first = sibs.first ?? nil
+        let sameParent = !sibs.isEmpty && sibs.allSatisfy { $0 != nil && $0!.0 == first?.0 }
+        let idxs = sameParent ? roots.compactMap { k in first!.1.firstIndex { $0.key == k } } : []
+        let canUp = sameParent && (idxs.min() ?? 0) > 0
+        let canDown = sameParent && !idxs.isEmpty && (idxs.max() ?? 0) < first!.1.count - 1
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 2) {
+                Text(L("\(m.count) محددة", "\(m.count) selected")).font(Fonts.sans(13, .bold)).foregroundColor(barDark).lineLimit(1)
+                    .padding(.horizontal, 11).padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Palette.gold))
+                actionChip(L("نقل إلى مكان آخر", "Move elsewhere")) { startMoveMany(roots) }
+                actionChip("↑ " + L("أعلى", "Up"), enabled: canUp) { session.mapMoveMany(roots, -1) }
+                actionChip("↓ " + L("أسفل", "Down"), enabled: canDown) { session.mapMoveMany(roots.reversed(), 1) }
+                actionChip(L("إزالة من الخريطة", "Remove from map"), danger: true) {
+                    let n = session.mapRemoveMany(roots)
+                    multi = nil
+                    app.message(L("أُزيل \(n) من الخريطة (نصوص الملخص تبقى في الملخص)", "Removed \(n) from the map (summary texts stay in the summary)"))
+                }
+                actionChip("✕") { multi = nil }
+            }
+            .padding(6)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .background(RoundedRectangle(cornerRadius: 16).fill(barDark).shadow(color: .black.opacity(0.25), radius: 12, y: 4))
+    }
+
+    private func startMoveMany(_ ks: [String]) {
+        selectedKey = nil
+        multi = nil
+        placingKeys = ks
+        target = nil
+        fitted = false
+    }
+
     private func startMove(_ k: String) {
         selectedKey = nil
+        multi = nil
         placingKeys = [k]
         target = nil
         fitted = false

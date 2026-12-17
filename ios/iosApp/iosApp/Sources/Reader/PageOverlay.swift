@@ -925,6 +925,11 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         let p = g.location(in: content)
         let pp = CGPoint(x: p.x / k, y: p.y / k)
         if let idx = s.index(of: pageId) { s.setCurrent(idx) }
+        // والملخص مفتوح: نقرة إصبع على تظليل تنقل الملخص إلى نصه ولا تغلقه
+        if lastTouchType == .direct, s.summaryOpen, c.summariesOn, let m = s.markAt(pageId, pp, width: pageSize.width) {
+            s.summaryFocus = m.id
+            return
+        }
         // وضع القراءة فقط: النقرة تغلق القوائم وتلغي التحديد فقط، ولا تضع شيئًا على الصفحة
         if c.readOnly {
             if s.pageMenuOpen { s.pageMenuOpen = false }

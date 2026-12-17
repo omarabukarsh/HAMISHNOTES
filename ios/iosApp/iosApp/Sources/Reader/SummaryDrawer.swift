@@ -21,6 +21,10 @@ struct SummaryDrawer: View {
     @State private var cardDraft: CardDraft? = nil
     /// الجزء الذي تُعرض قائمته الآن.
     @State private var menuKey: String? = nil
+    /// التنقل داخل الملخص: النص المميَّز لحظة بعد الانتقال إليه، والظاهر من النصوص، وهل الأسفل ظاهر.
+    @State private var flashKey: String? = nil
+    @State private var visibleKeys: Set<String> = []
+    @State private var bottomVisible = true
 
     struct TableEdit: Identifiable { let id = UUID(); let key: String; let rows: [[String]]; let header: Bool }
     struct CardDraft: Identifiable { let id = UUID(); let front: String; let back: String }
@@ -112,19 +116,47 @@ struct SummaryDrawer: View {
                 }
                 .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        UnevenRoundedRectangle(topLeadingRadius: 8, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: 8)
-                            .fill(Palette.ivory).frame(height: 18).shadow(color: .black.opacity(0.08), radius: 1, y: -1)
-                        ForEach(Array(blocks.enumerated()), id: \.offset) { _, b in
-                            blockRow(b, shown: blocks.map { $0.key })
-                                .padding(.horizontal, 14)
-                                .background(Palette.ivory)
+                let pinKey = blocks.first { b in b.marks.contains { s.index(of: $0.page) == s.currentPage } }?.key
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            UnevenRoundedRectangle(topLeadingRadius: 8, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: 8)
+                                .fill(Palette.ivory).frame(height: 18).shadow(color: .black.opacity(0.08), radius: 1, y: -1)
+                            ForEach(Array(blocks.enumerated()), id: \.offset) { _, b in
+                                blockRow(b, shown: blocks.map { $0.key })
+                                    .background(RoundedRectangle(cornerRadius: 8).fill(flashKey == b.key ? Palette.goldSoft : .clear))
+                                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Palette.gold.opacity(flashKey == b.key ? 1 : 0), lineWidth: 1.5))
+                                    .animation(.easeOut(duration: 0.25), value: flashKey)
+                                    .padding(.horizontal, 14)
+                                    .background(Palette.ivory)
+                                    .id(b.key)
+                                    .onAppear { visibleKeys.insert(b.key) }
+                                    .onDisappear { visibleKeys.remove(b.key) }
+                            }
+                            UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 8, bottomTrailingRadius: 8, topTrailingRadius: 0)
+                                .fill(Palette.ivory).frame(height: 22)
+                                .id("summary-bottom")
+                                .onAppear { bottomVisible = true }
+                                .onDisappear { bottomVisible = false }
                         }
-                        UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 8, bottomTrailingRadius: 8, topTrailingRadius: 0)
-                            .fill(Palette.ivory).frame(height: 22)
+                        .padding(14)
+                        .padding(.bottom, 58)
                     }
-                    .padding(14)
+                    .overlay(alignment: .bottomTrailing) {
+                        let pinShown = pinKey != nil && !visibleKeys.contains(pinKey!)
+                        if pinShown || !bottomVisible {
+                            SummaryNavBar(page: s.currentPage + 1, showPin: pinShown, showDown: !bottomVisible,
+                                          onPin: { if let k = pinKey { goTo(k, proxy) } },
+                                          onDown: { withAnimation(Motion.enter) { proxy.scrollTo("summary-bottom", anchor: .bottom) } })
+                                .padding(.trailing, 18).padding(.bottom, 16)
+                                .transition(.opacity)
+                        }
+                    }
+                    .onChange(of: s.summaryFocus) { _, f in
+                        guard let id = f else { return }
+                        s.summaryFocus = nil
+                        if let b = blocks.first(where: { $0.marks.contains { $0.id == id } }) { goTo(b.key, proxy) }
+                    }
                 }
             }
         }
@@ -192,6 +224,12 @@ struct SummaryDrawer: View {
         .padding(.horizontal, 14).padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.navySoft)
+    }
+
+    private func goTo(_ key: String, _ proxy: ScrollViewProxy) {
+        withAnimation(Motion.enter) { proxy.scrollTo(key, anchor: .top) }
+        flashKey = key
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { if flashKey == key { flashKey = nil } }
     }
 
     private func endSelecting() {
@@ -607,5 +645,48 @@ struct MenuRowStyle: ButtonStyle {
             .padding(.horizontal, 16).padding(.vertical, 10)
             .background(configuration.isPressed ? Palette.navySoft : Color.clear)
             .contentShape(Rectangle())
+    }
+}
+
+/// شريط عائم بثيم البرنامج في أسفل الملخص: نصوص الصفحة الحالية، وأسفل الملخص.
+struct SummaryNavBar: View {
+    let page: Int
+    let showPin: Bool
+    let showDown: Bool
+    let onPin: () -> Void
+    let onDown: () -> Void
+
+    private var fg: Color { ThemeState.light ? .black : .white }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if showPin {
+                Button(action: onPin) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "mappin.and.ellipse").font(.system(size: 16, weight: .semibold))
+                        Text(L("ص \(page)", "p.\(page)")).font(Fonts.sans(14, .bold))
+                    }
+                    .foregroundColor(fg)
+                    .padding(.horizontal, 12).padding(.vertical, 9)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L("نصوص هذه الصفحة", "This page's texts"))
+            }
+            if showPin && showDown { Rectangle().fill(fg.opacity(0.12)).frame(width: 1, height: 22) }
+            if showDown {
+                Button(action: onDown) {
+                    Image(systemName: "arrow.down").font(.system(size: 16, weight: .semibold)).foregroundColor(fg)
+                        .padding(.horizontal, 12).padding(.vertical, 9)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L("أسفل الملخص", "Bottom of the summary"))
+            }
+        }
+        .padding(4)
+        .background(RoundedRectangle(cornerRadius: 18).fill(ThemeState.light ? Color.white : Color(hex: 0xFF1C1C1E)))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(fg.opacity(0.08), lineWidth: 1))
+        .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
     }
 }

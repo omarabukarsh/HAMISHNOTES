@@ -196,6 +196,10 @@ enum Demo {
             case "highlighter": c.toolbarStyle = .classic; c.selectTool(.highlighter)
             case "stickers": s.trayMode = "stickers"
             case "map": s.mapOpen = true
+            case "mapmulti": MindMapView.demoMultiSelect = true; s.mapOpen = true
+            case "summaryjump":
+                s.summaryOpen = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { s.summaryFocus = s.allMarks().last?.id }
             case "split":
                 if let n = c.library.first(where: { $0.isNote }) { c.openSplit(n.id) }
             case "search": s.openSearch(); s.searchQuery = "penicillin"; s.runSearch()

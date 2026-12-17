@@ -71,6 +71,8 @@ final class DocSession: ObservableObject, Identifiable {
     // ---------- الواجهة ----------
     @Published var drawerOpen = false
     @Published var summaryOpen = false
+    /// تظليل لُمس بالإصبع والملخص مفتوح: الملخص ينتقل إلى نصه (معرّف التظليل).
+    @Published var summaryFocus: String? = nil
     @Published var pageMenuOpen = false
     @Published var searchOpen = false
     /// شريط الإدراج العائم (الصورة … المشاركة) لهذا المستند، يفتحه السهم في شريط أدواته.
@@ -419,6 +421,15 @@ final class DocSession: ObservableObject, Identifiable {
     func marks(onPage pid: String) -> [TextMark] { data.marks.filter { $0.page == pid } }
 
     /// تمييزات الملخص بترتيب القراءة: الصفحة، ثم أعلى مستطيل، ثم أقصى اليسار (مثل MarkMerge.readingOrder).
+    /// التظليل الظاهر في الملخص عند نقطة على الصفحة (بنقاط صفحة عرضها width).
+    func markAt(_ pageId: String, _ p: CGPoint, width: CGFloat) -> TextMark? {
+        guard width > 0 else { return nil }
+        let x = p.x / width, y = p.y / width, pad: CGFloat = 0.004
+        return data.marks.first { m in
+            m.page == pageId && m.inSummary && !m.free && m.rects.contains { r in x >= r.l - pad && x <= r.r + pad && y >= r.t - pad && y <= r.b + pad }
+        }
+    }
+
     func allMarks() -> [TextMark] {
         data.marks.filter { $0.inSummary && !$0.free }.sorted { a, b in
             let ia = index(of: a.page) ?? 0, ib = index(of: b.page) ?? 0

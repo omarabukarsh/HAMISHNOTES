@@ -108,7 +108,7 @@ fun NotebookCover(entry: DocEntry, modifier: Modifier = Modifier, compact: Boole
 fun FolderTile(
     name: String, count: Int, selected: Boolean, modifier: Modifier = Modifier,
     section: Boolean = false, sections: Int = 0, pagesLeft: Int? = null,
-    onLongClick: (() -> Unit)? = null, onClick: () -> Unit
+    onLongClick: (() -> Unit)? = null, small: Boolean = false, onClick: () -> Unit
 ) {
     Column(
         modifier.pressScale(0.95f).clip(RoundedCornerShape(14.dp))
@@ -151,8 +151,9 @@ fun FolderTile(
                 drawRoundRect(Color.White.copy(alpha = 0.85f), Offset(20f * sx, 72f * sy), Size(34f * sx, 6f * sy), CornerRadius(3f * sy))
             }
         }
-        Spacer(Modifier.height(6.dp))
-        Text(name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(if (small) 3.dp else 6.dp))
+        Text(name, fontSize = if (small) 12.sp else 15.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (small) Text(L("$count مستند", if (count == 1) "1 doc" else "$count docs"), fontSize = 10.sp, color = Lib.muted, maxLines = 1)
     }
 }
 
@@ -196,21 +197,23 @@ fun IconPlainButton(icon: Int, description: String, onClick: () -> Unit) {
 
 /** زر «جديد» الأصفر: ملاحظة جديدة، ملاحظة من الصور، أو استيراد PDF (ملف أو أكثر). */
 @Composable
-fun NewMenuButton(onNewNote: () -> Unit, onImport: () -> Unit, onNewMap: () -> Unit = {}, onNewCard: () -> Unit = {}) {
+fun NewMenuButton(onNewNote: () -> Unit, onImport: () -> Unit, onNewMap: () -> Unit = {}, onNewCard: () -> Unit = {}, compact: Boolean = false) {
     var open by remember { mutableStateOf(false) }
     val importSubject = rememberSubjectImporter()
     val caret by animateFloatAsState(if (open) 180f else 0f, Motion.grow(), label = "newCaret")
     Box {
         Row(
-            Modifier.height(46.dp).pressScale(0.95f).clip(RoundedCornerShape(23.dp)).background(Lib.accent)
-                .clickable { open = true }.padding(horizontal = 18.dp),
+            Modifier.height(if (compact) 38.dp else 46.dp).pressScale(0.95f).clip(RoundedCornerShape(23.dp)).background(Lib.accent)
+                .clickable { open = true }.padding(horizontal = if (compact) 13.dp else 18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PhIcon(R.drawable.ph_plus, Color.White, 18.dp)
-            Spacer(Modifier.width(6.dp))
-            Text(L("جديد", "New"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
-            Spacer(Modifier.width(4.dp))
-            PhIcon(R.drawable.ph_caret_down, Color.White, 14.dp, modifier = Modifier.rotate(caret))
+            PhIcon(R.drawable.ph_plus, Color.White, if (compact) 16.dp else 18.dp)
+            Spacer(Modifier.width(if (compact) 5.dp else 6.dp))
+            Text(L("جديد", "New"), fontSize = if (compact) 14.sp else 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            if (!compact) {
+                Spacer(Modifier.width(4.dp))
+                PhIcon(R.drawable.ph_caret_down, Color.White, 14.dp, modifier = Modifier.rotate(caret))
+            }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = Lib.card) {
             DropdownMenuItem(
@@ -242,6 +245,11 @@ fun NewMenuButton(onNewNote: () -> Unit, onImport: () -> Unit, onNewMap: () -> U
                 text = { Text(L("بطاقة جديدة", "New card"), color = Lib.text) },
                 leadingIcon = { PhIcon(R.drawable.ph_cards, CardTeal, 20.dp) },
                 onClick = { open = false; onNewCard() }
+            )
+            DropdownMenuItem(
+                text = { Text(L("استيراد بطاقات", "Import cards"), color = Lib.text) },
+                leadingIcon = { PhIcon(R.drawable.ph_cards_down, CardTeal, 20.dp) },
+                onClick = { open = false; CardDeck.importFor = AppController.libraryFolder.orEmpty() }
             )
         }
     }

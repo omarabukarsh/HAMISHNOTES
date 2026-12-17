@@ -32,6 +32,8 @@ object CardDeck {
     /** نافذة مراجعة مفتوحة من المكتبة: ALL لكل البطاقات، وإلا اسم المادة. null = مغلقة. */
     var openDeck by mutableStateOf<String?>(null)
     const val ALL = "\u0000all"
+    /** نافذة «استيراد بطاقات» من قائمة «جديد»: المادة المقترحة، null = مغلقة. */
+    var importFor by mutableStateOf<String?>(null)
 
     /** يزيد مع كل تغيير، فتعيد نوافذ المراجعة جمع البطاقات. */
     var version by mutableStateOf(0); private set
@@ -70,6 +72,29 @@ object CardDeck {
         loose.add(LooseCard(Card("l:" + UUID.randomUUID().toString(), f, b), folder))
         save()
         return true
+    }
+
+    /** يضيف عدة بطاقات دفعة واحدة (استيراد)، ويتخطى المكرر في المادة نفسها. يعيد عدد ما أُضيف. */
+    fun addLooseMany(cards: List<Pair<String, String>>, folder: String): Int {
+        val seen = HashSet<String>()
+        loose.filter { it.folder == folder }.forEach { seen.add(it.card.front.trim() + "\u0000" + it.card.back.trim()) }
+        var n = 0
+        cards.forEach { (front, back) ->
+            val f = front.trim()
+            val b = back.trim()
+            if (f.isNotEmpty() && b.isNotEmpty() && seen.add(f + "\u0000" + b)) {
+                loose.add(LooseCard(Card("l:" + UUID.randomUUID().toString(), f, b), folder))
+                n++
+            }
+        }
+        if (n > 0) save()
+        return n
+    }
+
+    /** كم بطاقة من القائمة موجودة بالفعل في المادة. */
+    fun countExisting(cards: List<Pair<String, String>>, folder: String): Int {
+        val have = loose.filter { it.folder == folder }.map { it.card.front.trim() + "\u0000" + it.card.back.trim() }.toHashSet()
+        return cards.count { (f, b) -> (f.trim() + "\u0000" + b.trim()) in have }
     }
 
     /** مسارات المجلدات تغيّرت (إعادة تسمية أو نقل): m تعيد المسار الجديد أو null إن لم يتغيّر. */

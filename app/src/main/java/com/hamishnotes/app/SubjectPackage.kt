@@ -33,7 +33,19 @@ object SubjectPackage {
     private const val MANIFEST = "manifest.json"
     private const val VERSION = 1
 
+    private const val TAG = "HamishPkg"
     private val c get() = AppController
+
+    /** سبب مختصر يظهر في رسالة الخطأ. */
+    private fun reason(t: Throwable): String {
+        val r = generateSequence(t) { it.cause }.last()
+        return when (r) {
+            is java.io.EOFException, is java.util.zip.ZipException -> L(" (الملف ناقص أو تالف)", " (the file is incomplete or damaged)")
+            is SecurityException -> L(" (لا توجد صلاحية لقراءة الملف)", " (no permission to read the file)")
+            is java.io.FileNotFoundException -> L(" (الملف غير موجود)", " (file not found)")
+            else -> " (" + r.javaClass.simpleName + (r.message?.let { ": " + it.take(80) } ?: "") + ")"
+        }
+    }
     private val repo get() = AppController.repo
 
     private class Cancelled : Exception()
@@ -229,8 +241,11 @@ object SubjectPackage {
             } catch (x: kotlinx.coroutines.CancellationException) {
                 throw x
             } catch (t: Throwable) {
+                android.util.Log.e(TAG, "export failed", t)
+                // لا يبقى على الجهاز ملف ناقص
                 tmp?.delete()
-                c.say(MsgKind.ERROR, L("تعذر تجهيز ملف المادة", "Could not prepare the subject file"))
+                saveUri?.let { u -> withContext(Dispatchers.IO) { try { android.provider.DocumentsContract.deleteDocument(app.contentResolver, u) } catch (x: Throwable) {} } }
+                c.say(MsgKind.ERROR, L("تعذر تجهيز ملف المادة", "Could not prepare the subject file") + reason(t))
             } finally {
                 c.endBg(task)
             }
@@ -344,12 +359,16 @@ object SubjectPackage {
             val newIds = HashMap<Int, String>()
             val coverMap = HashMap<String, String>()
             val coverFiles = ArrayList<File>()
+            var committed = false
+            val written = LongArray(metas.size)
+            var truncated = false
             try {
                 withContext(Dispatchers.IO) {
                     val raw = app.contentResolver.openInputStream(p.uri) ?: throw IllegalStateException("no input")
                     ZipInputStream(BufferedInputStream(raw, 256 * 1024)).use { z ->
-                        val written = LongArray(metas.size)
                         val buf = ByteArray(256 * 1024)
+                        // ملف ناقص (انقطع حفظه): نتوقف عند موضع الانقطاع ونأخذ الملفات المكتملة قبله
+                        try {
                         while (true) {
                             if (task.cancelled) throw Cancelled()
                             val ze = z.nextEntry ?: break
@@ -402,6 +421,19 @@ object SubjectPackage {
                                     }
                                 }
                             }
+                        }
+                        } catch (io: java.io.IOException) {
+                            if (task.cancelled) throw Cancelled()
+                            android.util.Log.e(TAG, "package cut off", io)
+                            truncated = true
+                        }
+                    }
+                    // المستندات التي لم تكتمل ملفاتها تُحذف
+                    if (truncated) newIds.entries.toList().forEach { (i, id) ->
+                        if (written[i] < metas[i].optLong("bytes", 0L)) {
+                            val ext = metas[i].optString("ext", "pdf").filter { it.isLetterOrDigit() }.ifEmpty { "pdf" }
+                            try { repo.delete(DocEntry(id, "", DocType.PDF, "$id.$ext", 0L, 0, 0L, 0L, false, 0)) } catch (t: Throwable) {}
+                            newIds.remove(i)
                         }
                     }
                 }
@@ -459,12 +491,15 @@ object SubjectPackage {
                     repo.dropThumb(id)
                     added.add(e)
                 }
-                if (added.isEmpty()) throw IllegalStateException("nothing imported")
+                if (added.isEmpty()) throw if (truncated) java.io.EOFException("cut off") else IllegalStateException("nothing imported")
                 c.ensurePath(target)
                 sections.forEach { c.ensurePath(mapFolder(it)) }
                 c.saveFolders()
                 c.library.addAll(0, added)
                 c.saveLibrary()
+                committed = true
+                // ما بعد إضافة الملفات: خطأ هنا لا يحذف ما أُضيف
+                try {
                 // موعد الامتحان: لا نغيّر موعدًا حدده المستخدم لمادته
                 if (m.has("exam") && (!merge || c.examDates[target] == null)) c.setExamDate(target, m.optLong("exam"))
                 m.optJSONArray("cards")?.let { a ->
@@ -477,15 +512,23 @@ object SubjectPackage {
                     }
                 }
                 added.forEach { c.queueOcr(it) }
-                c.say(
+                } catch (t: Throwable) {
+                    android.util.Log.e(TAG, "import extras failed", t)
+                }
+                val lost = wanted.size - added.size
+                if (truncated && lost > 0) c.say(
+                    MsgKind.ERROR,
+                    L("ملف المادة ناقص (انقطع حفظه): أُضيفت ${added.size} ملفات إلى «$target»، وتعذر $lost", "The subject file is incomplete: added ${added.size} files to “$target”; $lost couldn’t be recovered")
+                ) else c.say(
                     MsgKind.DONE,
                     if (dupes > 0) L("أُضيفت ${added.size} ملفات إلى «$target»، وتُخطي $dupes موجود", "Added ${added.size} files to “$target”; skipped $dupes already there")
                     else L("أُضيفت المادة «$target» (${added.size} ملفات)", "Added the subject “$target” (${added.size} files)")
                 )
             } catch (x: Throwable) {
                 if (x is kotlinx.coroutines.CancellationException) throw x
-                // تنظيف ما كُتب
-                withContext(Dispatchers.IO) {
+                android.util.Log.e(TAG, "import failed", x)
+                // تنظيف ما كُتب (إلا إن أُضيفت الملفات إلى المكتبة)
+                if (!committed) withContext(Dispatchers.IO) {
                     newIds.forEach { (i, id) ->
                         val ext = metas[i].optString("ext", "pdf").filter { it.isLetterOrDigit() }.ifEmpty { "pdf" }
                         try {
@@ -496,7 +539,7 @@ object SubjectPackage {
                     coverFiles.forEach { it.delete() }
                 }
                 if (x is Cancelled) c.say(MsgKind.TIP, L("أُلغي استيراد المادة", "Subject import was cancelled"))
-                else c.say(MsgKind.ERROR, L("تعذر استيراد المادة. قد يكون الملف ناقصًا.", "Could not import the subject. The file may be incomplete."))
+                else c.say(MsgKind.ERROR, L("تعذر استيراد المادة", "Could not import the subject") + reason(x))
             } finally {
                 c.endBg(task)
             }

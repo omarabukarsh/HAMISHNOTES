@@ -91,6 +91,8 @@ private struct ReaderContent: View {
     var body: some View {
         let s = session
         ZStack {
+            // اختصارات لوحة المفاتيح للتبويب الظاهر فقط
+            if app.activeId == s.id { ReaderKeyCommands(session: s) }
             VStack(spacing: 0) {
                 if !app.focusMode {
                     ReaderTopBar(session: s, sheet: $sheet, recordOpen: $recordOpen)

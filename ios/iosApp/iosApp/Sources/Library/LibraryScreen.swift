@@ -117,6 +117,8 @@ struct LibraryScreen: View {
         GeometryReader { g in
             let wide = g.size.width >= 840
             HStack(spacing: 0) {
+                // اختصارات لوحة المفاتيح (حجمها صفر)
+                if app.activeId == nil { LibraryKeyCommands() }
                 if wide { Spine(sheet: $sheet) }
                 VStack(spacing: 0) {
                     Group {
@@ -279,6 +281,8 @@ struct LibraryScreen: View {
         if let r = app.librarySheetRequest {
             app.librarySheetRequest = nil
             if r == "newnote" { sheet = .newNote }
+            else if r == "newmap" { sheet = .newMap }
+            else if r == "import" { importingSubject = false; importing = true }
             else if r.hasPrefix("cover:"), let e = app.entry(String(r.dropFirst(6))) { sheet = .cover(e) }
             else if r.hasPrefix("share:") { sheet = .shareSubject(String(r.dropFirst(6))) }
         }

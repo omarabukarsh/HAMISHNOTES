@@ -19,7 +19,7 @@ struct HamishApp: App {
                 .environment(\.locale, Locale(identifier: app.english ? "en" : "ar"))
                 .onOpenURL { url in
                     if url.scheme == "hamish" {
-                        if url.host == "open-last" { WidgetBridge.openLast() }
+                        WidgetBridge.handle(url)
                         return
                     }
                     let scoped = url.startAccessingSecurityScopedResource()

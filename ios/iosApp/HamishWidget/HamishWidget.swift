@@ -89,6 +89,12 @@ struct StudyWidgetView: View {
 struct HamishWidgets: WidgetBundle {
     var body: some Widget {
         HamishWidget()
+        RecentWidget()
+        WeekWidget()
+        StreakWidget()
+        DueCardsWidget()
+        ShortcutsWidget()
+        TimerWidget()
         TimerLiveActivity()
     }
 }

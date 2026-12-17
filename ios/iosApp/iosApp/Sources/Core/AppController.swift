@@ -1688,6 +1688,7 @@ final class AppController: ObservableObject {
 
     /// حالة المؤقت تغيّرت: تُحفظ (كي لا تضيع إن أغلق النظام التطبيق) ويُحدَّث الإشعار والنشاط المباشر.
     private func pomoChanged() {
+        WidgetBridge.update(force: true)
         savePomoState()
         schedulePomoNotice()
         TimerActivity.sync(self)

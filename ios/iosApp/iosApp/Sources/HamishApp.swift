@@ -205,7 +205,7 @@ private struct TabBar: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { avail = $0 }
         }
         .padding(.horizontal, 26).padding(.top, 8)
-        .background(railBg)
+        .background(railBg, ignoresSafeAreaEdges: [])
     }
 }
 

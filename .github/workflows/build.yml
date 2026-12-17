@@ -10,6 +10,10 @@ on:
       version_name:
         description: "versionName (اختياري)"
         required: false
+      store:
+        description: "نسخة المتجر APK (بمفتاح الرفع) بدل نسخة التجربة"
+        type: boolean
+        default: false
 # حذف النسخ القديمة يحتاج صلاحية الكتابة على Actions
 permissions:
   contents: read
@@ -17,7 +21,7 @@ permissions:
 jobs:
   build:
     # لا يُبنى تلقائيًا عند كل رفع (توفيرًا لدقائق GitHub): يُبنى فقط يدويًا أو إذا احتوت رسالة الـ commit على [build]
-    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[build]')
+    if: (github.event_name != 'push' || contains(github.event.head_commit.message, '[build]')) && !inputs.store
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -72,9 +76,9 @@ jobs:
 
   # معاينة نسخة المتجر كـ APK يُثبَّت يدويًا: نفس إعدادات نسخة Google Play (الإطلاق المجاني، بلا وضع Premium
   # التجريبي، بلا مفتاح RevenueCat التجريبي) وموقّعة بمفتاح الرفع. لا تُرفع إلى المتجر (المتجر يأخذ AAB).
-  # تُبنى إذا احتوت رسالة الـ commit على [store-apk]. لا تُثبَّت فوق نسخة التجربة (مفتاح مختلف): احذف تلك أولًا.
+  # تُبنى إذا احتوت رسالة الـ commit على [store-apk]، أو بتشغيل يدوي مع store. لا تُثبَّت فوق نسخة التجربة (مفتاح مختلف): احذف تلك أولًا.
   store-preview:
-    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[store-apk]')
+    if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[store-apk]')) || (github.event_name == 'workflow_dispatch' && inputs.store)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

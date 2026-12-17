@@ -74,7 +74,14 @@ struct StickerIcon: View {
     let key: String
     var size: CGFloat
     var body: some View {
-        if UIImage(named: "st_" + key) != nil {
+        if key.hasPrefix(CoverFiles.stickerImg) {
+            if let img = Covers.image(String(key.dropFirst(CoverFiles.stickerImg.count))) {
+                Image(uiImage: img).resizable().scaledToFit().frame(width: size, height: size)
+                    .clipShape(RoundedRectangle(cornerRadius: size * 0.15, style: .continuous))
+            } else {
+                Color.clear.frame(width: size, height: size)
+            }
+        } else if UIImage(named: "st_" + key) != nil {
             Image("st_" + key).resizable().scaledToFit().frame(width: size, height: size)
         } else if let img = badgeImage(key) {
             Image(uiImage: img).resizable().scaledToFit().frame(width: size * 1.25, height: size)

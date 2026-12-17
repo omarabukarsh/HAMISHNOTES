@@ -180,195 +180,39 @@ struct FolderPickerList: View {
     }
 }
 
-/// غلاف الدفتر (مثل محرر الغلاف في أندرويد): المصدر تصميم أو صورة أو صفحة من الملف،
-/// ثم التصميم واللون والملصق، أو خيارات الصورة والصفحة. المعاينة تتغير مباشرة.
-struct CoverSheet: View {
-    @EnvironmentObject var app: AppController
-    let entry: DocEntry
-    @State private var spec = CoverSpec()
-    @State private var pick: PhotosPickerItem? = nil
-    @State private var busy = false
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        SheetScaffold(title: L("الغلاف", "Cover")) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    CoverArt(spec: spec, title: entry.name).frame(width: 150).frame(maxWidth: .infinity)
-                        .overlay { if busy { ProgressView() } }
-                    Segmented(options: [L("تصميم", "Design"), L("صورة", "Image"), L("صفحة من الملف", "Page from file")],
-                              selected: spec.kind) { k in setKind(k) }
-                        .frame(maxWidth: .infinity)
-                    switch spec.kind {
-                    case Covers.kindImage: imageOptions
-                    case Covers.kindPage: pageOptions
-                    default: designOptions
-                    }
-                    HStack {
-                        Spacer()
-                        NavyButton(label: L("إلغاء", "Cancel"), filled: false) { dismiss() }
-                        NavyButton(label: L("حفظ", "Save")) { app.setCover(entry.id, spec); dismiss() }
-                    }
-                    .padding(.top, 8)
-                }
-                .padding(.horizontal, 22).padding(.bottom, 22)
-            }
-        }
-        .onAppear {
-            spec = entry.coverSpec
-            if spec.color == 0 { spec.color = Covers.colors[1] }
-        }
-        .onChange(of: pick) { _, item in
-            guard let item else { return }
-            busy = true
-            Task {
-                let data = try? await item.loadTransferable(type: Data.self)
-                await MainActor.run {
-                    busy = false
-                    pick = nil
-                    if let d = data, let img = UIImage(data: d), let name = CoverFiles.saveImage(img) {
-                        spec.kind = Covers.kindImage
-                        spec.image = name
-                        if !Covers.imageStyles.contains(spec.style) { spec.style = Covers.defaultStyle }
-                    } else {
-                        app.say(.error, L("تعذّر فتح الصورة", "Couldn’t open the image"))
-                    }
-                }
-            }
-        }
-    }
-
-    private func setKind(_ k: Int) {
-        switch k {
-        case Covers.kindPage:
-            spec.kind = k
-            spec.image = CoverFiles.savePage(entry.id, spec.page) ?? ""
-            spec.flags |= Covers.fWhole
-        case Covers.kindImage:
-            spec.kind = k
-            if !Covers.imageStyles.contains(spec.style) { spec.style = Covers.defaultStyle }
-            // بلا صورة بعد: يفتح الاختيار عند الضغط على «اختيار صورة»
-            if !spec.image.hasPrefix("img-") { spec.image = "" }
-        default:
-            spec.kind = Covers.kindDesign
-        }
-    }
-
-    private func label(_ t: String) -> some View {
-        Text(t).font(Fonts.sans(13)).foregroundColor(Palette.textSecondary).padding(.top, 4)
-    }
-
-    @ViewBuilder private var designOptions: some View {
-        label(L("التصميم", "Design"))
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 5), spacing: 10) {
-            ForEach(Covers.styles) { st in
-                Button { spec.style = st.id } label: {
-                    VStack(spacing: 4) {
-                        CoverArt(spec: CoverSpec(style: st.id, color: spec.color), title: nil)
-                        Text(st.label()).font(Fonts.sans(11)).foregroundColor(Lib.text).lineLimit(1)
-                    }
-                    .padding(6)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(Covers.style(spec.style).id == st.id ? Lib.accentSoft : .clear))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(st.label())
-            }
-        }
-        colorRow
-        stickerGrid
-    }
-
-    private var colorRow: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            label(L("اللون", "Color"))
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 8), spacing: 6) {
-                ForEach(Covers.colors, id: \.self) { c in
-                    Button { spec.color = c } label: {
-                        Circle().fill(Color(hex: c)).aspectRatio(1, contentMode: .fit)
-                            .overlay(Circle().stroke(Lib.accent, lineWidth: c == spec.color ? 3 : 0).padding(-3))
-                            .padding(3)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-    }
-
-    private var stickerGrid: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            label(L("الملصق", "Sticker"))
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
-                ForEach([""] + CoverStickers, id: \.self) { st in
-                    Button { spec.sticker = st } label: {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 10).fill(st == spec.sticker ? Lib.accentSoft : Color.clear)
-                            if st.isEmpty { Text(L("بدون", "None")).font(Fonts.sans(10)).foregroundColor(Palette.textSecondary) }
-                            else { StickerIcon(key: st, size: 30) }
-                        }
-                        .aspectRatio(1, contentMode: .fit)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private var imageOptions: some View {
-        PhotosPicker(selection: $pick, matching: .images) {
-            HStack(spacing: 8) {
-                PhIcon("ph_image", .white, 18)
-                Text(spec.image.isEmpty ? L("اختيار صورة", "Choose an image") : L("تغيير الصورة", "Change image"))
-                    .font(Fonts.sans(14, .bold)).foregroundColor(.white)
-            }
-            .padding(.horizontal, 16).padding(.vertical, 10)
-            .background(Capsule().fill(Lib.accentDeep))
-        }
-        .frame(maxWidth: .infinity)
-        label(L("الشكل فوق الصورة", "Style on the image"))
-        HStack(spacing: 10) {
-            ForEach(Covers.imageStyles, id: \.self) { id in
-                Button { spec.style = id } label: {
-                    Text(Covers.style(id).label()).font(Fonts.sans(13, spec.style == id ? .bold : .regular))
-                        .foregroundColor(spec.style == id ? .white : Lib.text)
-                        .padding(.horizontal, 12).padding(.vertical, 7)
-                        .background(Capsule().fill(spec.style == id ? Lib.accentDeep : Lib.card))
-                        .overlay(Capsule().stroke(Lib.line, lineWidth: spec.style == id ? 0 : 1))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        flag(L("الاسم على الغلاف", "Name on the cover"), Covers.fTitle)
-        flag(L("الكعب", "Spine"), Covers.fSpine)
-        flag(L("تعتيم أسفل الصورة خلف الاسم", "Darken behind the name"), Covers.fDarken)
-        stickerGrid
-    }
-
-    @ViewBuilder private var pageOptions: some View {
-        let count = max(1, entry.pageCount)
-        HStack {
-            Text(L("الصفحة", "Page")).font(Fonts.sans(14, .bold)).foregroundColor(Lib.text)
-            Spacer()
-            Stepper(L("\(spec.page + 1) من \(count)", "\(spec.page + 1) of \(count)"),
-                    value: Binding(get: { spec.page }, set: { p in
-                        spec.page = max(0, min(count - 1, p))
-                        spec.image = CoverFiles.savePage(entry.id, spec.page) ?? ""
-                    }), in: 0...(count - 1))
-                .font(Fonts.sans(14)).fixedSize()
-        }
-        flag(L("الصفحة كاملة", "Whole page"), Covers.fWhole)
-        flag(L("الكعب", "Spine"), Covers.fSpine)
-    }
-
-    private func flag(_ t: String, _ f: Int) -> some View {
-        Toggle(isOn: Binding(get: { spec.flags & f != 0 }, set: { on in if on { spec.flags |= f } else { spec.flags &= ~f } })) {
-            Text(t).font(Fonts.sans(14)).foregroundColor(Lib.text)
-        }
-        .tint(Palette.navy)
-    }
-}
 
 /// ملفات صور الأغلفة في مجلد covers.
 enum CoverFiles {
+    /// ملصق الغلاف من صورة: «img:اسم الملف» في مجلد covers (نفس صيغة أندرويد).
+    static let stickerImg = "img:"
+
+    /// يحذف صورة غلاف أو ملصق لم تعد مستعملة في أي مستند.
+    static func dropIfUnused(_ name: String) {
+        guard !name.isEmpty, !name.contains("/") else { return }
+        let used = AppController.shared.library.contains { $0.coverImage == name || $0.sticker == stickerImg + name }
+        guard !used else { return }
+        try? FileManager.default.removeItem(at: AppController.shared.repo.coversDir.appendingPathComponent(name))
+        Covers.cache.removeObject(forKey: name as NSString)
+    }
+
+    /// ملصق مربع بحواف دائرية من صورة؛ يعيد مفتاح الملصق («img:…»).
+    static func saveSticker(_ src: UIImage) -> String? {
+        let side = min(src.size.width, src.size.height)
+        guard side > 0 else { return nil }
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1
+        let out = UIGraphicsImageRenderer(size: CGSize(width: 384, height: 384), format: fmt).image { _ in
+            UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: 384, height: 384), cornerRadius: 56).addClip()
+            let k = 384 / side
+            src.draw(in: CGRect(x: -(src.size.width - side) / 2 * k, y: -(src.size.height - side) / 2 * k,
+                                width: src.size.width * k, height: src.size.height * k))
+        }
+        let name = "s-\(UUID().uuidString.prefix(12)).png"
+        guard let d = out.pngData() else { return nil }
+        do { try d.write(to: AppController.shared.repo.coversDir.appendingPathComponent(name)) } catch { return nil }
+        return stickerImg + name
+    }
+
     /// يقص الصورة في الوسط بنسبة وجه الغلاف (164×214) ويحفظها؛ يعيد اسم الملف.
     static func saveImage(_ img: UIImage) -> String? {
         let ratio: CGFloat = 164.0 / 214.0
@@ -581,9 +425,6 @@ struct TemplatePickerSheet: View {
     var sizeLocked = false
     var onPdf: ((Bool) -> Void)? = nil
     let onConfirm: (PaperChoice, String, Bool) -> Void
-    /// للملاحظة الجديدة: الغلاف المختار مع الورقة (إن وُجد يُستدعى بدل onConfirm).
-    var onCreate: ((PaperChoice, String, CoverSpec) -> Void)? = nil
-    @State private var cover = CoverSpec(style: Covers.defaultStyle, color: Covers.colors[0])
     @State private var choice = Templates.defaultChoice()
     @State private var name = L("ملاحظة جديدة", "New note")
     @State private var atEnd = false
@@ -617,7 +458,7 @@ struct TemplatePickerSheet: View {
                 Button {
                     if makeDefault || mode == .defaultTemplate { Templates.saveDefault(choice) }
                     dismiss()
-                    if mode == .newNote, let c = onCreate { c(choice, name, cover) } else { onConfirm(choice, name, atEnd) }
+                    onConfirm(choice, name, atEnd)
                 } label: {
                     Text(confirmLabel).font(Fonts.sans(14, .medium)).foregroundColor(.white)
                         .padding(.horizontal, 24).padding(.vertical, 10)
@@ -674,7 +515,6 @@ struct TemplatePickerSheet: View {
                 Text(Templates.labelOf(choice.kind) + " · " + Templates.sizeOf(choice.size).label + (choice.landscape ? L(" · أفقي", " · landscape") : ""))
                     .font(Fonts.sans(14, .bold)).foregroundColor(Palette.navy)
                     .multilineTextAlignment(.center).frame(maxWidth: .infinity)
-                if mode == .newNote && onCreate != nil { NewNoteCoverPicker(cover: $cover, title: name) }
                 if mode == .newNote || mode == .addPage {
                     Button { makeDefault.toggle() } label: {
                         HStack(spacing: 8) {
@@ -821,55 +661,13 @@ struct ChoiceChipLabel: View {
 }
 
 
-/// اختيار غلاف الملاحظة الجديدة داخل نافذة الإنشاء: معاينة صغيرة، والتصاميم، والألوان.
-struct NewNoteCoverPicker: View {
-    @Binding var cover: CoverSpec
-    let title: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(L("الغلاف", "Cover")).font(Fonts.sans(13)).foregroundColor(Palette.textSecondary)
-            HStack(alignment: .top, spacing: 10) {
-                CoverArt(spec: cover, title: title)
-                    .aspectRatio(Covers.aspect, contentMode: .fit).frame(width: 74)
-                Text(Covers.style(cover.style).label()).font(Fonts.sans(13, .bold)).foregroundColor(Palette.navy)
-                    .padding(.top, 6)
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(Covers.styles) { st in
-                        let sel = st.id == cover.style
-                        Button { cover.style = st.id } label: {
-                            CoverArt(spec: CoverSpec(style: st.id, color: cover.color), title: nil)
-                                .aspectRatio(Covers.aspect, contentMode: .fit).frame(width: 40)
-                                .padding(3)
-                                .background(RoundedRectangle(cornerRadius: 6).stroke(sel ? Palette.gold : .clear, lineWidth: 2))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(st.label())
-                    }
-                }
-            }
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(26), spacing: 6), count: 8), spacing: 6) {
-                ForEach(Covers.colors, id: \.self) { c in
-                    let sel = c == cover.color
-                    Button { cover.color = c } label: {
-                        Circle().fill(Color(hex: c)).frame(width: 24, height: 24)
-                            .overlay(Circle().stroke(sel ? Palette.gold : Palette.divider, lineWidth: sel ? 3 : 1))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-    }
-}
 
 /// مشاركة مادة كاملة كملف واحد (.hamish): الملفات فقط أو مع ما كتبته، مشاركة أو حفظ على الجهاز.
 struct SubjectShareSheet: View {
     @EnvironmentObject var app: AppController
     let subject: String
     @State private var withWriting = true
-    @State private var stats = SubjectPackage.Stats()
+    @State private var stats: SubjectPackage.Stats? = nil
     @State private var busy = false
     @State private var cancel = CancelFlag()
     @State private var progress: Double = 0
@@ -880,63 +678,97 @@ struct SubjectShareSheet: View {
 
     final class CancelFlag { var on = false }
 
-    private func size(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
+    /// حجم تقريبي: «نحو 38 MB».
+    static func approx(_ b: Int64) -> String {
+        let mb = Double(b) / (1024 * 1024)
+        let s: String
+        if b <= 0 { s = "0 KB" }
+        else if mb < 1 { s = "\(max(1, b / 1024)) KB" }
+        else if mb < 10 { s = String(format: "%.1f MB", mb) }
+        else { s = "\(Int64(mb)) MB" }
+        return L("نحو \(s)", "About \(s)")
+    }
+
+    static func filesWord(_ n: Int) -> String {
+        switch n {
+        case 1: return L("ملف واحد", "1 file")
+        case 2: return L("ملفان", "2 files")
+        case 3...10: return L("\(n) ملفات", "\(n) files")
+        default: return L("\(n) ملفًا", "\(n) files")
+        }
+    }
+
+    static func foldersWord(_ n: Int) -> String {
+        switch n {
+        case 1: return L("مجلد واحد", "1 folder")
+        case 2: return L("مجلدين", "2 folders")
+        case 3...10: return L("\(n) مجلدات", "\(n) folders")
+        default: return L("\(n) مجلدًا", "\(n) folders")
+        }
+    }
+
+    private var subtitle: String {
+        var s = ""
+        if let st = stats {
+            s += Self.filesWord(withWriting ? st.filesAll : st.filesOnly)
+            if st.folders > 0 { s += L(" في ", " in ") + Self.foldersWord(st.folders) }
+            s += " · "
+        }
+        return s + L("تُفتح في Special notes كمادة واحدة", "Opens in Special notes as one subject")
+    }
 
     var body: some View {
-        SheetScaffold(title: L("مشاركة المادة «\(subject)»", "Share the subject “\(subject)”")) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(L("ملف واحد يفتحه Special notes على الآيباد أو أندرويد فتظهر المادة بمجلداتها وكل ملف في مكانه.",
-                           "One file that Special notes opens on iPad or Android, recreating the subject with its folders and every file in place."))
-                        .font(Fonts.sans(13)).foregroundColor(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
-                    option(L("الملفات فقط", "Files only"),
-                           L("\(stats.filesOnly) ملفات · \(size(stats.bytesFiles)) — بلا الكتابة والخرائط", "\(stats.filesOnly) files · \(size(stats.bytesFiles)) — without writing or maps"),
-                           !withWriting) { withWriting = false }
-                    option(L("مع ما كتبته", "With my writing"),
-                           L("\(stats.filesAll) ملفات · \(size(stats.bytesAll)) — الكتابة والتمييز والأغلفة والبطاقات وموعد الامتحان", "\(stats.filesAll) files · \(size(stats.bytesAll)) — writing, highlights, covers, cards and exam date"),
-                           withWriting) { withWriting = true }
-                    if stats.folders > 0 {
-                        Text(L("ومعها \(stats.folders) مجلدات داخل المادة", "Includes \(stats.folders) folders inside the subject"))
-                            .font(Fonts.sans(12)).foregroundColor(Palette.textSecondary)
-                    }
-                    if stats.locked > 0 {
-                        Text(L("\(stats.locked) مستند مقفل سيُتخطى", "\(stats.locked) locked document(s) will be skipped"))
-                            .font(Fonts.sans(12)).foregroundColor(Palette.danger)
-                    }
-                    HStack(spacing: 8) {
-                        Button { make { shareItems = [$0] } } label: {
-                            HStack(spacing: 6) {
-                                PhIcon("ph_export", .white, 18)
-                                Text(L("مشاركة", "Share")).font(Fonts.sans(15, .bold)).foregroundColor(.white)
-                            }
-                            .frame(maxWidth: .infinity).frame(height: 44)
-                            .background(RoundedRectangle(cornerRadius: 22).fill(Palette.navy))
-                        }
-                        Button { make { saveItems = [$0] } } label: {
-                            Text(L("حفظ على الجهاز", "Save to device"))
-                                .font(Fonts.sans(15, .bold)).foregroundColor(Palette.navy)
-                                .frame(maxWidth: .infinity).frame(height: 44)
-                                .roundedBorder(Palette.navy, radius: 22)
-                        }
-                    }
-                    .padding(.top, 8)
-                    .disabled(busy)
-                    if busy {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(status).font(Fonts.sans(12.5)).foregroundColor(Palette.navy).lineLimit(1)
-                                Spacer()
-                                DialogButton(label: L("إلغاء", "Cancel"), color: Palette.textSecondary) { cancel.on = true }
-                            }
-                            ProgressView(value: progress).tint(Palette.navy)
-                        }
-                        .padding(.top, 10)
-                    }
-                }
-                .padding(.horizontal, 22).padding(.bottom, 20)
+        let count = stats.map { withWriting ? $0.filesAll : $0.filesOnly }
+        let ready = (count ?? 0) > 0 && !busy
+        VStack(alignment: .leading, spacing: 0) {
+            Text(L("مشاركة \(subject)", "Share \(subject)"))
+                .font(Fonts.sans(19, .heavy)).foregroundColor(Dlg.text).lineLimit(2)
+            Text(subtitle).font(Fonts.sans(12.5)).foregroundColor(Dlg.sub).padding(.top, 3)
+            VStack(spacing: 10) {
+                PkgOption(title: L("الملفات فقط", "Files only"),
+                          desc: L("الملفات الأصلية في مجلداتها، بلا كتابتك.", "The original files in their folders, without your writing."),
+                          size: stats.map { Self.approx($0.bytesFiles) }, selected: !withWriting) { withWriting = false }
+                PkgOption(title: L("الملفات مع ما كتبته", "Files with your work"),
+                          desc: L("مع الكتابة والتظليل والملخصات والخريطة الذهنية والبطاقات وموعد الامتحان والأغلفة.",
+                                  "With your writing, highlights, summaries, mind maps, cards, exam date and covers."),
+                          size: stats.map { Self.approx($0.bytesAll) }, selected: withWriting) { withWriting = true }
             }
+            .padding(.top, 16)
+            if let st = stats, st.locked > 0 {
+                Text(L("\(st.locked) مستند مقفل لن يُضاف", "\(st.locked) locked document(s) won’t be included"))
+                    .font(Fonts.sans(12)).foregroundColor(Dlg.danger).padding(.top, 8)
+            }
+            HStack(spacing: 10) {
+                DlgButton(label: L("مشاركة", "Share"), primary: true, enabled: ready) { make { shareItems = [$0] } }
+                DlgButton(label: L("حفظ على الجهاز", "Save to device"), primary: false, enabled: ready) { make { saveItems = [$0] } }
+            }
+            .padding(.top, 16)
+            if count == 0 {
+                Text(L("لا توجد ملفات في هذه المادة", "This subject has no files"))
+                    .font(Fonts.sans(12)).foregroundColor(Dlg.sub).padding(.top, 8)
+            }
+            if busy {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(status).font(Fonts.sans(12.5)).foregroundColor(Dlg.sub).lineLimit(1)
+                    ProgressView(value: progress).tint(Dlg.primary)
+                }
+                .padding(.top, 12)
+            }
+            Button {
+                if busy { cancel.on = true } else { dismiss() }
+            } label: {
+                Text(L("إلغاء", "Cancel")).font(Fonts.sans(13.5)).foregroundColor(Dlg.sub)
+                    .frame(maxWidth: .infinity).padding(.vertical, 6).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 10)
         }
-        .onAppear { stats = SubjectPackage.stats(subject) }
+        .padding(22)
+        .frame(maxWidth: 440)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Dlg.card))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Dlg.border, lineWidth: 1))
+        .shadow(color: .black.opacity(0.22), radius: 18, y: 8)
+        .onAppear { if stats == nil { stats = SubjectPackage.stats(subject) } }
         .sheet(item: Binding(get: { shareItems.map { IdURLs(urls: $0) } }, set: { shareItems = $0?.urls })) { u in
             ShareSheet(items: u.urls)
         }
@@ -964,24 +796,33 @@ struct SubjectShareSheet: View {
             if let u = url { then(u) }
         })
     }
+}
 
-    private func option(_ title: String, _ desc: String, _ selected: Bool, _ action: @escaping () -> Void) -> some View {
+/// خيار في نوافذ المادة: زر دائري، عنوان، وصف، وسطر الحجم الملوّن؛ المختار بحد أزرق وخلفية زرقاء فاتحة.
+struct PkgOption: View {
+    let title: String
+    let desc: String
+    var size: String? = nil
+    let selected: Bool
+    let action: () -> Void
+    var body: some View {
         Button(action: action) {
             HStack(alignment: .top, spacing: 10) {
-                ZStack {
-                    Circle().stroke(selected ? Palette.navy : Palette.textSecondary, lineWidth: 2).frame(width: 20, height: 20)
-                    if selected { Circle().fill(Palette.navy).frame(width: 10, height: 10) }
-                }
-                .padding(.top, 2)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(Fonts.sans(15, .bold)).foregroundColor(Palette.textPrimary)
-                    Text(desc).font(Fonts.sans(12)).foregroundColor(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                Circle().strokeBorder(selected ? Lib.accent : Dlg.sub, lineWidth: selected ? 5 : 2)
+                    .frame(width: 18, height: 18).padding(.top, 2)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title).font(Fonts.sans(14.5, .bold)).foregroundColor(Dlg.text)
+                    Text(desc).font(Fonts.sans(12)).foregroundColor(Dlg.sub).lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true).padding(.top, 3)
+                    if let s = size {
+                        Text(s).font(Fonts.sans(12, .bold)).foregroundColor(Lib.accentDeep).padding(.top, 4)
+                    }
                 }
                 Spacer(minLength: 0)
             }
-            .padding(12)
-            .background(RoundedRectangle(cornerRadius: 12).fill(selected ? Palette.goldSoft : Color.clear))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? Palette.navy.opacity(0.5) : Palette.divider, lineWidth: 1))
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(selected ? Lib.accentSoft : .clear))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(selected ? Lib.accent : Dlg.border, lineWidth: 1.5))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

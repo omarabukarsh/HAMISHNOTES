@@ -136,7 +136,7 @@ enum SubjectPackage {
                 var o: [String: Any] = [
                     "name": e.name, "ext": "pdf", "folder": rel(subject, e.folder),
                     "size": repo.fileSize(e.id), "bytes": repo.fileSize(e.id) + w.reduce(0) { $0 + Int64($1.data.count) },
-                    "pages": e.pageCount, "note": e.isNote, "map": e.isMap, "paper": ""
+                    "pages": e.pageCount, "note": e.isNote, "map": e.isMap, "paper": e.paper
                 ]
                 if withWriting {
                     // اللون بصيغة Int الموقَّعة كما يكتبه أندرويد
@@ -161,9 +161,13 @@ enum SubjectPackage {
                 for f in writing[i] {
                     try z.add(p + packName(f.name), data: f.data, compress: f.name.hasSuffix(".json"))
                 }
-                if withWriting, !e.coverImage.isEmpty, covers.insert(e.coverImage).inserted {
-                    let cu = repo.coversDir.appendingPathComponent(e.coverImage)
-                    if FileManager.default.fileExists(atPath: cu.path) { try z.add("c/" + e.coverImage, file: cu) }
+                if withWriting {
+                    var names = [e.coverImage]
+                    if e.sticker.hasPrefix(CoverFiles.stickerImg) { names.append(String(e.sticker.dropFirst(CoverFiles.stickerImg.count))) }
+                    for n in names where !n.isEmpty && covers.insert(n).inserted {
+                        let cu = repo.coversDir.appendingPathComponent(n)
+                        if FileManager.default.fileExists(atPath: cu.path) { try z.add("c/" + n, file: cu) }
+                    }
                 }
                 progress?(i, min(1, Double(done) / total))
             }
@@ -375,26 +379,33 @@ enum SubjectPackage {
             e.isNote = d["note"] as? Bool ?? false
             e.isMap = d["map"] as? Bool ?? false
             if e.isMap { e.pageCount = 0 }
+            e.paper = Templates.decode(d["paper"] as? String ?? "") != nil ? (d["paper"] as? String ?? "") : ""
             if let cv = d["cover"] as? [String: Any] {
-                var img = cv["image"] as? String ?? ""
-                if !img.isEmpty {
-                    let newName = coverMap[img] ?? {
-                        let ext = (img as NSString).pathExtension.filter { $0.isLetter || $0.isNumber }
-                        let n = "img-\(UUID().uuidString).\(ext.isEmpty ? "jpg" : ext)"
-                        if let ce = z.entry("c/" + img), !img.contains("/"),
-                           (try? z.extract(ce, to: repo.coversDir.appendingPathComponent(n))) != nil { return n }
-                        return ""
-                    }()
-                    coverMap[img] = newName
-                    img = newName
+                func remap(_ src: String, prefix: String) -> String {
+                    guard !src.isEmpty else { return "" }
+                    if let done = coverMap[src] { return done }
+                    let ext = (src as NSString).pathExtension.filter { $0.isLetter || $0.isNumber }
+                    let n = "\(prefix)-\(UUID().uuidString).\(ext.isEmpty ? "jpg" : ext)"
+                    var out = ""
+                    if let ce = z.entry("c/" + src), !src.contains("/"),
+                       (try? z.extract(ce, to: repo.coversDir.appendingPathComponent(n))) != nil { out = n }
+                    coverMap[src] = out
+                    return out
                 }
+                let img = remap(cv["image"] as? String ?? "", prefix: "img")
                 let kind = int(cv["kind"])
-                let sticker = cv["sticker"] as? String ?? ""
+                var sticker = cv["sticker"] as? String ?? ""
+                if sticker.hasPrefix(CoverFiles.stickerImg) {
+                    let s = remap(String(sticker.dropFirst(CoverFiles.stickerImg.count)), prefix: "s")
+                    sticker = s.isEmpty ? "" : CoverFiles.stickerImg + s
+                } else if sticker.contains(":") {
+                    sticker = ""
+                }
                 e.apply(CoverSpec(style: int(cv["style"], -1),
                                   color: UInt32(truncatingIfNeeded: int64(cv["color"])),
                                   kind: img.isEmpty && kind != Covers.kindDesign ? Covers.kindDesign : kind,
                                   image: img, flags: int(cv["flags"], Covers.defaultFlags), page: int(cv["page"]),
-                                  sticker: sticker.contains(":") ? "" : sticker))
+                                  sticker: sticker))
             }
             r.added.append(e)
             progress?(k, 1)

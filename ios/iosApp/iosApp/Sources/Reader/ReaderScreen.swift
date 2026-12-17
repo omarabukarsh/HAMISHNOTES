@@ -313,7 +313,7 @@ private struct ReaderContent: View {
         .onChange(of: app.lassoActive) { _, on in if !on { s.lassoSel = nil } }
         // إضافة صفحة: نافذة كبيرة مثل أندرويد
         .bigSheet(isPresented: Binding(get: { sheet?.id == "addPage" }, set: { if !$0 { sheet = nil } }), width: 0.92, height: 0.9, maxHeight: 900, maxWidth: 1040) {
-            TemplatePickerSheet(mode: .addPage, onPdf: { atEnd in
+            TemplatePickerSheet(mode: .addPage, initial: Templates.choiceFor(s.id), onPdf: { atEnd in
                 pdfAfter = atEnd ? s.pageCount - 1 : s.currentPage
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { pdfPicker = true }
             }) { choice, _, atEnd in

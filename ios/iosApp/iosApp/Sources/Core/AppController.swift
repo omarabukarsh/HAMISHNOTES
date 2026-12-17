@@ -347,6 +347,10 @@ final class AppController: ObservableObject {
         nightPages = p.bool(forKey: "night_pages")
         toolbarStyle = ToolbarStyle(rawValue: p.string(forKey: "toolbar_style") ?? "") ?? .penBar
         hiddenTools = p.stringArray(forKey: "hidden_tools") ?? Self.defaultHiddenTools
+        if p.integer(forKey: "toolbar_v") < 3 {
+            hiddenTools.removeAll { Self.edgeTools.contains($0) }
+            p.set(3, forKey: "toolbar_v")
+        }
         laserMode = LaserMode(rawValue: p.string(forKey: "laser_mode") ?? "") ?? .dot
         eraserMode = EraserMode(rawValue: p.string(forKey: "eraser_mode") ?? "") ?? .stroke
         librarySort = SortMode(rawValue: p.string(forKey: "lib_sort") ?? "") ?? .lastOpened
@@ -800,7 +804,18 @@ final class AppController: ObservableObject {
     }
 
     func setCover(_ id: String, _ spec: CoverSpec) {
+        let prev = entry(id)
         update(id) { $0.apply(spec) }
+        // صور الغلاف والملصق السابقة تُحذف إن لم تعد مستعملة
+        if let p = prev {
+            CoverFiles.dropIfUnused(p.coverImage)
+            if p.sticker.hasPrefix(CoverFiles.stickerImg) { CoverFiles.dropIfUnused(String(p.sticker.dropFirst(CoverFiles.stickerImg.count))) }
+        }
+    }
+
+    /// قالب الصفحات الجديدة في المستند.
+    func setPaper(_ id: String, _ choice: PaperChoice) {
+        update(id) { $0.paper = Templates.encode(choice) }
     }
 
     func duplicate(_ e: DocEntry) {
@@ -1004,6 +1019,7 @@ final class AppController: ObservableObject {
         let n = name.trimmingCharacters(in: .whitespaces).isEmpty ? L("ملاحظة جديدة", "New note") : name
         if var e = repo.createNote(name: n, choice: choice, folder: libraryFolder ?? "") {
             if let c = cover { e.apply(c) }
+            e.paper = Templates.encode(choice)
             library.append(e)
             saveLibrary()
             openDocument(e.id)
@@ -1272,8 +1288,11 @@ final class AppController: ObservableObject {
         if v { hiddenTools.removeAll { $0 == id } } else if !hiddenTools.contains(id) { hiddenTools.append(id) }
     }
 
-    /// الشريط الافتراضي (نفس أندرويد): الأدوات الأساسية فقط، والباقي يُضاف من «تخصيص شريط الأدوات».
-    static let defaultHiddenTools = ["zoomwin", "ocr", "zoom", "night", "nav", "bookmark", "timer", "link", "split", "fit", "focus", "readtimer"]
+    /// الشريط الافتراضي: الأدوات الأساسية، ومعها على الطرفين العلامة والمؤقت ووضع القراءة والملاءمة
+    /// (كما في شريط أندرويد على الجهاز اللوحي)؛ والباقي يُضاف من «تخصيص شريط الأدوات».
+    static let defaultHiddenTools = ["zoomwin", "ocr", "zoom", "night", "nav", "link", "split", "readtimer"]
+    /// أزرار طرفي الشريط التي صارت ظاهرة افتراضيًا (ترقية مرة واحدة للتثبيتات القديمة).
+    static let edgeTools = ["bookmark", "timer", "focus", "fit"]
 
     func resetToolbar() {
         hiddenTools = Self.defaultHiddenTools

@@ -219,15 +219,19 @@ struct LibraryScreen: View {
                     .environmentObject(app).id(r.id)
             }
         }
-        // ملاحظة جديدة: منتقي الورق الكبير؛ والأسماء (مادة جديدة، إعادة تسمية) في نافذة حوار مثل أندرويد
-        .bigSheet(isPresented: Binding(get: { sheet?.id == "newNote" }, set: { if !$0 { sheet = nil } }),
-                  width: 0.92, height: 0.9, maxHeight: 900, maxWidth: 1040) {
-            TemplatePickerSheet(mode: .newNote, onConfirm: { choice, name, _ in app.createNote(name, choice) }, onCreate: { choice, name, cover in app.createNote(name, choice, cover: cover) })
+        // ملاحظة جديدة، و«الغلاف والورق» لمستند: نافذة كبيرة واحدة بعمودين؛ والأسماء في نافذة حوار مثل أندرويد
+        .bigSheet(isPresented: Binding(get: { LibraryScreen.isCoverPaper(sheet) }, set: { if !$0 { sheet = nil } }),
+                  width: 0.94, height: 0.92, maxHeight: 900, maxWidth: 1040) {
+            if case .cover(let e)? = sheet {
+                CoverPaperSheet(entry: e).id(e.id)
+            } else {
+                CoverPaperSheet(onCreate: { choice, name, cover in app.createNote(name, choice, cover: cover) })
+            }
         }
         .dialogSheet(isPresented: Binding(get: { sheet.map(LibraryScreen.isNameDialog) ?? false }, set: { if !$0 { sheet = nil } })) {
             if let s = sheet { sheetView(s) }
         }
-        .sheet(item: Binding(get: { sheet.flatMap { LibraryScreen.isNameDialog($0) || $0.id == "newNote" ? nil : $0 } }, set: { sheet = $0 })) { s in sheetView(s) }
+        .sheet(item: Binding(get: { sheet.flatMap { LibraryScreen.isNameDialog($0) || LibraryScreen.isCoverPaper($0) ? nil : $0 } }, set: { sheet = $0 })) { s in sheetView(s) }
         .alert(deleteTarget.count == 1 ? L("حذف المستند؟", "Delete document?") : L("حذف \(deleteTarget.count) مستندات؟", "Delete \(deleteTarget.count) documents?"),
                isPresented: $confirmDelete) {
             Button(L("حذف", "Delete"), role: .destructive) {
@@ -411,9 +415,16 @@ struct LibraryScreen: View {
 
     // ---------------------------------------------------------------- النوافذ
 
+    static func isCoverPaper(_ s: LibrarySheet?) -> Bool {
+        switch s {
+        case .newNote?, .cover?: return true
+        default: return false
+        }
+    }
+
     static func isNameDialog(_ s: LibrarySheet) -> Bool {
         switch s {
-        case .rename, .addFolder, .renameFolder, .newCard, .newSection: return true
+        case .rename, .addFolder, .renameFolder, .newCard, .newSection, .shareSubject: return true
         default: return false
         }
     }
@@ -427,11 +438,11 @@ struct LibraryScreen: View {
             case .move(let list):
                 MoveToFolderSheet(entries: list) { endSelect() }
             case .cover(let e):
-                CoverSheet(entry: e)
+                CoverPaperSheet(entry: e)
             case .share(let ids):
                 ShareExportSheet(docIds: ids)
             case .newNote:
-                TemplatePickerSheet(mode: .newNote, onConfirm: { choice, name, _ in app.createNote(name, choice) }, onCreate: { choice, name, cover in app.createNote(name, choice, cover: cover) })
+                CoverPaperSheet(onCreate: { choice, name, cover in app.createNote(name, choice, cover: cover) })
             case .newMap:
                 NewMapSheet(initialFolder: app.libraryFolder ?? "")
             case .newCard:
@@ -669,7 +680,7 @@ private struct FolderSection: View {
                     .accessibilityLabel(L("المجلدات", "Folders"))
                     SpineItem(label: leafOf(path), icon: "ph_folder", count: app.countIn(path),
                               selected: app.libraryFolder == path, sub: depth == 0 ? app.daysToExam(path).map(examLabel) : nil,
-                              folderIcon: true, sectionIcon: depth > 0) {
+                              folderIcon: depth == 0) {
                         app.libraryFolder = path
                         app.libraryFilter = .all
                     }
@@ -1206,7 +1217,7 @@ private struct DocCard: View {
         Button { app.toggleFavorite(entry.id) } label: {
             Label { Text(entry.favorite ? L("إزالة من المفضلة", "Remove from favorites") : L("إضافة إلى المفضلة", "Add to favorites")) } icon: { Image(entry.favorite ? "ph_star_fill" : "ph_star") }
         }
-        Button(action: onCover) { Text(L("غلاف الدفتر (اللون والملصق)…", "Notebook cover (color and sticker)…")) }
+        Button(action: onCover) { Text(L("الغلاف والورق…", "Cover & paper…")) }
         Button(action: onRename) { Text(L("إعادة تسمية", "Rename")) }
         Button { app.duplicate(entry) } label: { Text(L("إنشاء نسخة", "Duplicate")) }
         Button(action: onShare) { Label { Text(L("مشاركة أو تصدير…", "Share or export…")) } icon: { Image("ph_export") } }

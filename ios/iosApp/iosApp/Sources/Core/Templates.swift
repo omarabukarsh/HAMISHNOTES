@@ -86,6 +86,22 @@ enum Templates {
         return PaperChoice(kind: "lined", color: 0xFFFFF8E1, size: "a4", landscape: false)
     }
 
+    /// قالب الصفحات الجديدة لمستند (المحفوظ فيه، وإلا الافتراضي).
+    static func choiceFor(_ docId: String) -> PaperChoice {
+        AppController.shared.entry(docId).flatMap { decode($0.paper) } ?? defaultChoice()
+    }
+
+    /// نفس صيغة أندرويد: kind|AARRGGBB|size|0/1
+    static func encode(_ c: PaperChoice) -> String {
+        "\(c.kind)|" + String(format: "%08X", c.color) + "|\(c.size)|\(c.landscape ? 1 : 0)"
+    }
+
+    static func decode(_ s: String) -> PaperChoice? {
+        let p = s.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+        guard p.count >= 4, !p[0].isEmpty, let col = UInt32(p[1], radix: 16) else { return nil }
+        return PaperChoice(kind: p[0], color: col, size: p[2], landscape: p[3] == "1")
+    }
+
     static func saveDefault(_ c: PaperChoice) {
         if let d = try? JSONEncoder().encode(c) { UserDefaults.standard.set(d, forKey: "default_paper") }
     }

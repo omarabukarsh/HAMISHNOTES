@@ -83,6 +83,8 @@ struct DocEntry: Codable, Identifiable, Equatable {
     var coverFlags = 7
     /// رقم الصفحة لغلاف «صفحة من الملف».
     var coverPage = 0
+    /// قالب الصفحات الجديدة في هذا المستند (Templates.encode)؛ فارغ = القالب الافتراضي.
+    var paper = ""
 
     var activityAt: Int64 { max(lastOpened, addedAt) }
     var coverColorOrDefault: Color { coverColor != 0 ? Color(hex: coverColor) : Lib.cover }
@@ -402,6 +404,7 @@ extension DocEntry {
         coverImage = c.opt(.coverImage, "")
         coverFlags = c.opt(.coverFlags, 7)
         coverPage = c.opt(.coverPage, 0)
+        paper = c.opt(.paper, "")
     }
 }
 

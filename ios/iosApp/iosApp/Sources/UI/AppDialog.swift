@@ -195,3 +195,37 @@ struct OutlinedEditor: View {
             .onAppear { if autoFocus { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { focused = true } } }
     }
 }
+
+/// ألوان النوافذ الحديثة (DlgColors في أندرويد): بطاقة بيضاء/داكنة بحد رفيع.
+enum Dlg {
+    private static var L: Bool { ThemeState.light }
+    static var card: Color { L ? Color(hex: 0xFFFFFFFF) : Color(hex: 0xFF1A1D23) }
+    static var border: Color { L ? Color(hex: 0xFFD8DDE6) : Color(hex: 0xFF2C313B) }
+    static var text: Color { L ? Color(hex: 0xFF141821) : Color(hex: 0xFFEEF1F6) }
+    static var sub: Color { L ? Color(hex: 0xFF5B6472) : Color(hex: 0xFFA4ADBB) }
+    static var field: Color { L ? Color(hex: 0xFFF6F8FB) : Color(hex: 0xFF1F2229) }
+    static var secondary: Color { L ? Color(hex: 0xFFEEF1F6) : Color(hex: 0xFF2A2F39) }
+    static var secondaryText: Color { L ? Color(hex: 0xFF2B3340) : Color(hex: 0xFFE3E7EE) }
+    static let primary = Color(hex: 0xFF1265DB)
+    static let danger = Color(hex: 0xFFD14343)
+}
+
+/// زر النوافذ الحديثة: ممتلئ بارتفاع 46 وحواف 14 (أزرق للرئيسي، رمادي فاتح للثانوي).
+struct DlgButton: View {
+    let label: String
+    var primary = true
+    var enabled = true
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(label).font(Fonts.sans(15, .bold)).lineLimit(1)
+                .foregroundColor(primary ? .white.opacity(enabled ? 1 : 0.8) : Dlg.secondaryText)
+                .frame(maxWidth: .infinity).frame(height: 46)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill((primary ? Dlg.primary : Dlg.secondary).opacity(enabled ? 1 : 0.45)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScale())
+        .disabled(!enabled)
+    }
+}

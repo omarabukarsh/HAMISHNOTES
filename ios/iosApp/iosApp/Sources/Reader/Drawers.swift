@@ -251,7 +251,7 @@ struct PagesDrawer: View {
             }
         }
         .bigSheet(isPresented: $addPage, width: 0.92, height: 0.9, maxHeight: 900, maxWidth: 1040) {
-            TemplatePickerSheet(mode: .addPage) { choice, _, atEnd in
+            TemplatePickerSheet(mode: .addPage, initial: Templates.choiceFor(s.id)) { choice, _, atEnd in
                 s.addBlankPage(after: atEnd ? s.pageCount - 1 : s.currentPage, kind: choice.kind, color: choice.color, size: choice.points)
             }
         }

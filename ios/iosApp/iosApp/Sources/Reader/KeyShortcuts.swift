@@ -54,10 +54,6 @@ struct ReaderKeyCommands: View {
         Button(title, action: action).keyboardShortcut(k, modifiers: mods)
     }
 
-    private func key(_ title: String, _ c: Character, _ mods: EventModifiers = .command, _ action: @escaping () -> Void) -> some View {
-        key(title, KeyEquivalent(c), mods, action)
-    }
-
     /// سهم: يحرك التحديد بالنقاط، وبلا تحديد يقلب الصفحات.
     private func arrow(_ dx: CGFloat, _ dy: CGFloat) {
         guard !typing else { return }

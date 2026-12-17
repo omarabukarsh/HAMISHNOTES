@@ -64,6 +64,9 @@
 	<array>
 		<string>audio</string>
 	</array>
+	<!-- مؤقت الدراسة على شاشة القفل (النشاط المباشر) -->
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>لتسجيل صوت المحاضرة وربطه بما تكتبه.</string>
 	<key>NSFaceIDUsageDescription</key>

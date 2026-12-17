@@ -136,7 +136,7 @@ enum Demo {
         c.penBarOpen = false
         c.shapeActive = false
         c.selectTool(.fountain)
-        if ["library", "subject", "cards", "stats", "settings", "paywall", "signin", "compose",
+        if ["library", "subject", "cards", "stats", "settings", "paywall", "signin", "compose", "timerlib", "settings-study",
             "anim-settings", "anim-stats", "anim-compose"].contains(screen) { c.activate(nil) }
         if screen == "library" { return }
         if screen == "compose" { c.openCompose(demoCompose()); return }
@@ -146,6 +146,8 @@ enum Demo {
         if screen == "anim-compose" { loop(open: { TouchOrigin.record(CGPoint(x: 1292, y: 120)); c.openCompose(demoCompose()) }, close: { c.composeOpen = false }); return }
         if screen == "signin" { c.loginSeen = false; return }
         if screen == "settings" { c.settingsOpen = true; return }
+        if screen == "settings-study" { SettingsView.startPage = .study; c.settingsOpen = true; return }
+        if screen == "timerlib" { c.startPomodoro(); return }
         if screen == "stats" { c.statsOpen = true; return }
         if screen == "cards" { c.openDeck = "*"; return }
         if screen == "paywall" {
@@ -180,7 +182,8 @@ enum Demo {
             case "search": s.openSearch(); s.searchQuery = "penicillin"; s.runSearch()
             // شريط الإدراج مفتوحًا، ونافذة المؤقت، وكبسولة التكبير (تظهر أثناء التكبير فقط)
             case "insert": s.insertBarOpen = true
-            case "timer": c.startPomodoro()
+            case "timer": c.startPomodoro(); c.choosePomoSubject(c.folders.first ?? "")
+            case "timerchip": c.startPomodoro(); c.pomoCollapsed = true
             case "zoompill":
                 // تكبير وتصغير متتاليان: الكبسولة تبقى ظاهرة لحظة الالتقاط
                 var zoomIn = true

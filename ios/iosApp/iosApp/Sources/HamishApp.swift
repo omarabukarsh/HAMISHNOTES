@@ -104,7 +104,10 @@ struct RootView: View {
                             ReaderScreen(session: active).id(active.id).transition(Self.tabSwitch)
                         }
                     } else {
-                        LibraryScreen().transition(Self.tabSwitch)
+                        LibraryScreen()
+                            // مؤقت الدراسة يبقى ظاهرًا في المكتبة (مكانه الأول أسفلها كي لا يغطي أزرار الرأس)
+                            .overlay { FloatingTimerWindow(atBottom: true) }
+                            .transition(Self.tabSwitch)
                     }
                 }
                 .animation(.easeOut(duration: 0.16), value: app.activeId)

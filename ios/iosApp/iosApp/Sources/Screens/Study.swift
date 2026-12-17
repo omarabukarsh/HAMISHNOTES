@@ -61,6 +61,7 @@ struct StatsView: View {
         let goalMs = Int64(app.goalMinutes) * 60_000
         let goalDays = values.filter { $0 >= goalMs }.count
         let pomos = app.stats.filter { $0.key.hasPrefix("pomo|") && keys.contains(String($0.key.dropFirst(5))) }.values.reduce(0, +)
+        let focusMs = app.focusBySubject(days: keys).values.reduce(0, +)
         let todayMs = ms(Date())
         let thisMonth = cal.isDate(month, equalTo: Date(), toGranularity: .month)
         return GeometryReader { g in
@@ -81,9 +82,10 @@ struct StatsView: View {
                         ("ph_books", Color(hex: 0xFF2F6FDB), "\(studied)", L("أيام الدراسة", "Study days")),
                         ("ph_check_circle", Color(hex: 0xFF2E9D6B), L("\(goalDays) يوم", "\(goalDays) days"), L("حققت الهدف", "Goal reached")),
                         ("ph_recent", Color(hex: 0xFF8B5CF6), studied > 0 ? formatReading(monthTotal / Int64(studied)) : "—", L("متوسط يوم الدراسة", "Avg study day")),
-                        ("ph_timer_fill", Color(hex: 0xFFD9534F), "\(pomos)", L("جلسات التركيز", "Focus sessions"))
+                        ("ph_timer_fill", Color(hex: 0xFFD9534F), "\(pomos)", L("جلسات التركيز", "Focus sessions")),
+                        ("ph_timer", Color(hex: 0xFF0EA5A4), focusMs > 0 ? formatReading(focusMs) : "—", L("وقت التركيز", "Focus time"))
                     ]
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: wide ? 5 : 2), spacing: 12) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: wide ? 6 : 2), spacing: 12) {
                         ForEach(0..<tiles.count, id: \.self) { i in kpi(tiles[i]) }
                     }
                     if !pm.active {
@@ -131,7 +133,7 @@ struct StatsView: View {
     private func reports(_ keys: Set<String>) -> [Report] {
         var perDoc: [String: [String: Int64]] = [:]
         for (k, v) in app.stats {
-            guard let bar = k.firstIndex(of: "|"), !k.hasPrefix("pomo|") else { continue }
+            guard let bar = k.firstIndex(of: "|"), !k.hasPrefix("pomo|"), !k.hasPrefix("focus|") else { continue }
             let day = String(k[..<bar])
             if keys.contains(day) { perDoc[String(k[k.index(after: bar)...]), default: [:]][day] = v }
         }
@@ -139,6 +141,17 @@ struct StatsView: View {
         for (id, m) in perDoc {
             guard let e = app.entry(id) else { continue }
             byFolder[e.folder.isEmpty ? L("بدون مادة", "No subject") : e.folder, default: []].append((e.name, m))
+        }
+        // وقت التركيز في مؤقت الدراسة يُسجَّل للمادة لا للمستند: سطر «وقت التركيز» داخل المادة
+        for (k, v) in app.stats where k.hasPrefix("focus|") {
+            let parts = k.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false)
+            guard parts.count == 3, keys.contains(String(parts[1])) else { continue }
+            let subject = parts[2].isEmpty ? L("بدون مادة", "No subject") : String(parts[2])
+            let label = L("وقت التركيز (المؤقت)", "Focus time (timer)")
+            var list = byFolder[subject, default: []]
+            if let i = list.firstIndex(where: { $0.0 == label }) { list[i].1[String(parts[1]), default: 0] += v }
+            else { list.append((label, [String(parts[1]): v])) }
+            byFolder[subject] = list
         }
         return byFolder.map { f, docs in
             var daySet = Set<String>()

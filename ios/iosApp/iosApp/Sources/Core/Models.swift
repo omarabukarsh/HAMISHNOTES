@@ -498,3 +498,9 @@ func inFolder(_ docFolder: String, _ target: String) -> Bool {
 func folderLabel(_ folder: String) -> String {
     folder.contains("/") ? subjectOf(folder) + " › " + sectionOf(folder) : folder
 }
+
+/// مدة مؤقت الدراسة: دقائق الدراسة ثم دقائق الراحة.
+struct PomoPreset: Equatable, Hashable {
+    var study: Int
+    var rest: Int
+}

@@ -1,4 +1,5 @@
 import SwiftUI
+import AudioToolbox
 import PDFKit
 import UserNotifications
 import LocalAuthentication
@@ -228,6 +229,30 @@ final class AppController: ObservableObject {
     }
     private var pomoEndsAt: Int64 = 0
     private var pomoTimer: Timer?
+    /// وقت انتهاء المرحلة الحالية (مللي ثانية)، للنشاط المباشر.
+    var pomoEndsAtMs: Int64 { pomoEndsAt }
+
+    // ---------- خيارات المؤقت (الإعدادات ← المذاكرة)، بنفس مفاتيح أندرويد ----------
+    /// راحة طويلة (15 دقيقة) بعد كل 4 جلسات دراسة.
+    @Published private(set) var pomoLongBreak = false
+    /// تبدأ المرحلة التالية وحدها؛ إن أُطفئ ينتظر المؤقت «متابعة» بعد كل مرحلة.
+    @Published private(set) var pomoAutoNext = true
+    @Published private(set) var pomoSound = true
+    @Published private(set) var pomoVibrate = true
+    /// الضغط مرتين على شريحة المؤقت يوقفه مؤقتًا أو يستأنفه.
+    @Published private(set) var pomoDoubleTap = true
+    /// ثواني الطيّ التلقائي لنافذة المؤقت بلا لمس (0 = أبدًا).
+    @Published private(set) var pomoFoldSec = 10
+    /// آخر مدة مخصّصة حفظها المستخدم (دراسة، راحة)، تبقى في قائمة المدد.
+    @Published private(set) var customPomo: PomoPreset? = nil
+    /// مدة الراحة الحالية بالدقائق (قصيرة أو طويلة).
+    @Published private(set) var pomoBreakNow = 5
+    /// المادة التي يُسجَّل لها وقت التركيز ("" = بدون مادة).
+    @Published private(set) var pomoSubject = ""
+    /// وقت التركيز المتجمّع ولم يُسجَّل بعد، ووقت آخر حساب له.
+    private var focusPending: Int64 = 0
+    private var focusTickAt: Int64 = 0
+    private var focusTicks = 0
 
     // ---------- البطاقات ----------
     @Published var cards: [Card] = [] { didSet { repo.saveJSON("cards.json", cards) } }
@@ -322,6 +347,14 @@ final class AppController: ObservableObject {
         goalMinutes = p.object(forKey: "goal_min") as? Int ?? 60
         studyMin = p.object(forKey: "pomo_study") as? Int ?? 25
         breakMin = p.object(forKey: "pomo_break") as? Int ?? 5
+        pomoLongBreak = p.bool(forKey: "pomo_long")
+        pomoAutoNext = p.object(forKey: "pomo_auto") as? Bool ?? true
+        pomoSound = p.object(forKey: "pomo_sound") as? Bool ?? true
+        pomoVibrate = p.object(forKey: "pomo_vib") as? Bool ?? true
+        pomoDoubleTap = p.object(forKey: "pomo_dbl") as? Bool ?? true
+        pomoFoldSec = p.object(forKey: "pomo_fold") as? Int ?? 10
+        if let st = p.object(forKey: "pomo_custom_study") as? Int { customPomo = PomoPreset(study: st, rest: p.object(forKey: "pomo_custom_break") as? Int ?? 5) }
+        pomoBreakNow = breakMin
         reminderOn = p.bool(forKey: "reminder_on")
         reminderMinute = p.object(forKey: "reminder_min") as? Int ?? 20 * 60
         colorOf = p.dictionary(forKey: "tool_colors") as? [String: UInt32] ?? [:]
@@ -359,6 +392,7 @@ final class AppController: ObservableObject {
             if let a = p.string(forKey: "active_tab"), tabs.contains(where: { $0.id == a }) { activeId = a }
         }
         startReadTimer()
+        restorePomoState()
         Repository.io.async { Repository.cleanTemp() }
     }
 
@@ -1188,7 +1222,7 @@ final class AppController: ObservableObject {
     private func pruneStats() {
         let limit = Self.dayKey(Date().addingTimeInterval(-400 * 86400))
         let old = stats.keys.filter { k in
-            guard !k.hasPrefix("pomo|"), let bar = k.firstIndex(of: "|") else { return false }
+            guard !k.hasPrefix("pomo|"), !k.hasPrefix("focus|"), let bar = k.firstIndex(of: "|") else { return false }
             return String(k[..<bar]) < limit
         }
         guard !old.isEmpty else { return }
@@ -1212,6 +1246,8 @@ final class AppController: ObservableObject {
         var st = stats
         for (id, ms) in add {
             if let i = lib.firstIndex(where: { $0.id == id }) { lib[i].readMs += ms }
+            // أثناء جلسة التركيز يُحسب الوقت مرة واحدة: للتركيز (في المؤقت، حسب مادته) لا للقراءة
+            if focusRunning { continue }
             st[k, default: 0] += ms
             // وقت كل مستند في كل يوم (للتقرير حسب المادة)، بنفس مفاتيح أندرويد: «اليوم|المستند»
             st["\(k)|\(id)", default: 0] += ms
@@ -1286,51 +1322,196 @@ final class AppController: ObservableObject {
 
     // ======================================================== مؤقت الدراسة
 
+    static let longBreakMin = 15
+    /// المدد الجاهزة في قائمة الإعدادات (دراسة / راحة)، كما في أندرويد.
+    static let pomoPresets = [PomoPreset(study: 25, rest: 5), PomoPreset(study: 45, rest: 10),
+                              PomoPreset(study: 50, rest: 10), PomoPreset(study: 90, rest: 15)]
+
+    /// جلسة الدراسة تعمل الآن (لا يُحسب وقت القراءة مرتين).
+    var focusRunning: Bool { pomoPhase == 1 && !pomoPaused }
+    /// مدة المرحلة الحالية بالدقائق، لحلقة التقدّم.
+    var pomoPhaseMin: Int { pomoPhase == 2 ? pomoBreakNow : studyMin }
+
+    /// مدة الراحة بعد جلسة الدراسة رقم session.
+    static func breakFor(session: Int, longBreak: Bool, breakMin: Int) -> Int {
+        longBreak && session > 0 && session % 4 == 0 ? longBreakMin : breakMin
+    }
+
+    /// حدود المدة: الدراسة 5–180 دقيقة، والراحة 1–60.
+    static func clampPomo(study: Int, rest: Int) -> PomoPreset {
+        PomoPreset(study: max(5, min(180, study)), rest: max(1, min(60, rest)))
+    }
+
     func setPomodoro(study: Int, rest: Int) {
-        studyMin = max(5, min(180, study))
-        breakMin = max(1, min(60, rest))
+        let p = Self.clampPomo(study: study, rest: rest)
+        studyMin = p.study
+        breakMin = p.rest
         prefs.set(studyMin, forKey: "pomo_study")
         prefs.set(breakMin, forKey: "pomo_break")
+        if pomoPhase == 0 { pomoBreakNow = breakMin }
+    }
+
+    func saveCustomPomodoro(study: Int, rest: Int) {
+        setPomodoro(study: study, rest: rest)
+        customPomo = PomoPreset(study: studyMin, rest: breakMin)
+        prefs.set(studyMin, forKey: "pomo_custom_study")
+        prefs.set(breakMin, forKey: "pomo_custom_break")
+    }
+
+    func setPomoOption(_ key: String, _ on: Bool) {
+        switch key {
+        case "pomo_long": pomoLongBreak = on
+        case "pomo_auto": pomoAutoNext = on
+        case "pomo_sound": pomoSound = on
+        case "pomo_vib": pomoVibrate = on
+        case "pomo_dbl": pomoDoubleTap = on
+        default: return
+        }
+        prefs.set(on, forKey: key)
+        if key == "pomo_sound" { schedulePomoNotice() }
+    }
+
+    func setPomoFold(_ sec: Int) {
+        pomoFoldSec = max(0, sec)
+        prefs.set(pomoFoldSec, forKey: "pomo_fold")
+    }
+
+    func choosePomoSubject(_ subject: String) {
+        if focusRunning { tickFocus(nowMs()); flushFocus() }
+        pomoSubject = subject
+        savePomoState()
     }
 
     func startPomodoro() {
         pomoPhase = 1
         pomoSession = 1
+        pomoSubject = library.first(where: { $0.id == activeId }).map { subjectOf($0.folder) } ?? ""
         pomoCollapsed = false
         pomoPaused = false
+        pomoBreakNow = breakMin
         pomoLeftMs = Int64(studyMin) * 60_000
         runPomodoro()
+        pomoChanged()
     }
 
     func pausePomodoro() {
         guard pomoPhase != 0, !pomoPaused else { return }
-        pomoLeftMs = max(0, pomoEndsAt - nowMs())
+        let now = nowMs()
+        if pomoPhase == 1 { tickFocus(now); flushFocus() }
+        pomoLeftMs = max(0, pomoEndsAt - now)
         pomoPaused = true
         pomoTimer?.invalidate()
-        schedulePomoNotice()
+        pomoChanged()
     }
 
     func resumePomodoro() {
         guard pomoPhase != 0, pomoPaused else { return }
         pomoPaused = false
         runPomodoro()
+        pomoChanged()
+    }
+
+    func togglePomodoroPause() { pomoPaused ? resumePomodoro() : pausePomodoro() }
+
+    /// تخطّي المرحلة الحالية (الدراسة إلى الراحة، أو الراحة إلى جلسة جديدة) بلا تنبيه.
+    func skipPomodoroPhase() {
+        guard pomoPhase != 0 else { return }
+        let now = nowMs()
+        if focusRunning { tickFocus(now) }
+        pomoPaused = false
+        advancePomodoro(now, skipped: true)
+        runPomodoro(keepEnd: true)
     }
 
     func stopPomodoro() {
+        if focusRunning { tickFocus(nowMs()) }
+        flushFocus()
         pomoPhase = 0
         pomoPaused = false
         pomoTimer?.invalidate()
-        schedulePomoNotice()
+        pomoChanged()
     }
 
-    /// إشعار بانتهاء الجلسة الحالية إن كان التطبيق في الخلفية (في الواجهة تظهر الرسالة المنبثقة).
+    /// يضيف وقت التركيز منذ آخر حساب (حتى نهاية جلسة الدراسة، ولو كان التطبيق في الخلفية).
+    private func tickFocus(_ now: Int64) {
+        guard pomoPhase == 1 else { focusTickAt = now; return }
+        let until = min(now, pomoEndsAt)
+        focusPending += max(0, until - focusTickAt)
+        focusTickAt = now
+    }
+
+    /// يسجّل وقت التركيز المتجمّع في وقت دراسة اليوم وفي مادة الجلسة ("focus|اليوم|المادة").
+    private func flushFocus() {
+        guard focusPending > 0 else { return }
+        let day = todayKey()
+        var st = stats
+        st[day, default: 0] += focusPending
+        st["focus|\(day)|\(pomoSubject)", default: 0] += focusPending
+        focusPending = 0
+        stats = st
+        prefs.set(stats, forKey: "stats")
+        WidgetBridge.update()
+    }
+
+    /// وقت التركيز لكل مادة خلال الأيام المعطاة (مفاتيح "focus|اليوم|المادة").
+    func focusBySubject(days: Set<String>) -> [String: Int64] {
+        var out: [String: Int64] = [:]
+        for (k, v) in stats where k.hasPrefix("focus|") {
+            let parts = k.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false)
+            guard parts.count == 3, days.contains(String(parts[1])) else { continue }
+            out[String(parts[2]), default: 0] += v
+        }
+        return out
+    }
+
+    /// نهاية مرحلة: دراسة → راحة، أو راحة → جلسة جديدة، مع تنبيه.
+    private func advancePomodoro(_ now: Int64, skipped: Bool = false, quiet: Bool = false) {
+        let studyDone = pomoPhase == 1
+        if studyDone {
+            flushFocus()
+            if !skipped || quiet { stats["pomo|" + todayKey(), default: 0] += 1; prefs.set(stats, forKey: "stats") }
+            pomoPhase = 2
+            pomoBreakNow = Self.breakFor(session: pomoSession, longBreak: pomoLongBreak, breakMin: breakMin)
+            pomoEndsAt = now + Int64(pomoBreakNow) * 60_000
+            if !skipped {
+                say(.done, pomoAutoNext
+                    ? L("انتهت جلسة الدراسة. استرح \(pomoBreakNow) دقائق", "Study session finished. Take a \(pomoBreakNow)-minute break")
+                    : L("انتهت جلسة الدراسة. اضغط «متابعة» لبدء الراحة", "Study session finished. Tap Resume to start your break"))
+            }
+        } else {
+            pomoPhase = 1
+            pomoSession += 1
+            pomoEndsAt = now + Int64(studyMin) * 60_000
+            if !skipped {
+                say(.done, pomoAutoNext
+                    ? L("انتهت الراحة. جلسة دراسة جديدة \(studyMin) دقيقة", "Break over. New \(studyMin)-minute study session")
+                    : L("انتهت الراحة. اضغط «متابعة» لبدء الجلسة", "Break over. Tap Resume to start the session"))
+            }
+        }
+        focusTickAt = now
+        pomoLeftMs = pomoEndsAt - now
+        // بلا بدء تلقائي: تنتظر المرحلة الجديدة كاملةً ضغطة «متابعة»
+        if !skipped && !pomoAutoNext {
+            pomoPaused = true
+            pomoTimer?.invalidate()
+        }
+        if !skipped {
+            pomoCollapsed = false
+            if pomoVibrate { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+            if pomoSound { AudioServicesPlaySystemSound(1007) }
+        }
+        pomoChanged()
+    }
+
+    /// إشعار بانتهاء المرحلة الحالية إن كان التطبيق في الخلفية (في الواجهة تظهر الرسالة المنبثقة).
     private func schedulePomoNotice() {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: ["pomo"])
         guard pomoPhase != 0, !pomoPaused else { return }
         let ends = pomoEndsAt
         let study = pomoPhase == 1
-        let rest = breakMin, work = studyMin
+        let rest = Self.breakFor(session: pomoSession, longBreak: pomoLongBreak, breakMin: breakMin), work = studyMin
+        let auto = pomoAutoNext, sound = pomoSound
         center.requestAuthorization(options: [.alert, .sound]) { ok, _ in
             guard ok else { return }
             DispatchQueue.main.async {
@@ -1340,40 +1521,103 @@ final class AppController: ObservableObject {
                 guard secs > 1 else { return }
                 let c = UNMutableNotificationContent()
                 c.title = study ? L("انتهت جلسة الدراسة", "Study session finished") : L("انتهت الراحة", "Break over")
-                c.body = study ? L("استرح \(rest) دقائق", "Take a \(rest)-minute break") : L("جلسة دراسة جديدة \(work) دقيقة", "New \(work)-minute study session")
-                c.sound = .default
+                c.body = !auto ? L("افتح التطبيق واضغط «متابعة»", "Open the app and tap Resume")
+                    : study ? L("استرح \(rest) دقائق", "Take a \(rest)-minute break")
+                    : L("جلسة دراسة جديدة \(work) دقيقة", "New \(work)-minute study session")
+                c.sound = sound ? .default : nil
                 center.add(UNNotificationRequest(identifier: "pomo", content: c,
                                                  trigger: UNTimeIntervalNotificationTrigger(timeInterval: secs, repeats: false)))
             }
         }
     }
 
-    private func runPomodoro() {
-        pomoEndsAt = nowMs() + pomoLeftMs
-        schedulePomoNotice()
+    /// يشغّل العدّ التنازلي من الوقت المتبقي (أو من وقت الانتهاء المضبوط إن keepEnd).
+    private func runPomodoro(keepEnd: Bool = false) {
+        let start = nowMs()
+        if !keepEnd { pomoEndsAt = start + pomoLeftMs }
+        focusTickAt = start
         pomoTimer?.invalidate()
+        focusTicks = 0
         pomoTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            guard let self = self else { return }
+            guard let self = self, self.pomoPhase != 0, !self.pomoPaused else { return }
             let now = nowMs()
-            if self.pomoPhase == 1 { self.noteInteraction() }
+            if self.pomoPhase == 1 {
+                self.noteInteraction()
+                self.tickFocus(now)
+                self.focusTicks += 1
+                if self.focusTicks % 30 == 0 { self.flushFocus() }
+            }
+            // المراحل التي انتهت والتطبيق في الخلفية تُتجاوز بهدوء، والأخيرة فقط تُنبِّه
+            var guardN = 0
+            while self.pomoPhase != 0, !self.pomoPaused, self.pomoEndsAt <= now - 1000, guardN < 500,
+                  self.pomoEndsAt + Int64(self.nextPhaseMin()) * 60_000 <= now {
+                if self.pomoPhase == 1 { self.tickFocus(now) }
+                self.advancePomodoro(self.pomoEndsAt, skipped: true, quiet: true)
+                guardN += 1
+            }
             self.pomoLeftMs = max(0, self.pomoEndsAt - now)
-            if now >= self.pomoEndsAt {
-                if self.pomoPhase == 1 {
-                    self.stats["pomo|" + self.todayKey(), default: 0] += 1
-                    self.pomoPhase = 2
-                    self.pomoEndsAt = now + Int64(self.breakMin) * 60_000
-                    self.say(.done, L("انتهت جلسة الدراسة. استرح \(self.breakMin) دقائق", "Study session finished. Take a \(self.breakMin)-minute break"))
-                } else {
-                    self.pomoPhase = 1
-                    self.pomoSession += 1
-                    self.pomoEndsAt = now + Int64(self.studyMin) * 60_000
-                    self.say(.done, L("انتهت الراحة. جلسة دراسة جديدة \(self.studyMin) دقيقة", "Break over. New \(self.studyMin)-minute study session"))
-                }
-                self.pomoLeftMs = self.pomoEndsAt - now
-                self.schedulePomoNotice()
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            if !self.pomoPaused, now >= self.pomoEndsAt { self.advancePomodoro(now) }
+        }
+    }
+
+    /// مدة المرحلة التي تلي الحالية بالدقائق.
+    private func nextPhaseMin() -> Int {
+        pomoPhase == 1 ? Self.breakFor(session: pomoSession, longBreak: pomoLongBreak, breakMin: breakMin) : studyMin
+    }
+
+    /// حالة المؤقت تغيّرت: تُحفظ (كي لا تضيع إن أغلق النظام التطبيق) ويُحدَّث الإشعار والنشاط المباشر.
+    private func pomoChanged() {
+        savePomoState()
+        schedulePomoNotice()
+        TimerActivity.sync(self)
+    }
+
+    private func savePomoState() {
+        prefs.set(pomoPhase, forKey: "pt_phase")
+        prefs.set(pomoPaused, forKey: "pt_paused")
+        prefs.set(pomoEndsAt, forKey: "pt_end")
+        prefs.set(pomoLeftMs, forKey: "pt_left")
+        prefs.set(pomoSession, forKey: "pt_session")
+        prefs.set(pomoSubject, forKey: "pt_subject")
+        prefs.set(pomoBreakNow, forKey: "pt_break")
+    }
+
+    /// يستعيد المؤقت بعد إغلاق التطبيق: يكمل من حيث كان، والمراحل التي انتهت أثناء الإغلاق تُتجاوز بهدوء.
+    private func restorePomoState() {
+        let p = prefs
+        let phase = p.integer(forKey: "pt_phase")
+        guard phase != 0 else { TimerActivity.endAll(); return }
+        pomoPhase = phase
+        pomoPaused = p.bool(forKey: "pt_paused")
+        pomoSession = max(1, p.integer(forKey: "pt_session"))
+        pomoSubject = p.string(forKey: "pt_subject") ?? ""
+        pomoBreakNow = p.object(forKey: "pt_break") as? Int ?? breakMin
+        pomoEndsAt = (p.object(forKey: "pt_end") as? NSNumber)?.int64Value ?? 0
+        pomoLeftMs = (p.object(forKey: "pt_left") as? NSNumber)?.int64Value ?? 0
+        if pomoPaused { pomoChanged(); return }
+        let now = nowMs()
+        var n = 0
+        while pomoEndsAt <= now && n < 500 {
+            n += 1
+            if pomoPhase == 1 {
+                pomoPhase = 2
+                pomoBreakNow = Self.breakFor(session: pomoSession, longBreak: pomoLongBreak, breakMin: breakMin)
+                pomoEndsAt += Int64(pomoBreakNow) * 60_000
+            } else {
+                pomoPhase = 1
+                pomoSession += 1
+                pomoEndsAt += Int64(studyMin) * 60_000
+            }
+            if !pomoAutoNext {
+                pomoPaused = true
+                pomoLeftMs = Int64(pomoPhase == 2 ? pomoBreakNow : studyMin) * 60_000
+                pomoChanged()
+                return
             }
         }
+        pomoLeftMs = max(0, pomoEndsAt - now)
+        runPomodoro(keepEnd: true)
+        pomoChanged()
     }
 
     // ======================================================== التذكير اليومي

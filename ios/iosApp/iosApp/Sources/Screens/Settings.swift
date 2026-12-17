@@ -67,7 +67,9 @@ private let TileSlate = Color(hex: 0xFF667085)
 
 struct SettingsView: View {
     @EnvironmentObject var app: AppController
-    @State private var page: SettingsPage? = .general
+    @State private var page: SettingsPage? = SettingsView.startPage
+    /// الصفحة الأولى عند الفتح (لقطات المعاينة تفتح صفحة بعينها).
+    static var startPage: SettingsPage = .general
     @State private var doc: LegalDoc? = nil
     @State private var toolbarOpen = false
     @State private var templateOpen = false
@@ -270,16 +272,39 @@ struct SettingsView: View {
             }
         case .study:
             GroupLabel(L("مؤقت الدراسة", "Study timer"))
+            SettingsGroup { PomodoroDurationRow() }
             SettingsGroup {
-                GroupRow(icon: "ph_timer", color: TileGreen, title: L("مدة الدراسة", "Study length")) {
-                    Stepper(L("\(app.studyMin) د", "\(app.studyMin) min"), value: Binding(get: { app.studyMin }, set: { app.setPomodoro(study: $0, rest: app.breakMin) }), in: 5...180, step: 5)
-                        .font(Fonts.sans(14)).fixedSize()
+                SwitchRow(icon: "ph_recent", color: TileBlue, title: L("راحة طويلة", "Long break"),
+                          desc: L("15 دقيقة بعد كل 4 جلسات", "15 minutes after every 4 sessions"),
+                          isOn: Binding(get: { app.pomoLongBreak }, set: { app.setPomoOption("pomo_long", $0) }))
+                GroupDivider()
+                SwitchRow(icon: "ph_play", color: TileGreen, title: L("ابدأ المرحلة التالية تلقائيًا", "Start the next phase automatically"),
+                          desc: L("إن أُطفئ: ينتظر ضغطة «متابعة» بعد كل مرحلة", "When off, it waits for you to tap Resume after each phase"),
+                          isOn: Binding(get: { app.pomoAutoNext }, set: { app.setPomoOption("pomo_auto", $0) }))
+            }
+            .padding(.top, 10)
+            GroupLabel(L("التنبيه عند انتهاء المرحلة", "When a phase ends"))
+            SettingsGroup {
+                SwitchRow(icon: "ph_waveform", color: TileGold, title: L("صوت", "Sound"),
+                          desc: L("صوت التنبيه داخل التطبيق وفي الإشعار", "Alert sound in the app and in the notification"),
+                          isOn: Binding(get: { app.pomoSound }, set: { app.setPomoOption("pomo_sound", $0) }))
+                GroupDivider()
+                SwitchRow(icon: "ph_sliders", color: TilePurple, title: L("اهتزاز", "Vibration"),
+                          desc: L("اهتزاز خفيف عند انتهاء الجلسة أو الراحة", "A light vibration when a session or break ends"),
+                          isOn: Binding(get: { app.pomoVibrate }, set: { app.setPomoOption("pomo_vib", $0) }))
+            }
+            GroupLabel(L("نافذة المؤقت", "Timer window"))
+            SettingsGroup {
+                GroupRow(icon: "ph_caret_up", color: TileGray, title: L("الطيّ التلقائي للنافذة", "Auto-collapse the window"),
+                         desc: L("تنطوي إلى شريحة صغيرة بعد ثوانٍ بلا لمس", "Folds into a small chip after a few seconds without a touch")) {
+                    let folds = [0, 5, 10, 30]
+                    Segmented(options: [L("أبدًا", "Never"), L("5ث", "5s"), L("10ث", "10s"), L("30ث", "30s")],
+                              selected: folds.firstIndex(of: app.pomoFoldSec) ?? 2) { app.setPomoFold(folds[$0]) }
                 }
                 GroupDivider()
-                GroupRow(icon: "ph_pause", color: TileGold, title: L("مدة الراحة", "Break length")) {
-                    Stepper(L("\(app.breakMin) د", "\(app.breakMin) min"), value: Binding(get: { app.breakMin }, set: { app.setPomodoro(study: app.studyMin, rest: $0) }), in: 1...60)
-                        .font(Fonts.sans(14)).fixedSize()
-                }
+                SwitchRow(icon: "ph_hand_pointing", color: TileGreen, title: L("الضغط مرتين على الشريحة", "Double-tap the chip"),
+                          desc: L("إيقاف مؤقت أو استئناف من الشريحة الصغيرة", "Pause or resume from the small chip"),
+                          isOn: Binding(get: { app.pomoDoubleTap }, set: { app.setPomoOption("pomo_dbl", $0) }))
             }
             GroupLabel(L("التذكير اليومي", "Daily reminder"))
             SettingsGroup {
@@ -466,6 +491,76 @@ private struct Avatar: View {
     var body: some View {
         Text(String(name.prefix(1)).uppercased()).font(Fonts.sans(size * 0.42, .bold)).foregroundColor(.white)
             .frame(width: size, height: size).background(Circle().fill(Palette.navy))
+    }
+}
+
+/// مدة الدراسة والراحة: قائمة بالمدد الجاهزة وآخر مدة مخصّصة، و«مخصّص…» يفتح نافذة لكتابتها.
+private struct PomodoroDurationRow: View {
+    @EnvironmentObject var app: AppController
+    @State private var custom = false
+    @State private var studyText = ""
+    @State private var breakText = ""
+    @State private var askSave: PomoPreset? = nil
+
+    var body: some View {
+        let presets = AppController.pomoPresets
+        let saved: PomoPreset? = app.customPomo.flatMap { p -> PomoPreset? in presets.contains(p) ? nil : p }
+        let current = PomoPreset(study: app.studyMin, rest: app.breakMin)
+        GroupRow(icon: "ph_timer", color: TileGreen, title: L("الدراسة والراحة", "Study and break"),
+                 desc: L("دراسة \(app.studyMin) دقيقة، ثم راحة \(app.breakMin) دقائق", "Study \(app.studyMin) min, then a \(app.breakMin)-min break")) {
+            Menu {
+                item(presets[0], L("بومودورو", "Pomodoro"), current)
+                item(presets[1], nil, current)
+                item(presets[2], nil, current)
+                item(presets[3], L("جلسة طويلة", "Long session"), current)
+                if let p = saved { item(p, L("مخصّص", "Custom"), current) }
+                Divider()
+                Button(L("مخصّص…", "Custom…")) {
+                    let base = app.customPomo ?? current
+                    studyText = "\(base.study)"; breakText = "\(base.rest)"
+                    custom = true
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Text("\(app.studyMin) / \(app.breakMin)").font(Fonts.sans(14, .bold)).foregroundColor(Palette.textPrimary)
+                        .environment(\.layoutDirection, .leftToRight)
+                    PhIcon("ph_caret_down", Palette.textSecondary, 14)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.background))
+                .roundedBorder(Color(hex: 0xFFE4E0D6), radius: 12)
+            }
+            .accessibilityLabel(L("المدة: دراسة \(app.studyMin) وراحة \(app.breakMin)", "Duration: study \(app.studyMin), break \(app.breakMin)"))
+        }
+        .alert(L("مدة مخصّصة", "Custom duration"), isPresented: $custom) {
+            TextField(L("الدراسة (5–180 دقيقة)", "Study (5–180 min)"), text: $studyText).keyboardType(.numberPad)
+            TextField(L("الراحة (1–60 دقيقة)", "Break (1–60 min)"), text: $breakText).keyboardType(.numberPad)
+            Button(L("تم", "Done")) {
+                let p = AppController.clampPomo(study: Int(studyText) ?? 25, rest: Int(breakText) ?? 5)
+                app.setPomodoro(study: p.study, rest: p.rest)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { askSave = p }
+            }
+            Button(L("إلغاء", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(L("مدة الدراسة والراحة بالدقائق", "Study and break length in minutes"))
+        }
+        .alert(L("حفظ هذه المدة دائمًا؟", "Always keep this duration?"), isPresented: Binding(get: { askSave != nil }, set: { if !$0 { askSave = nil } })) {
+            Button(L("حفظ دائمًا", "Always keep")) {
+                if let p = askSave { app.saveCustomPomodoro(study: p.study, rest: p.rest) }
+                askSave = nil
+            }
+            Button(L("هذه المرة فقط", "Just this time"), role: .cancel) { askSave = nil }
+        } message: {
+            Text(L("إذا حفظتها ستظهر في قائمة المدد في كل مرة بدل «مخصّص» السابقة.", "If you keep it, it appears in the durations list every time, replacing the previous “Custom”."))
+        }
+    }
+
+    @ViewBuilder
+    private func item(_ p: PomoPreset, _ note: String?, _ current: PomoPreset) -> some View {
+        Button { app.setPomodoro(study: p.study, rest: p.rest) } label: {
+            let title = "\(p.study) / \(p.rest)" + (note.map { "  ·  " + $0 } ?? "")
+            if p == current { Label(title, systemImage: "checkmark") } else { Text(title) }
+        }
     }
 }
 

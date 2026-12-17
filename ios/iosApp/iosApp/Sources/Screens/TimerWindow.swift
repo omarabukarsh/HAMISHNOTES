@@ -40,45 +40,112 @@ struct TimerToolbarButton: View {
     }
 }
 
-/// نافذة المؤقت العائمة: تظهر ما دام المؤقت يعمل، وتُسحب إلى أي مكان داخل مساحة الصفحة (لا تخرج منها).
+/// حساب مكان نافذة المؤقت عند إفلاتها (منفصل عن الواجهة كي يُختبر).
+enum TimerSnap {
+    static let margin: CGFloat = 16
+    /// الإصبع على هذا البعد من الحافة أو أقل: تنطوي النافذة إلى شريحة عند تلك الحافة.
+    static let foldNear: CGFloat = 36
+    static let chipHeight: CGFloat = 40
+
+    struct Drop: Equatable { var x: CGFloat; var y: CGFloat; var fold: Bool }
+
+    /// finger: مكان الإصبع في المساحة، pos: مكان النافذة (أعلى يسار)، size: حجمها، area: حجم المساحة.
+    static func drop(finger: CGPoint, pos: CGPoint, size: CGSize, area: CGSize) -> Drop {
+        let maxX = max(0, area.width - size.width)
+        if finger.x <= foldNear || finger.x >= area.width - foldNear {
+            // الإصبع لمس الحافة: تنطوي عند ارتفاعه، ملتصقة بتلك الحافة
+            let right = finger.x >= area.width - foldNear
+            let y = min(max(0, finger.y - chipHeight / 2), max(0, area.height - chipHeight))
+            // اليمنى: x كبير، ويضبطه حدّ المساحة على عرض الشريحة نفسها بعد الطيّ
+            return Drop(x: right ? area.width : 0, y: y, fold: true)
+        }
+        // بعيدًا عن الحافة: تلتصق بأقرب حافة جانبية وهي كاملة داخل المساحة
+        let y = min(max(0, pos.y), max(0, area.height - size.height))
+        let x = finger.x > area.width / 2 ? max(0, area.width - size.width - margin) : min(margin, maxX)
+        return Drop(x: x, y: y, fold: false)
+    }
+
+    /// تصغير النافذة كلما اقترب الإصبع من الحافة: يبدأ على بعد 150 ويبلغ 80% عند 36.
+    static func shrink(fingerX: CGFloat, width: CGFloat) -> CGFloat {
+        let dist = min(fingerX, width - fingerX)
+        let t = min(1, max(0, (150 - dist) / (150 - foldNear)))
+        return 1 - 0.2 * t
+    }
+}
+
+/// نافذة المؤقت العائمة: تظهر ما دام المؤقت يعمل، تُسحب فوق الصفحة وتلتصق بأقرب حافة عند الإفلات،
+/// وتنطوي إلى شريحة إن أُفلتت عند الحافة. atBottom: مكانها الأول أسفل المساحة (في المكتبة).
 struct FloatingTimerWindow: View {
     @EnvironmentObject var app: AppController
+    var atBottom = false
     @State private var size: CGSize = .zero
     /// مكان النافذة عند بداية السحب (يُجمع إليه مقدار السحب، فلا ترتجف النافذة وهي تتحرك تحت الإصبع).
     @State private var dragFrom: CGPoint? = nil
+    @State private var scale: CGFloat = 1
+    /// عدد اللمسات داخل النافذة (يعيد عدّاد الطيّ التلقائي من الصفر).
+    @State private var touches = 0
 
     var body: some View {
         GeometryReader { g in
             if app.pomoPhase != 0 {
                 let area = g.size
-                // المكان الافتراضي أعلى اليمين تحت الأشرطة العائمة (شريط بارتفاع 52 وهامش 10، بمقياس الشريط)،
-                // فلا يغطي أزرار شريط الأقلام أو الإدراج
-                let pos = clamp(app.pomoWindowPos ?? CGPoint(x: area.width - size.width - 56, y: 62 * app.toolbarScale + 12), in: area)
+                // المكان الافتراضي في المحرر: أعلى اليمين تحت الأشرطة العائمة (شريط بارتفاع 52 وهامش 10، بمقياس الشريط)،
+                // فلا يغطي أزرار شريط الأقلام أو الإدراج؛ وفي المكتبة أسفل اليمين كي لا يغطي أزرار الرأس
+                let first = atBottom ? CGPoint(x: area.width - size.width - TimerSnap.margin, y: area.height - size.height - TimerSnap.margin)
+                                     : CGPoint(x: area.width - size.width - 56, y: 62 * app.toolbarScale + 12)
+                let pos = clamp(app.pomoWindowPos ?? first, in: area)
                 let shape = RoundedRectangle(cornerRadius: app.pomoCollapsed ? 20 : 22, style: .continuous)
                 Group {
                     if app.pomoCollapsed { TimerChip() } else { TimerPanel() }
                 }
                 .environment(\.layoutDirection, I18n.english ? .leftToRight : .rightToLeft)
                 .background(shape.fill(Palette.barBg))
-                .overlay(shape.stroke(Palette.barLine, lineWidth: 1))
+                // الشريحة المطويّة بإطار بلون الحالة (دراسة / راحة / متوقف)
+                .overlay(shape.stroke(app.pomoCollapsed ? timerAccent(app) : Palette.barLine, lineWidth: app.pomoCollapsed ? 2 : 1))
                 .clipShape(shape)
                 .shadow(color: .black.opacity(0.18), radius: 10, y: 3)
                 .fixedSize()
-                .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { n in
+                    // الطيّ والفتح: النافذة في النصف الأيمن تحتفظ بحافتها اليمنى
+                    if size != .zero, n.width != size.width, let p = app.pomoWindowPos, p.x + size.width / 2 > area.width / 2 {
+                        app.pomoWindowPos = CGPoint(x: min(p.x, area.width - size.width) + size.width - n.width, y: p.y)
+                    }
+                    size = n
+                }
+                .simultaneousGesture(TapGesture().onEnded { touches += 1 })
+                .scaleEffect(scale)
                 .offset(x: pos.x, y: pos.y)
-                // السحب بالمسافة الكلية من بدايته (في إحداثيات الشاشة الثابتة)، والنقر يبقى للأزرار
+                // السحب بالمسافة الكلية من بدايته، والنقر يبقى للأزرار
                 .gesture(
-                    DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                    DragGesture(minimumDistance: 4, coordinateSpace: .named("timerArea"))
                         .onChanged { v in
                             let start = dragFrom ?? pos
                             if dragFrom == nil { dragFrom = pos }
                             app.pomoWindowPos = clamp(CGPoint(x: start.x + v.translation.width, y: start.y + v.translation.height), in: area)
+                            withAnimation(.spring(response: 0.25)) { scale = TimerSnap.shrink(fingerX: v.location.x, width: area.width) }
                         }
-                        .onEnded { _ in dragFrom = nil }
+                        .onEnded { v in
+                            dragFrom = nil
+                            touches += 1
+                            let d = TimerSnap.drop(finger: v.location, pos: app.pomoWindowPos ?? pos, size: size, area: area)
+                            withAnimation(Motion.soft) {
+                                scale = 1
+                                app.pomoWindowPos = CGPoint(x: d.x, y: d.y)
+                                if d.fold { app.pomoCollapsed = true }
+                            }
+                        }
                 )
                 .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .topTrailing)))
+                // الطيّ التلقائي بعد ثوانٍ بلا لمس (الإعدادات ← المذاكرة)
+                .task(id: "\(app.pomoCollapsed)-\(touches)-\(app.pomoFoldSec)") {
+                    guard !app.pomoCollapsed, app.pomoFoldSec > 0 else { return }
+                    try? await Task.sleep(nanoseconds: UInt64(app.pomoFoldSec) * 1_000_000_000)
+                    guard !Task.isCancelled, dragFrom == nil else { return }
+                    withAnimation(Motion.soft) { app.pomoCollapsed = true }
+                }
             }
         }
+        .coordinateSpace(name: "timerArea")
         // المكان محسوب من اليسار في اللغتين
         .environment(\.layoutDirection, .leftToRight)
         .animation(Motion.enter, value: app.pomoPhase != 0)
@@ -92,12 +159,28 @@ struct FloatingTimerWindow: View {
 }
 
 /// الشكل المصغّر: نقطة الحالة والوقت وزر لفتح النافذة.
+/// ضغطة تفتح النافذة؛ ضغطتان (إن فُعّل في الإعدادات) توقفان المؤقت أو تستأنفانه.
 private struct TimerChip: View {
     @EnvironmentObject var app: AppController
     var body: some View {
-        Button { app.pomoCollapsed = false } label: {
+        if app.pomoDoubleTap {
+            content
+                .onTapGesture(count: 2) {
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    app.togglePomodoroPause()
+                }
+                .onTapGesture { withAnimation(Motion.soft) { app.pomoCollapsed = false } }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint(L("اضغط مرتين للإيقاف المؤقت أو الاستئناف", "Double-tap to pause or resume"))
+        } else {
+            Button { app.pomoCollapsed = false } label: { content }.buttonStyle(PressScale())
+        }
+    }
+
+    private var content: some View {
             HStack(spacing: 8) {
-                Circle().fill(timerAccent(app)).frame(width: 8, height: 8)
+                if app.pomoPaused { PhIcon("ph_pause", timerAccent(app), 12) }
+                else { Circle().fill(timerAccent(app)).frame(width: 8, height: 8) }
                 Text(timerText(app.pomoLeftMs)).font(Fonts.sans(15, .bold)).foregroundColor(Palette.barFg).monospacedDigit()
                 PhIcon("ph_caret_down", Palette.barFg, 14, L("فتح المؤقت", "Open timer"))
                     .frame(width: 28, height: 28)
@@ -105,8 +188,6 @@ private struct TimerChip: View {
             }
             .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 6)
             .contentShape(Rectangle())
-        }
-        .buttonStyle(PressScale())
     }
 }
 
@@ -115,7 +196,7 @@ private struct TimerPanel: View {
     @EnvironmentObject var app: AppController
     var body: some View {
         let accent = timerAccent(app)
-        let total = Int64(app.pomoPhase == 2 ? app.breakMin : app.studyMin) * 60_000
+        let total = Int64(app.pomoPhaseMin) * 60_000
         let progress = total > 0 ? min(1, max(0, 1 - Double(app.pomoLeftMs) / Double(total))) : 0
         let light = ThemeState.light
         VStack(alignment: .leading, spacing: 0) {
@@ -139,7 +220,9 @@ private struct TimerPanel: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 TimerRing(progress: progress, accent: accent)
             }
-            Spacer().frame(height: 12)
+            Spacer().frame(height: 10)
+            TimerSubjectPicker()
+            Spacer().frame(height: 10)
             HStack(spacing: 8) {
                 // إيقاف مؤقت / متابعة
                 Button { if app.pomoPaused { app.resumePomodoro() } else { app.pausePomodoro() } } label: {
@@ -177,6 +260,56 @@ private struct TimerPanel: View {
         }
         .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 14)
         .frame(width: 290)
+    }
+}
+
+/// المادة التي يُحسب لها وقت التركيز: سطر يفتح قائمة المواد داخل النافذة نفسها.
+private struct TimerSubjectPicker: View {
+    @EnvironmentObject var app: AppController
+    @State private var open = false
+    var body: some View {
+        let none = L("بدون مادة", "No subject")
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        VStack(spacing: 4) {
+            Button { withAnimation(Motion.soft) { open.toggle() } } label: {
+                HStack(spacing: 6) {
+                    PhIcon("ph_books", Palette.barMuted, 14)
+                    Text(L("المادة: ", "Subject: ")).font(Fonts.sans(12)).foregroundColor(Palette.barMuted)
+                    Text(app.pomoSubject.isEmpty ? none : app.pomoSubject).font(Fonts.sans(13, .bold)).foregroundColor(Palette.barFg)
+                        .lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
+                    PhIcon(open ? "ph_caret_up" : "ph_caret_down", Palette.barMuted, 12)
+                }
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .background(shape.fill(timerSoftFill))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L("المادة: ", "Subject: ") + (app.pomoSubject.isEmpty ? none : app.pomoSubject))
+            if open {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(app.folders + [""], id: \.self) { f in
+                            let sel = f == app.pomoSubject
+                            Button { app.choosePomoSubject(f); withAnimation(Motion.soft) { open = false } } label: {
+                                HStack {
+                                    Text(f.isEmpty ? none : f).font(Fonts.sans(13)).foregroundColor(f.isEmpty ? Palette.barMuted : Palette.barFg)
+                                        .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                                    if sel { PhIcon("ph_check", timerAccent(app), 14) }
+                                }
+                                .padding(.horizontal, 10).padding(.vertical, 8)
+                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(sel ? timerAccent(app).opacity(0.18) : .clear))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(4)
+                }
+                .frame(maxHeight: 168)
+                .fixedSize(horizontal: false, vertical: true)
+                .overlay(shape.stroke(Palette.barLine, lineWidth: 1))
+            }
+        }
     }
 }
 

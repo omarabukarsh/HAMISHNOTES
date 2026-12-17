@@ -86,6 +86,13 @@ struct StudyWidgetView: View {
 }
 
 @main
+struct HamishWidgets: WidgetBundle {
+    var body: some Widget {
+        HamishWidget()
+        TimerLiveActivity()
+    }
+}
+
 struct HamishWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "HamishStudy", provider: StudyProvider()) { e in StudyWidgetView(e: e) }

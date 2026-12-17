@@ -40,6 +40,8 @@ final class AppController: ObservableObject {
     @Published var librarySearchRequest: String? = nil
     /// طلب فتح نافذة النقل لهذه المستندات (لقطات المعاينة).
     @Published var libraryMoveRequest: [String] = []
+    /// لفتح نافذة من المكتبة: "cover:<id>" أو "newnote".
+    @Published var librarySheetRequest: String?
 
     // ---------- التبويبات ----------
     @Published var tabs: [DocSession] = []
@@ -795,6 +797,10 @@ final class AppController: ObservableObject {
         update(id) { $0.coverColor = color; $0.sticker = sticker }
     }
 
+    func setCover(_ id: String, _ spec: CoverSpec) {
+        update(id) { $0.apply(spec) }
+    }
+
     func duplicate(_ e: DocEntry) {
         // المستند المقفل: نسخه يحتاج الرمز أو البصمة، والنسخة تبقى مقفلة
         if e.locked && !unlocked.contains(e.id) {
@@ -990,10 +996,11 @@ final class AppController: ObservableObject {
         importDocuments([url])
     }
 
-    func createNote(_ name: String, _ choice: PaperChoice) {
+    func createNote(_ name: String, _ choice: PaperChoice, cover: CoverSpec? = nil) {
         guard Premium.shared.canAdd() else { return }
         let n = name.trimmingCharacters(in: .whitespaces).isEmpty ? L("ملاحظة جديدة", "New note") : name
-        if let e = repo.createNote(name: n, choice: choice, folder: libraryFolder ?? "") {
+        if var e = repo.createNote(name: n, choice: choice, folder: libraryFolder ?? "") {
+            if let c = cover { e.apply(c) }
             library.append(e)
             saveLibrary()
             openDocument(e.id)

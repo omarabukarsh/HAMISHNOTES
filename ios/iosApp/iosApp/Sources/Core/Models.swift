@@ -73,6 +73,16 @@ struct DocEntry: Codable, Identifiable, Equatable {
     var coverColor: UInt32 = 0
     var sticker = ""
     var isMap = false
+    /// تصميم الغلاف (Covers.styles)؛ -1 = التصميم الافتراضي. الحقول بأسماء أندرويد نفسها.
+    var coverStyle = -1
+    /// مصدر الغلاف (Covers.kind*): تصميم، أو صورة، أو صفحة من الـ PDF.
+    var coverKind = 0
+    /// اسم ملف صورة الغلاف في مجلد covers؛ فارغ = بلا صورة.
+    var coverImage = ""
+    /// خيارات غلاف الصورة أو الصفحة (Covers.f*).
+    var coverFlags = 7
+    /// رقم الصفحة لغلاف «صفحة من الملف».
+    var coverPage = 0
 
     var activityAt: Int64 { max(lastOpened, addedAt) }
     var coverColorOrDefault: Color { coverColor != 0 ? Color(hex: coverColor) : Lib.cover }
@@ -382,9 +392,16 @@ extension DocEntry {
         readMs = c.opt(.readMs, 0)
         folder = c.opt(.folder, "")
         locked = c.opt(.locked, false)
-        coverColor = c.opt(.coverColor, 0)
+        // أندرويد يحفظ اللون عددًا بإشارة (Int)، فيُقبل الشكلان
+        coverColor = (try? c.decodeIfPresent(UInt32.self, forKey: .coverColor)).flatMap { $0 }
+            ?? (try? c.decodeIfPresent(Int64.self, forKey: .coverColor)).flatMap { $0 }.map { UInt32(truncatingIfNeeded: $0) } ?? 0
         sticker = c.opt(.sticker, "")
         isMap = c.opt(.isMap, false)
+        coverStyle = c.opt(.coverStyle, -1)
+        coverKind = c.opt(.coverKind, 0)
+        coverImage = c.opt(.coverImage, "")
+        coverFlags = c.opt(.coverFlags, 7)
+        coverPage = c.opt(.coverPage, 0)
     }
 }
 

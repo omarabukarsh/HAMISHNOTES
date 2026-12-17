@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import VisionKit
 import PDFKit
@@ -179,48 +180,34 @@ struct FolderPickerList: View {
     }
 }
 
-/// تخصيص غلاف الدفتر: اللون والملصق.
+/// غلاف الدفتر (مثل محرر الغلاف في أندرويد): المصدر تصميم أو صورة أو صفحة من الملف،
+/// ثم التصميم واللون والملصق، أو خيارات الصورة والصفحة. المعاينة تتغير مباشرة.
 struct CoverSheet: View {
     @EnvironmentObject var app: AppController
     let entry: DocEntry
-    @State private var color: UInt32 = 0
-    @State private var sticker = ""
+    @State private var spec = CoverSpec()
+    @State private var pick: PhotosPickerItem? = nil
+    @State private var busy = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        var preview = entry
-        preview.coverColor = color
-        preview.sticker = sticker
-        return SheetScaffold(title: L("غلاف الدفتر", "Notebook cover")) {
+        SheetScaffold(title: L("الغلاف", "Cover")) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    NotebookCover(entry: preview).frame(width: 120).frame(maxWidth: .infinity)
-                    Text(L("اللون", "Color")).font(Fonts.sans(13)).foregroundColor(Palette.textSecondary)
-                    HStack(spacing: 6) {
-                        ForEach(CoverColors, id: \.self) { c in
-                            Button { color = c } label: {
-                                Circle().fill(Color(hex: c)).aspectRatio(1, contentMode: .fit)
-                                    .overlay(Circle().stroke(Lib.accent, lineWidth: c == color ? 3 : 0))
-                            }
-                        }
-                    }
-                    Text(L("الملصق", "Sticker")).font(Fonts.sans(13)).foregroundColor(Palette.textSecondary).padding(.top, 6)
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
-                        ForEach([""] + CoverStickers, id: \.self) { st in
-                            Button { sticker = st } label: {
-                                ZStack {
-                                    RoundedRectangle(cornerRadius: 10).fill(st == sticker ? Lib.accentSoft : Color.clear)
-                                    if st.isEmpty { Text(L("بدون", "None")).font(Fonts.sans(10)).foregroundColor(Palette.textSecondary) }
-                                    else { StickerIcon(key: st, size: 30) }
-                                }
-                                .aspectRatio(1, contentMode: .fit)
-                            }
-                        }
+                VStack(alignment: .leading, spacing: 12) {
+                    CoverArt(spec: spec, title: entry.name).frame(width: 150).frame(maxWidth: .infinity)
+                        .overlay { if busy { ProgressView() } }
+                    Segmented(options: [L("تصميم", "Design"), L("صورة", "Image"), L("صفحة من الملف", "Page from file")],
+                              selected: spec.kind) { k in setKind(k) }
+                        .frame(maxWidth: .infinity)
+                    switch spec.kind {
+                    case Covers.kindImage: imageOptions
+                    case Covers.kindPage: pageOptions
+                    default: designOptions
                     }
                     HStack {
                         Spacer()
                         NavyButton(label: L("إلغاء", "Cancel"), filled: false) { dismiss() }
-                        NavyButton(label: L("حفظ", "Save")) { app.setCover(entry.id, color: color, sticker: sticker); dismiss() }
+                        NavyButton(label: L("حفظ", "Save")) { app.setCover(entry.id, spec); dismiss() }
                     }
                     .padding(.top, 8)
                 }
@@ -228,9 +215,196 @@ struct CoverSheet: View {
             }
         }
         .onAppear {
-            color = entry.coverColor != 0 ? entry.coverColor : 0xFF2F4B7C
-            sticker = entry.sticker
+            spec = entry.coverSpec
+            if spec.color == 0 { spec.color = Covers.colors[1] }
         }
+        .onChange(of: pick) { _, item in
+            guard let item else { return }
+            busy = true
+            Task {
+                let data = try? await item.loadTransferable(type: Data.self)
+                await MainActor.run {
+                    busy = false
+                    pick = nil
+                    if let d = data, let img = UIImage(data: d), let name = CoverFiles.saveImage(img) {
+                        spec.kind = Covers.kindImage
+                        spec.image = name
+                        if !Covers.imageStyles.contains(spec.style) { spec.style = Covers.defaultStyle }
+                    } else {
+                        app.say(.error, L("تعذّر فتح الصورة", "Couldn’t open the image"))
+                    }
+                }
+            }
+        }
+    }
+
+    private func setKind(_ k: Int) {
+        switch k {
+        case Covers.kindPage:
+            spec.kind = k
+            spec.image = CoverFiles.savePage(entry.id, spec.page) ?? ""
+            spec.flags |= Covers.fWhole
+        case Covers.kindImage:
+            spec.kind = k
+            if !Covers.imageStyles.contains(spec.style) { spec.style = Covers.defaultStyle }
+            // بلا صورة بعد: يفتح الاختيار عند الضغط على «اختيار صورة»
+            if !spec.image.hasPrefix("img-") { spec.image = "" }
+        default:
+            spec.kind = Covers.kindDesign
+        }
+    }
+
+    private func label(_ t: String) -> some View {
+        Text(t).font(Fonts.sans(13)).foregroundColor(Palette.textSecondary).padding(.top, 4)
+    }
+
+    @ViewBuilder private var designOptions: some View {
+        label(L("التصميم", "Design"))
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 5), spacing: 10) {
+            ForEach(Covers.styles) { st in
+                Button { spec.style = st.id } label: {
+                    VStack(spacing: 4) {
+                        CoverArt(spec: CoverSpec(style: st.id, color: spec.color), title: nil)
+                        Text(st.label()).font(Fonts.sans(11)).foregroundColor(Lib.text).lineLimit(1)
+                    }
+                    .padding(6)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Covers.style(spec.style).id == st.id ? Lib.accentSoft : .clear))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(st.label())
+            }
+        }
+        colorRow
+        stickerGrid
+    }
+
+    private var colorRow: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            label(L("اللون", "Color"))
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 8), spacing: 6) {
+                ForEach(Covers.colors, id: \.self) { c in
+                    Button { spec.color = c } label: {
+                        Circle().fill(Color(hex: c)).aspectRatio(1, contentMode: .fit)
+                            .overlay(Circle().stroke(Lib.accent, lineWidth: c == spec.color ? 3 : 0).padding(-3))
+                            .padding(3)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var stickerGrid: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            label(L("الملصق", "Sticker"))
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
+                ForEach([""] + CoverStickers, id: \.self) { st in
+                    Button { spec.sticker = st } label: {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 10).fill(st == spec.sticker ? Lib.accentSoft : Color.clear)
+                            if st.isEmpty { Text(L("بدون", "None")).font(Fonts.sans(10)).foregroundColor(Palette.textSecondary) }
+                            else { StickerIcon(key: st, size: 30) }
+                        }
+                        .aspectRatio(1, contentMode: .fit)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var imageOptions: some View {
+        PhotosPicker(selection: $pick, matching: .images) {
+            HStack(spacing: 8) {
+                PhIcon("ph_image", .white, 18)
+                Text(spec.image.isEmpty ? L("اختيار صورة", "Choose an image") : L("تغيير الصورة", "Change image"))
+                    .font(Fonts.sans(14, .bold)).foregroundColor(.white)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .background(Capsule().fill(Lib.accentDeep))
+        }
+        .frame(maxWidth: .infinity)
+        label(L("الشكل فوق الصورة", "Style on the image"))
+        HStack(spacing: 10) {
+            ForEach(Covers.imageStyles, id: \.self) { id in
+                Button { spec.style = id } label: {
+                    Text(Covers.style(id).label()).font(Fonts.sans(13, spec.style == id ? .bold : .regular))
+                        .foregroundColor(spec.style == id ? .white : Lib.text)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(Capsule().fill(spec.style == id ? Lib.accentDeep : Lib.card))
+                        .overlay(Capsule().stroke(Lib.line, lineWidth: spec.style == id ? 0 : 1))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        flag(L("الاسم على الغلاف", "Name on the cover"), Covers.fTitle)
+        flag(L("الكعب", "Spine"), Covers.fSpine)
+        flag(L("تعتيم أسفل الصورة خلف الاسم", "Darken behind the name"), Covers.fDarken)
+        stickerGrid
+    }
+
+    @ViewBuilder private var pageOptions: some View {
+        let count = max(1, entry.pageCount)
+        HStack {
+            Text(L("الصفحة", "Page")).font(Fonts.sans(14, .bold)).foregroundColor(Lib.text)
+            Spacer()
+            Stepper(L("\(spec.page + 1) من \(count)", "\(spec.page + 1) of \(count)"),
+                    value: Binding(get: { spec.page }, set: { p in
+                        spec.page = max(0, min(count - 1, p))
+                        spec.image = CoverFiles.savePage(entry.id, spec.page) ?? ""
+                    }), in: 0...(count - 1))
+                .font(Fonts.sans(14)).fixedSize()
+        }
+        flag(L("الصفحة كاملة", "Whole page"), Covers.fWhole)
+        flag(L("الكعب", "Spine"), Covers.fSpine)
+    }
+
+    private func flag(_ t: String, _ f: Int) -> some View {
+        Toggle(isOn: Binding(get: { spec.flags & f != 0 }, set: { on in if on { spec.flags |= f } else { spec.flags &= ~f } })) {
+            Text(t).font(Fonts.sans(14)).foregroundColor(Lib.text)
+        }
+        .tint(Palette.navy)
+    }
+}
+
+/// ملفات صور الأغلفة في مجلد covers.
+enum CoverFiles {
+    /// يقص الصورة في الوسط بنسبة وجه الغلاف (164×214) ويحفظها؛ يعيد اسم الملف.
+    static func saveImage(_ img: UIImage) -> String? {
+        let ratio: CGFloat = 164.0 / 214.0
+        let size = img.size
+        var crop = CGRect(origin: .zero, size: size)
+        if size.width / max(1, size.height) > ratio {
+            crop.size.width = size.height * ratio
+            crop.origin.x = (size.width - crop.size.width) / 2
+        } else {
+            crop.size.height = size.width / ratio
+            crop.origin.y = (size.height - crop.size.height) / 2
+        }
+        let out = CGSize(width: 656, height: 856)
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1
+        let r = UIGraphicsImageRenderer(size: out, format: fmt)
+        let cropped = r.image { _ in
+            let k = out.width / crop.width
+            img.draw(in: CGRect(x: -crop.minX * k, y: -crop.minY * k, width: size.width * k, height: size.height * k))
+        }
+        let name = "img-\(UUID().uuidString).jpg"
+        guard let d = cropped.jpegData(compressionQuality: 0.85) else { return nil }
+        do { try d.write(to: AppController.shared.repo.coversDir.appendingPathComponent(name)) } catch { return nil }
+        return name
+    }
+
+    /// صورة صفحة من ملف المستند؛ يعيد اسم الملف.
+    static func savePage(_ docId: String, _ page: Int) -> String? {
+        guard let pdf = PDFDocument(url: AppController.shared.repo.pdfURL(docId)), let p = pdf.page(at: max(0, min(pdf.pageCount - 1, page))) else { return nil }
+        let img = p.thumbnail(of: CGSize(width: 700, height: 900), for: .cropBox)
+        let name = "page-\(docId)-\(page).jpg"
+        guard let d = img.jpegData(compressionQuality: 0.85) else { return nil }
+        let url = AppController.shared.repo.coversDir.appendingPathComponent(name)
+        do { try d.write(to: url) } catch { return nil }
+        Covers.cache.removeObject(forKey: name as NSString)
+        return name
     }
 }
 
@@ -407,6 +581,9 @@ struct TemplatePickerSheet: View {
     var sizeLocked = false
     var onPdf: ((Bool) -> Void)? = nil
     let onConfirm: (PaperChoice, String, Bool) -> Void
+    /// للملاحظة الجديدة: الغلاف المختار مع الورقة (إن وُجد يُستدعى بدل onConfirm).
+    var onCreate: ((PaperChoice, String, CoverSpec) -> Void)? = nil
+    @State private var cover = CoverSpec(style: Covers.defaultStyle, color: Covers.colors[0])
     @State private var choice = Templates.defaultChoice()
     @State private var name = L("ملاحظة جديدة", "New note")
     @State private var atEnd = false
@@ -440,7 +617,7 @@ struct TemplatePickerSheet: View {
                 Button {
                     if makeDefault || mode == .defaultTemplate { Templates.saveDefault(choice) }
                     dismiss()
-                    onConfirm(choice, name, atEnd)
+                    if mode == .newNote, let c = onCreate { c(choice, name, cover) } else { onConfirm(choice, name, atEnd) }
                 } label: {
                     Text(confirmLabel).font(Fonts.sans(14, .medium)).foregroundColor(.white)
                         .padding(.horizontal, 24).padding(.vertical, 10)
@@ -497,6 +674,7 @@ struct TemplatePickerSheet: View {
                 Text(Templates.labelOf(choice.kind) + " · " + Templates.sizeOf(choice.size).label + (choice.landscape ? L(" · أفقي", " · landscape") : ""))
                     .font(Fonts.sans(14, .bold)).foregroundColor(Palette.navy)
                     .multilineTextAlignment(.center).frame(maxWidth: .infinity)
+                if mode == .newNote && onCreate != nil { NewNoteCoverPicker(cover: $cover, title: name) }
                 if mode == .newNote || mode == .addPage {
                     Button { makeDefault.toggle() } label: {
                         HStack(spacing: 8) {
@@ -639,5 +817,49 @@ struct ChoiceChipLabel: View {
             .padding(.horizontal, 15).padding(.vertical, 7)
             .background(Capsule().fill(Color.white))
             .overlay(Capsule().stroke(Palette.divider, lineWidth: 1))
+    }
+}
+
+
+/// اختيار غلاف الملاحظة الجديدة داخل نافذة الإنشاء: معاينة صغيرة، والتصاميم، والألوان.
+struct NewNoteCoverPicker: View {
+    @Binding var cover: CoverSpec
+    let title: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L("الغلاف", "Cover")).font(Fonts.sans(13)).foregroundColor(Palette.textSecondary)
+            HStack(alignment: .top, spacing: 10) {
+                CoverArt(spec: cover, title: title)
+                    .aspectRatio(Covers.aspect, contentMode: .fit).frame(width: 74)
+                Text(Covers.style(cover.style).label()).font(Fonts.sans(13, .bold)).foregroundColor(Palette.navy)
+                    .padding(.top, 6)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Covers.styles) { st in
+                        let sel = st.id == cover.style
+                        Button { cover.style = st.id } label: {
+                            CoverArt(spec: CoverSpec(style: st.id, color: cover.color), title: nil)
+                                .aspectRatio(Covers.aspect, contentMode: .fit).frame(width: 40)
+                                .padding(3)
+                                .background(RoundedRectangle(cornerRadius: 6).stroke(sel ? Palette.gold : .clear, lineWidth: 2))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(st.label())
+                    }
+                }
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(26), spacing: 6), count: 8), spacing: 6) {
+                ForEach(Covers.colors, id: \.self) { c in
+                    let sel = c == cover.color
+                    Button { cover.color = c } label: {
+                        Circle().fill(Color(hex: c)).frame(width: 24, height: 24)
+                            .overlay(Circle().stroke(sel ? Palette.gold : Palette.divider, lineWidth: sel ? 3 : 1))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
     }
 }

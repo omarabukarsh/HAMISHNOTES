@@ -148,6 +148,9 @@ jobs:
           shot 59-library-search-dark libsearch -hamishDark
           shot 60-move-dialog movedoc -hamishLight
           shot 61-move-toast toast -hamishDark
+          shot 62-cover-editor coversheet -hamishLight
+          shot 63-new-note-cover newnote -hamishLight
+          shot 64-covers-library nested -hamishDark
           fi
           # تقارير الانهيار إن وُجدت
           cp ~/Library/Logs/DiagnosticReports/*Hamish* shots/ 2>/dev/null || true

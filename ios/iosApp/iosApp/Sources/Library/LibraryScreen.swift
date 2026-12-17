@@ -201,7 +201,7 @@ struct LibraryScreen: View {
         // ملاحظة جديدة: منتقي الورق الكبير؛ والأسماء (مادة جديدة، إعادة تسمية) في نافذة حوار مثل أندرويد
         .bigSheet(isPresented: Binding(get: { sheet?.id == "newNote" }, set: { if !$0 { sheet = nil } }),
                   width: 0.92, height: 0.9, maxHeight: 900, maxWidth: 1040) {
-            TemplatePickerSheet(mode: .newNote) { choice, name, _ in app.createNote(name, choice) }
+            TemplatePickerSheet(mode: .newNote, onConfirm: { choice, name, _ in app.createNote(name, choice) }, onCreate: { choice, name, cover in app.createNote(name, choice, cover: cover) })
         }
         .dialogSheet(isPresented: Binding(get: { sheet.map(LibraryScreen.isNameDialog) ?? false }, set: { if !$0 { sheet = nil } })) {
             if let s = sheet { sheetView(s) }
@@ -256,6 +256,11 @@ struct LibraryScreen: View {
         if !ids.isEmpty {
             app.libraryMoveRequest = []
             sheet = .move(app.library.filter { ids.contains($0.id) })
+        }
+        if let r = app.librarySheetRequest {
+            app.librarySheetRequest = nil
+            if r == "newnote" { sheet = .newNote }
+            else if r.hasPrefix("cover:"), let e = app.entry(String(r.dropFirst(6))) { sheet = .cover(e) }
         }
     }
 
@@ -402,7 +407,7 @@ struct LibraryScreen: View {
             case .share(let ids):
                 ShareExportSheet(docIds: ids)
             case .newNote:
-                TemplatePickerSheet(mode: .newNote) { choice, name, _ in app.createNote(name, choice) }
+                TemplatePickerSheet(mode: .newNote, onConfirm: { choice, name, _ in app.createNote(name, choice) }, onCreate: { choice, name, cover in app.createNote(name, choice, cover: cover) })
             case .newMap:
                 NewMapSheet(initialFolder: app.libraryFolder ?? "")
             case .newCard:
@@ -1264,65 +1269,43 @@ private struct DocMenuCard: View {
     }
 }
 
-/// غلاف دفتر: كعب داكن، وملصق أبيض باسم المستند، وملصق مرسوم اختياري، وأوراق خلفه.
+/// غلاف المستند في المكتبة: تصميمه المحفوظ (أو صورته أو صفحته) والاسم عليه، وفوقه الملصق أو القفل أو أيقونة الخريطة.
 struct NotebookCover: View {
     @EnvironmentObject var app: AppController
     let entry: DocEntry
     var compact = false
+    var fallback: UIImage? = nil
 
     var body: some View {
         let locked = entry.locked && !app.unlocked.contains(entry.id)
         GeometryReader { g in
-            let w = g.size.width, h = g.size.height
+            let w = g.size.width
+            // مركز وجه الغلاف: الهامش يمينه وأسفله للظل
+            let dx = -w * (Covers.m / Covers.boxW) / 2
             ZStack {
-                if entry.pageCount > 1 {
-                    UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 0, bottomTrailingRadius: 8, topTrailingRadius: 8)
-                        .fill(Color(hex: 0xFFF4EFE4))
-                        .overlay(UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 0, bottomTrailingRadius: 8, topTrailingRadius: 8).stroke(Color(hex: 0xFFE2D8C3), lineWidth: 1))
-                        .padding(.vertical, 5)
-                        .offset(x: 5)
-                }
-                ZStack(alignment: .top) {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(entry.coverColorOrDefault)
-                    // الكعب
-                    HStack(spacing: 0) {
-                        Rectangle().fill(Color.black.opacity(0.24)).frame(width: w * 0.085)
-                        Rectangle().fill(Color.white.opacity(0.16)).frame(width: 1).padding(.leading, w * 0.025)
-                        Spacer()
+                CoverArt(spec: entry.coverSpec, title: compact ? nil : entry.name, fallback: fallback)
+                Group {
+                    if entry.isMap && !locked {
+                        PhIcon("ph_mindmap", .white.opacity(0.92), compact ? 18 : 44)
+                    } else if locked {
+                        PhIcon("ph_lock", .white, compact ? 16 : 36)
+                    } else if !entry.sticker.isEmpty && entry.coverKind != Covers.kindPage {
+                        StickerIcon(key: entry.sticker, size: w * 0.42)
+                            .offset(x: w * 0.05, y: -w * 0.04)
                     }
-                    .environment(\.layoutDirection, .leftToRight)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    // ملصق الاسم
-                    Text(entry.name).font(Fonts.sans(compact ? 9 : 13, .bold)).foregroundColor(Color(hex: 0xFF1E2A44))
-                        .lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, compact ? 6 : 9).padding(.vertical, compact ? 4 : 7)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.white))
-                        .padding(.top, compact ? 8 : 14).padding(.leading, compact ? 14 : 22).padding(.trailing, compact ? 6 : 10)
+                }
+                .offset(x: dx + (compact ? 2 : 6), y: dx)
+                if entry.isMap && !compact {
+                    Text(L("خريطة", "Map")).font(Fonts.sans(10, .bold)).foregroundColor(Color(hex: 0xFF1E2A44))
+                        .padding(.horizontal, 6).padding(.vertical, 1)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.white))
+                        .padding(.top, w * 0.06).padding(.trailing, w * (Covers.m / Covers.boxW) + w * 0.07)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                         .environment(\.layoutDirection, .leftToRight)
-                    Group {
-                        if entry.isMap && !locked {
-                            PhIcon("ph_mindmap", .white.opacity(0.92), compact ? 26 : 44)
-                        } else if locked {
-                            PhIcon("ph_lock", Lib.accent, compact ? 22 : 36)
-                        } else if !entry.sticker.isEmpty {
-                            StickerIcon(key: entry.sticker, size: w * 0.5)
-                        }
-                    }
-                    .offset(x: w * 0.05, y: h * 0.15)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if entry.isMap || entry.isNote {
-                        Text(entry.isMap ? L("خريطة", "Map") : L("ملاحظة", "Note")).font(Fonts.sans(10, .bold)).foregroundColor(entry.isMap ? Color(hex: 0xFF1E2A44) : .white)
-                            .padding(.horizontal, 6).padding(.vertical, 1)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(entry.isMap ? Color.white : Lib.accent))
-                            .padding(8)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                    }
                 }
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.white.opacity(0.14), lineWidth: 1))
-                .shadow(color: .black.opacity(0.22), radius: 5, y: 3)
             }
         }
-        .aspectRatio(0.8, contentMode: .fit)
+        .aspectRatio(Covers.aspect, contentMode: .fit)
     }
 }
 

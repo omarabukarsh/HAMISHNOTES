@@ -51,6 +51,7 @@ enum Demo {
         c.update(e.id) { d in
             d.folder = subject
             d.coverColor = 0xFF1F6F6B
+            d.coverStyle = 13
             d.sticker = "pill"
             d.favorite = true
             d.lastOpened = nowMs()
@@ -62,6 +63,7 @@ enum Demo {
                                     choice: PaperChoice(kind: "cornell", color: 0xFFFFF8E1, size: "a4", landscape: false), folder: subject) {
             var n2 = n
             n2.coverColor = 0xFF7A3E48
+            n2.coverStyle = 5
             n2.sticker = "heart"
             c.library.append(n2)
         }
@@ -144,7 +146,7 @@ enum Demo {
         c.shapeActive = false
         c.selectTool(.fountain)
         if ["library", "subject", "cards", "stats", "settings", "paywall", "signin", "compose", "timerlib", "settings-study",
-            "nested", "libsearch", "movedoc", "toast",
+            "nested", "libsearch", "movedoc", "toast", "coversheet", "newnote",
             "anim-settings", "anim-stats", "anim-compose"].contains(screen) { c.activate(nil) }
         if screen == "library" { return }
         if screen == "compose" { c.openCompose(demoCompose()); return }
@@ -162,6 +164,8 @@ enum Demo {
         if screen == "libsearch" { c.librarySearchRequest = I18n.english ? "pharm" : "الأدوية"; return }
         if screen == "toast" { c.moveDocs([e.id], c.sections.first(where: { depthOf($0) == 2 }) ?? ""); return }
         if screen == "movedoc" { c.libraryMoveRequest = [e.id]; return }
+        if screen == "coversheet" { c.librarySheetRequest = "cover:" + e.id; return }
+        if screen == "newnote" { c.librarySheetRequest = "newnote"; return }
         if screen == "stats" { c.statsOpen = true; return }
         if screen == "cards" { c.openDeck = "*"; return }
         if screen == "paywall" {

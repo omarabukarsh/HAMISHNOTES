@@ -155,6 +155,12 @@ final class Repository {
         return u
     }
     var stickersDir: URL { root.appendingPathComponent("stickers", isDirectory: true) }
+    /// صور الأغلفة (صورة مختارة أو صفحة من الملف)، كما في أندرويد: مجلد covers.
+    var coversDir: URL {
+        let u = root.appendingPathComponent("covers", isDirectory: true)
+        try? fm.createDirectory(at: u, withIntermediateDirectories: true)
+        return u
+    }
 
     /// كيف قُرئت بيانات المستند.
     enum DataState {

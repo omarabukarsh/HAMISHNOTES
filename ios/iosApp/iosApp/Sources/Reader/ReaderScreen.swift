@@ -146,9 +146,16 @@ private struct ReaderContent: View {
                     .animation(Motion.enter, value: s.trayMode)
                     .onChange(of: s.trayMode) { _, m in if let m { lastTray = m } }
                     // الأشرطة العائمة فوق الصفحة: لا تدفعها للأسفل، ولا تحجب منها إلا حدودها
-                    if !app.focusMode {
+                    // البحث يظهر حتى في وضع القراءة فقط والتركيز
+                    if !app.focusMode || s.searchOpen {
                         VStack(spacing: 0) {
-                            if insertShown {
+                            // شريط البحث العائم: في مكان شريط الإدراج وبنفس حركته
+                            if s.searchOpen {
+                                ReaderSearchBar(session: s).padding(.top, 10).transition(.barExpand)
+                            }
+                            if app.focusMode {
+                                EmptyView()
+                            } else if insertShown {
                                 InsertBar(session: s, sheet: $sheet, recordOpen: $recordOpen).padding(.top, 10).transition(.barExpand)
                             } else {
                                 if penBarWanted {
@@ -175,6 +182,7 @@ private struct ReaderContent: View {
                         .animation(Motion.shift, value: s.pageMenuOpen)
                         .animation(Motion.enter, value: app.penBarOpen)
                         .animation(Motion.enter, value: s.insertBarOpen)
+                        .animation(Motion.enter, value: s.searchOpen)
                         .animation(Motion.enter, value: app.shapeActive)
                         .animation(Motion.enter, value: app.stickyActive)
                         .animation(Motion.enter, value: app.tapeActive)
@@ -203,6 +211,14 @@ private struct ReaderContent: View {
                     // نافذة مؤقت الدراسة العائمة (تُسحب إلى أي مكان فوق الصفحة).
                     // المؤقت واحد للتطبيق: في عرض مستندين تظهر نافذته في المستند النشط وحده
                     if !app.focusMode && s.id == app.activeId { FloatingTimerWindow() }
+                    // علامات نتائج البحث على حافة الصفحة (بجانب شريط التمرير)
+                    SearchHitRail(session: s)
+                        .padding(.trailing, s.summaryOpen ? 420 * Fonts.base + 12 : (s.pageMenuOpen ? 380 * Fonts.base + 12 : 0))
+                    // رقم الصفحة في كبسولة عائمة تُسحب وتبهت حين لا تمرير
+                    if !app.focusMode { PagePill(session: s, sheet: $sheet) }
+                    // نسبة التكبير: تظهر أثناء التكبير فقط وتختفي بعد ثانيتين
+                    ZoomPill(session: s)
+                        .padding(.trailing, s.summaryOpen ? 420 * Fonts.base + 12 : (s.pageMenuOpen ? 380 * Fonts.base + 12 : 0))
                 }
                 if s.zoomBox != nil && !app.focusMode { ZoomPanel(session: s) }
             }
@@ -366,60 +382,77 @@ private struct ReaderTopBar: View {
     @Binding var recordOpen: Bool
 
     var body: some View {
-        // بطاقة الأدوات (B6): بيضاء بعرض الشاشة وحواف ناعمة، يتصل بها التبويب النشط من الأعلى.
-        // زر درج الصفحات وزر الملخصات داخلها على الطرفين، والأدوات في الوسط بحجم أكبر قليلًا.
+        // بطاقة الأدوات (B6) على الجهاز اللوحي (مثل أندرويد):
+        // الطرف الأول: الصفحات، العلامة، المؤقت، القراءة فقط؛ الطرف الآخر: الملاءمة، «⋮»، الملخصات.
+        // أدوات الكتابة في منتصف الشريط تمامًا، و«⌄» الإدراج آخرها دائمًا.
+        let fitAll = app.toolbarScale < 0.9
+        CenteredBar {
+            startGroup.environment(\.chromeScale, fitAll ? 1 : 1.14)
+            Group {
+                if fitAll {
+                    // الحجم الصغير (الإعدادات ← المظهر): كل الأدوات في سطر واحد بلا تمرير، تصغر لتتسع
+                    FitToWidth { HStack(spacing: 0) { coreGroup; insertArrow } }
+                } else {
+                    // إن اتسعت الأدوات كلها فهي في المنتصف تمامًا، وإلا تتمرر وحدها بتلاشٍ عند الطرفين
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 0) { coreGroup; insertArrow }.fixedSize()
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 0) { coreGroup; insertArrow }
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .mask(HStack(spacing: 0) {
+                            LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: 18)
+                            Color.black
+                            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 18)
+                        })
+                    }
+                }
+            }
+            .environment(\.chromeScale, fitAll ? 1 : 1.14)
+            endGroup
+        }
+        .padding(.horizontal, 2).padding(.vertical, 4)
+        .background(RoundedRectangle(cornerRadius: Chrome.toolbarRadius, style: .continuous).fill(Palette.chromeBg))
+        .padding(.horizontal, 12).padding(.bottom, 8)
+        // أداة من اليسار: الدرج ومربع النص المفتوح يُغلقان (النص والملاحظة أطفأهما AppController)
+        .onChange(of: app.leftToolPick) { _, _ in
+            if s.trayMode != nil { s.trayMode = nil }
+            if s.inlineEditId != nil { s.finishInlineEdit() }
+        }
+    }
+
+    /// الطرف الأول: درج الصفحات، ثم العلامة والمؤقت والقراءة فقط.
+    private var startGroup: some View {
         HStack(spacing: 0) {
             chromeButton(on: s.drawerOpen, bg: Palette.chromeChip) { s.drawerOpen.toggle() } content: {
                 PhIcon(s.drawerOpen ? "ph_pages_fill" : "ph_pages", chromeTint(s.drawerOpen), 24)
             }
-            ToolbarSep()
-            if app.toolbarScale < 0.9 {
-                // الحجم الصغير (الإعدادات ← المظهر): كل الأدوات في سطر واحد بلا تمرير، تصغر لتتسع
-                FitToWidth {
-                    HStack(spacing: 0) {
-                        navGroup; coreGroup
-                        if s.searchOpen { ReaderSearchBar(session: s).frame(width: 520) } else { insertArrow; viewGroup }
-                    }
+            if v("bookmark") || v("timer") || v("focus") { ToolbarSep() }
+            if v("bookmark") {
+                let marked = s.isBookmarked(cur)
+                TBtn(selected: marked, action: { s.toggleBookmark(cur) }) {
+                    PhIcon(marked ? "ph_bookmark_fill" : "ph_bookmark", chromeTint(marked), 22, L("علامة مرجعية", "Bookmark"))
                 }
-                .frame(maxWidth: .infinity)
-            } else {
-                // إن اتسعت الأدوات كلها: في منتصف الشريط بين زر الصفحات وزر الملخصات.
-                // وإلا: الأدوات الأساسية يسارًا و«⋮» يمينًا ثابتة، والوسط وحده يتمرر.
-                ViewThatFits(in: .horizontal) {
-                    if !s.searchOpen {
-                        HStack(spacing: 0) {
-                            navGroup
-                            coreGroup
-                            insertArrow
-                            viewGroup
-                        }
-                        .fixedSize()
-                        .frame(maxWidth: .infinity)
-                    }
-                HStack(spacing: 0) {
-                    navGroup
-                    coreGroup
-                    insertArrow
-                    if s.searchOpen {
-                        // البحث يحل محل وسط الشريط (الأدوات الأساسية و«⋮» تبقى)، فلا نافذة فوق الصفحة
-                        ReaderSearchBar(session: s).frame(maxWidth: .infinity)
-                    } else {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 0) { viewGroup }
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .mask(HStack(spacing: 0) {
-                        LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: 18)
-                        Color.black
-                        LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 18)
-                    })
-                    }
-                }
-                }
-                .environment(\.chromeScale, 1.14)
-                .frame(maxWidth: .infinity)
             }
-            // «⋮» خيارات الصفحة والإعدادات: ثابت عند الطرف بجوار زر الملخصات
+            // مؤقت الدراسة: زر يبدأه ويُظهر نافذته العائمة فوق الصفحة
+            if v("timer") { TimerToolbarButton() }
+            if v("focus") {
+                // زر العين: وضع القراءة فقط (وضع التركيز في قائمة الصفحة)
+                TBtn(selected: app.readOnly, action: {
+                    s.drawerOpen = false; s.summaryOpen = false
+                    withAnimation(Motion.enter) { app.toggleReadOnly() }
+                }) { PhIcon("ph_eye", chromeTint(app.readOnly), 22, L("وضع القراءة فقط", "Read-only mode")) }
+            }
+        }
+    }
+
+    /// الطرف الآخر: ملاءمة الصفحة، «⋮» خيارات الصفحة، وزر الملخصات مع عدد التمييزات.
+    private var endGroup: some View {
+        HStack(spacing: 0) {
+            if v("fit") {
+                TBtn(action: { s.fitHook?() }) { PhIcon("ph_fit", Palette.chromeFg, 22, L("ملاءمة الصفحة", "Fit page")) }
+                    .environment(\.chromeScale, app.toolbarScale < 0.9 ? 1 : 1.14)
+            }
             ToolbarSep()
             moreButton
             if app.summariesOn {
@@ -446,14 +479,6 @@ private struct ReaderTopBar: View {
                 }
             }
         }
-        .padding(.horizontal, 2).padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: Chrome.toolbarRadius, style: .continuous).fill(Palette.chromeBg))
-        .padding(.horizontal, 12).padding(.bottom, 8)
-        // أداة من اليسار: الدرج ومربع النص المفتوح يُغلقان (النص والملاحظة أطفأهما AppController)
-        .onChange(of: app.leftToolPick) { _, _ in
-            if s.trayMode != nil { s.trayMode = nil }
-            if s.inlineEditId != nil { s.finishInlineEdit() }
-        }
     }
 
     private var s: DocSession { session }
@@ -463,27 +488,6 @@ private struct ReaderTopBar: View {
     private var cur: Int { session.currentPage }
     private func v(_ id: String) -> Bool { app.toolVisible(id) }
     private var dim: Color { Palette.chromeMuted.opacity(0.35) }
-    @ViewBuilder private var navGroup: some View {
-                    if v("nav") {
-                        TBtn(action: { s.goTo(page: cur - 1) }) { PhIcon("ph_caret_up", Palette.chromeFg, 20) }
-                        Button { sheet = .jump } label: {
-                            Text("\(cur + 1) / \(s.pageCount)").font(Fonts.sans(14, .medium)).foregroundColor(Palette.chromeFg)
-                                .padding(.horizontal, 12).modifier(BarHeight())
-                                .background(RoundedRectangle(cornerRadius: 12).fill(Palette.chromeSel))
-                                .padding(.horizontal, 2)
-                        }
-                        TBtn(action: { s.goTo(page: cur + 1) }) { PhIcon("ph_caret_down", Palette.chromeFg, 20) }
-                    }
-                    if v("bookmark") {
-                        let marked = s.isBookmarked(cur)
-                        TBtn(selected: marked, action: { s.toggleBookmark(cur) }) {
-                            PhIcon(marked ? "ph_bookmark_fill" : "ph_bookmark", chromeTint(marked))
-                        }
-                    }
-                    // مؤقت الدراسة: زر يبدأه ويُظهر نافذته العائمة فوق الصفحة
-                    if v("timer") { TimerToolbarButton() }
-                    if v("nav") || v("bookmark") || v("timer") { ToolbarSep() }
-    }
     @ViewBuilder private var coreGroup: some View {
                     // الأدوات الأساسية
                     if app.toolbarStyle == .penBar {
@@ -573,7 +577,7 @@ private struct ReaderTopBar: View {
         if InsertBar.keys.contains(where: v) {
             ToolbarSep()
             TBtn(selected: s.insertBarOpen, toggle: true, action: {
-                withAnimation(Motion.enter) { s.insertBarOpen.toggle() }
+                withAnimation(Motion.enter) { s.toggleInsert() }
             }) { PhIcon(s.insertBarOpen ? "ph_caret_up" : "ph_caret_down", Palette.chromeFg, 20, L("أدوات الإدراج", "Insert tools")) }
         }
         // التسجيل جارٍ في هذا المستند: العدّاد يبقى ظاهرًا في الشريط حتى لو أُغلق شريط الإدراج
@@ -590,26 +594,6 @@ private struct ReaderTopBar: View {
             .buttonStyle(PressScale())
             .accessibilityLabel(L("التسجيل جارٍ", "Recording"))
         }
-    }
-    @ViewBuilder private var viewGroup: some View {
-                    // التراجع والإعادة في نافذة عائمة يسار الصفحة (UndoRedoWindow)
-                    if ["zoom", "fit", "night", "focus"].contains(where: v) { ToolbarSep() }
-                    if v("zoom") {
-                        TBtn(action: { s.zoomHook?(1 / 1.25) }) { PhIcon("ph_zoom_out", Palette.chromeFg) }
-                        Button { s.fitHook?() } label: {
-                            Text("\(s.scalePercent)%").font(Fonts.sans(14)).foregroundColor(Palette.chromeFg).padding(.horizontal, 10).modifier(BarHeight()).padding(.horizontal, 2)
-                        }
-                        TBtn(action: { s.zoomHook?(1.25) }) { PhIcon("ph_zoom_in", Palette.chromeFg) }
-                    }
-                    if v("fit") { TBtn(action: { s.fitHook?() }) { PhIcon("ph_fit", Palette.chromeFg) } }
-                    if v("night") { TBtn(selected: app.nightPages, action: { app.nightPages.toggle() }) { PhIcon("ph_moon", chromeTint(app.nightPages)) } }
-                    if v("focus") {
-                        // زر العين: وضع القراءة فقط (وضع التركيز انتقل إلى قائمة الصفحة)
-                        TBtn(selected: app.readOnly, action: {
-                            s.drawerOpen = false; s.summaryOpen = false
-                            withAnimation(Motion.enter) { app.toggleReadOnly() }
-                        }) { PhIcon("ph_eye", chromeTint(app.readOnly), 22, L("وضع القراءة فقط", "Read-only mode")) }
-                    }
     }
     /// «⋮» خيارات الصفحة والإعدادات: ثابت دائمًا في آخر الشريط.
     private var moreButton: some View {
@@ -850,16 +834,13 @@ private struct InsertBar: View {
                 }) { PhIcon("ph_zoom_write", barTint(s.zoomBox != nil), 22, L("نافذة الكتابة المكبّرة", "Zoom window")) }
             }
             if v("addpage") { TBtn(action: { sheet = .addPage }) { PhIcon("ph_add_page", Palette.barMuted, 22, L("إضافة صفحة", "Add page")) } }
-            if v("ocr") {
-                TBtn(selected: s.ocrRunning, locked: !pm.active, action: { if s.ocrRunning { s.stopOcr() } else if pm.require(.ocr) { s.startOcr() } }) {
-                    PhIcon("ph_scan", barTint(s.ocrRunning), 22, L("قراءة النص", "Recognize text"))
-                }
-            }
+            // البحث: شريطه العائم يأخذ مكان هذا الشريط (والصفحات غير المقروءة تُقرأ تلقائيًا)
             if v("search") {
-                TBtn(selected: s.searchOpen, action: {
-                    s.searchOpen.toggle()
-                    if !s.searchOpen { s.searchHits = []; s.searchQuery = "" }
-                }) { PhIcon("ph_search", barTint(s.searchOpen), 22, L("بحث", "Search")) }
+                TBtn(action: { withAnimation(Motion.enter) { s.openSearch() } }) { PhIcon("ph_search", Palette.barMuted, 22, L("بحث", "Search")) }
+            }
+            // القراءة الليلية انتقلت من شريط الأدوات إلى هنا
+            if v("night") {
+                TBtn(selected: app.nightPages, action: { app.nightPages.toggle() }) { PhIcon("ph_moon", barTint(app.nightPages), 22, L("القراءة الليلية", "Night reading")) }
             }
             if v("export") { TBtn(action: { s.flush(); sheet = .export }) { PhIcon("ph_export", Palette.barMuted, 22, L("مشاركة", "Share")) } }
         }
@@ -903,6 +884,38 @@ struct FitToWidth<Content: View>: View {
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { natural = $0 }
                     .scaleEffect(f)
             }
+    }
+}
+
+/// صف بثلاثة أجزاء (CenteredBar في أندرويد): الأول عند البداية، والأخير عند النهاية،
+/// والأوسط في منتصف العرض تمامًا مهما اختلف عرض الطرفين (يأخذ ما يبقى بين أعرضهما).
+struct CenteredBar: Layout {
+    var gap: CGFloat = 4
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let w = proposal.width ?? sizes.reduce(0) { $0 + $1.width } + gap * 2
+        let side = CenteredBarMath.side(sizes.first?.width ?? 0, subviews.count > 2 ? sizes[2].width : 0)
+        let cw = CenteredBarMath.centerWidth(total: w, side: side, gap: gap)
+        let ch = subviews.count > 1 ? subviews[1].sizeThatFits(ProposedViewSize(width: cw, height: proposal.height)).height : 0
+        return CGSize(width: w, height: max(sizes.map { $0.height }.max() ?? 0, ch))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 3 else {
+            var x = bounds.minX
+            for v in subviews { let s = v.sizeThatFits(.unspecified); v.place(at: CGPoint(x: x, y: bounds.midY - s.height / 2), proposal: .unspecified); x += s.width }
+            return
+        }
+        let s0 = subviews[0].sizeThatFits(.unspecified)
+        let s2 = subviews[2].sizeThatFits(.unspecified)
+        let side = CenteredBarMath.side(s0.width, s2.width)
+        let cw = CenteredBarMath.centerWidth(total: bounds.width, side: side, gap: gap)
+        let s1 = subviews[1].sizeThatFits(ProposedViewSize(width: cw, height: bounds.height))
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY - s0.height / 2), proposal: ProposedViewSize(s0))
+        subviews[2].place(at: CGPoint(x: bounds.maxX - s2.width, y: bounds.midY - s2.height / 2), proposal: ProposedViewSize(s2))
+        let w1 = min(cw, s1.width)
+        subviews[1].place(at: CGPoint(x: bounds.midX - w1 / 2, y: bounds.midY - s1.height / 2), proposal: ProposedViewSize(width: w1, height: s1.height))
     }
 }
 
@@ -1413,68 +1426,6 @@ private struct NoteBar: View {
 }
 
 // ---------------------------------------------------------------- البحث داخل المستند
-
-private struct ReaderSearchBar: View {
-    @ObservedObject var session: DocSession
-    var body: some View {
-        let s = session
-        // نافذة صغيرة عائمة في أعلى طرف الصفحة (لا تُنزل الصفحة)، يُكتب فيها مباشرة
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                HStack(spacing: 6) {
-                    PhIcon("ph_search", Palette.chromeMuted, 16)
-                    TextField(L("ابحث في المستند", "Search in document"), text: Binding(get: { s.searchQuery }, set: { s.searchQuery = $0 }))
-                        .font(Fonts.sans(15)).foregroundColor(Palette.chromeFg).onSubmit { s.runSearch() }
-                        .submitLabel(.search)
-                }
-                .padding(.horizontal, 10).frame(maxWidth: .infinity).frame(height: 40)
-                .background(RoundedRectangle(cornerRadius: 12).fill(Palette.chromeSel))
-                if !s.searchHits.isEmpty {
-                    Text("\(s.searchIndex + 1) / \(s.searchHits.count)").font(Fonts.sans(13)).foregroundColor(Palette.chromeMuted).lineLimit(1)
-                    Button { step(-1) } label: { PhIcon("ph_caret_up", Palette.chromeFg, 18).frame(width: 34, height: 34) }
-                    Button { step(1) } label: { PhIcon("ph_caret_down", Palette.chromeFg, 18).frame(width: 34, height: 34) }
-                } else if !s.searchQuery.isEmpty {
-                    let o = s.ocrHits(s.searchQuery)
-                    if let first = o.first {
-                        Button { s.goTo(page: first.0) } label: {
-                            Text(L("في الصفحة المقروءة \(first.0 + 1)", "On read page \(first.0 + 1)")).font(Fonts.sans(13)).foregroundColor(Palette.chromeAccent).lineLimit(1)
-                        }
-                    } else {
-                        Button { s.runSearch() } label: { PhIcon("ph_caret_down", Palette.chromeFg, 18).frame(width: 34, height: 34) }
-                    }
-                }
-                Button {
-                    s.searchOpen = false
-                    s.searchHits = []
-                    s.searchQuery = ""
-                } label: { PhIcon("ph_close", Palette.chromeMuted, 18, L("إغلاق البحث", "Close search")).frame(width: 34, height: 34) }
-                .fixedSize()
-            }
-            // كما في أندرويد: البحث يشمل الصفحات المقروءة فقط، و«اقرأ الكل» يقرأ الباقي
-            let read = s.readPagesCount()
-            if read < s.pageCount && !s.searchQuery.isEmpty {
-                HStack(spacing: 8) {
-                    Text(L("البحث يشمل \(read) من \(s.pageCount) صفحة مقروءة حتى الآن", "Search covers \(read) of \(s.pageCount) pages read so far"))
-                        .font(Fonts.sans(12)).foregroundColor(Palette.chromeMuted)
-                    if !s.ocrRunning {
-                        Button { if Premium.shared.require(.ocr) { s.startOcr() } } label: {
-                            Text(L("اقرأ الكل", "Read all")).font(Fonts.sans(12, .bold)).foregroundColor(Palette.chromeAccent)
-                        }
-                    }
-                }
-                .padding(.horizontal, 6)
-            }
-        }
-        .padding(.horizontal, 4)
-    }
-
-    private func step(_ d: Int) {
-        let s = session
-        guard !s.searchHits.isEmpty else { return }
-        s.searchIndex = (s.searchIndex + d + s.searchHits.count) % s.searchHits.count
-        if s.searchHits[s.searchIndex].sel == nil { s.goTo(page: s.searchHits[s.searchIndex].page) }
-    }
-}
 
 // ---------------------------------------------------------------- نوافذ القارئ
 

@@ -177,7 +177,17 @@ enum Demo {
             case "map": s.mapOpen = true
             case "split":
                 if let n = c.library.first(where: { $0.isNote }) { c.openSplit(n.id) }
-            case "search": s.searchQuery = "penicillin"; s.searchOpen = true; s.runSearch()
+            case "search": s.openSearch(); s.searchQuery = "penicillin"; s.runSearch()
+            // شريط الإدراج مفتوحًا، ونافذة المؤقت، وكبسولة التكبير (تظهر أثناء التكبير فقط)
+            case "insert": s.insertBarOpen = true
+            case "timer": c.startPomodoro()
+            case "zoompill":
+                // تكبير وتصغير متتاليان: الكبسولة تبقى ظاهرة لحظة الالتقاط
+                var zoomIn = true
+                Timer.scheduledTimer(withTimeInterval: 1.2, repeats: true) { _ in
+                    s.zoomHook?(zoomIn ? 1.25 : 0.8)
+                    zoomIn.toggle()
+                }
             case "shapes": c.selectTool(.ballpoint); c.shapeActive = true
             case "focus": c.focusMode = true
             case "night": c.nightPages = true

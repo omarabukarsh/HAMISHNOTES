@@ -127,6 +127,14 @@ jobs:
           shot 41-summaries summary -hamishDark
           shot 42-paste-bar paste -hamishDark
           shot 43-paste-bar-light paste -hamishLight
+          # المرحلة 1 من إضافات أندرويد: الشريط الجديد، شريط الإدراج، البحث العائم، المؤقت، كبسولة التكبير
+          shot 44-insert-bar insert -hamishLight
+          shot 45-insert-bar-dark insert -hamishDark
+          shot 46-search-floating search -hamishLight
+          shot 47-search-floating-dark search -hamishDark
+          shot 48-timer-window timer -hamishLight
+          shot 49-zoom-pill zoompill -hamishLight
+          shot 50-reader-english penbar -hamishEnglish -hamishDark
           fi
           # تقارير الانهيار إن وُجدت
           cp ~/Library/Logs/DiagnosticReports/*Hamish* shots/ 2>/dev/null || true

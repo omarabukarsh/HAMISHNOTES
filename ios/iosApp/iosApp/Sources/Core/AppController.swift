@@ -220,6 +220,12 @@ final class AppController: ObservableObject {
     @Published var pomoCollapsed = false
     /// مكان نافذة المؤقت العائمة (من أعلى يسار مساحة الصفحة)؛ nil = مكانها الافتراضي أعلى اليمين.
     @Published var pomoWindowPos: CGPoint? = nil
+    /// مكان كبسولة رقم الصفحة كنسبة من مساحة الصفحة (0…1)؛ nil = أسفل الوسط. يُحفظ بين الجلسات.
+    @Published var pagePillFrac: CGPoint? = nil {
+        didSet {
+            if let f = pagePillFrac { prefs.set([Double(f.x), Double(f.y)], forKey: "page_pill") } else { prefs.removeObject(forKey: "page_pill") }
+        }
+    }
     private var pomoEndsAt: Int64 = 0
     private var pomoTimer: Timer?
 
@@ -302,6 +308,7 @@ final class AppController: ObservableObject {
         wordAlts = p.object(forKey: "word_alts") as? Bool ?? true
         fingerWrites = p.bool(forKey: "finger_writes")
         pencilSeen = p.bool(forKey: "pencil_seen")
+        if let a = p.array(forKey: "page_pill") as? [Double], a.count == 2 { pagePillFrac = CGPoint(x: a[0], y: a[1]) }
         nightPages = p.bool(forKey: "night_pages")
         toolbarStyle = ToolbarStyle(rawValue: p.string(forKey: "toolbar_style") ?? "") ?? .penBar
         hiddenTools = p.stringArray(forKey: "hidden_tools") ?? Self.defaultHiddenTools
@@ -895,8 +902,8 @@ final class AppController: ObservableObject {
     func openAt(_ id: String, _ page: Int, query: String) {
         openPage(id, page)
         if let s = tabs.first(where: { $0.id == id }) {
+            s.openSearch()
             s.searchQuery = query
-            s.searchOpen = true
             s.searchPreferPage = page
             s.runSearch()
         }

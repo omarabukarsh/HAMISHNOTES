@@ -202,6 +202,8 @@ extension DocSession {
         w = min(w, size.width - x)
         var b = TextBox(id: UUID().uuidString, page: pageId, x: x, y: max(0, p.y), w: max(20, w), text: "")
         b = tp.apply(to: b, page: size)
+        // لون شبه أبيض (اختير على الوضع الداكن) لا يُقرأ على الورقة البيضاء: المربع الجديد يُكتب بالأسود
+        if ColorMath.luminance(b.color) > 0.85 { b.color = 0xFF111111 }
         b.y = max(0, p.y - b.size * 0.7)
         edit { d in d.boxes.append(b) }
         beginInlineEdit(b.id)

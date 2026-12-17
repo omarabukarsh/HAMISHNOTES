@@ -79,6 +79,12 @@ final class DocSession: ObservableObject, Identifiable {
     @Published var searchQuery = ""
     @Published var searchHits: [SearchHit] = []
     @Published var searchIndex = 0
+    /// البحث يجري الآن (نص الملف يُبحث فيه على مراحل): «لا نتائج» تظهر بعد انتهائه فقط.
+    @Published var searchBusy = false
+    /// كان شريط الإدراج مفتوحًا قبل البحث: يعود عند إغلاق البحث (البحث يأخذ مكانه).
+    private var insertBeforeSearch = false
+    /// آخر كلمة بُحث عنها: خانة البحث لا تعيد البحث نفسه (فلا تقفز النتائج بعد فتح نتيجة من المكتبة).
+    private(set) var lastSearched = ""
     @Published var trayMode: String? = nil      // "stickers" أو "photos"
     @Published var mapOpen = false
     /// نصوص من الملخصات تُوضع الآن في الخريطة (تفتح الخريطة لاختيار مكانها).
@@ -1071,13 +1077,85 @@ final class DocSession: ObservableObject, Identifiable {
     private var finder: FindCollector?
     private var findToken = 0
 
+    /// فتح البحث: شريطه العائم يأخذ مكان شريط الإدراج، ويُغلق الإدراج حتى يُغلق البحث.
+    func openSearch() {
+        guard !searchOpen else { return }
+        insertBeforeSearch = insertBarOpen
+        insertBarOpen = false
+        searchOpen = true
+    }
+
+    /// إغلاق البحث: تُمسح النتائج، ويعود شريط الإدراج إن كان مفتوحًا قبله.
+    func closeSearch() {
+        findToken += 1
+        pdf?.cancelFindString()
+        searchOpen = false
+        searchHits = []
+        searchQuery = ""
+        searchIndex = 0
+        searchBusy = false
+        lastSearched = ""
+        if insertBeforeSearch {
+            insertBeforeSearch = false
+            insertBarOpen = true
+        }
+    }
+
+    /// سهم الإدراج: فتحه أثناء البحث يغلق البحث (دون إعادة فتح الإدراج مرتين).
+    func toggleInsert() {
+        if !insertBarOpen && searchOpen {
+            insertBeforeSearch = false
+            closeSearch()
+        }
+        insertBarOpen.toggle()
+    }
+
+    /// الانتقال إلى النتيجة التالية (1) أو السابقة (-1)، مع الالتفاف من الطرفين.
+    func stepHit(_ d: Int) {
+        guard !searchHits.isEmpty else { return }
+        showHit((searchIndex + d + searchHits.count) % searchHits.count)
+    }
+
+    /// عرض نتيجة بعينها (من علامات حافة الشاشة أو التنقل).
+    func showHit(_ i: Int) {
+        guard searchHits.indices.contains(i) else { return }
+        searchIndex = i
+        // نتائج نص الملف ينقل إليها القارئ نفسه (يراقب searchIndex)؛ نتائج خط اليد والنص المقروء بالصفحة
+        if searchHits[i].sel == nil { goTo(page: searchHits[i].page) }
+    }
+
+    /// موضع النتيجة داخل صفحتها من الأعلى (0…1) لعلامات حافة الشاشة.
+    func hitFraction(_ h: SearchHit) -> CGFloat {
+        if let r = h.rect {
+            let ph = pageSize(h.page).height
+            return ph > 0 ? min(1, max(0, r.midY / ph)) : 0
+        }
+        if let sel = h.sel, let page = sel.pages.first {
+            let box = page.bounds(for: .cropBox)
+            let b = sel.bounds(for: page)
+            return box.height > 0 ? min(1, max(0, (box.maxY - b.midY) / box.height)) : 0
+        }
+        return 0
+    }
+
+    /// موضع النتيجة في المستند كله (0…1): الصفحة وموضعها فيها، لعلامات حافة الشاشة.
+    static func railPosition(page: Int, fraction: CGFloat, pageCount: Int) -> CGFloat {
+        guard pageCount > 0 else { return 0 }
+        return min(1, max(0, (CGFloat(page) + min(1, max(0, fraction))) / CGFloat(pageCount)))
+    }
+
     /// البحث في نص الملف يجري على مراحل دون تجميد الواجهة (الملفات الكبيرة)، ثم تُعرض النتائج.
-    func runSearch() {
+    /// الصفحات غير المقروءة (صور ممسوحة) تُقرأ تلقائيًا في الخلفية وتظهر نتائجها تباعًا.
+    /// navigate = false: تحديث النتائج دون القفز إلى أولها (بعد قراءة صفحات جديدة).
+    func runSearch(navigate: Bool = true) {
         let q = searchQuery.trimmingCharacters(in: .whitespaces)
         findToken += 1
         let token = findToken
         pdf?.cancelFindString()
-        guard let doc = pdf, !q.isEmpty else { searchHits = []; searchPreferPage = nil; return }
+        lastSearched = q
+        guard let doc = pdf, !q.isEmpty else { searchHits = []; searchPreferPage = nil; searchBusy = false; return }
+        searchBusy = true
+        if !ocrRunning && readPagesCount() < pageCount { startOcr(quiet: true) }
         var hits: [SearchHit] = []
         // خط اليد والصفحات المقروءة ضوئيًا
         let tokens = q.split(separator: " ").map(String.init)
@@ -1102,7 +1180,7 @@ final class DocSession: ObservableObject, Identifiable {
                     guard let p = sel.pages.first else { return nil }
                     return SearchHit(page: doc.index(for: p), sel: sel, rect: nil)
                 }
-                self.showHits(textHits + inkHits)
+                self.showHits(textHits + inkHits, navigate: navigate)
             }
         }
         finder = collector
@@ -1110,7 +1188,7 @@ final class DocSession: ObservableObject, Identifiable {
         doc.beginFindString(q, withOptions: [.caseInsensitive, .diacriticInsensitive])
     }
 
-    private func showHits(_ found: [SearchHit]) {
+    private func showHits(_ found: [SearchHit], navigate: Bool = true) {
         // ترتيب ثابت: نتائج نص الملف تبقى بترتيبها داخل الصفحة، وبعدها نتائج خط اليد
         let hits = found.enumerated().sorted { a, b in
             if a.element.page != b.element.page { return a.element.page < b.element.page }
@@ -1118,6 +1196,14 @@ final class DocSession: ObservableObject, Identifiable {
             if ya != yb { return ya < yb }
             return a.offset < b.offset
         }.map { $0.element }
+        searchBusy = false
+        if !navigate {
+            // تحديث بعد قراءة صفحات جديدة: النتيجة الحالية تبقى، والقارئ لا يقفز
+            let old = searchHits.indices.contains(searchIndex) ? searchHits[searchIndex] : nil
+            searchHits = hits
+            searchIndex = old.flatMap { o in hits.firstIndex { $0.page == o.page && $0.rect == o.rect && $0.sel?.string == o.sel?.string } } ?? min(searchIndex, max(0, hits.count - 1))
+            return
+        }
         searchHits = hits
         searchIndex = 0
         let want = searchPreferPage
@@ -1173,7 +1259,8 @@ final class DocSession: ObservableObject, Identifiable {
     }
 
     /// يقرأ نص الصفحات التي ليس فيها نص (صور ممسوحة) بـ Vision.
-    func startOcr() {
+    /// quiet: بدأته خانة البحث (بلا رسالة في نهايته)؛ نتائج البحث تتحدّث كلما قُرئت صفحات.
+    func startOcr(quiet: Bool = false) {
         guard let doc = pdf, !ocrRunning else { return }
         ocrRunning = true
         ocrProgress = 0
@@ -1189,13 +1276,15 @@ final class DocSession: ObservableObject, Identifiable {
                     self.ocr[pid] = ws
                     self.wordCache.removeValue(forKey: pid)
                     self.ocrProgress = i + 1
+                    // البحث مفتوح: نتائج الصفحة المقروءة تظهر دون انتظار نهاية القراءة
+                    if !ws.isEmpty && self.searchOpen && !self.searchQuery.isEmpty { self.runSearch(navigate: false) }
                 }
             }
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.ocrRunning = false
                 self.saveOcr()
-                AppController.shared.say(.done, L("اكتملت قراءة النص", "Text reading finished"))
+                if !quiet { AppController.shared.say(.done, L("اكتملت قراءة النص", "Text reading finished")) }
             }
         }
     }

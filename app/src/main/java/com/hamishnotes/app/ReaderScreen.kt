@@ -2028,21 +2028,22 @@ private fun Modifier.multiFingerTap(onTwo: () -> Unit, onThree: () -> Unit): Mod
 private fun Modifier.zoomAndPan(
     zoomed: () -> Boolean,
     busy: () -> Boolean,
-    listScrolling: () -> Boolean,
     onPinch: (Float, Offset, Offset) -> Unit,
     onPinchEnd: () -> Unit,
     onPanX: (Float) -> Unit
 ): Modifier = pointerInput(Unit) {
     awaitEachGesture {
         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        // السحب بإصبع واحد والصفحة مكبّرة: التمرير الرأسي تقوم به القائمة، والأفقي هنا معه في الوقت نفسه
+        // (حركة حرّة بكل الاتجاهات). لا تتحرك الصفحة إذا أخذت الصفحة اللمسة من بدايتها (كتابة بالإصبع،
+        // سحب تحديد أو صورة أو مربع نص أو ملاحظة أو مقبض تحديد)، ولا أثناء تحديد النص.
+        // (لا يُعتمد على استهلاك الحركات لاحقًا: القائمة نفسها تستهلكها حين تمرّر رأسيًا)
+        val downFinal = awaitPointerEvent(PointerEventPass.Final)
+        var blocked = downFinal.changes.any { it.type == PointerType.Touch && it.isConsumed }
         var prevDist = 0f
         var prevCentroid = Offset.Zero
         var pinched = false
         var pinching = false
-        // السحب بإصبع واحد والصفحة مكبّرة: يُقرأ في المرحلة الأخيرة بعد الصفحة نفسها،
-        // فإن استهلكت الصفحة اللمسة (تحديد نص، كتابة بالإصبع، لاسو، ممحاة...) لا تتحرك الصفحة.
-        // التمرير الرأسي تقوم به القائمة، والأفقي هنا معه في الوقت نفسه (حركة حرّة بكل الاتجاهات).
-        var blocked = false
         var moving = false
         var total = Offset.Zero
         do {
@@ -2071,7 +2072,7 @@ private fun Modifier.zoomAndPan(
             val anyStylus = fin.changes.any { it.pressed && it.type != PointerType.Touch }
             if (!pinched && !blocked && !anyStylus && ft.size == 1 && zoomed()) {
                 val t = ft[0]
-                if (busy() || (t.isConsumed && !listScrolling())) {
+                if (busy()) {
                     blocked = true
                 } else {
                     val delta = t.position - t.previousPosition
@@ -2292,7 +2293,6 @@ private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
             ).zoomAndPan(
                 zoomed = { s.scale > 1.01f },
                 busy = { s.selecting },
-                listScrolling = { s.listState.isScrollInProgress },
                 onPinch = { r, a, b -> zoomFn.value(r, a, b) },
                 onPinchEnd = { pinchEndFn.value() },
                 onPanX = { dx -> panFn.value(dx) }
@@ -2670,6 +2670,35 @@ private class LaserState {
 }
 
 
+/**
+ * أسطر التحديد المتصلة: كلمات كل سطر في مستطيل واحد (l, t, r, b بنسبة عرض الصفحة)،
+ * والأسطر المتتالية تتلاصق فيظهر التحديد كتلة واحدة.
+ */
+private fun selectionLines(words: List<OcrWord>, a: Int, e: Int): List<FloatArray> {
+    val out = ArrayList<FloatArray>()
+    var curLine = Int.MIN_VALUE
+    for (i in a..e) {
+        val wd = words.getOrNull(i) ?: continue
+        val last = out.lastOrNull()
+        if (last != null && wd.line == curLine && wd.l >= last[0] - (wd.b - wd.t)) {
+            last[0] = minOf(last[0], wd.l); last[1] = minOf(last[1], wd.t)
+            last[2] = maxOf(last[2], wd.r); last[3] = maxOf(last[3], wd.b)
+        } else {
+            out.add(floatArrayOf(wd.l, wd.t, wd.r, wd.b))
+            curLine = wd.line
+        }
+    }
+    for (i in 0 until out.size - 1) {
+        val c = out[i]; val n = out[i + 1]
+        val gap = n[1] - c[3]
+        if (gap > 0f && gap < (c[3] - c[1]) * 0.9f) {
+            val mid = (c[3] + n[1]) / 2f
+            c[3] = mid; n[1] = mid
+        }
+    }
+    return out
+}
+
 private fun nearestWord(words: List<OcrWord>, x: Float, y: Float, maxDist: Float): Int {
     var best = -1
     var bestD = Float.MAX_VALUE
@@ -2993,12 +3022,30 @@ private fun PageView(
                 if (sel != null) {
                     val a = minOf(sel.start, sel.end)
                     val e = maxOf(sel.start, sel.end)
-                    for (i in a..e) {
-                        val wd = words.getOrNull(i) ?: continue
-                        drawRect(
-                            Color(0x553D7BF5), Offset(wd.l * w, wd.t * w),
-                            Size((wd.r - wd.l) * w, (wd.b - wd.t) * w)
+                    // تحديد متصل بحواف مستديرة، ومقبضان عند البداية والنهاية
+                    val lines = selectionLines(words, a, e)
+                    val pad = 1.5.dp.toPx()
+                    val rad = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx())
+                    for (ln in lines) {
+                        drawRoundRect(
+                            Color(0x553D7BF5), Offset(ln[0] * w - pad, ln[1] * w),
+                            Size((ln[2] - ln[0]) * w + 2 * pad, (ln[3] - ln[1]) * w), rad
                         )
+                    }
+                    if (lines.isNotEmpty()) {
+                        val hc = Color(0xFF1265DB)
+                        val hr = SEL_KNOB.toPx()
+                        val f = lines.first(); val l = lines.last()
+                        val sx = f[0] * w - pad; val ex = l[2] * w + pad
+                        drawLine(hc, Offset(sx, f[1] * w), Offset(sx, f[3] * w), 2.dp.toPx())
+                        drawLine(hc, Offset(ex, l[1] * w), Offset(ex, l[3] * w), 2.dp.toPx())
+                        // قطرة: دائرة بزاوية حادة نحو الخط
+                        val sc = Offset(sx - hr, f[3] * w + hr)
+                        drawCircle(hc, hr, sc)
+                        drawRect(hc, Offset(sc.x, sc.y - hr), Size(hr, hr))
+                        val ec = Offset(ex + hr, l[3] * w + hr)
+                        drawCircle(hc, hr, ec)
+                        drawRect(hc, Offset(ec.x - hr, ec.y - hr), Size(hr, hr))
                     }
                 }
             }
@@ -3705,6 +3752,49 @@ private fun PageView(
                         val ny = down.position.y / w
                         session.activePage = index
 
+                        // سحب مقبض التحديد: يوسّع التحديد أو يقلّصه من طرفه
+                        val selNow = session.selection
+                        val selWords = session.ocr[index]?.words
+                        if (selNow != null && selNow.page == index && !selWords.isNullOrEmpty()) {
+                            val a = minOf(selNow.start, selNow.end)
+                            val e = maxOf(selNow.start, selNow.end)
+                            val ls = selectionLines(selWords, a, e)
+                            if (ls.isNotEmpty()) {
+                                val hr = SEL_KNOB.toPx()
+                                val pad = 1.5.dp.toPx()
+                                val sc = Offset(ls.first()[0] * w - pad - hr, ls.first()[3] * w + hr)
+                                val ec = Offset(ls.last()[2] * w + pad + hr, ls.last()[3] * w + hr)
+                                val reach = 26.dp.toPx()
+                                val ds = (down.position - sc).getDistance()
+                                val de = (down.position - ec).getDistance()
+                                val which = when {
+                                    ds < reach && ds <= de -> 0
+                                    de < reach -> 1
+                                    else -> -1
+                                }
+                                if (which >= 0) {
+                                    down.consume()
+                                    session.selecting = true
+                                    try {
+                                        while (true) {
+                                            val ev = awaitPointerEvent()
+                                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                            if (!ch.pressed) break
+                                            // الإصبع تحت السطر (على المقبض): نقيس على السطر فوقه
+                                            val idx = nearestWord(selWords, ch.position.x / w, (ch.position.y - 2 * hr) / w, 10f)
+                                            if (idx >= 0) {
+                                                session.selection = if (which == 0) TextSelection(index, idx, e) else TextSelection(index, a, idx)
+                                            }
+                                            ch.consume()
+                                        }
+                                    } finally {
+                                        session.selecting = false
+                                    }
+                                    return@awaitEachGesture
+                                }
+                            }
+                        }
+
                         // الكتابة المباشرة: نقرة خارج المربع المفتوح تنهي الكتابة (والسحب يمرّر كالعادة)
                         if (session.inlineEditId != null) {
                             var moved = false
@@ -3858,7 +3948,15 @@ private fun PageView(
                         // نقر قصير أو ضغط مطوّل
                         try {
                             val up = withTimeout(viewConfiguration.longPressTimeoutMillis) {
-                                waitForUpOrCancellation()
+                                // تحرّك الإصبع قبل الضغط المطوّل = سحب للتمرير، لا تحديد
+                                var r: PointerInputChange? = null
+                                while (true) {
+                                    val e = awaitPointerEvent()
+                                    val ch = e.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!ch.pressed) { r = ch; break }
+                                    if (ch.isConsumed || (ch.position - down.position).getDistance() > viewConfiguration.touchSlop) break
+                                }
+                                r
                             }
                             if (up != null) {
                                 if (session.pasteAt != null) {
@@ -4733,6 +4831,9 @@ internal fun isPhoneWidth(): Boolean = androidx.compose.ui.platform.LocalConfigu
 
 /** المسافة التي يحجزها الشريط السفلي أسفل الصفحات (حتى لا يغطي آخر صفحة). */
 internal val PHONE_DOCK_SPACE = 104.dp
+
+/** نصف قطر مقبض تحديد النص. */
+private val SEL_KNOB = 7.dp
 
 /**
  * شريط الأدوات السفلي في الهاتف: القلم، الهايلايتر، الممحاة، التحديد، الليزر، الأشكال، و«+» للإدراج.

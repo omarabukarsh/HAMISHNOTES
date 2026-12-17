@@ -52,14 +52,14 @@ private struct ReaderContent: View {
     /// نافذة تسجيل المحاضرة (زرها في شريط الإدراج، وعدّادها في شريط الأدوات).
     @State private var recordOpen = false
 
-    /// شريط الأقلام الثاني ظاهر الآن.
-    private var penBarShown: Bool {
+    /// شريط الأقلام الثاني مطلوب الآن (يظهر ما لم يكن شريط الإدراج مفتوحًا).
+    private var penBarWanted: Bool {
         app.toolbarStyle == .penBar && app.penBarOpen && !app.lassoActive && !app.shapeActive && !app.tapeActive && app.tool.isWriting
     }
-    /// شريط عائم آخر غير شريط الإدراج ظاهر: يُغلق شريط الإدراج (شريط عائم واحد في كل مرة).
-    private var otherBarShown: Bool {
-        penBarShown || (app.shapeActive && !app.lassoActive) || app.stickyActive || app.tapeActive
-    }
+    /// شريط عائم واحد في كل مرة: شريط الإدراج المفتوح يُخفي أشرطة الأقلام والأشكال والملاحظات والشريط اللاصق
+    /// دون أن يُطفئ أدواتها، فتعود أشرطتها حين يُغلق. وتفعيل أي منها يُغلق شريط الإدراج.
+    private var insertShown: Bool { session.insertBarOpen }
+    private func closeInsert(_ on: Bool) { if on && session.insertBarOpen { session.insertBarOpen = false } }
 
     private var drawerSpace: CGFloat {
         UIScreen.main.bounds.width >= 1000 ? PagesDrawer.width + 24 : 0
@@ -148,16 +148,17 @@ private struct ReaderContent: View {
                     // الأشرطة العائمة فوق الصفحة: لا تدفعها للأسفل، ولا تحجب منها إلا حدودها
                     if !app.focusMode {
                         VStack(spacing: 0) {
-                            if app.insertBarOpen && !otherBarShown {
+                            if insertShown {
                                 InsertBar(session: s, sheet: $sheet, recordOpen: $recordOpen).padding(.top, 10).transition(.barExpand)
+                            } else {
+                                if penBarWanted {
+                                    PenBar(sheet: $sheet).padding(.top, 10).transition(.barExpand)
+                                }
+                                // كل شريط يتمدد من الأعلى ويدفع ما تحته بنعومة (Motion.barEnter/barExit في أندرويد)
+                                if app.shapeActive && !app.lassoActive { ShapeBar().padding(.top, 10).transition(.barExpand) }
+                                if app.stickyActive { StickyBar(session: s).padding(.top, 10).transition(.barExpand) }
+                                if app.tapeActive { TapeBar(session: s).padding(.top, 10).transition(.barExpand) }
                             }
-                            if penBarShown {
-                                PenBar(sheet: $sheet).padding(.top, 10).transition(.barExpand)
-                            }
-                            // كل شريط يتمدد من الأعلى ويدفع ما تحته بنعومة (Motion.barEnter/barExit في أندرويد)
-                            if app.shapeActive && !app.lassoActive { ShapeBar().padding(.top, 10).transition(.barExpand) }
-                            if app.stickyActive { StickyBar(session: s).padding(.top, 10).transition(.barExpand) }
-                            if app.tapeActive { TapeBar(session: s).padding(.top, 10).transition(.barExpand) }
                         }
                         // عرض ثابت بعرض الشاشة: كان عرض الحاوية يتغير من صفر (في الوسط) إلى العرض الكامل مع الحركة،
                         // فيدخل الشريط منزلقًا من الجانب ويخرج إليه. الآن يظهر في مكانه وينزل من أعلاه فقط
@@ -173,13 +174,18 @@ private struct ReaderContent: View {
                         .animation(Motion.shift, value: s.summaryOpen)
                         .animation(Motion.shift, value: s.pageMenuOpen)
                         .animation(Motion.enter, value: app.penBarOpen)
-                        .animation(Motion.enter, value: app.insertBarOpen)
+                        .animation(Motion.enter, value: s.insertBarOpen)
                         .animation(Motion.enter, value: app.shapeActive)
                         .animation(Motion.enter, value: app.stickyActive)
                         .animation(Motion.enter, value: app.tapeActive)
                         .animation(Motion.enter, value: app.tool)
                         .animation(Motion.enter, value: app.lassoActive)
-                        .onChange(of: otherBarShown) { _, shown in if shown && app.insertBarOpen { app.insertBarOpen = false } }
+                        // تفعيل أداة لها شريط (أو اختيار قلم وشريطه مطلوب) يُغلق شريط الإدراج فيظهر شريطها
+                        .onChange(of: penBarWanted) { _, on in closeInsert(on) }
+                        .onChange(of: app.shapeActive) { _, on in closeInsert(on) }
+                        .onChange(of: app.stickyActive) { _, on in closeInsert(on) }
+                        .onChange(of: app.tapeActive) { _, on in closeInsert(on) }
+                        .onChange(of: app.leftToolPick) { _, _ in closeInsert(penBarWanted) }
                     }
                     // التراجع والإعادة: نافذة عائمة في أقصى يسار الصفحة دائمًا، تختفي مع درج الصفحات
                     ZStack {
@@ -194,8 +200,9 @@ private struct ReaderContent: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .environment(\.layoutDirection, .leftToRight)
                     .animation(Motion.enter, value: s.drawerOpen)
-                    // نافذة مؤقت الدراسة العائمة (تُسحب إلى أي مكان فوق الصفحة)
-                    if !app.focusMode { FloatingTimerWindow() }
+                    // نافذة مؤقت الدراسة العائمة (تُسحب إلى أي مكان فوق الصفحة).
+                    // المؤقت واحد للتطبيق: في عرض مستندين تظهر نافذته في المستند النشط وحده
+                    if !app.focusMode && s.id == app.activeId { FloatingTimerWindow() }
                 }
                 if s.zoomBox != nil && !app.focusMode { ZoomPanel(session: s) }
             }
@@ -565,9 +572,9 @@ private struct ReaderTopBar: View {
     @ViewBuilder private var insertArrow: some View {
         if InsertBar.keys.contains(where: v) {
             ToolbarSep()
-            TBtn(selected: app.insertBarOpen, toggle: true, action: {
-                withAnimation(Motion.enter) { app.insertBarOpen.toggle() }
-            }) { PhIcon(app.insertBarOpen ? "ph_caret_up" : "ph_caret_down", Palette.chromeFg, 20, L("أدوات الإدراج", "Insert tools")) }
+            TBtn(selected: s.insertBarOpen, toggle: true, action: {
+                withAnimation(Motion.enter) { s.insertBarOpen.toggle() }
+            }) { PhIcon(s.insertBarOpen ? "ph_caret_up" : "ph_caret_down", Palette.chromeFg, 20, L("أدوات الإدراج", "Insert tools")) }
         }
         // التسجيل جارٍ في هذا المستند: العدّاد يبقى ظاهرًا في الشريط حتى لو أُغلق شريط الإدراج
         if audio.recordingDoc == s.id {

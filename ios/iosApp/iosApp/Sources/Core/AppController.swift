@@ -102,18 +102,6 @@ final class AppController: ObservableObject {
     /// ملاحظة منسوخة أو مقصوصة تنتظر اللصق.
     @Published var noteClipboard: StickyNote? = nil
     @Published var penBarOpen = false
-    /// شريط الإدراج العائم (الصورة … المشاركة)، يفتحه السهم في شريط الأدوات.
-    /// شريط عائم واحد فقط يظهر: فتحه يغلق الأقلام والأشكال والملاحظات والشريط اللاصق (وفتح أي منها يغلقه، في ReaderContent).
-    @Published var insertBarOpen = false {
-        didSet {
-            guard insertBarOpen, !oldValue else { return }
-            penBarOpen = false
-            shapeActive = false
-            stickyActive = false
-            tapeActive = false
-            tapeMenuOpen = false
-        }
-    }
     /// كُتب بقلم Apple مرة على هذا الجهاز: زر «الإصبع يكتب» يختفي من شريط الأدوات (يبقى في الإعدادات).
     @Published var pencilSeen = false { didSet { prefs.set(pencilSeen, forKey: "pencil_seen") } }
     @Published var fingerWrites = false { didSet { prefs.set(fingerWrites, forKey: "finger_writes") } }
@@ -381,7 +369,7 @@ final class AppController: ObservableObject {
     func toggleReadOnly() {
         readOnly.toggle()
         if readOnly {
-            insertBarOpen = false
+            for t in tabs { t.insertBarOpen = false }
             penBarOpen = false
             lassoActive = false
             shapeActive = false

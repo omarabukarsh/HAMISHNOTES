@@ -73,6 +73,9 @@ final class DocSession: ObservableObject, Identifiable {
     @Published var summaryOpen = false
     @Published var pageMenuOpen = false
     @Published var searchOpen = false
+    /// شريط الإدراج العائم (الصورة … المشاركة) لهذا المستند، يفتحه السهم في شريط أدواته.
+    /// لكل مستند وحده: في عرض مستندين يُفتح في الجهة التي ضُغط فيها السهم فقط.
+    @Published var insertBarOpen = false
     @Published var searchQuery = ""
     @Published var searchHits: [SearchHit] = []
     @Published var searchIndex = 0

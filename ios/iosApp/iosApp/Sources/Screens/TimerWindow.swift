@@ -51,7 +51,9 @@ struct FloatingTimerWindow: View {
         GeometryReader { g in
             if app.pomoPhase != 0 {
                 let area = g.size
-                let pos = clamp(app.pomoWindowPos ?? CGPoint(x: area.width - size.width - 56, y: 16), in: area)
+                // المكان الافتراضي أعلى اليمين تحت الأشرطة العائمة (شريط بارتفاع 52 وهامش 10، بمقياس الشريط)،
+                // فلا يغطي أزرار شريط الأقلام أو الإدراج
+                let pos = clamp(app.pomoWindowPos ?? CGPoint(x: area.width - size.width - 56, y: 62 * app.toolbarScale + 12), in: area)
                 let shape = RoundedRectangle(cornerRadius: app.pomoCollapsed ? 20 : 22, style: .continuous)
                 Group {
                     if app.pomoCollapsed { TimerChip() } else { TimerPanel() }

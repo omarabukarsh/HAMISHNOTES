@@ -146,7 +146,7 @@ enum Demo {
         c.shapeActive = false
         c.selectTool(.fountain)
         if ["library", "subject", "cards", "stats", "settings", "paywall", "signin", "compose", "timerlib", "settings-study",
-            "nested", "libsearch", "movedoc", "toast", "coversheet", "newnote",
+            "nested", "libsearch", "movedoc", "toast", "coversheet", "newnote", "sharesubject",
             "anim-settings", "anim-stats", "anim-compose"].contains(screen) { c.activate(nil) }
         if screen == "library" { return }
         if screen == "compose" { c.openCompose(demoCompose()); return }
@@ -166,6 +166,7 @@ enum Demo {
         if screen == "movedoc" { c.libraryMoveRequest = [e.id]; return }
         if screen == "coversheet" { c.librarySheetRequest = "cover:" + e.id; return }
         if screen == "newnote" { c.librarySheetRequest = "newnote"; return }
+        if screen == "sharesubject" { c.librarySheetRequest = "share:" + subjectOf(e.folder); return }
         if screen == "stats" { c.statsOpen = true; return }
         if screen == "cards" { c.openDeck = "*"; return }
         if screen == "paywall" {

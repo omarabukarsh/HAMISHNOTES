@@ -863,3 +863,127 @@ struct NewNoteCoverPicker: View {
         }
     }
 }
+
+/// مشاركة مادة كاملة كملف واحد (.hamish): الملفات فقط أو مع ما كتبته، مشاركة أو حفظ على الجهاز.
+struct SubjectShareSheet: View {
+    @EnvironmentObject var app: AppController
+    let subject: String
+    @State private var withWriting = true
+    @State private var stats = SubjectPackage.Stats()
+    @State private var busy = false
+    @State private var cancel = CancelFlag()
+    @State private var progress: Double = 0
+    @State private var status = ""
+    @State private var shareItems: [URL]? = nil
+    @State private var saveItems: [URL]? = nil
+    @Environment(\.dismiss) private var dismiss
+
+    final class CancelFlag { var on = false }
+
+    private func size(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
+
+    var body: some View {
+        SheetScaffold(title: L("مشاركة المادة «\(subject)»", "Share the subject “\(subject)”")) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(L("ملف واحد يفتحه هامش على الآيباد أو أندرويد فتظهر المادة بمجلداتها وكل ملف في مكانه.",
+                           "One file that Hamish opens on iPad or Android, recreating the subject with its folders and every file in place."))
+                        .font(Fonts.sans(13)).foregroundColor(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                    option(L("الملفات فقط", "Files only"),
+                           L("\(stats.filesOnly) ملفات · \(size(stats.bytesFiles)) — بلا الكتابة والخرائط", "\(stats.filesOnly) files · \(size(stats.bytesFiles)) — without writing or maps"),
+                           !withWriting) { withWriting = false }
+                    option(L("مع ما كتبته", "With my writing"),
+                           L("\(stats.filesAll) ملفات · \(size(stats.bytesAll)) — الكتابة والتمييز والأغلفة والبطاقات وموعد الامتحان", "\(stats.filesAll) files · \(size(stats.bytesAll)) — writing, highlights, covers, cards and exam date"),
+                           withWriting) { withWriting = true }
+                    if stats.folders > 0 {
+                        Text(L("ومعها \(stats.folders) مجلدات داخل المادة", "Includes \(stats.folders) folders inside the subject"))
+                            .font(Fonts.sans(12)).foregroundColor(Palette.textSecondary)
+                    }
+                    if stats.locked > 0 {
+                        Text(L("\(stats.locked) مستند مقفل سيُتخطى", "\(stats.locked) locked document(s) will be skipped"))
+                            .font(Fonts.sans(12)).foregroundColor(Palette.danger)
+                    }
+                    HStack(spacing: 8) {
+                        Button { make { shareItems = [$0] } } label: {
+                            HStack(spacing: 6) {
+                                PhIcon("ph_export", .white, 18)
+                                Text(L("مشاركة", "Share")).font(Fonts.sans(15, .bold)).foregroundColor(.white)
+                            }
+                            .frame(maxWidth: .infinity).frame(height: 44)
+                            .background(RoundedRectangle(cornerRadius: 22).fill(Palette.navy))
+                        }
+                        Button { make { saveItems = [$0] } } label: {
+                            Text(L("حفظ على الجهاز", "Save to device"))
+                                .font(Fonts.sans(15, .bold)).foregroundColor(Palette.navy)
+                                .frame(maxWidth: .infinity).frame(height: 44)
+                                .roundedBorder(Palette.navy, radius: 22)
+                        }
+                    }
+                    .padding(.top, 8)
+                    .disabled(busy)
+                    if busy {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text(status).font(Fonts.sans(12.5)).foregroundColor(Palette.navy).lineLimit(1)
+                                Spacer()
+                                DialogButton(label: L("إلغاء", "Cancel"), color: Palette.textSecondary) { cancel.on = true }
+                            }
+                            ProgressView(value: progress).tint(Palette.navy)
+                        }
+                        .padding(.top, 10)
+                    }
+                }
+                .padding(.horizontal, 22).padding(.bottom, 20)
+            }
+        }
+        .onAppear { stats = SubjectPackage.stats(subject) }
+        .sheet(item: Binding(get: { shareItems.map { IdURLs(urls: $0) } }, set: { shareItems = $0?.urls })) { u in
+            ShareSheet(items: u.urls)
+        }
+        .sheet(item: Binding(get: { saveItems.map { IdURLs(urls: $0) } }, set: { saveItems = $0?.urls })) { u in
+            FileSaver(urls: u.urls) { ok in
+                saveItems = nil
+                guard ok else { return }
+                app.say(.done, L("حُفظت المادة «\(subject)» في ملف واحد", "Saved “\(subject)” as one file"))
+                dismiss()
+            }
+        }
+    }
+
+    private func make(_ then: @escaping (URL) -> Void) {
+        busy = true
+        let flag = CancelFlag()
+        cancel = flag
+        progress = 0
+        status = L("تجهيز…", "Preparing…")
+        SubjectPackage.export(subject, withWriting: withWriting, progress: { f, name in
+            progress = f
+            status = name
+        }, cancelled: { flag.on }, completion: { url in
+            busy = false
+            if let u = url { then(u) }
+        })
+    }
+
+    private func option(_ title: String, _ desc: String, _ selected: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 10) {
+                ZStack {
+                    Circle().stroke(selected ? Palette.navy : Palette.textSecondary, lineWidth: 2).frame(width: 20, height: 20)
+                    if selected { Circle().fill(Palette.navy).frame(width: 10, height: 10) }
+                }
+                .padding(.top, 2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(Fonts.sans(15, .bold)).foregroundColor(Palette.textPrimary)
+                    Text(desc).font(Fonts.sans(12)).foregroundColor(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 12).fill(selected ? Palette.goldSoft : Color.clear))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? Palette.navy.opacity(0.5) : Palette.divider, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}

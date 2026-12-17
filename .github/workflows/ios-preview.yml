@@ -151,6 +151,7 @@ jobs:
           shot 62-cover-editor coversheet -hamishLight
           shot 63-new-note-cover newnote -hamishLight
           shot 64-covers-library nested -hamishDark
+          shot 65-share-subject sharesubject -hamishLight
           fi
           # تقارير الانهيار إن وُجدت
           cp ~/Library/Logs/DiagnosticReports/*Hamish* shots/ 2>/dev/null || true

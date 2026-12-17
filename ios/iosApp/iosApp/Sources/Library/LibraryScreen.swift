@@ -7,7 +7,7 @@ import VisionKit
 enum LibrarySheet: Identifiable {
     case rename(DocEntry), move([DocEntry]), cover(DocEntry), share([String])
     case newNote, newMap, newCard, addFolder, renameFolder(String), exam(String), textSearch, scan
-    case newSection(String), moveFolder(String)
+    case newSection(String), moveFolder(String), shareSubject(String)
     var id: String {
         switch self {
         case .rename(let e): return "rename" + e.id
@@ -24,6 +24,7 @@ enum LibrarySheet: Identifiable {
         case .scan: return "scan"
         case .newSection(let f): return "ns" + f
         case .moveFolder(let f): return "mf" + f
+        case .shareSubject(let f): return "ss" + f
         }
     }
 }
@@ -33,6 +34,7 @@ struct LibraryScreen: View {
     @ObservedObject var pm = Premium.shared
     @State private var sheet: LibrarySheet? = nil
     @State private var importing = false
+    @State private var importingSubject = false
     @State private var selecting = false
     @State private var selected: Set<String> = []
     @State private var deleteTarget: [DocEntry] = []
@@ -175,8 +177,15 @@ struct LibraryScreen: View {
         .onAppear(perform: takeRequests)
         .onChange(of: app.librarySearchRequest) { _, _ in takeRequests() }
         .onChange(of: app.libraryMoveRequest) { _, _ in takeRequests() }
-        .fileImporter(isPresented: $importing, allowedContentTypes: OfficeConverter.types, allowsMultipleSelection: true) { r in
-            guard case .success(let urls) = r else { return }
+        .onChange(of: app.librarySheetRequest) { _, _ in takeRequests() }
+        .fileImporter(isPresented: $importing, allowedContentTypes: importingSubject ? [SubjectPackage.type, .zip] : OfficeConverter.types + [SubjectPackage.type],
+                      allowsMultipleSelection: !importingSubject) { r in
+            importingSubject = false
+            guard case .success(var urls) = r else { return }
+            // ملف مادة (.hamish): يُفتح مادةً كاملة
+            for u in urls where u.pathExtension.lowercased() == SubjectPackage.ext || u.pathExtension.lowercased() == "zip" { SubjectPackage.openPicked(u) }
+            urls.removeAll { $0.pathExtension.lowercased() == SubjectPackage.ext || $0.pathExtension.lowercased() == "zip" }
+            guard !urls.isEmpty else { return }
             // عدة ملفات PDF: نافذة تسأل مستند واحد أم كل ملف وحده؛ ملف واحد يُستورد مباشرة كما كان
             let pdfs = urls.filter { $0.pathExtension.lowercased() == "pdf" }
             if pdfs.count > 1 && pdfs.count == urls.count {
@@ -184,6 +193,16 @@ struct LibraryScreen: View {
             } else {
                 app.importDocuments(urls)
             }
+        }
+        .alert(L("توجد مادة بالاسم نفسه", "A subject with this name exists"),
+               isPresented: Binding(get: { app.subjectImportPending != nil }, set: { if !$0 { app.subjectImportPending = nil } }),
+               presenting: app.subjectImportPending) { p in
+            Button(L("دمج معها", "Merge into it")) { SubjectPackage.resolve(p, merge: true) }
+            Button(L("مادة جديدة", "New subject")) { SubjectPackage.resolve(p, merge: false) }
+            Button(L("إلغاء", "Cancel"), role: .cancel) { app.subjectImportPending = nil }
+        } message: { p in
+            Text(L("في مكتبتك مادة «\(p.subject)». الدمج يضيف الملفات (\(p.count)) إليها دون تكرار الموجود منها، أو أضفها مادة جديدة.",
+                   "Your library already has “\(p.subject)”. Merging adds its \(p.count) files without duplicating ones you have, or add it as a new subject."))
         }
         .photosPicker(isPresented: $photoPicking, selection: $photoPicks, maxSelectionCount: nil,
                       selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .compatible)
@@ -261,6 +280,7 @@ struct LibraryScreen: View {
             app.librarySheetRequest = nil
             if r == "newnote" { sheet = .newNote }
             else if r.hasPrefix("cover:"), let e = app.entry(String(r.dropFirst(6))) { sheet = .cover(e) }
+            else if r.hasPrefix("share:") { sheet = .shareSubject(String(r.dropFirst(6))) }
         }
     }
 
@@ -286,9 +306,9 @@ struct LibraryScreen: View {
                 // البحث يفتح صفحة كاملة: المواد والملاحظات بالاسم، و«داخل الملاحظات» للنصوص
                 IconCircleButton(icon: "ph_search", label: L("بحث", "Search")) { searchOpen = true }
                 IconCircleButton(icon: "ph_check", label: L("تحديد", "Select")) { withAnimation(Motion.enter) { selecting = true } }
-                NewMenuButton(onNewNote: { sheet = .newNote }, onImport: { importing = true },
+                NewMenuButton(onNewNote: { sheet = .newNote }, onImport: { importingSubject = false; importing = true },
                               onScan: { sheet = .scan }, onNewMap: { sheet = .newMap }, onNewCard: { sheet = .newCard },
-                              onPhotoNote: { photoPicking = true })
+                              onPhotoNote: { photoPicking = true }, onImportSubject: { importingSubject = true; importing = true })
             }
         }
         .padding(.horizontal, wide ? 28 : 20)
@@ -424,6 +444,8 @@ struct LibraryScreen: View {
                 NameSheet(title: L("مجلد جديد في \(leafOf(f))", "New folder in \(leafOf(f))"), initial: "") { app.addSection(f, $0) }
             case .moveFolder(let f):
                 MoveFolderSheet(path: f)
+            case .shareSubject(let f):
+                SubjectShareSheet(subject: f)
             case .exam(let f):
                 ExamDateSheet(folder: f)
             case .textSearch:
@@ -596,6 +618,7 @@ private struct FolderSection: View {
             } label: { Text(L("حفظ ملخص المادة كاملة (PDF)", "Save the whole subject summary (PDF)")) }
             Button { app.openDeck = path } label: { Text(L("بطاقات المادة", "Subject cards")) }
             Button { sheet = .exam(path) } label: { Text(L("موعد الامتحان…", "Exam date…")) }
+            Button { sheet = .shareSubject(path) } label: { Text(L("مشاركة المادة كملف واحد…", "Share subject as one file…")) }
         }
         Button { sheet = .renameFolder(path) } label: { Text(L("إعادة تسمية", "Rename")) }
         Button { sheet = .moveFolder(path) } label: { Text(subject ? L("نقل المادة إلى مجلد…", "Move subject into a folder…") : L("نقل المجلد إلى…", "Move folder to…")) }
@@ -777,12 +800,14 @@ struct NewMenuButton: View {
     var onNewMap: () -> Void = {}
     var onNewCard: () -> Void = {}
     var onPhotoNote: () -> Void = {}
+    var onImportSubject: () -> Void = {}
 
     var body: some View {
         Menu {
             Button(action: onNewNote) { Label { Text(L("ملاحظة جديدة", "New note")) } icon: { Image("ph_note") } }
             Button(action: onPhotoNote) { Label { Text(L("ملاحظة من الصور", "Note from photos")) } icon: { Image("ph_image") } }
             Button(action: onImport) { Label { Text(L("استيراد PDF", "Import PDF")) } icon: { Image("ph_export") } }
+            Button(action: onImportSubject) { Label { Text(L("استيراد مادة (.hamish)", "Import subject (.hamish)")) } icon: { Image("ph_folder") } }
             Button(action: onNewMap) { Label { Text(L("خريطة ذهنية جديدة", "New mind map")) } icon: { Image("ph_mindmap") } }
             Button(action: onNewCard) { Label { Text(L("بطاقة جديدة", "New card")) } icon: { Image("ph_cards") } }
         } label: {

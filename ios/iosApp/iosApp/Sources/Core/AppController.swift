@@ -42,6 +42,8 @@ final class AppController: ObservableObject {
     @Published var libraryMoveRequest: [String] = []
     /// لفتح نافذة من المكتبة: "cover:<id>" أو "newnote".
     @Published var librarySheetRequest: String?
+    /// ملف مادة بالاسم نفسه لمادة موجودة: ينتظر «مادة جديدة» أو «دمج».
+    @Published var subjectImportPending: SubjectPackage.Pending?
 
     // ---------- التبويبات ----------
     @Published var tabs: [DocSession] = []
@@ -541,7 +543,7 @@ final class AppController: ObservableObject {
 
     // ======================================================== المواد
 
-    private func saveFolders() {
+    func saveFolders() {
         prefs.set(folders, forKey: "folders")
         prefs.set(sections, forKey: "sections")
         prefs.set(expandedSubjects, forKey: "expanded_subjects")
@@ -993,6 +995,7 @@ final class AppController: ObservableObject {
 
     /// ملف فُتح من تطبيق آخر: يُضاف إلى المكتبة ويظهر مباشرة.
     func openExternal(_ url: URL) {
+        if url.pathExtension.lowercased() == SubjectPackage.ext { SubjectPackage.open(url); return }
         importDocuments([url])
     }
 

@@ -50,11 +50,19 @@ enum Exporter {
     /// الأصل النظيف، والبيانات بمخطط أندرويد (الحبر نقاط)، والصور، ومعها حبر الآيباد وبياناته
     /// ليعود الملف هنا بلا فقد. nil = تعذّر (تُصنع نسخة نهائية).
     static func editablePDF(_ docId: String, name: String, progress: ((Int, Int) -> Void)? = nil) -> URL? {
-        guard let url = annotatedPDF(docId, name: name, suffix: "", progress: progress) else { return nil }
+        guard let url = annotatedPDF(docId, name: name, suffix: "", progress: progress),
+              let orig = try? Data(contentsOf: Repository.shared.pdfURL(docId)),
+              let w = writingFiles(docId) else { return nil }
+        var files: [(name: String, data: Data)] = [(EditablePDF.origName, orig)]
+        files.append(contentsOf: w)
+        return PdfAttachments.append(to: url, files: files) ? url : nil
+    }
+
+    /// ما كُتب على المستند بصيغة المرفقات الموحدة (بلا الأصل): بيانات أندرويد، والصور، وبيانات الآيباد وحبره.
+    static func writingFiles(_ docId: String) -> [(name: String, data: Data)]? {
         let repo = Repository.shared
         let fm = FileManager.default
-        guard let orig = try? Data(contentsOf: repo.pdfURL(docId)),
-              let dj = try? Data(contentsOf: repo.dir(docId).appendingPathComponent("data.json")),
+        guard let dj = try? Data(contentsOf: repo.dir(docId).appendingPathComponent("data.json")),
               let pdf = PDFDocument(url: repo.pdfURL(docId)) else { return nil }
         let data = repo.loadData(docId)
         let widths = (0..<pdf.pageCount).map { AndroidSchema.pageSize(pdf, $0).width }
@@ -69,7 +77,6 @@ enum Exporter {
             (EditablePDF.dataName, ex.json),
             // counts فارغة: نسخ أندرويد القديمة (1.0.271) ترفض الاستعادة وتفتح الملف نسخة نهائية
             (EditablePDF.metaName, Data("{\"v\":2,\"counts\":[]}".utf8)),
-            (EditablePDF.origName, orig),
             (EditablePDF.iosData, dj),
             (EditablePDF.iosMeta, Data("{\"v\":1,\"sha256\":\"\(EditablePDF.sha256(ex.json))\"}".utf8))
         ]
@@ -78,7 +85,7 @@ enum Exporter {
         for f in (try? fm.contentsOfDirectory(atPath: inkDir.path)) ?? [] where PdfAttachments.isSafe(f) {
             if let d = try? Data(contentsOf: inkDir.appendingPathComponent(f)) { files.append((EditablePDF.iosInk + f, d)) }
         }
-        return PdfAttachments.append(to: url, files: files) ? url : nil
+        return files
     }
 
     static func image(_ docId: String, _ item: ImageItem) -> UIImage? { DocSession.image(docId: docId, item: item) }
@@ -329,7 +336,7 @@ enum EditablePDF {
 
     /// الصيغة الموحدة: الأصل المرفق يصير هو المستند. ملف الآيباد الذي لم يُعدَّل خارجه يعود بحبره كما هو،
     /// وغيره (ملف أندرويد، أو ملف آيباد عُدّل في أندرويد) يُبنى حبره من النقاط.
-    private static func restoreUnified(_ files: [String: Data], pdf: URL, into dir: URL) -> Bool {
+    static func restoreUnified(_ files: [String: Data], pdf: URL, into dir: URL) -> Bool {
         guard let orig = files[origName], let dj = files[dataName],
               let doc = PDFDocument(data: orig), doc.pageCount > 0 else { return false }
         let fm = FileManager.default

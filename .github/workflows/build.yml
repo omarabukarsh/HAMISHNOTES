@@ -2,6 +2,14 @@ name: Build APK
 on:
   push:
   workflow_dispatch:
+    # رقم النسخة اختياري: لنسخة تجربة تُثبَّت تحديثًا فوق نسخة بُنيت محليًا برقم أعلى
+    inputs:
+      version_code:
+        description: "versionCode (اختياري)"
+        required: false
+      version_name:
+        description: "versionName (اختياري)"
+        required: false
 # حذف النسخ القديمة يحتاج صلاحية الكتابة على Actions
 permissions:
   contents: read
@@ -26,6 +34,8 @@ jobs:
           # من مشروع Google Cloud لحساب studio.hamish@gmail.com (GitHub ← Settings ← Secrets ← Actions)
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
           CLOUD_PROJECT_NUMBER: ${{ secrets.CLOUD_PROJECT_NUMBER }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          VERSION_NAME: ${{ inputs.version_name }}
         run: |
           set -o pipefail
           gradle assembleRelease 2>&1 | tee build.log

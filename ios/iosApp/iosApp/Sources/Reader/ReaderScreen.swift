@@ -97,6 +97,9 @@ private struct ReaderContent: View {
                 if !app.focusMode {
                     ReaderTopBar(session: s, sheet: $sheet, recordOpen: $recordOpen)
                         .scaleEffect(app.toolbarScale, anchor: .top)
+                        // خلف بطاقة الأدوات وحولها: نفس كحلي شريط الحالة والتبويبات (مثل أندرويد)
+                        .frame(maxWidth: .infinity)
+                        .background(Palette.chromeRail.ignoresSafeArea(edges: .horizontal))
                     if s.ocrRunning {
                         VStack(spacing: 0) {
                             Text(L("جارٍ قراءة النص… \(s.ocrProgress) / \(s.pageCount)", "Reading text… \(s.ocrProgress) / \(s.pageCount)"))

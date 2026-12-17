@@ -17,7 +17,7 @@ struct PDFReaderView: UIViewRepresentable {
         v.autoScales = true
         v.pageShadowsEnabled = true
         v.pageBreakMargins = UIEdgeInsets(top: 10, left: 10, bottom: 14, right: 10)
-        v.backgroundColor = UIColor(Palette.desk)
+        v.backgroundColor = UIColor(Palette.readerDesk)
         v.pageOverlayViewProvider = context.coordinator
         v.isInMarkupMode = true
         v.document = session.pdf
@@ -26,7 +26,7 @@ struct PDFReaderView: UIViewRepresentable {
     }
 
     func updateUIView(_ host: ReaderHostView, context: Context) {
-        host.pdfView.backgroundColor = UIColor(Palette.desk)
+        host.pdfView.backgroundColor = UIColor(Palette.readerDesk)
         host.night.isHidden = !app.nightPages
         context.coordinator.setNight(app.nightPages)
         context.coordinator.refreshTools()

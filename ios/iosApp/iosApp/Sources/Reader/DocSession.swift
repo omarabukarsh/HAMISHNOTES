@@ -139,6 +139,8 @@ final class DocSession: ObservableObject, Identifiable {
     /// خطافات يضبطها عارض PDF.
     var goToHook: ((Int) -> Void)?
     var zoomHook: ((CGFloat) -> Void)?
+    /// صور المحاكي: يكتب خطوطًا بالقلم على صفحة (رقمها، والخطوط بنقاط الصفحة وضغطها).
+    var demoInkHook: ((Int, [[(CGPoint, CGFloat)]]) -> Void)?
     var fitHook: (() -> Void)?
     var reloadHook: (() -> Void)?
     var applyInkHook: ((String, InkDrawing) -> Void)?

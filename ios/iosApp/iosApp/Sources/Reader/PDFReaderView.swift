@@ -97,6 +97,10 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
             .sink { [weak self] _ in self?.scheduleSharpen(0.1) }.store(in: &bag)
         session.goToHook = { [weak self] i in self?.go(i) }
         session.zoomHook = { [weak self] f in self?.zoom(f) }
+        session.demoInkHook = { [weak self] idx, strokes in
+            guard let self = self, let pid = self.session.pageId(idx), let o = self.overlays[pid] else { return }
+            strokes.forEach { o.canvas.demoStroke($0) }
+        }
         session.fitHook = { [weak self] in self?.fit() }
         session.reloadHook = { [weak self] in self?.reload() }
         session.applyInkHook = { [weak self] pid, d in self?.overlays[pid]?.setDrawing(d) }

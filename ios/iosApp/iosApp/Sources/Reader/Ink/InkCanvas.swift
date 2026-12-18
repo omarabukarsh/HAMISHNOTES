@@ -379,6 +379,44 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         onEnd?()
     }
 
+    /// صور المحاكي: يكتب خطًا كأن قلم Apple رسمه (نقاط بنقاط الصفحة وضغط القلم 0…1)،
+    /// بالمسار نفسه: إعدادات الأداة، التثبيت، الضغط، ترقيق الطرفين، ثم onStroke (الحفظ والتراجع).
+    func demoStroke(_ path: [(CGPoint, CGFloat)]) {
+        guard let first = path.first, !active else { return }
+        if let p = configProvider { config = p() }
+        guard config.tool != .eraser else { return }
+        onBegin?()
+        rawPts = path.map { $0.0 }
+        smooth = first.0
+        let p0 = InkPt(first.0, InkPen.applyPressure(first.1, sensitivity: config.pressure))
+        pts = [p0]
+        livePath = CGMutablePath()
+        let variable = (config.tool == .fountain || config.tool == .brush) && config.style == .solid
+        outline = variable ? InkOutline.Builder(width: config.width, tool: config.tool) : nil
+        feedOutline(p0)
+        let follow = CGFloat(1 - config.stabilize * 0.85)
+        for (raw, f) in path.dropFirst() {
+            if config.stabilize > 0.01 {
+                smooth.x += (raw.x - smooth.x) * follow
+                smooth.y += (raw.y - smooth.y) * follow
+            } else {
+                smooth = raw
+            }
+            guard let last = pts.last, hypot(smooth.x - last.x, smooth.y - last.y) >= 0.3 else { continue }
+            let q = InkPt(smooth, InkPen.applyPressure(f, sensitivity: config.pressure))
+            pts.append(q)
+            feedOutline(q)
+        }
+        if let end = path.last?.0, let last = pts.last, hypot(end.x - last.x, end.y - last.y) > 0.05 { pts.append(InkPt(end, last.p)) }
+        lastRaw = rawPts
+        if let st = finishedStroke() {
+            onStroke?(st)
+            staticView.layer.displayIfNeeded()
+        }
+        clearLive()
+        onEnd?()
+    }
+
     func cancelStroke() {
         guard active else { return }
         active = false

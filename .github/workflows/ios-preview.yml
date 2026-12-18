@@ -160,6 +160,9 @@ jobs:
           shot 70-import-cards-dark importcards-preview -hamishDark
           shot 71-text-select textsel -hamishLight
           shot 72-text-select-dark textsel -hamishDark
+          # الكتابة بالقلم (قلم الحبر، التظليل، القلم الجاف، الرصاص)
+          shot 73-pen-writing penwrite -hamishLight
+          shot 74-pen-writing-dark penwrite -hamishDark
           fi
           # تقارير الانهيار إن وُجدت
           cp ~/Library/Logs/DiagnosticReports/*Hamish* shots/ 2>/dev/null || true

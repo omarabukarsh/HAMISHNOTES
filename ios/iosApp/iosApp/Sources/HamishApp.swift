@@ -164,7 +164,7 @@ private struct TabBar: View {
         // «المكتبة» ثابتة في البداية؛ تبويبات المستندات بعدها تتقاسم العرض (حتى 240)،
         // وتصغر حتى 170 ثم يثبت عرضها ويُسحب الباقي لإظهاره
         let n = app.tabs.count
-        let tabW = n == 0 ? 0 : min(240, max(170, (avail - CGFloat(n)) / CGFloat(n)))
+        let tabW = n == 0 ? 0 : min(240, max(170, (avail - 36 - CGFloat(n)) / CGFloat(n)))
         HStack(alignment: .bottom, spacing: 0) {
             TabItem(title: L("المكتبة", "Library"), active: libraryActive, home: true, activeBg: activeBg, onClose: nil) { app.activate(nil) }
             ScrollViewReader { proxy in
@@ -187,6 +187,8 @@ private struct TabBar: View {
                                 }
                         }
                     }
+                    // هامش بقدر نصف قطر الزاوية كي لا تقصّ حاوية التمرير الزاويتين المقعّرتين خارج حدود التبويب
+                    .padding(.horizontal, 18)
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { content = $0 }
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -290,8 +292,8 @@ private struct TabItem: View {
         .background(
             ZStack {
                 if active {
-                    TabFillets(r: 12).fill(activeBg)
-                    UnevenRoundedRectangle(topLeadingRadius: 12, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: 12, style: .continuous).fill(activeBg)
+                    TabFillets(r: 18).fill(activeBg)
+                    UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: 18, style: .continuous).fill(activeBg)
                 }
             }
         )

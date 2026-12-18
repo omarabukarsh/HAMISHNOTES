@@ -1652,6 +1652,8 @@ final class AppController: ObservableObject {
         let study = pomoPhase == 1
         let rest = Self.breakFor(session: pomoSession, longBreak: pomoLongBreak, breakMin: breakMin), work = studyMin
         let auto = pomoAutoNext, sound = pomoSound
+        // صور المحاكي: لا نافذة إذن الإشعارات فوق الشاشة
+        if ProcessInfo.processInfo.arguments.contains("-hamishDemo") { return }
         center.requestAuthorization(options: [.alert, .sound]) { ok, _ in
             guard ok else { return }
             DispatchQueue.main.async {

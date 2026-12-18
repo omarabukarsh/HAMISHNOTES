@@ -152,7 +152,11 @@ enum Demo {
         }
         // ضغط القلم: خفيف في البداية والنهاية، أقوى في الوسط
         func pressed(_ pts: [CGPoint]) -> [(CGPoint, CGFloat)] {
-            pts.enumerated().map { i, p in (p, 0.35 + 0.55 * sin(.pi * CGFloat(i) / CGFloat(max(1, pts.count - 1)))) }
+            let n: CGFloat = CGFloat(max(1, pts.count - 1))
+            return pts.enumerated().map { (i: Int, p: CGPoint) -> (CGPoint, CGFloat) in
+                let f: CGFloat = 0.35 + 0.55 * sin(CGFloat.pi * CGFloat(i) / n)
+                return (p, f)
+            }
         }
         func write(_ t: Tool, _ color: UInt32, _ strokes: [[CGPoint]]) {
             c.selectTool(t)
@@ -161,17 +165,20 @@ enum Demo {
         }
         func seg(_ a: CGPoint, _ b: CGPoint, _ n: Int = 24, bow: CGFloat = 0) -> [CGPoint] {
             (0...n).map { k in
-                let t = CGFloat(k) / CGFloat(n)
-                return CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t + sin(t * .pi) * bow)
+                let t: CGFloat = CGFloat(k) / CGFloat(n)
+                let dy: CGFloat = sin(t * CGFloat.pi) * bow
+                return CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t + dy)
             }
         }
         let title = rect("Ribosome map") ?? CGRect(x: W * 0.08, y: H * 0.2, width: W * 0.35, height: W * 0.03)
         // دائرة حول العنوان (تتجاوز بدايتها قليلًا كما باليد)
         let cx = title.midX, cy = title.midY, rx = title.width / 2 + W * 0.03, ry = title.height / 2 + W * 0.02
         let ell = (0...110).map { k -> CGPoint in
-            let a = -CGFloat.pi * 0.95 + CGFloat(k) / 110 * CGFloat.pi * 2.15
-            let wob = 1 + 0.035 * sin(a * 3)
-            return CGPoint(x: cx + rx * cos(a) * wob, y: cy + ry * sin(a) * wob)
+            let a: CGFloat = -CGFloat.pi * 0.95 + CGFloat(k) / 110 * CGFloat.pi * 2.15
+            let wob: CGFloat = 1 + 0.035 * sin(a * 3)
+            let x: CGFloat = cx + rx * cos(a) * wob
+            let y: CGFloat = cy + ry * sin(a) * wob
+            return CGPoint(x: x, y: y)
         }
         write(.fountain, 0xFF1565C0, [ell])
         // سهم إليها، ثم كتابة متصلة بعده
@@ -179,13 +186,17 @@ enum Demo {
         let tail = CGPoint(x: tip.x + W * 0.15, y: cy - W * 0.045)
         let ang = atan2(tip.y - tail.y, tip.x - tail.x)
         let hl = W * 0.024
-        let head = [CGPoint(x: tip.x - hl * cos(ang - 0.5), y: tip.y - hl * sin(ang - 0.5)), tip,
-                    CGPoint(x: tip.x - hl * cos(ang + 0.5), y: tip.y - hl * sin(ang + 0.5))]
+        let h1 = CGPoint(x: tip.x - hl * cos(ang - 0.5), y: tip.y - hl * sin(ang - 0.5))
+        let h2 = CGPoint(x: tip.x - hl * cos(ang + 0.5), y: tip.y - hl * sin(ang + 0.5))
+        let head: [CGPoint] = [h1, tip, h2]
         write(.fountain, 0xFF1565C0, [seg(tail, tip, 30, bow: W * 0.012), head])
         let base = CGPoint(x: tail.x + W * 0.015, y: tail.y + W * 0.006)
         let loops = (0...220).map { k -> CGPoint in
-            let t = CGFloat(k) / 220 * 9 * .pi
-            return CGPoint(x: base.x + t * W * 0.0042 - W * 0.009 * sin(t), y: base.y - W * 0.016 * (1 - cos(t)) * 0.5 - sin(t / 9) * W * 0.004)
+            let t: CGFloat = CGFloat(k) / 220 * 9 * CGFloat.pi
+            let x: CGFloat = base.x + t * W * 0.0042 - W * 0.009 * sin(t)
+            let rise: CGFloat = W * 0.008 * (1 - cos(t))
+            let drift: CGFloat = sin(t / 9) * W * 0.004
+            return CGPoint(x: x, y: base.y - rise - drift)
         }
         write(.fountain, 0xFF1A1A1A, [loops])
         // تظليل سطر
@@ -196,15 +207,19 @@ enum Demo {
         if let f = rect("Figure 0.1") {
             let y = f.maxY + W * 0.01, x0 = f.minX, len = W * 0.42
             let wave = (0...140).map { k -> CGPoint in
-                let t = CGFloat(k) / 140
-                return CGPoint(x: x0 + len * t, y: y + sin(t * 26 * .pi) * W * 0.004)
+                let t: CGFloat = CGFloat(k) / 140
+                let dy: CGFloat = sin(t * 26 * CGFloat.pi) * W * 0.004
+                return CGPoint(x: x0 + len * t, y: y + dy)
             }
             write(.ballpoint, 0xFFD32F2F, [wave])
         }
         // علامة صح بقلم الرصاص
         if let r = rect("30S inhibitors") {
             let o = CGPoint(x: r.maxX + W * 0.025, y: r.midY)
-            write(.pencil, 0xFF2E7D32, [seg(o, CGPoint(x: o.x + W * 0.012, y: o.y + W * 0.014), 10) + seg(CGPoint(x: o.x + W * 0.012, y: o.y + W * 0.014), CGPoint(x: o.x + W * 0.04, y: o.y - W * 0.022), 16)])
+            let mid = CGPoint(x: o.x + W * 0.012, y: o.y + W * 0.014)
+            let end = CGPoint(x: o.x + W * 0.04, y: o.y - W * 0.022)
+            let check: [CGPoint] = seg(o, mid, 10) + seg(mid, end, 16)
+            write(.pencil, 0xFF2E7D32, [check])
         }
         c.selectTool(.fountain)
     }

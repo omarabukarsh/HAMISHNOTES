@@ -6,7 +6,7 @@ import VisionKit
 /// النوافذ التي تفتح من المكتبة.
 enum LibrarySheet: Identifiable {
     case rename(DocEntry), move([DocEntry]), cover(DocEntry), share([String])
-    case newNote, newMap, newCard, addFolder, renameFolder(String), exam(String), textSearch, scan
+    case newNote, newMap, newCard, importCards, addFolder, renameFolder(String), exam(String), textSearch, scan
     case newSection(String), moveFolder(String), shareSubject(String)
     var id: String {
         switch self {
@@ -17,6 +17,7 @@ enum LibrarySheet: Identifiable {
         case .newNote: return "newNote"
         case .newMap: return "newMap"
         case .newCard: return "newCard"
+        case .importCards: return "importCards"
         case .addFolder: return "addFolder"
         case .renameFolder(let f): return "rf" + f
         case .exam(let f): return "exam" + f
@@ -286,6 +287,7 @@ struct LibraryScreen: View {
             app.librarySheetRequest = nil
             if r == "newnote" { sheet = .newNote }
             else if r == "newmap" { sheet = .newMap }
+            else if r == "importcards" { sheet = .importCards }
             else if r == "import" { importingSubject = false; importing = true }
             else if r.hasPrefix("cover:"), let e = app.entry(String(r.dropFirst(6))) { sheet = .cover(e) }
             else if r.hasPrefix("share:") { sheet = .shareSubject(String(r.dropFirst(6))) }
@@ -315,7 +317,7 @@ struct LibraryScreen: View {
                 IconCircleButton(icon: "ph_search", label: L("بحث", "Search")) { searchOpen = true }
                 IconCircleButton(icon: "ph_check", label: L("تحديد", "Select")) { withAnimation(Motion.enter) { selecting = true } }
                 NewMenuButton(onNewNote: { sheet = .newNote }, onImport: { importingSubject = false; importing = true },
-                              onScan: { sheet = .scan }, onNewMap: { sheet = .newMap }, onNewCard: { sheet = .newCard },
+                              onScan: { sheet = .scan }, onNewMap: { sheet = .newMap }, onNewCard: { sheet = .newCard }, onImportCards: { sheet = .importCards },
                               onPhotoNote: { photoPicking = true }, onImportSubject: { importingSubject = true; importing = true })
             }
         }
@@ -332,7 +334,7 @@ struct LibraryScreen: View {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if app.library.isEmpty {
             EmptyLibrary(onNewNote: { sheet = .newNote }, onImport: { importing = true }, onScan: { sheet = .scan },
-                         onNewMap: { sheet = .newMap }, onNewCard: { sheet = .newCard }, onPhotoNote: { photoPicking = true })
+                         onNewMap: { sheet = .newMap }, onNewCard: { sheet = .newCard }, onImportCards: { sheet = .importCards }, onPhotoNote: { photoPicking = true })
         } else if docs.isEmpty && (openSections.isEmpty || !query.isEmpty) {
             Text(app.libraryFolder != nil && query.isEmpty && app.libraryFilter != .favorites
                  ? L("لا توجد مستندات هنا بعد. انقلها من قائمة أي مستند «نقل إلى مادة».", "No documents here yet. Move one here with “Move to subject” in any document’s menu.")
@@ -424,7 +426,7 @@ struct LibraryScreen: View {
 
     static func isNameDialog(_ s: LibrarySheet) -> Bool {
         switch s {
-        case .rename, .addFolder, .renameFolder, .newCard, .newSection, .shareSubject: return true
+        case .rename, .addFolder, .renameFolder, .newCard, .importCards, .newSection, .shareSubject: return true
         default: return false
         }
     }
@@ -447,6 +449,8 @@ struct LibraryScreen: View {
                 NewMapSheet(initialFolder: app.libraryFolder ?? "")
             case .newCard:
                 NewLooseCardSheet(initialFolder: app.libraryFolder ?? "")
+            case .importCards:
+                CardImportSheet(initialFolder: app.libraryFolder ?? "")
             case .addFolder:
                 NameSheet(title: L("مادة جديدة", "New subject"), initial: "") { app.addFolder($0) }
             case .renameFolder(let f):
@@ -814,6 +818,7 @@ struct NewMenuButton: View {
     var onScan: () -> Void = {}
     var onNewMap: () -> Void = {}
     var onNewCard: () -> Void = {}
+    var onImportCards: () -> Void = {}
     var onPhotoNote: () -> Void = {}
     var onImportSubject: () -> Void = {}
 
@@ -825,6 +830,7 @@ struct NewMenuButton: View {
             Button(action: onImportSubject) { Label { Text(L("استيراد مادة (.hamish)", "Import subject (.hamish)")) } icon: { Image("ph_folder") } }
             Button(action: onNewMap) { Label { Text(L("خريطة ذهنية جديدة", "New mind map")) } icon: { Image("ph_mindmap") } }
             Button(action: onNewCard) { Label { Text(L("بطاقة جديدة", "New card")) } icon: { Image("ph_cards") } }
+            Button(action: onImportCards) { Label { Text(L("استيراد بطاقات", "Import cards")) } icon: { Image("ph_cards_down") } }
         } label: {
             HStack(spacing: 6) {
                 PhIcon("ph_plus", .white, 18)
@@ -1358,6 +1364,7 @@ private struct EmptyLibrary: View {
     let onScan: () -> Void
     let onNewMap: () -> Void
     let onNewCard: () -> Void
+    var onImportCards: () -> Void = {}
     var onPhotoNote: () -> Void = {}
     var body: some View {
         VStack(spacing: 0) {
@@ -1368,7 +1375,7 @@ private struct EmptyLibrary: View {
             Text(L("استورد محاضرة أو كتابًا بصيغة PDF لتقرأه وتكتب عليه بالقلم،\nأو أنشئ ملاحظة فارغة.", "Import a lecture or book as PDF to read and write on it with your pen,\nor create a blank note."))
                 .font(Fonts.sans(15)).lineSpacing(6).foregroundColor(Palette.textSecondary).multilineTextAlignment(.center)
             Spacer().frame(height: 20)
-            NewMenuButton(onNewNote: onNewNote, onImport: onImport, onScan: onScan, onNewMap: onNewMap, onNewCard: onNewCard, onPhotoNote: onPhotoNote)
+            NewMenuButton(onNewNote: onNewNote, onImport: onImport, onScan: onScan, onNewMap: onNewMap, onNewCard: onNewCard, onImportCards: onImportCards, onPhotoNote: onPhotoNote)
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

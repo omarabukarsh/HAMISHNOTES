@@ -154,6 +154,12 @@ jobs:
           shot 65-share-subject sharesubject -hamishLight
           shot 66-map-multiselect mapmulti -hamishLight
           shot 67-summary-jump summaryjump -hamishLight
+          # استيراد البطاقات، ومقبضا تحديد النص
+          shot 68-import-cards importcards -hamishLight
+          shot 69-import-cards-preview importcards-preview -hamishLight
+          shot 70-import-cards-dark importcards-preview -hamishDark
+          shot 71-text-select textsel -hamishLight
+          shot 72-text-select-dark textsel -hamishDark
           fi
           # تقارير الانهيار إن وُجدت
           cp ~/Library/Logs/DiagnosticReports/*Hamish* shots/ 2>/dev/null || true

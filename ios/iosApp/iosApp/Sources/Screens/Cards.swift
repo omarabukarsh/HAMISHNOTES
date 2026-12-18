@@ -13,6 +13,7 @@ struct DeckView: View {
     @State private var flipped: Set<String> = []
     @State private var page = 0
     @State private var adding = false
+    @State private var importing = false
     @State private var editing: Card? = nil
     @State private var deleting: Card? = nil
     @Environment(\.dismiss) private var dismiss
@@ -85,6 +86,9 @@ struct DeckView: View {
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .environment(\.colorScheme, .light)
         .dialogSheet(isPresented: $adding) { addSheet }
+        .dialogSheet(isPresented: $importing) {
+            CardImportSheet(initialFolder: deck.flatMap { $0.hasPrefix("doc:") ? nil : $0 } ?? subject ?? "").environmentObject(app)
+        }
         .alert(L("حذف البطاقة؟", "Delete this card?"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
             Button(L("حذف", "Delete"), role: .destructive) {
                 if let c = deleting {
@@ -128,6 +132,9 @@ struct DeckView: View {
                     Text(L("بطاقة جديدة", "New card")).font(Fonts.sans(14, .bold)).foregroundColor(Palette.navy)
                 }
                 .padding(8)
+            }
+            Button { importing = true } label: {
+                PhIcon("ph_cards_down", Palette.navy, 20, L("استيراد بطاقات", "Import cards")).frame(width: 40, height: 40)
             }
             if cards.count > 1 {
                 Button { shuffled = cards.map { $0.id }.shuffled(); restart() } label: {

@@ -215,10 +215,18 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         addGestureRecognizer(press)
         pressRecognizer = press
 
+        // مقبضا تحديد النص: سحب أحدهما يوسّع التحديد أو يقلّصه من طرفه (لا يتحرك شيء آخر)
+        let knob = KnobPan(target: self, action: #selector(onKnob(_:)))
+        knob.hit = { [weak self] p in self?.knobHit(p) }
+        addGestureRecognizer(knob)
+        press.require(toFail: knob)
+        knobRecognizer = knob
+
         let tap = UITapGestureRecognizer(target: self, action: #selector(onTap(_:)))
         tap.delegate = self
         tap.cancelsTouchesInView = false
         addGestureRecognizer(tap)
+        if let kn = knobRecognizer { tap.require(toFail: kn) }
 
         // نقرة بإصبعين للتراجع، وبثلاثة للإعادة
         let two = UITapGestureRecognizer(target: self, action: #selector(onUndoTap))
@@ -243,6 +251,9 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         marksView.layer.addSublayer(wordSelLayer)
         textSelLayer.fillColor = UIColor(Palette.navy).withAlphaComponent(0.28).cgColor
         marksView.layer.addSublayer(textSelLayer)
+        knobLayer.fillColor = UIColor(Dlg.primary).cgColor
+        knobLayer.strokeColor = UIColor(Dlg.primary).cgColor
+        marksView.layer.addSublayer(knobLayer)
         // معاينة الشكل المرتب والقلم ما زال على الشاشة، ودائرة الممحاة، وإطار الإفلات
         for l in [holdFill, holdPreview, eraserCursor, dropLayer] {
             l.zPosition = 50
@@ -855,26 +866,170 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         e.becomeFirstResponder()
     }
 
-    /// تظليل تحديد نص الكتاب على هذه الصفحة.
+    /// تظليل تحديد نص الكتاب على هذه الصفحة: أسطر متصلة بحواف مستديرة، ومقبضان عند الطرفين.
     func showTextSel() {
-        guard let s = session, let sel = s.textSel, let pg = page else { textSelLayer.path = nil; return }
-        let W = pageSize.width * k
-        let p = UIBezierPath()
-        for r in s.selectionRects(sel, page: pg) {
-            p.append(UIBezierPath(roundedRect: r.scaled(W).insetBy(dx: -1, dy: -1), cornerRadius: 2))
-        }
+        guard let s = session, let sel = s.textSel, let pg = page else { textSelLayer.path = nil; updateKnobs(); return }
         textSelLayer.frame = marksView.bounds
-        textSelLayer.path = p.isEmpty ? nil : p.cgPath
+        textSelLayer.path = selPath(PageOverlayView.joinLines(s.selectionRects(sel, page: pg)))
+        updateKnobs()
     }
 
-    /// تحديد الكلمات المقروءة (صفحات ممسوحة ضوئيًا وخط اليد) يظهر مظللًا.
+    /// تحديد الكلمات المقروءة (صفحات ممسوحة ضوئيًا وخط اليد) يظهر مظللًا بالطريقة نفسها.
     func showWordSel() {
-        guard let s = session, let sel = s.wordSel, s.index(of: pageId) == sel.page else { wordSelLayer.path = nil; return }
-        let W = pageSize.width * k
-        let p = UIBezierPath()
-        for w in sel.words { p.append(UIBezierPath(roundedRect: CGRect(x: w.l * W, y: w.t * W, width: (w.r - w.l) * W, height: (w.b - w.t) * W).insetBy(dx: -1, dy: -1), cornerRadius: 2)) }
+        guard let s = session, let sel = s.wordSel, s.index(of: pageId) == sel.page else { wordSelLayer.path = nil; updateKnobs(); return }
         wordSelLayer.frame = marksView.bounds
-        wordSelLayer.path = p.cgPath
+        wordSelLayer.path = selPath(PageOverlayView.joinLines(PageOverlayView.wordLines(sel.words)))
+        updateKnobs()
+    }
+
+    // ======================================================== مقبضا تحديد النص
+
+    private let knobLayer = CAShapeLayer()
+    /// نصف قطر المقبض على الشاشة.
+    static let knobR: CGFloat = 7
+    private var knobWhich = -1
+    private weak var knobRecognizer: KnobPan?
+    private var knobAnchorPdf: CGPoint?
+    private var knobAnchorWord: Int?
+
+    /// كم نقطة شاشة لكل نقطة من طبقة الصفحة (يتغيّر مع التكبير).
+    private var screenMag: CGFloat {
+        let m = content.convert(CGRect(x: 0, y: 0, width: 100, height: 1), to: nil).width / 100
+        return m.isFinite && m > 0.05 ? m : 1
+    }
+
+    /// كلمات كل سطر في مستطيل واحد (بنسبة عرض الصفحة).
+    static func wordLines(_ words: [OcrWord]) -> [MarkRect] {
+        var out: [MarkRect] = []
+        var cur = Int.min
+        for w in words {
+            if var last = out.last, w.line == cur, w.l >= last.l - (w.b - w.t) {
+                last.l = min(last.l, w.l); last.t = min(last.t, w.t); last.r = max(last.r, w.r); last.b = max(last.b, w.b)
+                out[out.count - 1] = last
+            } else {
+                out.append(MarkRect(l: w.l, t: w.t, r: w.r, b: w.b))
+                cur = w.line
+            }
+        }
+        return out
+    }
+
+    /// الأسطر المتتالية تتلاصق (الفجوة الصغيرة بينها تُقسم نصفين)، فيظهر التحديد كتلة واحدة.
+    static func joinLines(_ rs: [MarkRect]) -> [MarkRect] {
+        var out = rs
+        guard out.count > 1 else { return out }
+        for i in 0..<(out.count - 1) {
+            let gap = out[i + 1].t - out[i].b
+            if gap > 0 && gap < (out[i].b - out[i].t) * 0.9 {
+                let mid = (out[i].b + out[i + 1].t) / 2
+                out[i].b = mid; out[i + 1].t = mid
+            }
+        }
+        return out
+    }
+
+    private func selPath(_ lines: [MarkRect]) -> CGPath? {
+        let W = pageSize.width * k
+        let m = screenMag
+        let pad = 1.5 / m
+        let p = UIBezierPath()
+        for r in lines {
+            let rr = CGRect(x: r.l * W - pad, y: r.t * W, width: (r.r - r.l) * W + 2 * pad, height: (r.b - r.t) * W)
+            p.append(UIBezierPath(roundedRect: rr, cornerRadius: 3 / m))
+        }
+        return p.isEmpty ? nil : p.cgPath
+    }
+
+    /// أسطر التحديد الظاهر على هذه الصفحة (نص الكتاب أو الكلمات المقروءة).
+    private func currentSelLines() -> [MarkRect] {
+        guard let s = session else { return [] }
+        if let sel = s.textSel, let pg = page, sel.pages.first == pg { return PageOverlayView.joinLines(s.selectionRects(sel, page: pg)) }
+        if let ws = s.wordSel, s.index(of: pageId) == ws.page { return PageOverlayView.joinLines(PageOverlayView.wordLines(ws.words)) }
+        return []
+    }
+
+    /// مركزا المقبضين بإحداثيات الصفحة: البداية أسفل يسار السطر الأول، والنهاية أسفل يمين الأخير.
+    private func knobCenters() -> (CGPoint, CGPoint)? {
+        let lines = currentSelLines()
+        guard let f = lines.first, let l = lines.last else { return nil }
+        let W = pageSize.width * k
+        let m = screenMag
+        let hr = PageOverlayView.knobR / m, pad = 1.5 / m
+        return (CGPoint(x: f.l * W - pad - hr, y: f.b * W + hr), CGPoint(x: l.r * W + pad + hr, y: l.b * W + hr))
+    }
+
+    private func updateKnobs() {
+        knobLayer.frame = marksView.bounds
+        let lines = currentSelLines()
+        guard let f = lines.first, let l = lines.last else { knobLayer.path = nil; return }
+        let W = pageSize.width * k
+        let m = screenMag
+        let hr = PageOverlayView.knobR / m, pad = 1.5 / m
+        let p = UIBezierPath()
+        let sx = f.l * W - pad, ex = l.r * W + pad
+        // خط رفيع على طرف التحديد، وتحته قطرة: دائرة بزاوية حادة نحو الخط
+        p.append(UIBezierPath(rect: CGRect(x: sx - 1 / m, y: f.t * W, width: 2 / m, height: (f.b - f.t) * W)))
+        p.append(UIBezierPath(rect: CGRect(x: ex - 1 / m, y: l.t * W, width: 2 / m, height: (l.b - l.t) * W)))
+        let sc = CGPoint(x: sx - hr, y: f.b * W + hr)
+        p.append(UIBezierPath(arcCenter: sc, radius: hr, startAngle: 0, endAngle: .pi * 2, clockwise: true))
+        p.append(UIBezierPath(rect: CGRect(x: sc.x, y: sc.y - hr, width: hr, height: hr)))
+        let ec = CGPoint(x: ex + hr, y: l.b * W + hr)
+        p.append(UIBezierPath(arcCenter: ec, radius: hr, startAngle: 0, endAngle: .pi * 2, clockwise: true))
+        p.append(UIBezierPath(rect: CGRect(x: ec.x - hr, y: ec.y - hr, width: hr, height: hr)))
+        knobLayer.lineWidth = 0
+        knobLayer.path = p.cgPath
+    }
+
+    /// لمسة قرب مقبض: 0 للبداية، 1 للنهاية، وإلا nil (فتمرّ اللمسة لما تحتها).
+    private func knobHit(_ p: CGPoint) -> Int? {
+        guard let c = knobCenters() else { return nil }
+        let sc = c.0, ec = c.1
+        let q = content.convert(p, from: self)
+        let reach = 26 / screenMag
+        let ds = hypot(q.x - sc.x, q.y - sc.y), de = hypot(q.x - ec.x, q.y - ec.y)
+        if ds < reach && ds <= de { return 0 }
+        if de < reach { return 1 }
+        return nil
+    }
+
+    @objc private func onKnob(_ g: KnobPan) {
+        guard let s = session, let pg = page else { return }
+        let W = max(1, pageSize.width * k)
+        let lp = content.convert(g.location(in: self), from: self)
+        // الإصبع تحت السطر (على المقبض): نقيس على السطر فوقه
+        let fp = CGPoint(x: lp.x, y: lp.y - 2 * PageOverlayView.knobR / screenMag)
+        switch g.state {
+        case .began:
+            let lines = currentSelLines()
+            guard let f = lines.first, let l = lines.last else { return }
+            knobWhich = g.which
+            knobAnchorPdf = nil; knobAnchorWord = nil
+            if s.textSel != nil {
+                // الطرف الثابت: بداية السطر الأول أو نهاية الأخير
+                let a = g.which == 0 ? CGPoint(x: l.r * W - 1, y: (l.t + l.b) / 2 * W) : CGPoint(x: f.l * W + 1, y: (f.t + f.b) / 2 * W)
+                knobAnchorPdf = toPdf(a)
+            } else if let ws = s.wordSel, let idx = s.index(of: pageId) {
+                let all = s.words(idx)
+                let fixed = g.which == 0 ? ws.words.last : ws.words.first
+                knobAnchorWord = fixed.flatMap { w in all.firstIndex(of: w) }
+            }
+            s.selecting = true
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        case .changed:
+            if let a = knobAnchorPdf, let pt = toPdf(fp), let sel = pg.selection(from: a, to: pt),
+               !(sel.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                s.textSel = sel
+            } else if let a = knobAnchorWord, let idx = s.index(of: pageId) {
+                let ws = s.words(idx)
+                if let j = PageOverlayView.nearestWord(ws, RelPt(x: fp.x / W, y: fp.y / W)), a < ws.count {
+                    s.wordSel = WordSel(page: idx, words: Array(ws[min(a, j)...max(a, j)]))
+                }
+            }
+        default:
+            s.selecting = false
+            knobWhich = -1
+            knobAnchorPdf = nil; knobAnchorWord = nil
+        }
     }
 
     // ======================================================== حدّة الرسم (بدقة الشاشة دائمًا)
@@ -891,6 +1046,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         let s = PageOverlayView.clampScale(eff, size: bounds.size, screen: window?.screen.scale ?? UIScreen.main.scale)
         guard abs(s - renderS) > renderS * 0.01 else { return }
         renderS = s
+        showTextSel(); showWordSel()
         setNeedsLayout()
         layoutIfNeeded()
     }
@@ -2135,4 +2291,32 @@ final class ItemHold: NSObject, UIGestureRecognizerDelegate {
         if g.state == .began { NotificationCenter.default.post(name: .itemHold, object: nil) }
     }
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { true }
+}
+
+
+/// سحب مقبض تحديد النص: يفشل فورًا إن لم تبدأ اللمسة على مقبض، فلا يؤخّر التمرير،
+/// وإن بدأت عليه فالتمرير ينتظره (لا تتحرك الصفحة أثناء سحب المقبض).
+final class KnobPan: UIPanGestureRecognizer, UIGestureRecognizerDelegate {
+    var hit: ((CGPoint) -> Int?)?
+    private(set) var which = -1
+
+    override init(target: Any?, action: Selector?) {
+        super.init(target: target, action: action)
+        maximumNumberOfTouches = 1
+        delegate = self
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard touches.count == 1, let t = touches.first, let v = view, let w = hit?(t.location(in: v)) else {
+            state = .failed
+            return
+        }
+        which = w
+        super.touchesBegan(touches, with: event)
+    }
+
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        // تمرير العارض وتكبيره ينتظران المقبض
+        other.view is UIScrollView
+    }
 }

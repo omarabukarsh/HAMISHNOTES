@@ -146,7 +146,7 @@ enum Demo {
         c.shapeActive = false
         c.selectTool(.fountain)
         if ["library", "subject", "cards", "stats", "settings", "paywall", "signin", "compose", "timerlib", "settings-study",
-            "nested", "libsearch", "movedoc", "toast", "coversheet", "newnote", "sharesubject",
+            "nested", "libsearch", "movedoc", "toast", "coversheet", "newnote", "sharesubject", "importcards", "importcards-preview",
             "anim-settings", "anim-stats", "anim-compose"].contains(screen) { c.activate(nil) }
         if screen == "library" { return }
         if screen == "compose" { c.openCompose(demoCompose()); return }
@@ -167,6 +167,13 @@ enum Demo {
         if screen == "coversheet" { c.librarySheetRequest = "cover:" + e.id; return }
         if screen == "newnote" { c.librarySheetRequest = "newnote"; return }
         if screen == "sharesubject" { c.librarySheetRequest = "share:" + subjectOf(e.folder); return }
+        if screen == "importcards" { c.librarySheetRequest = "importcards"; return }
+        if screen == "importcards-preview" {
+            CardImportSheet.demoText = I18n.english
+                ? "Question | Answer\nWhat do penicillins inhibit? | Cell wall synthesis (transpeptidase)\nWhich subunit do aminoglycosides bind? | The 30S ribosomal subunit\nMain side effect of aminoglycosides? | Nephrotoxicity and ototoxicity\nDrug of choice for syphilis? | Benzathine penicillin G\nWhat does vancomycin bind? | D-Ala-D-Ala terminus\nMacrolides act on? | The 50S subunit\nnot a card line"
+                : "السؤال | الجواب\nعلى ماذا يؤثر البنسلين؟ | يمنع بناء الجدار الخلوي (الترانسببتيداز)\nبأي وحدة يرتبط الأمينوغليكوزيد؟ | الوحدة الريبوسومية 30S\nأهم أعراض الأمينوغليكوزيد الجانبية؟ | سمية كلوية وسمعية\nالدواء المفضل لعلاج الزهري؟ | بنزاثين بنسلين G\nبماذا يرتبط الفانكومايسين؟ | طرف D-Ala-D-Ala\nأين تعمل الماكروليدات؟ | الوحدة 50S\nسطر ليس بطاقة"
+            c.librarySheetRequest = "importcards"; return
+        }
         if screen == "stats" { c.statsOpen = true; return }
         if screen == "cards" { c.openDeck = "*"; return }
         if screen == "paywall" {
@@ -216,6 +223,11 @@ enum Demo {
                 }
             case "shapes": c.selectTool(.ballpoint); c.shapeActive = true
             case "focus": c.focusMode = true
+            // تحديد نص بمقبضيه على الصفحة الظاهرة
+            case "textsel":
+                if let pg = s.pdf?.page(at: s.currentPage), let n = pg.string?.count, n > 60 {
+                    s.textSel = pg.selection(for: NSRange(location: min(30, n / 4), length: min(220, n / 2)))
+                }
             case "night": c.nightPages = true
             case "photos": s.trayMode = "photos"
             case "tapemenu":

@@ -1933,6 +1933,26 @@ final class AppController: ObservableObject {
         cards.append(Card(id: UUID().uuidString, front: front, back: back, folder: folder, docId: docId, source: source))
     }
 
+    /// يضيف عدة بطاقات بلا ملف دفعة واحدة (استيراد)، ويتخطى المكرر في المادة نفسها. يعيد عدد ما أُضيف.
+    @discardableResult
+    func addCardsMany(_ list: [(String, String)], folder: String) -> Int {
+        var seen = Set(cards.filter { $0.docId == nil && $0.folder == folder }.map { CardImport.key($0.front, $0.back) })
+        var fresh: [Card] = []
+        for (f, b) in list {
+            let ft = f.trimmingCharacters(in: .whitespacesAndNewlines), bt = b.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !ft.isEmpty, !bt.isEmpty, seen.insert(CardImport.key(ft, bt)).inserted else { continue }
+            fresh.append(Card(id: UUID().uuidString, front: ft, back: bt, folder: folder))
+        }
+        if !fresh.isEmpty { cards.append(contentsOf: fresh) }
+        return fresh.count
+    }
+
+    /// كم بطاقة من القائمة موجودة بالفعل في المادة.
+    func countExistingCards(_ list: [(String, String)], folder: String) -> Int {
+        let have = Set(cards.filter { $0.docId == nil && $0.folder == folder }.map { CardImport.key($0.front, $0.back) })
+        return list.filter { have.contains(CardImport.key($0.0, $0.1)) }.count
+    }
+
     func cardsIn(_ deck: String?) -> [Card] {
         guard let d = deck else { return cards }
         if d.hasPrefix("doc:") { let id = String(d.dropFirst(4)); return cards.filter { $0.docId == id } }

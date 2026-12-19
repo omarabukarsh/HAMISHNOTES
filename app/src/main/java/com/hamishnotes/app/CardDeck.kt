@@ -75,20 +75,59 @@ object CardDeck {
     }
 
     /** يضيف عدة بطاقات دفعة واحدة (استيراد)، ويتخطى المكرر في المادة نفسها. يعيد عدد ما أُضيف. */
-    fun addLooseMany(cards: List<Pair<String, String>>, folder: String): Int {
+    fun addLooseMany(cards: List<Pair<String, String>>, folder: String): Int = addLooseManyIds(cards, folder).size
+
+    /** مثل addLooseMany لكن يعيد معرّفات البطاقات المضافة (للتراجع). */
+    fun addLooseManyIds(cards: List<Pair<String, String>>, folder: String): List<String> {
         val seen = HashSet<String>()
         loose.filter { it.folder == folder }.forEach { seen.add(it.card.front.trim() + "\u0000" + it.card.back.trim()) }
-        var n = 0
+        val ids = ArrayList<String>()
         cards.forEach { (front, back) ->
             val f = front.trim()
             val b = back.trim()
             if (f.isNotEmpty() && b.isNotEmpty() && seen.add(f + "\u0000" + b)) {
-                loose.add(LooseCard(Card("l:" + UUID.randomUUID().toString(), f, b), folder))
-                n++
+                val id = "l:" + UUID.randomUUID().toString()
+                loose.add(LooseCard(Card(id, f, b), folder))
+                ids.add(id)
             }
         }
-        if (n > 0) save()
-        return n
+        if (ids.isNotEmpty()) save()
+        return ids
+    }
+
+    /** يحذف بطاقات بلا ملف بمعرّفاتها، ويعيدها مع مواضعها (لإرجاعها بالتراجع). */
+    fun removeLooseIds(ids: Set<String>): List<Pair<Int, LooseCard>> {
+        if (ids.isEmpty()) return emptyList()
+        val removed = loose.withIndex().filter { it.value.card.id in ids }.map { it.index to it.value }
+        if (removed.isEmpty()) return removed
+        loose.removeAll { it.card.id in ids }
+        save()
+        return removed
+    }
+
+    /** يعيد بطاقات حُذفت إلى مواضعها. */
+    fun restoreLoose(removed: List<Pair<Int, LooseCard>>) {
+        if (removed.isEmpty()) return
+        removed.sortedBy { it.first }.forEach { (i, l) ->
+            if (loose.none { it.card.id == l.card.id }) loose.add(i.coerceIn(0, loose.size), l)
+        }
+        save()
+    }
+
+    private fun norm(s: String) = s.lowercase().replace(Regex("\\s+"), " ").trim()
+
+    /**
+     * بطاقات قديمة في المادة صُنعت من النص نفسه لكن مكسورة (استيراد سابق قسمها في غير مكانها):
+     * نصها (السؤال ثم الجواب) جزء من الملف، وليست مطابقة لبطاقة صحيحة منه.
+     */
+    fun brokenFrom(raw: String, cards: List<Pair<String, String>>, folder: String): List<LooseCard> {
+        val stream = norm(raw.replace("|", " ").replace(Regex("(?i)<br\\s*/?>"), " "))
+        if (stream.isEmpty()) return emptyList()
+        val good = cards.map { it.first.trim() + "\u0000" + it.second.trim() }.toHashSet()
+        return loose.filter { l ->
+            l.folder == folder && (l.card.front.trim() + "\u0000" + l.card.back.trim()) !in good &&
+                norm(l.card.front + " " + l.card.back).let { it.length >= 12 && stream.contains(it) }
+        }
     }
 
     /** كم بطاقة من القائمة موجودة بالفعل في المادة. */

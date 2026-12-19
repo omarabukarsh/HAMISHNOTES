@@ -380,6 +380,7 @@ fun MyNotesApp() {
     PremiumHost()
     ImportProgressDialog()
     SubjectImportConflictDialog()
+    SubjectCheckReportDialog()
     // عرض باوربوينت فُتح من تطبيق آخر: تحويله إلى PDF
     PresentationConvertDialog()
     LockDialogs()

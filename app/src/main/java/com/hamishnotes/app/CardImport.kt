@@ -58,7 +58,7 @@ import kotlinx.coroutines.withContext
  * كل سطر بطاقة «السؤال | الجواب»، ويُقبل أيضًا Tab والفاصلة المنقوطة وCSV بعلامات تنصيص.
  */
 object CardImport {
-    class Parsed(val cards: List<Pair<String, String>>, val skipped: Int)
+    class Parsed(val cards: List<Pair<String, String>>, val skipped: Int, val joined: Boolean = false, val raw: String = "")
 
     /** الموجّه الذي يُنسخ للذكاء الاصطناعي ليكتب الملف بالصيغة التي يفهمها البرنامج. */
     fun prompt(): String = L(
@@ -121,14 +121,75 @@ Rules:
         return out
     }
 
+    /** سطر يُتجاهل: فارغ، أو سياج كود، أو عنوان، أو فاصل جدول Markdown. */
+    private fun ignorable(line: String) =
+        line.isEmpty() || line.startsWith("```") || line.startsWith("#") ||
+            line.all { it == '|' || it == '-' || it == ':' || it == ' ' }
+
+    private val terminal = Regex("[.!?؟。…:)\\]\"'”»0-9%]$")
+
+    /**
+     * ملف «مكسور الأسطر»: نص البطاقات لُفّ في منتصف الجمل (كل سطر يبدأ ببقية جملة السطر السابق)،
+     * فيُعرف بأجوبة لا تنتهي بعلامة نهاية جملة، أو بأسطر بلا فاصل بين أسطر فيها فاصل.
+     */
+    private fun looksWrapped(lines: List<String>): Boolean {
+        val withBar = lines.filter { '|' in it.trim().removePrefix("|").removeSuffix("|") }
+        if (withBar.size < 3) return false
+        val open = withBar.count { !terminal.containsMatchIn(clean(it.trim().removeSuffix("|").substringAfterLast('|'))) }
+        // سؤال يبدأ بحرف صغير: بقية جملة من السطر السابق
+        val lower = withBar.count { l -> clean(l.replace(numbering, "").trim().removePrefix("|")).firstOrNull()?.isLowerCase() == true }
+        val bare = lines.count { '|' !in it }
+        return (bare > 0 && open > 0) || (open * 4 >= withBar.size && lower * 4 >= withBar.size)
+    }
+
+    /** آخر نهاية جملة في المقطع: ما قبلها جواب، وما بعدها سؤال البطاقة التالية. */
+    private val sentenceEnd = Regex("[.!?؟。…]\\s+(?=\\S)")
+
+    /**
+     * الأسطر المكسورة: يُجمع النص كله ثم يُقسم عند الفاصل |، وكل مقطع بين فاصلين فيه جواب بطاقة
+     * ثم سؤال التالية، يُفصلان عند آخر نهاية جملة. null إن لم يصلح هذا التقسيم.
+     */
+    private fun parseWrapped(lines: List<String>): List<Pair<String, String>>? {
+        // تبقى حدود الأسطر معروفة: إن لم توجد نهاية جملة في مقطع نقسمه عند آخر سطر فيه
+        val stream = lines.joinToString("\n") { it.replace(numbering, "").trim().removePrefix("|").removeSuffix("|").trim() }
+        val segs = stream.split('|').map { it.trim() }
+        if (segs.size < 3) return null
+        val out = ArrayList<Pair<String, String>>()
+        var q = segs[0]
+        for (k in 1 until segs.size) {
+            val seg = segs[k]
+            if (k == segs.size - 1) {
+                out.add(q to seg)
+                break
+            }
+            val m = sentenceEnd.findAll(seg).lastOrNull()
+            if (m != null) {
+                out.add(q to seg.substring(0, m.range.first + 1))
+                q = seg.substring(m.range.last + 1)
+            } else {
+                val nl = seg.lastIndexOf('\n').takeIf { it > 0 } ?: return null
+                out.add(q to seg.substring(0, nl))
+                q = seg.substring(nl + 1)
+            }
+        }
+        val cards = out.map { clean(it.first.replace('\n', ' ')) to clean(it.second.replace('\n', ' ')) }
+        if (cards.any { it.first.isEmpty() || it.second.isEmpty() }) return null
+        return cards
+    }
+
     fun parse(text: String): Parsed {
+        val all = text.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n').lines().map { it.trim() }
+        val lines = all.filterNot { ignorable(it) }
+        if (looksWrapped(lines)) {
+            val w = parseWrapped(lines.filterIndexed { i, l ->
+                // صف العناوين (السؤال | الجواب) في أول الملف
+                !(i == 0 && l.split('|').map { clean(it).lowercase() }.filter { it.isNotEmpty() }.let { it.size == 2 && it.all { x -> x in headerWords } })
+            })
+            if (w != null) return Parsed(w, 0, joined = true, raw = text)
+        }
         val cards = ArrayList<Pair<String, String>>()
         var skipped = 0
-        text.removePrefix("﻿").replace("\r\n", "\n").replace('\r', '\n').lines().forEach { raw ->
-            val line = raw.trim()
-            if (line.isEmpty() || line.startsWith("```") || line.startsWith("#")) return@forEach
-            // سطر فاصل في جداول Markdown (|---|---|)
-            if (line.all { it == '|' || it == '-' || it == ':' || it == ' ' }) return@forEach
+        lines.forEach { line ->
             var l = line.replace(numbering, "")
             // جدول Markdown: | سؤال | جواب |
             if (l.startsWith("|") && l.endsWith("|") && l.length > 2) l = l.substring(1, l.length - 1)
@@ -147,7 +208,7 @@ Rules:
             if (cards.isEmpty() && f.lowercase() in headerWords && b.lowercase() in headerWords) return@forEach
             cards.add(f to b)
         }
-        return Parsed(cards, skipped)
+        return Parsed(cards, skipped, raw = text)
     }
 
     fun readUri(context: Context, uri: Uri): String? = try {
@@ -163,11 +224,11 @@ Rules:
         null
     }
 
-    fun nameOf(context: Context, uri: Uri): String = try {
+    fun nameOf(context: Context, uri: Uri, fallback: String = "cards.txt"): String = try {
         context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0) else null
         }
-    } catch (t: Throwable) { null } ?: "cards.txt"
+    } catch (t: Throwable) { null } ?: fallback
 }
 
 private enum class CiStage { START, PASTE, PREVIEW }
@@ -306,6 +367,16 @@ fun CardImportDialog(initialFolder: String, onDismiss: () -> Unit) {
                         L("و${p.cards.size - 5} غيرها", "and ${p.cards.size - 5} more"), fontSize = 13.sp, color = DlgColors.sub,
                         modifier = Modifier.padding(bottom = 6.dp)
                     )
+                    val broken = remember(p, folder) { CardDeck.brokenFrom(p.raw, p.cards, folder) }
+                    if (p.joined || broken.isNotEmpty()) Text(
+                        buildList {
+                            add(L("✓ ${p.cards.size} بطاقة", "✓ ${p.cards.size} cards"))
+                            if (p.joined) add(L("جُمعت الأسطر المكسورة", "broken lines were joined"))
+                            if (broken.isNotEmpty()) add(L("تُستبدل ${broken.size} بطاقة مكسورة من استيراد سابق", "replaces ${broken.size} broken cards from an earlier import"))
+                        }.joinToString(" · "),
+                        fontSize = 12.sp, color = if (ThemeState.light) Color(0xFF1E8E5A) else Color(0xFF4CC38A),
+                        modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)
+                    )
                     val notes = buildList {
                         if (p.skipped > 0) add(L("تُخطي ${p.skipped} سطر لم يُفهم", "Skipped ${p.skipped} line(s) that couldn’t be read"))
                         if (existing + dupInFile > 0) add(L("${existing + dupInFile} مكررة لا تُضاف مرتين", "${existing + dupInFile} duplicate(s) won’t be added twice"))
@@ -320,12 +391,19 @@ fun CardImportDialog(initialFolder: String, onDismiss: () -> Unit) {
                         DlgButton(
                             L("إضافة $toAdd بطاقة", "Add $toAdd cards"), primary = true, enabled = toAdd > 0, modifier = Modifier.weight(1f)
                         ) {
-                            val n = CardDeck.addLooseMany(p.cards, folder)
+                            val removed = CardDeck.removeLooseIds(broken.map { it.card.id }.toSet())
+                            val ids = CardDeck.addLooseManyIds(p.cards, folder)
+                            val n = ids.size
+                            // «تراجع»: تُحذف البطاقات المضافة وتعود المكسورة التي استُبدلت
                             AppController.say(
                                 MsgKind.DONE,
                                 if (folder.isEmpty()) L("أُضيفت $n بطاقة", "Added $n cards")
-                                else L("أُضيفت $n بطاقة إلى $folder", "Added $n cards to $folder")
-                            )
+                                else L("أُضيفت $n بطاقة إلى $folder", "Added $n cards to $folder"),
+                                L("تراجع", "Undo")
+                            ) {
+                                CardDeck.removeLooseIds(ids.toSet())
+                                CardDeck.restoreLoose(removed)
+                            }
                             onDismiss()
                         }
                     }

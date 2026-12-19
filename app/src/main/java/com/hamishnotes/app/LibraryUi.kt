@@ -200,6 +200,7 @@ fun IconPlainButton(icon: Int, description: String, onClick: () -> Unit) {
 fun NewMenuButton(onNewNote: () -> Unit, onImport: () -> Unit, onNewMap: () -> Unit = {}, onNewCard: () -> Unit = {}, compact: Boolean = false) {
     var open by remember { mutableStateOf(false) }
     val importSubject = rememberSubjectImporter()
+    val checkSubject = rememberSubjectChecker()
     val caret by animateFloatAsState(if (open) 180f else 0f, Motion.grow(), label = "newCaret")
     Box {
         Row(
@@ -235,6 +236,11 @@ fun NewMenuButton(onNewNote: () -> Unit, onImport: () -> Unit, onNewMap: () -> U
                 text = { Text(L("استيراد مادة", "Import subject"), color = Lib.text) },
                 leadingIcon = { PhIcon(R.drawable.ph_folder_down, Lib.text, 20.dp) },
                 onClick = { open = false; importSubject() }
+            )
+            DropdownMenuItem(
+                text = { Text(L("فحص ملف مادة", "Check subject file"), color = Lib.text) },
+                leadingIcon = { PhIcon(R.drawable.ph_check_circle, Lib.text, 20.dp) },
+                onClick = { open = false; checkSubject() }
             )
             DropdownMenuItem(
                 text = { Text(L("خريطة ذهنية جديدة", "New mind map"), color = Lib.text) },

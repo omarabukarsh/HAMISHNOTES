@@ -125,7 +125,7 @@ fun BgTaskRing() {
 }
 
 /** حجم تقريبي: «نحو 38 MB». */
-private fun approxSize(b: Long): String {
+internal fun approxSize(b: Long): String {
     val mb = b / (1024.0 * 1024.0)
     val s = when {
         b <= 0 -> "0 KB"
@@ -156,7 +156,10 @@ private fun PkgDialogFrame(title: String, subtitle: String, onDismiss: () -> Uni
 }
 
 @Composable
-private fun PkgOption(title: String, desc: String, size: String?, selected: Boolean, onClick: () -> Unit) {
+private fun PkgOption(
+    title: String, desc: String, size: String?, selected: Boolean,
+    footer: (@Composable () -> Unit)? = null, onClick: () -> Unit
+) {
     val shape = RoundedCornerShape(14.dp)
     Row(
         Modifier.fillMaxWidth().clip(shape)
@@ -175,6 +178,7 @@ private fun PkgOption(title: String, desc: String, size: String?, selected: Bool
             Text(title, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = DlgColors.text)
             Text(desc, fontSize = 12.sp, lineHeight = 18.sp, color = DlgColors.sub, modifier = Modifier.padding(top = 3.dp))
             if (size != null) Text(size, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Lib.accentDeep, modifier = Modifier.padding(top = 4.dp))
+            footer?.invoke()
         }
     }
 }
@@ -201,29 +205,34 @@ private fun foldersWord(n: Int) = when {
     else -> L("$n مجلدًا", "$n folders")
 }
 
-/** مشاركة مادة كاملة كملف واحد: الملفات فقط، أو مع ما كتبه المستخدم. */
+/** مشاركة مادة أو مجلد داخلها كملف واحد: الملفات فقط، أو مع ما يختاره المستخدم من عمله. */
 @Composable
-fun SubjectShareDialog(subject: String, onDismiss: () -> Unit) {
+fun SubjectShareDialog(scope: String, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     var withWriting by remember { mutableStateOf(true) }
+    var parts by remember { mutableStateOf(SubjectPackage.Parts()) }
+    var choosing by remember { mutableStateOf(false) }
     var stats by remember { mutableStateOf<SubjectPackage.Stats?>(null) }
-    LaunchedEffect(subject) { stats = SubjectPackage.stats(subject) }
+    LaunchedEffect(scope) { stats = SubjectPackage.stats(scope) }
+    val chosen = if (withWriting) parts else SubjectPackage.Parts.NONE
     // النافذة تبقى مفتوحة حتى يعود اختيار مكان الحفظ، وإلا يضيع استقبال النتيجة
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
-        if (uri != null) SubjectPackage.export(ctx, subject, withWriting, uri)
+        if (uri != null) SubjectPackage.export(ctx, scope, chosen, uri)
         onDismiss()
     }
     val st = stats
-    val count = st?.let { if (withWriting) it.filesAll else it.filesOnly }
+    val isFolder = scope.contains('/')
+    val count = st?.let { if (withWriting && parts.maps) it.filesAll else it.filesOnly }
     val sub = buildString {
+        if (isFolder) append(L("من ", "From ") + subjectOf(scope) + " · ")
         if (st != null) {
-            append(filesWord(if (withWriting) st.filesAll else st.filesOnly))
+            append(filesWord(count ?: 0))
             if (st.folders > 0) append(L(" في ", " in ") + foldersWord(st.folders))
             append(" · ")
         }
         append(L("تُفتح في Special notebook كمادة واحدة", "Opens in Special notebook as one subject"))
     }
-    PkgDialogFrame(L("مشاركة مادة $subject", "Share $subject"), sub, onDismiss) {
+    PkgDialogFrame(L("مشاركة ${leafOf(scope)}", "Share ${leafOf(scope)}"), sub, onDismiss) {
         PkgOption(
             L("الملفات فقط", "Files only"),
             L("الملفات الأصلية في مجلداتها، بلا كتابتك.", "The original files in their folders, without your writing."),
@@ -233,8 +242,23 @@ fun SubjectShareDialog(subject: String, onDismiss: () -> Unit) {
         PkgOption(
             L("الملفات مع ما كتبته", "Files with your work"),
             L("مع الكتابة والتظليل والملخصات والخريطة الذهنية والبطاقات وموعد الامتحان والأغلفة.",
-                "With your writing, highlights, summaries, mind maps, cards, exam date and covers."),
-            st?.let { approxSize(it.bytesAll) }, withWriting
+                "Your writing, highlights, summaries, mind maps, cards, exam date and covers."),
+            st?.let { approxSize(it.bytesAll) }, withWriting,
+            footer = {
+                // سطر «اختيار» الأجزاء: يفتح نافذة منفصلة
+                Box(Modifier.fillMaxWidth().padding(top = 9.dp).height(1.dp).background(DlgColors.border))
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { withWriting = true; choosing = true }
+                        .padding(top = 8.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        L("${parts.count} من ${SubjectPackage.Parts.TOTAL} أجزاء", "${parts.count} of ${SubjectPackage.Parts.TOTAL} parts"),
+                        fontSize = 13.sp, color = DlgColors.text, modifier = Modifier.weight(1f)
+                    )
+                    Text(L("اختيار ›", "Choose ›"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Lib.accentDeep)
+                }
+            }
         ) { withWriting = true }
         if (st != null && st.locked > 0) {
             Text(
@@ -247,45 +271,118 @@ fun SubjectShareDialog(subject: String, onDismiss: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             DlgButton(L("مشاركة", "Share"), primary = true, enabled = ready, modifier = Modifier.weight(1f)) {
                 onDismiss()
-                SubjectPackage.export(ctx, subject, withWriting, null)
+                SubjectPackage.export(ctx, scope, chosen, null)
             }
             DlgButton(L("حفظ على الجهاز", "Save to device"), primary = false, enabled = ready, modifier = Modifier.weight(1f)) {
-                saver.launch(SubjectPackage.fileName(subject))
+                saver.launch(SubjectPackage.fileName(scope))
             }
         }
         if (count == 0) {
-            Text(L("لا توجد ملفات في هذه المادة", "This subject has no files"), fontSize = 12.sp, color = DlgColors.sub, modifier = Modifier.padding(top = 8.dp))
+            Text(L("لا توجد ملفات هنا", "There are no files here"), fontSize = 12.sp, color = DlgColors.sub, modifier = Modifier.padding(top = 8.dp))
         }
         PkgCancelLink(onDismiss)
     }
+    if (choosing) SharePartsDialog(parts, st, { parts = it }) { choosing = false }
 }
 
-/** ملف مادة مستلَم وعندك مادة بالاسم نفسه: مادة جديدة أم دمج (يُسأل كل مرة). */
+/** نافذة «ما يُشارك من عملك»: مربعات اختيار لكل جزء. */
+@Composable
+private fun SharePartsDialog(
+    parts: SubjectPackage.Parts, st: SubjectPackage.Stats?,
+    onChange: (SubjectPackage.Parts) -> Unit, onDismiss: () -> Unit
+) {
+    var p by remember { mutableStateOf(parts) }
+    PkgDialogFrame(L("ما يُشارك من عملك", "Your work to include"), L("اختر ما يذهب مع الملفات", "Choose what goes with the files"), onDismiss) {
+        val rows = listOf(
+            Triple(L("الكتابة والرسم", "Writing & drawings"), p.writing, "") to { v: Boolean -> p = p.copy(writing = v) },
+            Triple(L("التظليل", "Highlights"), p.highlights, "") to { v: Boolean -> p = p.copy(highlights = v, summaries = p.summaries && v) },
+            Triple(L("الملخصات", "Summaries"), p.summaries, "") to { v: Boolean -> p = p.copy(summaries = v, highlights = p.highlights || v) },
+            Triple(L("الخرائط الذهنية", "Mind maps"), p.maps, "") to { v: Boolean -> p = p.copy(maps = v) },
+            Triple(L("البطاقات", "Flashcards"), p.cards, st?.takeIf { it.cards > 0 }?.let { L("${it.cards} بطاقة", "${it.cards} cards") } ?: "") to { v: Boolean -> p = p.copy(cards = v) },
+            Triple(L("موعد الامتحان", "Exam date"), p.exam, if (st?.hasExam == false) L("غير محدد", "not set") else "") to { v: Boolean -> p = p.copy(exam = v) },
+            Triple(L("الأغلفة", "Covers"), p.covers, "") to { v: Boolean -> p = p.copy(covers = v) }
+        )
+        rows.forEachIndexed { i, (r, set) ->
+            val (label, on, note) = r
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { set(!on) }.padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PkgCheck(on)
+                Spacer(Modifier.width(11.dp))
+                Text(label, fontSize = 14.sp, color = DlgColors.text, modifier = Modifier.weight(1f))
+                if (note.isNotEmpty()) Text(note, fontSize = 12.sp, color = DlgColors.sub)
+            }
+            if (i < rows.size - 1) Box(Modifier.fillMaxWidth().height(1.dp).background(DlgColors.border))
+        }
+        Spacer(Modifier.height(14.dp))
+        DlgButton(L("تم", "Done"), primary = true, modifier = Modifier.fillMaxWidth()) {
+            onChange(p)
+            onDismiss()
+        }
+    }
+}
+
+@Composable
+private fun PkgCheck(on: Boolean) {
+    val shape = RoundedCornerShape(6.dp)
+    Box(
+        Modifier.size(20.dp).clip(shape).background(if (on) Lib.accent else Color.Transparent)
+            .border(2.dp, if (on) Lib.accent else DlgColors.sub, shape),
+        contentAlignment = Alignment.Center
+    ) {
+        if (on) Text("✓", fontSize = 13.sp, fontWeight = FontWeight.Black, color = Color.White)
+    }
+}
+
+/** ملف مادة مستلَم: مادة جديدة أم دمج (إن وُجدت بالاسم نفسه)، وهل تُضاف بطاقاتها. */
 @Composable
 fun SubjectImportConflictDialog() {
     val p = SubjectPackage.pending ?: return
     val ctx = LocalContext.current
     var merge by remember(p) { mutableStateOf(false) }
+    var addCards by remember(p) { mutableStateOf(true) }
     val folders = p.manifest.optJSONArray("sections")?.length() ?: 0
     val sub = L("الملف المستلَم: ", "Received file: ") + filesWord(p.count) +
         if (folders > 0) L(" في ", " in ") + foldersWord(folders) else ""
-    PkgDialogFrame(L("عندك مادة باسم ${p.subject}", "You already have ${p.subject}"), sub, { SubjectPackage.pending = null }) {
-        PkgOption(
-            L("مادة جديدة", "New subject"),
-            L("تُضاف باسم «${SubjectPackage.freeName(p.subject)}»، ولا يتغير شيء في مادتك.",
-                "Added as “${SubjectPackage.freeName(p.subject)}”; nothing changes in your subject."),
-            null, !merge
-        ) { merge = false }
-        Spacer(Modifier.height(10.dp))
-        PkgOption(
-            L("دمج مع مادتي", "Merge with mine"),
-            L("كل ملف في مجلده داخل مادتك. الملف الموجود عندك لا يُضاف مرتين.",
-                "Each file goes into its folder in your subject. Files you already have aren’t added twice."),
-            null, merge
-        ) { merge = true }
-        Spacer(Modifier.height(16.dp))
+    val title = if (p.conflict) L("عندك مادة باسم ${p.subject}", "You already have ${p.subject}") else L("استيراد ${p.subject}", "Import ${p.subject}")
+    PkgDialogFrame(title, sub, { SubjectPackage.pending = null }) {
+        if (p.conflict) {
+            PkgOption(
+                L("مادة جديدة", "New subject"),
+                L("تُضاف باسم «${SubjectPackage.freeName(p.subject)}»، ولا يتغير شيء في مادتك.",
+                    "Added as “${SubjectPackage.freeName(p.subject)}”; nothing changes in your subject."),
+                null, !merge
+            ) { merge = false }
+            Spacer(Modifier.height(10.dp))
+            PkgOption(
+                L("دمج مع مادتي", "Merge with mine"),
+                L("كل ملف في مجلده داخل مادتك. الملف الموجود عندك لا يُضاف مرتين.",
+                    "Each file goes into its folder in your subject. Files you already have aren’t added twice."),
+                null, merge
+            ) { merge = true }
+            Spacer(Modifier.height(4.dp))
+        }
+        if (p.cards > 0 || p.docCards) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { addCards = !addCards }.padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PkgCheck(addCards)
+                Spacer(Modifier.width(11.dp))
+                Column {
+                    Text(L("إضافة بطاقاتها", "Add its flashcards"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = DlgColors.text)
+                    Text(
+                        if (p.cards > 0) L("${p.cards} بطاقة مع هذه المادة", "${p.cards} cards come with this subject")
+                        else L("البطاقات التي داخل ملفاتها", "The cards inside its files"),
+                        fontSize = 12.sp, color = DlgColors.sub
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            DlgButton(L("إضافة", "Add"), primary = true, modifier = Modifier.weight(1f)) { SubjectPackage.resolve(ctx, p, merge) }
+            DlgButton(L("إضافة", "Add"), primary = true, modifier = Modifier.weight(1f)) { SubjectPackage.resolve(ctx, p, merge, addCards) }
             DlgButton(L("إلغاء", "Cancel"), primary = false, modifier = Modifier.weight(1f)) { SubjectPackage.pending = null }
         }
     }
@@ -299,4 +396,42 @@ fun rememberSubjectImporter(): () -> Unit {
         if (uri != null) SubjectPackage.open(ctx, uri)
     }
     return { picker.launch(arrayOf("*/*")) }
+}
+
+/** اختيار ملف مادة لفحصه فقط (من قائمة «جديد»). */
+@Composable
+fun rememberSubjectChecker(): () -> Unit {
+    val ctx = LocalContext.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) SubjectPackage.check(ctx, uri)
+    }
+    return { picker.launch(arrayOf("*/*")) }
+}
+
+/** تقرير «فحص ملف المادة»: يُرسل نصه كما هو. */
+@Composable
+fun SubjectCheckReportDialog() {
+    val r = SubjectPackage.checkReport ?: return
+    val ctx = LocalContext.current
+    PkgDialogFrame(L("فحص ملف المادة", "Check subject file"), L("لم يُستورد شيء", "Nothing was imported"), { SubjectPackage.checkReport = null }) {
+        val shape = RoundedCornerShape(12.dp)
+        Box(
+            Modifier.fillMaxWidth().heightIn(max = 340.dp).clip(shape).background(DlgColors.field)
+                .border(1.dp, DlgColors.border, shape).verticalScroll(rememberScrollState()).padding(12.dp)
+        ) {
+            Text(
+                r, fontSize = 12.sp, lineHeight = 18.sp, color = DlgColors.text,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DlgButton(L("مشاركة التقرير", "Share report"), primary = true, modifier = Modifier.weight(1f)) {
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(android.content.Intent.EXTRA_TEXT, r)
+                ctx.startActivity(android.content.Intent.createChooser(send, L("مشاركة عبر", "Share via")))
+            }
+            DlgButton(L("إغلاق", "Close"), primary = false, modifier = Modifier.weight(1f)) { SubjectPackage.checkReport = null }
+        }
+    }
 }

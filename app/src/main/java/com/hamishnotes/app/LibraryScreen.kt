@@ -698,6 +698,7 @@ private fun FolderSection() {
     var sharingSubject by remember { mutableStateOf<String?>(null) }
     val act: (FolderAct, String) -> Unit = { a, p ->
         when (a) {
+            FolderAct.SHARE -> sharingSubject = p
             FolderAct.NEW -> sectionFor = p
             FolderAct.RENAME -> renaming = p
             FolderAct.MOVE -> movingFolder = p
@@ -749,7 +750,7 @@ private fun FolderSection() {
     deleting?.let { d -> DeleteSectionDialog(d) { deleting = null } }
     sharingSubject?.let { f -> SubjectShareDialog(f) { sharingSubject = null } }
     if (adding) {
-        NameDialog(L("مادة جديدة", "New subject"), "", onSave = { c.addFolder(it); adding = false }, onDismiss = { adding = false })
+        NewSubjectDialog { adding = false }
     }
     val r = renaming
     if (r != null) {
@@ -757,7 +758,7 @@ private fun FolderSection() {
     }
 }
 
-enum class FolderAct { NEW, RENAME, MOVE, DELETE }
+enum class FolderAct { SHARE, NEW, RENAME, MOVE, DELETE }
 
 /** سهم فتح/طي في الشريط الجانبي؛ مكانه محجوز حتى إن لم يكن للمجلد مجلدات. */
 @Composable
@@ -798,6 +799,7 @@ private fun SidebarSubfolder(path: String, depth: Int, act: (FolderAct, String) 
 @Composable
 private fun FolderMenu(expanded: Boolean, onDismiss: () -> Unit, path: String, act: (FolderAct, String) -> Unit) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(text = { Text(L("مشاركة المجلد", "Share folder")) }, onClick = { onDismiss(); act(FolderAct.SHARE, path) })
         DropdownMenuItem(text = { Text(L("مجلد جديد بداخله…", "New folder inside…")) }, onClick = { onDismiss(); act(FolderAct.NEW, path) })
         DropdownMenuItem(text = { Text(L("إعادة تسمية", "Rename")) }, onClick = { onDismiss(); act(FolderAct.RENAME, path) })
         DropdownMenuItem(text = { Text(L("نقل المجلد إلى…", "Move folder to…")) }, onClick = { onDismiss(); act(FolderAct.MOVE, path) })
@@ -955,6 +957,86 @@ private fun NameDialog(title: String, initial: String, onSave: (String) -> Unit,
     }
 }
 
+/** «مادة جديدة»: الاسم، وملف بطاقات اختياري يدخل المادة مباشرة. */
+@Composable
+private fun NewSubjectDialog(onDismiss: () -> Unit) {
+    val c = AppController
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var name by remember { mutableStateOf("") }
+    var cards by remember { mutableStateOf<CardImport.Parsed?>(null) }
+    var cardsName by remember { mutableStateOf("") }
+    var reading by remember { mutableStateOf(false) }
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri: android.net.Uri? ->
+        if (uri != null) {
+            reading = true
+            scope.launch {
+                val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    CardImport.readUri(ctx, uri)?.let { CardImport.parse(it) to CardImport.nameOf(ctx, uri) }
+                }
+                reading = false
+                if (r == null || r.first.cards.isEmpty()) {
+                    c.say(MsgKind.ERROR, L("لم أجد بطاقات بالشكل «السؤال | الجواب» في هذا الملف", "No cards in the form “Question | Answer” were found in this file"))
+                } else {
+                    cards = r.first
+                    cardsName = r.second
+                }
+            }
+        }
+    }
+    fun create() {
+        val n = c.addFolder(name) ?: return
+        val p = cards
+        if (p != null) {
+            val ids = CardDeck.addLooseManyIds(p.cards, n)
+            c.say(MsgKind.DONE, L("أُنشئت «$n» مع ${ids.size} بطاقة", "Created “$n” with ${ids.size} cards"), L("تراجع عن البطاقات", "Undo cards")) {
+                CardDeck.removeLooseIds(ids.toSet())
+            }
+        }
+        onDismiss()
+    }
+    AppDialog(
+        icon = R.drawable.ph_folder,
+        title = L("مادة جديدة", "New subject"),
+        subtitle = L("مجلد لمقرر واحد، مع موعد امتحانه", "A folder for one course, with its exam date"),
+        confirm = L("إنشاء", "Create"),
+        confirmEnabled = name.isNotBlank() && !reading,
+        onConfirm = { create() },
+        onDismiss = onDismiss
+    ) {
+        DlgTextField(name, { name = it.replace("/", "") }, L("الاسم", "Name"), onDone = { if (name.isNotBlank()) create() })
+        Spacer(Modifier.height(12.dp))
+        Text(L("البطاقات (اختياري)", "FLASHCARDS (OPTIONAL)"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = DlgColors.sub)
+        Spacer(Modifier.height(6.dp))
+        val shape = RoundedCornerShape(14.dp)
+        val p = cards
+        Row(
+            Modifier.fillMaxWidth().clip(shape).border(1.5.dp, DlgColors.border, shape)
+                .clickable(enabled = !reading) { picker.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream")) }
+                .padding(horizontal = 13.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    when {
+                        reading -> L("جارٍ القراءة…", "Reading…")
+                        p != null -> cardsName
+                        else -> L("ملف بطاقات (cards.txt)", "A cards file (cards.txt)")
+                    },
+                    fontSize = 13.5.sp, color = DlgColors.text, maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                if (p != null) Text(
+                    L("${p.cards.size} بطاقة جاهزة", "${p.cards.size} cards ready") + if (p.joined) L(" · جُمعت الأسطر المكسورة", " · broken lines were joined") else "",
+                    fontSize = 11.5.sp, color = DlgColors.sub
+                )
+            }
+            Text(if (p != null) L("تغيير ›", "Change ›") else L("اختيار ›", "Choose ›"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Lib.accentDeep)
+        }
+    }
+}
+
 /** نقل مستند (أو عدة مستندات) إلى مادة أو مجلد، موجود أو جديد، أو إزالته من مادته. */
 @Composable
 internal fun MoveToFolderDialog(entries: List<DocEntry>, onDismiss: () -> Unit) {
@@ -1084,7 +1166,7 @@ private fun FilterRow() {
         }
     }
     if (adding) {
-        NameDialog(L("مادة جديدة", "New subject"), "", onSave = { c.addFolder(it); adding = false }, onDismiss = { adding = false })
+        NewSubjectDialog { adding = false }
     }
 }
 
@@ -1741,8 +1823,10 @@ private fun SectionFolders(subject: String, sections: List<String>, wide: Boolea
     var renaming by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<String?>(null) }
     var moving by remember { mutableStateOf<String?>(null) }
+    var sharing by remember { mutableStateOf<String?>(null) }
     val act: (FolderAct, String) -> Unit = { a, p ->
         when (a) {
+            FolderAct.SHARE -> sharing = p
             FolderAct.NEW -> adding = p
             FolderAct.RENAME -> renaming = p
             FolderAct.MOVE -> moving = p
@@ -1806,6 +1890,7 @@ private fun SectionFolders(subject: String, sections: List<String>, wide: Boolea
         NameDialog(L("إعادة تسمية المجلد", "Rename folder"), leafOf(r), onSave = { c.renameFolder(r, it); renaming = null }, onDismiss = { renaming = null })
     }
     deleting?.let { d -> DeleteSectionDialog(d) { deleting = null } }
+    sharing?.let { f -> SubjectShareDialog(f) { sharing = null } }
 }
 
 /** نافذة «مجلد جديد» داخل مادة أو مجلد. */

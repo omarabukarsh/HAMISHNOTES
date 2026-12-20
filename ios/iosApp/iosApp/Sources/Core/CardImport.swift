@@ -179,9 +179,10 @@ enum CardImport {
         if t.hasPrefix("\u{FEFF}") { t.removeFirst() }
         t = t.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         let lines = t.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !ignorable($0) }
+        var wrapped: [(String, String)]? = nil
         if looksWrapped(lines) {
             let body = lines.enumerated().filter { !($0.offset == 0 && isHeader($0.element)) }.map { $0.element }
-            if let w = parseWrapped(body) { return Parsed(cards: w, skipped: 0, joined: true, raw: text) }
+            wrapped = parseWrapped(body)
         }
         for line in lines {
             var l = sub(numbering, line, "")
@@ -202,6 +203,8 @@ enum CardImport {
             if cards.isEmpty && headerWords.contains(f.lowercased()) && headerWords.contains(b.lowercased()) { continue }
             cards.append((f, b))
         }
+        // ملف بصيغ مختلطة (Tab و; وCSV) قد يبدو مكسور الأسطر: تُقدَّم القراءة سطرًا سطرًا إن وجدت بطاقات أكثر
+        if let w = wrapped, w.count >= cards.count { return Parsed(cards: w, skipped: 0, joined: true, raw: text) }
         return Parsed(cards: cards, skipped: skipped, raw: text)
     }
 

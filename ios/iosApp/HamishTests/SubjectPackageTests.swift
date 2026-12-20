@@ -99,7 +99,7 @@ final class SubjectPackageTests: XCTestCase {
         XCTAssertEqual(SubjectPackage.rel("CM", "CM/A/B"), "A/B")
         XCTAssertEqual(SubjectPackage.rel("CM", "CM"), "")
         XCTAssertEqual(SubjectPackage.freeName("CM", taken: ["CM", "CM (2)"]), "CM (3)")
-        XCTAssertEqual(SubjectPackage.fileName("a/b:c"), "a-b-c.hamish")
+        XCTAssertEqual(SubjectPackage.fileName("a/b:c"), "a - b-c.hamish")
         for n in [EditablePDF.dataName, EditablePDF.imgPrefix + "p.png", EditablePDF.iosData, EditablePDF.iosInk + "pg1"] {
             XCTAssertEqual(SubjectPackage.attachmentName(SubjectPackage.packName(n)), n)
         }

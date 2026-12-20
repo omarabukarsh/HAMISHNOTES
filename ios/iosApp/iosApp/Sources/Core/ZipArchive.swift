@@ -164,7 +164,7 @@ enum Zip {
             do { return try Reader(url: url) } catch {
                 guard tolerant else { throw error }
                 let h = try FileHandle(forReadingFrom: url)
-                let list = scanLocal(h)
+                let list = scanLocal(h, mapped: try? Data(contentsOf: url, options: .alwaysMapped))
                 guard !list.isEmpty else { try? h.close(); throw Broken() }
                 return Reader(handle: h, entries: list, truncated: true)
             }
@@ -177,7 +177,7 @@ enum Zip {
         }
 
         /// يمشي على الرؤوس المحلية من أول الملف ويتوقف عند أول رأس ناقص.
-        static func scanLocal(_ h: FileHandle) -> [Entry] {
+        static func scanLocal(_ h: FileHandle, mapped: Data? = nil) -> [Entry] {
             guard let size = try? h.seekToEnd() else { return [] }
             var list: [Entry] = []
             var p: UInt64 = 0
@@ -193,21 +193,27 @@ enum Zip {
                 let start = p + 30 + nl + xl
                 var next: UInt64
                 if flags & 0x08 != 0 {
-                    // الحجم بعد البيانات (data descriptor): نفك الضغط لنعرف أين تنتهي
-                    #if canImport(Compression)
-                    let len = method == 8 ? deflatedLength(h, from: start, size: size) : nil
-                    #else
-                    let len: UInt64? = nil
-                    #endif
-                    guard let n = len else { break }
-                    var q = start + n
-                    guard (try? h.seek(toOffset: q)) != nil, let dd = try? h.read(upToCount: 16), dd.count >= 12 else { break }
-                    var o = 0
-                    if dd.u32(0) == 0x0807_4b50 { o = 4; guard dd.count == 16 else { break } }
-                    crc = dd.u32(o); csize = UInt64(dd.u32(o + 4)); usize = UInt64(dd.u32(o + 8))
-                    guard csize == n else { break }
-                    q += UInt64(o + 12)
-                    next = q
+                    // الحجم بعد البيانات (data descriptor): نبحث عن الواصف الذي يطابق حجمه المسافة إليه،
+                    // وإلا نفك الضغط لنعرف أين تنتهي
+                    if let m = mapped, let d = descriptorAfter(m, start: Int(start)) {
+                        crc = d.crc; csize = d.csize; usize = d.usize
+                        next = start + d.csize + UInt64(d.size)
+                    } else {
+                        #if canImport(Compression)
+                        let len = method == 8 ? deflatedLength(h, from: start, size: size) : nil
+                        #else
+                        let len: UInt64? = nil
+                        #endif
+                        guard let n = len else { break }
+                        var q = start + n
+                        guard (try? h.seek(toOffset: q)) != nil, let dd = try? h.read(upToCount: 16), dd.count >= 12 else { break }
+                        var o = 0
+                        if dd.u32(0) == 0x0807_4b50 { o = 4; guard dd.count == 16 else { break } }
+                        crc = dd.u32(o); csize = UInt64(dd.u32(o + 4)); usize = UInt64(dd.u32(o + 8))
+                        guard csize == n else { break }
+                        q += UInt64(o + 12)
+                        next = q
+                    }
                 } else {
                     next = start + csize
                 }
@@ -216,6 +222,30 @@ enum Zip {
                 p = next
             }
             return list
+        }
+
+        /// واصف البيانات بعد start: توقيعه (اختياري) ثم crc والحجمان، وحجمه المضغوط يساوي المسافة إليه.
+        static func descriptorAfter(_ m: Data, start: Int) -> (crc: UInt32, csize: UInt64, usize: UInt64, size: Int)? {
+            let base = m.startIndex
+            func u32(_ i: Int) -> UInt32 {
+                UInt32(m[base + i]) | UInt32(m[base + i + 1]) << 8 | UInt32(m[base + i + 2]) << 16 | UInt32(m[base + i + 3]) << 24
+            }
+            var q = start
+            let n = m.count
+            while q + 16 <= n {
+                // مع التوقيع
+                if m[base + q] == 0x50 && m[base + q + 1] == 0x4b && m[base + q + 2] == 0x07 && m[base + q + 3] == 0x08,
+                   Int(u32(q + 8)) == q - start {
+                    return (u32(q + 4), UInt64(u32(q + 8)), UInt64(u32(q + 12)), 16)
+                }
+                // بلا توقيع: يليه رأس محلي أو فهرس
+                if q + 16 <= n, Int(u32(q + 4)) == q - start, q + 16 + 4 <= n {
+                    let sig = u32(q + 12)
+                    if sig == 0x0403_4b50 || sig == 0x0201_4b50 { return (u32(q), UInt64(u32(q + 4)), UInt64(u32(q + 8)), 12) }
+                }
+                q += 1
+            }
+            return nil
         }
 
         #if canImport(Compression)

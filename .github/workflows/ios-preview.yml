@@ -195,6 +195,10 @@ jobs:
           shot 99-lock-open-ok lockopen-ok -hamishLight
           shot 100-lock-change lockchange -hamishLight
           shot 101-lock-open-dark lockopen
+          shot 102-widgets-1 widgets -hamishLight
+          shot 103-widgets-2 widgets2 -hamishLight
+          shot 104-widgets-1-dark widgetsdark
+          shot 105-widgets-2-dark widgetsdark2
           fi
           # تقارير الانهيار إن وُجدت
           cp ~/Library/Logs/DiagnosticReports/*Hamish* shots/ 2>/dev/null || true

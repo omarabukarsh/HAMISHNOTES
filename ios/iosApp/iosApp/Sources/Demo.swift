@@ -335,6 +335,11 @@ enum Demo {
         if screen == "foldermenu" { c.libraryFilter = .all; LibraryScreen.demoFolderMenu = "*"; return }
         if screen == "sectionmenu" { c.libraryFolder = subjectOf(e.folder); c.libraryFilter = .all; LibraryScreen.demoFolderMenu = "sub"; return }
         if screen == "cardschoice" { c.librarySheetRequest = "cardschoice"; return }
+        if screen.hasPrefix("widgets") {
+            let n = screen.hasSuffix("2") ? 2 : 1
+            c.demoGallery = screen.contains("dark") ? -n : n
+            return
+        }
         if screen == "lockset" { SetPinDialog.demo = ("1234", "1234"); c.setPinFor = e.id; return }
         if screen.hasPrefix("lockopen") || screen == "lockchange" {
             if !c.hasPin() { c.setPin("1234") }

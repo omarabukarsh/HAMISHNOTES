@@ -36,6 +36,8 @@ final class AppController: ObservableObject {
     @Published var subjectShowAll = false
     /// «كل المستندات» مع «خارج المواد»: المستندات التي ليست في أي مادة فقط.
     @Published var allLooseOnly = false
+    /// للقطات: معرض الأدوات (الصفحة 1 أو 2؛ سالبة = الوضع الداكن).
+    @Published var demoGallery: Int? = nil
     @Published var librarySort: SortMode = .lastOpened { didSet { prefs.set(librarySort.rawValue, forKey: "lib_sort") } }
     @Published var libraryQuery = ""
     /// طلب فتح صفحة البحث في المكتبة (من اختصار لوحة المفاتيح أو لقطات المعاينة).

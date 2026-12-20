@@ -95,6 +95,10 @@ struct HamishWidgets: WidgetBundle {
         DueCardsWidget()
         ShortcutsWidget()
         TimerWidget()
+        ExamSoonWidget()
+        QuickReviewWidget()
+        StudyMapWidget()
+        SubjectsMonthWidget()
         TimerLiveActivity()
     }
 }

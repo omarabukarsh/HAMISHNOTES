@@ -45,6 +45,7 @@ struct HamishApp: App {
                 }
             } else {
                 app.setVisible(p == .active)
+                if p == .active { WidgetBridge.applyPending() }
                 // «غير نشط» (مبدّل التطبيقات قد يُغلق التطبيق من هنا دون المرور بالخلفية): حفظ خفيف
                 if p == .inactive { app.quickSave() }
             }
@@ -144,6 +145,9 @@ struct RootView: View {
         }
         .dialogSheet(item: $app.pinPrompt) { p in
             UnlockDialog(prompt: p).environmentObject(app)
+        }
+        .overlay {
+            if let g = app.demoGallery { WidgetGallery(page: abs(g), dark: g < 0).environmentObject(app) }
         }
         .onChange(of: app.unlockRequest) { _, id in
             if let id = id { app.requestUnlock(id) }

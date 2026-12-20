@@ -20,7 +20,7 @@ data class LooseCard(val card: Card, val folder: String = "")
  * بطاقة في مجموعة مراجعة تجمع عدة مصادر: مستند (docId) أو بلا ملف (docId = null).
  * folder = مادة المصدر؛ فارغ = بلا مادة.
  */
-data class DeckCard(val card: Card, val docId: String?, val source: String, val folder: String, val starred: Boolean)
+data class DeckCard(val card: Card, val docId: String?, val source: String, val folder: String, val starred: Boolean, val path: String = folder)
 
 /**
  * كل البطاقات في التطبيق: بطاقات المستندات (داخل بيانات كل مستند) والبطاقات بلا ملف (هنا).
@@ -189,12 +189,76 @@ object CardDeck {
                     emptyList<Card>() to emptySet()
                 }
             }
-            cards.forEach { out.add(DeckCard(it, e.id, e.name, subjectOf(e.folder), it.id in starred)) }
+            cards.forEach { out.add(DeckCard(it, e.id, e.name, subjectOf(e.folder), it.id in starred, e.folder)) }
         }
-        loose.toList().filter { folder == null || it.folder == folder }.forEach {
-            out.add(DeckCard(it.card, null, L("بلا ملف", "No file"), it.folder, it.card.id in looseStarred))
+        loose.toList().filter { folder == null || inFolder(it.folder, folder) }.forEach {
+            out.add(DeckCard(it.card, null, L("بلا ملف", "No file"), subjectOf(it.folder), it.card.id in looseStarred, it.folder))
         }
         return out
+    }
+
+    /** تغيّرت بطاقات مستند مفتوح من خارج هذا الملف: تعيد نوافذ المراجعة الجمع. */
+    fun touch() { version++ }
+
+    /**
+     * يضيف بطاقات داخل مستند فتصبح من بطاقات الملف (مفتوحًا كان أو مغلقًا)، ويتخطى المكرر فيه.
+     * يعيد معرّفات ما أُضيف (للتراجع).
+     */
+    suspend fun addToDoc(docId: String, cards: List<Pair<String, String>>): List<String> {
+        val c = AppController
+        fun fresh(have: List<Card>): List<Card> {
+            val seen = have.map { it.front.trim() + "\u0000" + it.back.trim() }.toHashSet()
+            return cards.mapNotNull { (front, back) ->
+                val f = front.trim()
+                val b = back.trim()
+                if (f.isNotEmpty() && b.isNotEmpty() && seen.add(f + "\u0000" + b)) Card("u:" + UUID.randomUUID().toString(), f, b) else null
+            }
+        }
+        val s = openSession(docId)
+        val added = if (s != null) {
+            val add = fresh(s.customCards)
+            if (add.isNotEmpty()) {
+                s.customCards = s.customCards + add
+                s.persist()
+            }
+            add
+        } else withContext(Dispatchers.IO) {
+            try {
+                val d = c.repo.loadDocData(docId)
+                val add = fresh(d.cards)
+                if (add.isNotEmpty()) c.repo.saveDocData(docId, d.with(cards = d.cards + add))
+                add
+            } catch (t: Throwable) {
+                android.util.Log.e("CardDeck", "add cards failed in $docId", t)
+                emptyList()
+            }
+        }
+        if (added.isNotEmpty()) {
+            version++
+            Widgets.refresh(c.appContext, Widgets.Group.CARDS)
+        }
+        return added.map { it.id }
+    }
+
+    /** كم بطاقة من القائمة موجودة بالفعل في المستند. */
+    suspend fun countExistingInDoc(docId: String, cards: List<Pair<String, String>>): Int {
+        val have = (openSession(docId)?.customCards ?: withContext(Dispatchers.IO) {
+            try { AppController.repo.loadDocData(docId).cards } catch (t: Throwable) { emptyList() }
+        }).map { it.front.trim() + "\u0000" + it.back.trim() }.toHashSet()
+        return cards.count { (f, b) -> (f.trim() + "\u0000" + b.trim()) in have }
+    }
+
+    /** يحذف بطاقات بمعرّفاتها من مستند (تراجع عن إضافة). */
+    suspend fun removeFromDoc(docId: String, ids: Set<String>) {
+        if (ids.isEmpty()) return
+        val s = openSession(docId)
+        if (s != null) {
+            s.customCards = s.customCards.filter { it.id !in ids }
+            s.starred = s.starred - ids
+            s.persist()
+        } else editDoc(docId) { d -> d.with(cards = d.cards.filter { it.id !in ids }, starred = d.starred - ids) }
+        version++
+        Widgets.refresh(AppController.appContext, Widgets.Group.CARDS)
     }
 
     /** يعدّل بيانات مستند غير مفتوح ويحفظها. */

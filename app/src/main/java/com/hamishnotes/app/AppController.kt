@@ -88,6 +88,8 @@ object AppController {
     val expandedSubjects = mutableStateListOf<String>()
     /** داخل المجلد: true = كل مستنداته مع ما في مجلداته الفرعية، false = المباشرة فقط. */
     var subjectShowAll by mutableStateOf(false)
+    /** «كل المستندات»: true = التي ليست في أي مادة فقط. */
+    var allLooseOnly by mutableStateOf(false)
 
     internal fun saveFolders() {
         prefs.edit().putString("folders", org.json.JSONArray(folders.toList()).toString())
@@ -190,7 +192,8 @@ object AppController {
     }
 
     /** حذف مادة أو مجلد مع لوحة «تراجع» تُرجع كل شيء كما كان. */
-    fun deleteFolderWithUndo(name: String) {
+    /** يحفظ حالة المجلدات وأماكن المستندات والبطاقات، ويعيد دالة ترجعها كما كانت (للتراجع عن حذف مادة أو مجلد). */
+    private fun folderSnapshot(): () -> Unit {
         val snapFolders = folders.toList()
         val snapSections = sections.toList()
         val snapExpanded = expandedSubjects.toList()
@@ -198,22 +201,65 @@ object AppController {
         val snapExam = examDates.toMap()
         val snapLib = libraryFolder
         val snapCards = CardDeck.looseFolders()
+        return {
+            folders.clear(); folders.addAll(snapFolders)
+            sections.clear(); sections.addAll(snapSections)
+            expandedSubjects.clear(); expandedSubjects.addAll(snapExpanded)
+            for (k in library.indices) snapDocs[library[k].id]?.let { f -> if (library[k].folder != f) library[k] = library[k].copy(folder = f) }
+            examDates.clear(); examDates.putAll(snapExam)
+            libraryFolder = snapLib
+            CardDeck.restoreLooseFolders(snapCards)
+            saveExamDates()
+            saveFolders()
+            saveLibrary()
+        }
+    }
+
+    fun deleteFolderWithUndo(name: String) {
+        val restore = folderSnapshot()
         val sub = '/' in name
         deleteFolder(name)
         UndoBar.show(
             if (sub) L("حُذف المجلد «${leafOf(name)}»", "Deleted folder “${leafOf(name)}”") else L("حُذفت المادة «$name»", "Deleted subject “$name”"),
             if (sub) L("مستنداته رجعت إلى «${folderLabel(parentOf(name))}»", "Its documents moved to “${folderLabel(parentOf(name))}”")
             else L("مستنداتها باقية في «كل المستندات»", "Its documents stay in All documents"),
+            onUndo = restore
+        )
+    }
+
+    /** المادة التي تُسأل عن حذفها الآن (نافذة «حذف المادة»)، null = لا شيء. */
+    var deletingSubject by mutableStateOf<String?>(null)
+
+    /**
+     * يحذف المادة وكل ما بداخلها: المستندات والخرائط الذهنية (وبطاقاتها معها) والبطاقات بلا ملف.
+     * لا يُحذف شيء نهائيًا قبل انتهاء لوحة التراجع (10 ثوانٍ).
+     */
+    fun deleteSubjectEverything(name: String) {
+        val restore = folderSnapshot()
+        val docs = library.filter { inFolder(it.folder, name) }
+        val ids = docs.map { it.id }.toSet()
+        val positions = library.withIndex().filter { it.value.id in ids }.map { it.index to it.value }
+        docs.forEach { closeTab(it.id) }
+        library.removeAll { it.id in ids }
+        pendingDocs.addAll(docs)
+        savePendingIds()
+        val removedLoose = CardDeck.removeLooseIds(CardDeck.loose.filter { inFolder(it.folder, name) }.map { it.card.id }.toSet())
+        deleteFolder(name)
+        val n = docs.size
+        UndoBar.show(
+            L("حُذفت المادة «$name» وكل ما بداخلها", "Deleted “$name” and everything in it"),
+            L("${docsAr(n)} و${removedLoose.size} بطاقة بلا ملف", "$n ${docsEn(n)}, ${removedLoose.size} cards without a file"),
             onUndo = {
-                folders.clear(); folders.addAll(snapFolders)
-                sections.clear(); sections.addAll(snapSections)
-                expandedSubjects.clear(); expandedSubjects.addAll(snapExpanded)
-                for (k in library.indices) snapDocs[library[k].id]?.let { f -> if (library[k].folder != f) library[k] = library[k].copy(folder = f) }
-                examDates.clear(); examDates.putAll(snapExam)
-                libraryFolder = snapLib
-                CardDeck.restoreLooseFolders(snapCards)
-                saveExamDates()
-                saveFolders()
+                pendingDocs.removeAll { p -> p.id in ids }
+                savePendingIds()
+                positions.forEach { (i, e) -> if (library.none { it.id == e.id }) library.add(i.coerceAtMost(library.size), e) }
+                CardDeck.restoreLoose(removedLoose)
+                restore()
+            },
+            onCommit = {
+                pendingDocs.removeAll { p -> p.id in ids }
+                savePendingIds()
+                docs.forEach { purge(it) }
                 saveLibrary()
             }
         )
@@ -234,7 +280,7 @@ object AppController {
         for (k in library.indices) if (inFolder(library[k].folder, name)) library[k] = library[k].copy(folder = "")
         if (libraryFolder?.let { inFolder(it, name) } == true) libraryFolder = null
         if (examDates.remove(name) != null) saveExamDates()
-        CardDeck.onFolderRenamed(name, "")
+        CardDeck.remapFolders { if (inFolder(it, name)) "" else null }
         saveFolders()
         saveLibrary()
     }

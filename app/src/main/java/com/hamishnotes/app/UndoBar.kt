@@ -47,13 +47,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupPositionProvider
-import androidx.compose.ui.window.PopupProperties
 import kotlinx.coroutines.delay
 
 /**
@@ -123,18 +116,8 @@ fun UndoBarHost(modifier: Modifier = Modifier, bottom: Dp = 24.dp, inDialog: Boo
             last?.let { UndoPanel(it, bottom) }
         }
     }
-    if (inDialog) {
-        // داخل نافذة: اللوحة في أسفل الشاشة نفسها لا فوق محتوى النافذة
-        if (visible || last != null) {
-            Popup(popupPositionProvider = ScreenBottom, properties = PopupProperties(focusable = false, clippingEnabled = false)) { body() }
-        }
-    } else body()
-}
-
-/** يضع اللوحة في منتصف أسفل الشاشة مهما كان مكان النافذة. */
-private object ScreenBottom : PopupPositionProvider {
-    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset =
-        IntOffset((windowSize.width - popupContentSize.width) / 2, windowSize.height - popupContentSize.height)
+    // داخل نافذة تملأ الشاشة: اللوحة في أسفلها مباشرة (فوق كل ما في النافذة)
+    body()
 }
 
 @Composable

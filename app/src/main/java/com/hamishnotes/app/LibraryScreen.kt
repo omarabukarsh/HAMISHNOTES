@@ -166,7 +166,8 @@ fun LibraryScreen() {
     val folder = c.libraryFolder
     val base = c.library.toList().filter {
         (query.isEmpty() || it.name.contains(query, ignoreCase = true)) && when {
-            folder == null -> true
+            // «كل المستندات» مع «خارج المواد»: المستندات التي ليست في أي مادة فقط
+            folder == null -> !(c.allLooseOnly && c.libraryFilter == LibraryFilter.ALL && query.isEmpty()) || it.folder.isEmpty()
             // داخل المجلد: المباشرة فقط، أو كل مستنداته مع مجلداته الفرعية (أو عند البحث)
             !c.subjectShowAll && query.isEmpty() && c.childrenOf(folder).isNotEmpty() -> it.folder == folder
             else -> inFolder(it.folder, folder)
@@ -344,6 +345,12 @@ fun LibraryScreen() {
                                     if (openSections.isNotEmpty()) {
                                         SectionDocsToggle(folder ?: "")
                                         Spacer(Modifier.width(10.dp))
+                                    } else if (folder == null && c.libraryFilter == LibraryFilter.ALL && query.isEmpty() && c.folders.isNotEmpty()) {
+                                        DocsToggle(
+                                            L("خارج المواد", "Not in a subject"), c.allLooseOnly, { c.allLooseOnly = true },
+                                            L("الكل ${c.library.size}", "All ${c.library.size}"), { c.allLooseOnly = false }
+                                        )
+                                        Spacer(Modifier.width(10.dp))
                                     }
                                     if (c.libraryFilter != LibraryFilter.RECENT) SortMenu(c.librarySort) { c.librarySort = it }
                                 }
@@ -351,7 +358,9 @@ fun LibraryScreen() {
                             if (docs.isEmpty()) {
                                 item(key = "docs-empty", span = { GridItemSpan(maxLineSpan) }) {
                                     Text(
-                                        if (openSections.isEmpty())
+                                        if (folder == null && c.allLooseOnly && c.libraryFilter == LibraryFilter.ALL && query.isEmpty() && c.library.isNotEmpty())
+                                            L("كل المستندات داخل المواد", "All documents are inside subjects")
+                                        else if (openSections.isEmpty())
                                             L("لا توجد مستندات هنا بعد. انقلها من قائمة أي مستند «نقل إلى مادة».", "No documents here yet. Move one here with “Move to subject” in any document’s menu.")
                                         else L("كل المستندات هنا داخل المجلدات", "All documents here are inside folders"),
                                         fontSize = 14.sp, color = Lib.muted
@@ -426,6 +435,7 @@ fun LibraryScreen() {
     if (showNewCard) NewLooseCardDialog(initialFolder = c.libraryFolder.orEmpty()) { showNewCard = false }
     CardDeck.importFor?.let { f -> CardImportDialog(initialFolder = f) { CardDeck.importFor = null } }
     CardDeck.openDeck?.let { d -> DeckDialog(if (d == CardDeck.ALL) null else d) { CardDeck.openDeck = null } }
+    c.deletingSubject?.let { f -> DeleteSubjectDialog(f) { c.deletingSubject = null } }
     if (showNewNote) {
         var cover by remember { mutableStateOf(CoverSpec()) }
         TemplatePickerDialog(
@@ -829,8 +839,8 @@ private fun SubjectMenu(
         FolderMenuRow(R.drawable.ph_folder_down, L("نقل المادة إلى مجلد…", "Move into a folder…")) { onDismiss(); onMove() }
         MenuDivider()
         FolderMenuRow(R.drawable.ph_cards, L("حذف بطاقات المادة…", "Delete subject cards…"), danger = true) { onDismiss(); onDeleteCards() }
-        FolderMenuRow(R.drawable.ph_trash, L("حذف المادة", "Delete subject"), danger = true, hint = L("تبقى المستندات", "documents stay")) {
-            onDismiss(); c.deleteFolderWithUndo(f)
+        FolderMenuRow(R.drawable.ph_trash, L("حذف المادة…", "Delete subject…"), danger = true) {
+            onDismiss(); c.deletingSubject = f
         }
     }
 }
@@ -1869,6 +1879,15 @@ private fun DeleteSectionDialog(path: String, onDismiss: () -> Unit) {
 @Composable
 private fun SectionDocsToggle(subject: String) {
     val c = AppController
+    DocsToggle(
+        L("خارج المجلدات", "Not in a folder"), !c.subjectShowAll, { c.subjectShowAll = false },
+        L("الكل ${c.countIn(subject)}", "All ${c.countIn(subject)}"), { c.subjectShowAll = true }
+    )
+}
+
+/** زر من جزأين: الأول (leftSel) أو الثاني. */
+@Composable
+private fun DocsToggle(left: String, leftSel: Boolean, onLeft: () -> Unit, right: String, onRight: () -> Unit) {
     val shape = RoundedCornerShape(20.dp)
     Row(
         Modifier.clip(shape).background(Lib.card).border(1.dp, Lib.line, shape).padding(3.dp),
@@ -1884,8 +1903,8 @@ private fun SectionDocsToggle(subject: String) {
                     .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp)
             )
         }
-        seg(L("خارج المجلدات", "Not in a folder"), !c.subjectShowAll) { c.subjectShowAll = false }
-        seg(L("الكل ${c.countIn(subject)}", "All ${c.countIn(subject)}"), c.subjectShowAll) { c.subjectShowAll = true }
+        seg(left, leftSel, onLeft)
+        seg(right, !leftSel, onRight)
     }
 }
 
@@ -2068,5 +2087,90 @@ private fun Modifier.dragToSelect(
             }
             auto?.cancel()
         }
+    }
+}
+
+/** حذف مادة: «المادة فقط» (مستنداتها تبقى) أو «كل ما بداخلها» (المحدد تلقائيًا)، مع تراجع 10 ثوانٍ في الحالتين. */
+@Composable
+private fun DeleteSubjectDialog(name: String, onDismiss: () -> Unit) {
+    val c = AppController
+    var everything by remember { mutableStateOf(true) }
+    val docs = c.library.filter { inFolder(it.folder, name) }
+    val maps = docs.count { it.isMap }
+    val files = docs.size - maps
+    var cards by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(name) {
+        // بطاقات المستندات المقفلة لا تُجمع، فتُحسب مع بطاقاتها بلا ملف فقط
+        cards = CardDeck.collect(name).size
+    }
+    AppDialog(
+        icon = R.drawable.ph_trash,
+        title = L("حذف المادة «$name»؟", "Delete subject “$name”?"),
+        subtitle = L("اختر ماذا يحدث لما بداخلها", "Choose what happens to what’s inside it"),
+        confirm = if (everything) L("حذف كل شيء", "Delete everything") else L("حذف", "Delete"),
+        danger = true,
+        onConfirm = {
+            onDismiss()
+            if (everything) c.deleteSubjectEverything(name) else c.deleteFolderWithUndo(name)
+        },
+        onDismiss = onDismiss
+    ) {
+        SubjectDeleteOption(
+            L("حذف المادة فقط", "Delete the subject only"),
+            L("المستندات تنتقل إلى «كل المستندات»، والبطاقات والخرائط الذهنية تبقى في «بلا مادة»", "Documents move to All documents, cards and mind maps stay in “No subject”"),
+            !everything, danger = false
+        ) { everything = false }
+        Spacer(Modifier.height(10.dp))
+        SubjectDeleteOption(
+            L("حذف كل ما بداخلها", "Delete everything inside it"),
+            L("يُحذف مع المادة:", "These are deleted with the subject:"),
+            everything, danger = true
+        ) {
+            everything = true
+        }
+        Row(Modifier.padding(start = 46.dp, top = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SubjectDeletePill(R.drawable.ph_note, L("$files مستند", "$files documents"))
+            SubjectDeletePill(R.drawable.ph_cards, cards?.let { L("$it بطاقة", "$it cards") } ?: "…")
+            SubjectDeletePill(R.drawable.ph_mindmap, L("$maps خريطة ذهنية", "$maps mind maps"))
+        }
+        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            PhIcon(R.drawable.ph_undo, DlgColors.sub, 14.dp)
+            Spacer(Modifier.width(6.dp))
+            Text(L("يمكنك التراجع خلال 10 ثوانٍ", "You can undo it for 10 seconds"), fontSize = 12.sp, color = DlgColors.sub)
+        }
+    }
+}
+
+@Composable
+private fun SubjectDeleteOption(title: String, desc: String, selected: Boolean, danger: Boolean, onClick: () -> Unit) {
+    val accent = if (danger) DlgColors.danger else DlgColors.focus
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape)
+            .background(if (selected) accent.copy(alpha = 0.08f) else Color.Transparent)
+            .border(1.5.dp, if (selected) accent else DlgColors.border, shape)
+            .clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        androidx.compose.material3.RadioButton(
+            selected = selected, onClick = onClick,
+            colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = accent, unselectedColor = DlgColors.sub)
+        )
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = DlgColors.text)
+            Text(desc, fontSize = 12.sp, color = DlgColors.sub)
+        }
+    }
+}
+
+@Composable
+private fun SubjectDeletePill(icon: Int, label: String) {
+    Row(
+        Modifier.clip(RoundedCornerShape(9.dp)).background(DlgColors.secondary).padding(horizontal = 9.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PhIcon(icon, DlgColors.text, 14.dp)
+        Spacer(Modifier.width(5.dp))
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = DlgColors.text, maxLines = 1)
     }
 }

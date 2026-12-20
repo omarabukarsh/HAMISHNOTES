@@ -341,7 +341,7 @@ struct CardsScreen: View {
                     HStack {
                         navCircle(next: false, enabled: page > 0) { withAnimation { page -= 1 } }
                         Text(L("انقر البطاقة لقلبها، واسحب للتنقل", "Tap a card to flip it, swipe to move"))
-                            .font(Fonts.sans(12)).foregroundColor(Lib.muted).frame(maxWidth: .infinity)
+                            .font(Fonts.sans(15.5)).foregroundColor(Lib.muted).frame(maxWidth: .infinity)
                         navCircle(next: true, enabled: page < cards.count - 1) { withAnimation { page += 1 } }
                     }
                 }
@@ -386,19 +386,19 @@ struct CardsScreen: View {
 
     private func header(_ cards: [Card], narrow: Bool) -> some View {
         HStack(spacing: 12) {
-            PhIcon("ph_cards", CardTeal, 22).frame(width: 42, height: 42)
+            PhIcon("ph_cards", CardTeal, 26).frame(width: 52, height: 52)
                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Lib.accentSoft))
             VStack(alignment: .leading, spacing: 3) {
-                Text(L("بطاقات المراجعة", "Review cards")).font(Fonts.display(20)).foregroundColor(Lib.text).lineLimit(1)
+                Text(L("بطاقات المراجعة", "Review cards")).font(Fonts.display(26)).foregroundColor(Lib.text).lineLimit(1)
                 Button { topics = true } label: {
                     HStack(spacing: 6) {
-                        PhIcon(placeIcon(place), Lib.accentDeep, 14)
-                        Text(app.placeShort(place)).font(Fonts.sans(12.5, .bold)).foregroundColor(Lib.accentDeep).lineLimit(1)
+                        PhIcon(placeIcon(place), Lib.accentDeep, 16)
+                        Text(app.placeShort(place)).font(Fonts.sans(15, .bold)).foregroundColor(Lib.accentDeep).lineLimit(1)
                             .frame(maxWidth: 260, alignment: .leading).fixedSize(horizontal: true, vertical: false)
-                        PhIcon(topics ? "ph_caret_up" : "ph_caret_down", Lib.accentDeep, 13, L("تغيير الموضوع", "Change topic"))
+                        PhIcon(topics ? "ph_caret_up" : "ph_caret_down", Lib.accentDeep, 15, L("تغيير الموضوع", "Change topic"))
                     }
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Lib.accent, lineWidth: 1.5))
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(Lib.accent, lineWidth: 2))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -411,13 +411,13 @@ struct CardsScreen: View {
             }
             Spacer(minLength: 10)
             if !narrow { buttons(cards) }
-            Button { dismiss() } label: { PhIcon("ph_close", Lib.muted, 20, L("إغلاق", "Close")).frame(width: 40, height: 40).contentShape(Circle()) }
+            Button { dismiss() } label: { PhIcon("ph_close", Lib.muted, 24, L("إغلاق", "Close")).frame(width: 48, height: 48).contentShape(Circle()) }
                 .buttonStyle(.plain)
         }
     }
 
     private func buttons(_ cards: [Card]) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 10) {
             chip("ph_plus", L("بطاقة جديدة", "New card")) { adding = true }
             chip("ph_cards_down", L("استيراد", "Import")) { importing = true }
             if place != .hard {
@@ -437,13 +437,13 @@ struct CardsScreen: View {
         let border = danger ? Dlg.danger.opacity(0.45) : (selected ? Palette.gold : Lib.line)
         return Button(action: action) {
             HStack(spacing: 6) {
-                if let i = icon { PhIcon(i, fg, 15) }
-                if let s = system { Image(systemName: s).font(.system(size: 13, weight: .bold)).foregroundColor(fg) }
-                Text(label).font(Fonts.sans(13, .bold)).foregroundColor(fg).lineLimit(1).fixedSize()
+                if let i = icon { PhIcon(i, fg, 18) }
+                if let s = system { Image(systemName: s).font(.system(size: 15, weight: .bold)).foregroundColor(fg) }
+                Text(label).font(Fonts.sans(16, .bold)).foregroundColor(fg).lineLimit(1).fixedSize()
             }
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(selected ? Palette.gold.opacity(0.12) : .clear))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(border, lineWidth: 1.5))
+            .padding(.horizontal, 15).padding(.vertical, 11)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(selected ? Palette.gold.opacity(0.12) : .clear))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(border, lineWidth: 1.5))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScale())
@@ -453,14 +453,14 @@ struct CardsScreen: View {
         let frac: CGFloat = count == 0 ? 0 : CGFloat(min(page, count - 1) + 1) / CGFloat(count)
         return HStack(spacing: 12) {
             Text(count == 0 ? "0 / 0" : "\(min(page, count - 1) + 1) / \(count)")
-                .font(Fonts.sans(13, .heavy)).foregroundColor(Lib.muted).monospacedDigit()
+                .font(Fonts.sans(16, .heavy)).foregroundColor(Lib.muted).monospacedDigit()
             GeometryReader { g in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Lib.line)
                     Capsule().fill(Lib.accent).frame(width: g.size.width * frac)
                 }
             }
-            .frame(height: 6)
+            .frame(height: 8)
             .animation(.easeOut(duration: 0.25), value: frac)
         }
         .padding(.top, 14).padding(.bottom, 12)
@@ -469,11 +469,11 @@ struct CardsScreen: View {
     private func pill(_ icon: String, _ label: String, _ color: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 7) {
-                PhIcon(icon, color, 16)
-                Text(label).font(Fonts.sans(13, .bold)).foregroundColor(color).lineLimit(1)
+                PhIcon(icon, color, 20)
+                Text(label).font(Fonts.sans(17, .bold)).foregroundColor(color).lineLimit(1)
             }
-            .padding(.horizontal, 14).padding(.vertical, 9)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Dlg.secondary))
+            .padding(.horizontal, 20).padding(.vertical, 15)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Dlg.secondary))
         }
         .buttonStyle(PressScale())
     }
@@ -481,9 +481,9 @@ struct CardsScreen: View {
     private func navCircle(next: Bool, enabled: Bool, action: @escaping () -> Void) -> some View {
         let forward = next == I18n.english
         return Button(action: action) {
-            PhIcon("ph_caret_down", next ? .white : Lib.accentDeep, 20, next ? L("التالية", "Next") : L("السابقة", "Previous"))
+            PhIcon("ph_caret_down", next ? .white : Lib.accentDeep, 24, next ? L("التالية", "Next") : L("السابقة", "Previous"))
                 .rotationEffect(.degrees(forward ? -90 : 90))
-                .frame(width: 48, height: 48)
+                .frame(width: 64, height: 64)
                 .background(Circle().fill(next ? Lib.accent : .clear))
                 .overlay(Circle().stroke(next ? Lib.accent : Lib.line, lineWidth: 1.5))
         }
@@ -505,45 +505,45 @@ private struct BigFlipCard: View {
     var body: some View {
         let showBack = angle > 90
         ZStack {
-            RoundedRectangle(cornerRadius: 22, style: .continuous).fill(showBack ? Palette.ivory : (ThemeState.light ? Color.white : Palette.surface))
+            RoundedRectangle(cornerRadius: 26, style: .continuous).fill(ThemeState.light ? Color.white : Palette.surface)
             VStack(spacing: 0) {
                 HStack {
-                    Text(showBack ? L("الجواب", "ANSWER") : L("السؤال", "QUESTION")).font(Fonts.sans(11, .heavy)).kerning(1).foregroundColor(Lib.muted)
+                    Text(showBack ? L("الجواب", "ANSWER") : L("السؤال", "QUESTION")).font(Fonts.sans(14, .heavy)).kerning(1.5).foregroundColor(Lib.muted)
                     Spacer()
                     if showSource {
-                        Text(source).font(Fonts.sans(11, .bold)).foregroundColor(card.docId == nil ? CardTeal : Lib.muted).lineLimit(1)
-                            .frame(maxWidth: 320, alignment: .trailing).fixedSize(horizontal: true, vertical: false)
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Dlg.secondary))
+                        Text(source).font(Fonts.sans(14, .bold)).foregroundColor(card.docId == nil ? CardTeal : Lib.muted).lineLimit(1)
+                            .frame(maxWidth: 460, alignment: .trailing).fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 12).padding(.vertical, 9)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Dlg.secondary))
                     }
                 }
-                .padding(.leading, 18).padding(.trailing, 14).padding(.top, 14)
+                .padding(.leading, 24).padding(.trailing, 18).padding(.top, 18)
                 ScrollView {
                     VStack(spacing: 0) {
                         if !showBack {
-                            Text(card.front).font(Fonts.display(26)).foregroundColor(Lib.text).multilineTextAlignment(.center).lineSpacing(10)
+                            Text(card.front).font(Fonts.display(36)).foregroundColor(Lib.text).multilineTextAlignment(.center).lineSpacing(8)
                         } else {
-                            Text(card.front.components(separatedBy: "\n").first ?? "").font(Fonts.sans(13, .bold)).foregroundColor(Palette.goldDeep)
+                            Text(card.front.components(separatedBy: "\n").first ?? "").font(Fonts.sans(18, .bold)).foregroundColor(Lib.accent)
                                 .multilineTextAlignment(.center)
-                            Rectangle().fill(Palette.gold).frame(width: 48, height: 2).padding(.vertical, 11)
-                            Text(card.back).font(Fonts.sans(18)).foregroundColor(Lib.text).multilineTextAlignment(.center).lineSpacing(10)
+                            Capsule().fill(Lib.accent).frame(width: 64, height: 3).padding(.vertical, 16)
+                            Text(card.back).font(Fonts.sans(24)).foregroundColor(Lib.text).multilineTextAlignment(.center).lineSpacing(10)
                         }
                     }
-                    .frame(maxWidth: 620)
+                    .frame(maxWidth: 900)
                     .padding(.horizontal, 30).padding(.vertical, 40)
                     .frame(maxWidth: .infinity)
                 }
                 HStack(spacing: 6) {
-                    Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 12)).foregroundColor(Lib.muted)
+                    Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 15)).foregroundColor(Lib.muted)
                     Text(showBack ? L("انقر لإرجاعها", "Tap to flip back") : L("انقر لرؤية الجواب · اسحب للتنقل", "Tap to see the answer · swipe to move"))
-                        .font(Fonts.sans(12)).foregroundColor(Lib.muted)
+                        .font(Fonts.sans(15.5)).foregroundColor(Lib.muted)
                 }
-                .padding(.bottom, 14)
+                .padding(.bottom, 22)
             }
             .rotation3DEffect(.degrees(showBack ? 180 : 0), axis: (x: 0, y: 1, z: 0))
         }
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(showBack ? Palette.gold : Lib.line, lineWidth: 1.5))
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(showBack ? Lib.accent : Lib.line, lineWidth: showBack ? 2.5 : 1.5))
         .rotation3DEffect(.degrees(angle), axis: (x: 0, y: 1, z: 0), perspective: 0.35)
         .contentShape(Rectangle())
         .onTapGesture(perform: onFlip)

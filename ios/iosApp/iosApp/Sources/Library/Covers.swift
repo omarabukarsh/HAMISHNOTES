@@ -168,10 +168,11 @@ struct CoverArt: View {
             .foregroundColor(dark ? Color(hex: 0xFF1E2A44) : .white)
             .lineLimit(1).truncationMode(.tail)
             .multilineTextAlignment(deco == .diamond || onLabel ? .center : .trailing)
+            // الاتجاه للنص وحده: لو شمل الإزاحة لانعكست في العربية وخرج العنوان من الغلاف
+            .environment(\.layoutDirection, I18n.english ? .leftToRight : .rightToLeft)
             .frame(width: max(1, w), alignment: deco == .diamond || onLabel ? .center : .trailing)
             .shadow(color: onImage ? .black.opacity(0.6) : .clear, radius: 3, y: 1)
             .offset(x: u * (onLabel ? left + 6 : left), y: u * centerY - fs * 0.62)
-            .environment(\.layoutDirection, I18n.english ? .leftToRight : .rightToLeft)
     }
 }
 

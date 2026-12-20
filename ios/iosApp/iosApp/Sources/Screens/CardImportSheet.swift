@@ -4,7 +4,10 @@ import UniformTypeIdentifiers
 /// نافذة «استيراد بطاقات»: نسخ الموجّه، ثم اختيار ملف أو لصق نص، ثم معاينة واختيار المادة.
 struct CardImportSheet: View {
     @EnvironmentObject var app: AppController
-    let initialFolder: String
+    let initialPlace: CardPlace
+
+    init(initialPlace: CardPlace) { self.initialPlace = initialPlace }
+    init(initialFolder: String) { self.initialPlace = .folder(initialFolder) }
 
     private enum Stage { case start, paste, preview }
     @State private var stage = Stage.start
@@ -12,7 +15,8 @@ struct CardImportSheet: View {
     @State private var pasted = ""
     @State private var parsed: CardImport.Parsed? = nil
     @State private var source = ""
-    @State private var folder = ""
+    @State private var place: CardPlace = .folder("")
+    @State private var count = 0
     @State private var picking = false
     @State private var loading = false
     @Environment(\.dismiss) private var dismiss
@@ -37,7 +41,7 @@ struct CardImportSheet: View {
         .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Dlg.border, lineWidth: 1))
         .shadow(color: .black.opacity(0.22), radius: 18, y: 8)
         .onAppear {
-            folder = String(initialFolder.split(separator: "/").first ?? "")
+            place = initialPlace.savable ? initialPlace : .folder("")
             if let t = Self.demoText { Self.demoText = nil; show(CardImport.parse(t), from: "cards.txt") }
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: Self.types) { r in
@@ -72,8 +76,22 @@ struct CardImportSheet: View {
         step(1, L("انسخ الموجّه", "Copy the prompt"),
              L("افتح الذكاء الاصطناعي، أرفق ملف المحاضرة، والصق الموجّه. سيعطيك ملف cards.txt.",
                "Open the AI, attach your lecture file and paste the prompt. It will give you a cards.txt file.")) {
+            Text(L("كم بطاقة؟", "How many cards?")).font(Fonts.sans(12, .bold)).foregroundColor(Dlg.sub)
+            HStack(spacing: 8) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        chip(L("تلقائي", "Auto"), count == 0) { count = 0; copied = false }
+                        ForEach([10, 20, 30, 50], id: \.self) { n in chip("\(n)", count == n) { count = n; copied = false } }
+                    }
+                }
+                stepper
+            }
+            .padding(.top, 6)
+            Text(count == 0 ? L("يختار الذكاء الاصطناعي العدد حسب الملف", "The AI picks how many from the file")
+                            : L("سيطلب الموجّه \(count) بطاقة بالضبط", "The prompt asks for exactly \(count) cards"))
+                .font(Fonts.sans(12)).foregroundColor(Dlg.sub).padding(.top, 6).padding(.bottom, 10)
             DlgButton(label: L("نسخ الموجّه", "Copy the prompt"), primary: true) {
-                UIPasteboard.general.string = CardImport.prompt()
+                UIPasteboard.general.string = CardImport.prompt(count: count)
                 copied = true
             }
         }
@@ -91,7 +109,7 @@ struct CardImportSheet: View {
                 DlgButton(label: L("لصق النص", "Paste text"), primary: false) {
                     // ما في الحافظة يُوضع جاهزًا إن لم يكن الموجّه نفسه
                     let clip = UIPasteboard.general.string ?? ""
-                    if pasted.isEmpty && clip != CardImport.prompt() { pasted = clip }
+                    if pasted.isEmpty && clip != CardImport.prompt(count: count) { pasted = clip }
                     stage = .paste
                 }
             }
@@ -136,18 +154,16 @@ struct CardImportSheet: View {
 
     @ViewBuilder private var previewView: some View {
         if let p = parsed {
-            let existing = app.countExistingCards(p.cards, folder: folder)
+            let toDoc: Bool = { if case .doc = place { return true } else { return false } }()
+            let folder: String = { if case .folder(let k) = place { return k } else { return "" } }()
+            let existing = toDoc ? 0 : app.countExistingCards(p.cards, folder: folder)
             let dupInFile = p.cards.count - Set(p.cards.map { CardImport.key($0.0, $0.1) }).count
             let toAdd = max(0, p.cards.count - existing - dupInFile)
+            let broken = toDoc ? [] : CardImport.brokenFrom(p.raw, cards: p.cards, existing: app.cards.filter { $0.docId == nil && $0.folder == folder })
             title(L("\(p.cards.count) بطاقة جاهزة", "\(p.cards.count) cards ready"), L("من ", "From ") + source)
-            Text(L("المادة", "Subject")).font(Fonts.sans(13)).foregroundColor(Dlg.sub)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    chip(L("بلا مادة", "No subject"), folder.isEmpty) { folder = "" }
-                    ForEach(app.folders, id: \.self) { f in chip(f, folder == f) { folder = f } }
-                }
-            }
-            .padding(.top, 6).padding(.bottom, 12)
+            Text(L("حفظ في", "Save to")).font(Fonts.sans(13)).foregroundColor(Dlg.sub).padding(.bottom, 6)
+            CardPlaceField(place: place, label: L("مادة أو فرع أو ملف", "Subject, folder or document")) { if $0.savable { place = $0 } }
+                .padding(.bottom, 12)
             ScrollView {
                 VStack(spacing: 7) {
                     ForEach(Array(p.cards.prefix(5).enumerated()), id: \.offset) { _, c in
@@ -166,6 +182,14 @@ struct CardImportSheet: View {
                 Text(L("و\(p.cards.count - 5) غيرها", "and \(p.cards.count - 5) more"))
                     .font(Fonts.sans(13)).foregroundColor(Dlg.sub).padding(.top, 2).padding(.bottom, 6)
             }
+            if p.joined || !broken.isEmpty {
+                Text(([L("✓ \(p.cards.count) بطاقة", "✓ \(p.cards.count) cards")]
+                      + (p.joined ? [L("جُمعت الأسطر المكسورة", "broken lines were joined")] : [])
+                      + (broken.isEmpty ? [] : [L("تُستبدل \(broken.count) بطاقة مكسورة من استيراد سابق", "replaces \(broken.count) broken cards from an earlier import")]))
+                    .joined(separator: " · "))
+                    .font(Fonts.sans(12)).foregroundColor(ThemeState.light ? Color(hex: 0xFF1E8E5A) : Color(hex: 0xFF4CC38A))
+                    .padding(.top, 2).padding(.bottom, 6)
+            }
             let notes: [String] = [
                 p.skipped > 0 ? L("تُخطي \(p.skipped) سطر لم يُفهم", "Skipped \(p.skipped) line(s) that couldn’t be read") : nil,
                 existing + dupInFile > 0 ? L("\(existing + dupInFile) مكررة لا تُضاف مرتين", "\(existing + dupInFile) duplicate(s) won’t be added twice") : nil,
@@ -179,9 +203,33 @@ struct CardImportSheet: View {
                 DlgButton(label: L("رجوع", "Back"), primary: false) { stage = .start }
                 DlgButton(label: L("إضافة \(toAdd) بطاقة", "Add \(toAdd) cards"), primary: true, enabled: toAdd > 0) {
                     guard Premium.shared.require(.cards) else { return }
-                    let n = app.addCardsMany(p.cards, folder: folder)
-                    app.say(.done, folder.isEmpty ? L("أُضيفت \(n) بطاقة", "Added \(n) cards")
-                                                  : L("أُضيفت \(n) بطاقة إلى \(folder)", "Added \(n) cards to \(folder)"))
+                    let before = Set(app.cards.map { $0.id })
+                    let removed = broken
+                    if !removed.isEmpty {
+                        let ids = Set(removed.map { $0.id })
+                        app.cards.removeAll { ids.contains($0.id) }
+                    }
+                    let n: Int
+                    if case .doc(let id) = place {
+                        let e = app.entry(id)
+                        var seen = Set(app.cards.filter { $0.docId == id }.map { CardImport.key($0.front, $0.back) })
+                        var list = app.cards
+                        for c in p.cards where seen.insert(CardImport.key(c.0, c.1)).inserted {
+                            list.append(Card(id: UUID().uuidString, front: c.0, back: c.1, folder: e?.folder ?? "", docId: id, source: e?.name ?? ""))
+                        }
+                        n = list.count - app.cards.count
+                        app.cards = list
+                    } else {
+                        n = app.addCardsMany(p.cards, folder: folder)
+                    }
+                    let added = Set(app.cards.map { $0.id }).subtracting(before)
+                    let name = app.placeShort(place)
+                    // «تراجع»: تُحذف البطاقات المضافة وتعود المكسورة التي استُبدلت
+                    app.message(folder.isEmpty && !toDoc ? L("أُضيفت \(n) بطاقة", "Added \(n) cards") : L("أُضيفت \(n) بطاقة إلى \(name)", "Added \(n) cards to \(name)"),
+                                action: L("تراجع", "Undo")) {
+                        app.cards.removeAll { added.contains($0.id) }
+                        app.cards.append(contentsOf: removed)
+                    }
                     dismiss()
                 }
             }
@@ -190,6 +238,23 @@ struct CardImportSheet: View {
     }
 
     // MARK: أجزاء
+
+    /// عدّاد −/+ لعدد البطاقات (5 إلى 200).
+    private var stepper: some View {
+        HStack(spacing: 0) {
+            Button { count = count <= 5 ? 0 : count - 5; copied = false } label: {
+                Text("−").font(Fonts.sans(18, .heavy)).foregroundColor(Lib.accentDeep).frame(width: 36, height: 36).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Text(count == 0 ? "–" : "\(count)").font(Fonts.sans(15, .heavy)).foregroundColor(Dlg.text).monospacedDigit().frame(width: 44)
+            Button { count = count == 0 ? 20 : min(200, count + 5); copied = false } label: {
+                Text("+").font(Fonts.sans(18, .heavy)).foregroundColor(Lib.accentDeep).frame(width: 36, height: 36).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Dlg.border, lineWidth: 1.5))
+        .environment(\.layoutDirection, .leftToRight)
+    }
 
     @ViewBuilder private func title(_ t: String, _ s: String) -> some View {
         Text(t).font(Fonts.sans(19, .heavy)).foregroundColor(Dlg.text)

@@ -176,6 +176,15 @@ jobs:
           shot 81-undo-doc-dark undodoc -hamishDark
           shot 82-delete-subject deletesubject -hamishLight
           shot 83-undo-subject undosubject -hamishLight
+          # نافذة البطاقات الجديدة: المواضيع، البطاقة المقلوبة، الحذف، التراجع، بطاقة جديدة، استيراد الأسطر المكسورة
+          shot 84-cards-screen cards -hamishLight
+          shot 85-cards-dark cards -hamishDark
+          shot 86-cards-topics cards-topics -hamishLight
+          shot 87-cards-flip cards-flip -hamishLight
+          shot 88-cards-delete cards-delete -hamishLight
+          shot 89-cards-undo cards-undo -hamishLight
+          shot 90-new-card newcard -hamishLight
+          shot 91-import-wrapped importcards-wrapped -hamishLight
           fi
           # تقارير الانهيار إن وُجدت
           cp ~/Library/Logs/DiagnosticReports/*Hamish* shots/ 2>/dev/null || true

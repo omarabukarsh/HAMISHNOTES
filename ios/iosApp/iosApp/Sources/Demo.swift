@@ -254,8 +254,8 @@ enum Demo {
         c.selectTool(.fountain)
         if ["library", "subject", "cards", "stats", "settings", "paywall", "signin", "compose", "timerlib", "settings-study",
             "nested", "libsearch", "movedoc", "toast", "coversheet", "newnote", "sharesubject", "importcards", "importcards-preview",
-            "shareparts", "sharefolder", "subjectimport", "subjectdamaged", "undodoc", "undosubject", "deletesubject",
-            "anim-settings", "anim-stats", "anim-compose"].contains(screen) { c.activate(nil) }
+            "shareparts", "sharefolder", "subjectimport", "subjectdamaged", "undodoc", "undosubject", "deletesubject", "importcards-wrapped", "newcard",
+            "anim-settings", "anim-stats", "anim-compose"].contains(screen) || screen.hasPrefix("cards-") { c.activate(nil) }
         if screen == "library" { return }
         if screen == "compose" { c.openCompose(demoCompose()); return }
         // كأن إصبعًا نقر الزر: تخرج النافذة منه وتعود إليه (أماكن الأزرار في iPad Pro 13 بالعرض)
@@ -318,6 +318,19 @@ enum Demo {
         }
         if screen == "stats" { c.statsOpen = true; return }
         if screen == "cards" { c.openDeck = "*"; return }
+        if screen.hasPrefix("cards-") {
+            let what = String(screen.dropFirst(6))
+            CardsScreen.demoOpen = what
+            c.openDeck = what == "flip" ? subjectOf(e.folder) : "*"
+            return
+        }
+        if screen == "importcards-wrapped" {
+            CardImportSheet.demoText = I18n.english
+                ? "Question | Answer\nWhat do penicillins inhibit? | They inhibit cell wall synthesis by binding the\ntranspeptidase enzyme. Which subunit do aminoglycosides bind? | The 30S\nribosomal subunit. What is the main side effect of vancomycin? | Red man\nsyndrome when infused quickly."
+                : "السؤال | الجواب\nعلى ماذا يؤثر البنسلين؟ | يمنع بناء الجدار الخلوي بالارتباط\nبإنزيم الترانسببتيداز. بأي وحدة يرتبط الأمينوغليكوزيد؟ | الوحدة\nالريبوسومية 30S. ما أهم عرض جانبي للفانكومايسين؟ | متلازمة الرجل الأحمر\nعند الحقن السريع."
+            c.librarySheetRequest = "importcards"; return
+        }
+        if screen == "newcard" { c.librarySheetRequest = "newcard"; return }
         if screen == "paywall" {
             Premium.shared.endTest()
             Premium.shared.paywallOpen = true

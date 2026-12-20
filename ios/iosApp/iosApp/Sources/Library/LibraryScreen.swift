@@ -271,6 +271,7 @@ struct LibraryScreen: View {
             if r == "newnote" { sheet = .newNote }
             else if r == "newmap" { sheet = .newMap }
             else if r == "importcards" { sheet = .importCards }
+            else if r == "newcard" { sheet = .newCard }
             else if r == "import" { importingSubject = false; importing = true }
             else if r.hasPrefix("cover:"), let e = app.entry(String(r.dropFirst(6))) { sheet = .cover(e) }
             else if r.hasPrefix("share:") { sheet = .shareSubject(String(r.dropFirst(6))) }
@@ -431,7 +432,7 @@ struct LibraryScreen: View {
             case .newMap:
                 NewMapSheet(initialFolder: app.libraryFolder ?? "")
             case .newCard:
-                NewLooseCardSheet(initialFolder: app.libraryFolder ?? "")
+                NewCardSheet(initial: .folder(app.libraryFolder ?? ""))
             case .importCards:
                 CardImportSheet(initialFolder: app.libraryFolder ?? "")
             case .addFolder:

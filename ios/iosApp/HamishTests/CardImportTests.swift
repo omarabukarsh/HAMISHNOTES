@@ -17,6 +17,24 @@ final class CardImportTests: XCTestCase {
         XCTAssertTrue(CardImport.parse("just a sentence").cards.isEmpty)
     }
 
+    func testWrappedLinesAreJoined() {
+        let t = "Question | Answer\nWhat do penicillins inhibit? | They inhibit cell wall synthesis by binding the\ntranspeptidase enzyme. Which subunit do aminoglycosides bind? | The 30S\nribosomal subunit. What is the main side effect of vancomycin? | Red man\nsyndrome when infused quickly."
+        let p = CardImport.parse(t)
+        XCTAssertTrue(p.joined)
+        XCTAssertEqual(p.cards.count, 3)
+        XCTAssertEqual(p.cards[1].0, "Which subunit do aminoglycosides bind?")
+        XCTAssertEqual(p.cards[1].1, "The 30S ribosomal subunit.")
+        let old = [Card(id: "1", front: "What do penicillins inhibit?", back: "They inhibit cell wall synthesis by binding the"),
+                   Card(id: "2", front: "Other", back: "Unrelated card text here")]
+        XCTAssertEqual(CardImport.brokenFrom(t, cards: p.cards, existing: old).map(\.id), ["1"])
+        XCTAssertFalse(CardImport.parse("a | b.\nc | d.").joined)
+    }
+
+    func testPromptWithCount() {
+        XCTAssertTrue(CardImport.prompt(count: 30).contains("30"))
+        XCTAssertEqual(CardImport.prompt(count: 0), CardImport.prompt())
+    }
+
     func testPromptAsksForPipeFormat() {
         XCTAssertTrue(CardImport.prompt().contains("|"))
     }

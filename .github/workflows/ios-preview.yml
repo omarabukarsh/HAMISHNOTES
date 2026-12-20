@@ -171,6 +171,11 @@ jobs:
           shot 77-share-folder sharefolder -hamishLight
           shot 78-subject-import subjectimport -hamishLight
           shot 79-subject-damaged subjectdamaged -hamishLight
+          # الحذف مع لوحة التراجع (10 ثوانٍ)
+          shot 80-undo-doc undodoc -hamishLight
+          shot 81-undo-doc-dark undodoc -hamishDark
+          shot 82-delete-subject deletesubject -hamishLight
+          shot 83-undo-subject undosubject -hamishLight
           fi
           # تقارير الانهيار إن وُجدت
           cp ~/Library/Logs/DiagnosticReports/*Hamish* shots/ 2>/dev/null || true

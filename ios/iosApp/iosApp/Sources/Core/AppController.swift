@@ -387,6 +387,7 @@ final class AppController: ObservableObject {
         pruneStats()
 
         library = repo.loadLibrary()
+        purgeInterruptedDeletes()
         // مستندات في أقسام لم تُسجَّل هنا (مثلًا من نسخة احتياطية أو جهاز آخر): تظهر أقسامها
         for f in Set(library.map { $0.folder }) where f.contains("/") && !sections.contains(f) { ensurePath(f) }
         libraryLoaded = true
@@ -837,6 +838,184 @@ final class AppController: ObservableObject {
         } else {
             say(.error, L("تعذر تكرار المستند", "Could not duplicate the document"))
         }
+    }
+
+    // ---------- الحذف مع التراجع ----------
+
+    /// مستندات حُذفت من المكتبة وتنتظر انتهاء عدّاد التراجع؛ تبقى ملفاتها حتى ذلك الحين.
+    private var pendingDocs: [DocEntry] = []
+
+    private func savePendingIds() {
+        prefs.set(pendingDocs.map { $0.id }.joined(separator: ","), forKey: "pending_delete")
+    }
+
+    /// عند التشغيل: مستندات حُذفت ثم أُغلق التطبيق قبل انتهاء العدّاد تُحذف نهائيًا.
+    private func purgeInterruptedDeletes() {
+        let ids = Set((prefs.string(forKey: "pending_delete") ?? "").split(separator: ",").map(String.init))
+        prefs.removeObject(forKey: "pending_delete")
+        guard !ids.isEmpty else { return }
+        let gone = library.filter { ids.contains($0.id) }
+        if !gone.isEmpty {
+            library.removeAll { ids.contains($0.id) }
+            saveLibrary()
+        }
+        for id in ids where Repository.safeName(id) { repo.delete(id) }
+        cards.removeAll { $0.docId.map(ids.contains) ?? false }
+    }
+
+    static func docsWord(_ n: Int) -> String {
+        switch n {
+        case 1: return L("مستند واحد", "1 document")
+        case 2: return L("مستندان", "2 documents")
+        case 3...10: return L("\(n) مستندات", "\(n) documents")
+        default: return L("\(n) مستندًا", "\(n) documents")
+        }
+    }
+
+    /// يحذف المستندات بلا سؤال، مع لوحة «تراجع» لمدة 10 ثوانٍ قبل حذف ملفاتها نهائيًا.
+    func deleteDocs(_ list: [DocEntry]) {
+        let ids = Set(list.map { $0.id })
+        let positions = library.enumerated().filter { ids.contains($0.element.id) }.map { ($0.offset, $0.element) }
+        guard !positions.isEmpty else { return }
+        let removed = positions.map { $0.1 }
+        for e in removed {
+            if AudioNotes.shared.recordingDoc == e.id { AudioNotes.shared.stop() }
+            closeTab(e.id)
+        }
+        library.removeAll { ids.contains($0.id) }
+        let removedCards = cards.filter { $0.docId.map(ids.contains) ?? false }
+        if !removedCards.isEmpty { cards.removeAll { $0.docId.map(ids.contains) ?? false } }
+        pendingDocs.append(contentsOf: removed)
+        savePendingIds()
+        saveLibrary()
+        let n = removed.count
+        UndoBar.shared.show(
+            n == 1 ? L("حُذف «\(removed[0].name)»", "Deleted “\(removed[0].name)”") : L("حُذف \(Self.docsWord(n))", "Deleted \(Self.docsWord(n))"),
+            L("يُحذف نهائيًا عند انتهاء العدّاد", "Removed for good when the timer ends"),
+            onUndo: { [weak self] in
+                guard let self else { return }
+                self.pendingDocs.removeAll { ids.contains($0.id) }
+                self.savePendingIds()
+                // يرجع كل مستند إلى مكانه في المكتبة
+                var lib = self.library
+                for (i, e) in positions where !lib.contains(where: { $0.id == e.id }) { lib.insert(e, at: min(i, lib.count)) }
+                self.library = lib
+                self.cards.append(contentsOf: removedCards.filter { c in !self.cards.contains { $0.id == c.id } })
+                self.saveLibrary()
+            },
+            onCommit: { [weak self] in
+                guard let self else { return }
+                self.pendingDocs.removeAll { ids.contains($0.id) }
+                self.savePendingIds()
+                removed.forEach { self.purge($0) }
+            })
+    }
+
+    /// يحفظ حالة المجلدات وأماكن المستندات والبطاقات، ويعيد دالة ترجعها كما كانت (للتراجع عن حذف مادة أو مجلد).
+    private func folderSnapshot() -> () -> Void {
+        let snapFolders = folders, snapSections = sections, snapExpanded = expandedSubjects
+        let snapDocs = Dictionary(library.map { ($0.id, $0.folder) }, uniquingKeysWith: { a, _ in a })
+        let snapExam = examDates
+        let snapLib = libraryFolder
+        let snapCards = cards
+        return { [weak self] in
+            guard let self else { return }
+            self.folders = snapFolders
+            self.sections = snapSections
+            self.expandedSubjects = snapExpanded
+            var lib = self.library
+            for k in lib.indices { if let f = snapDocs[lib[k].id], lib[k].folder != f { lib[k].folder = f } }
+            self.library = lib
+            self.examDates = snapExam
+            self.libraryFolder = snapLib
+            // البطاقات كما كانت (المحذوفة منها ترجع، وما أُضيف بعد الحذف يبقى)
+            let snapIds = Set(snapCards.map { $0.id })
+            self.cards = snapCards + self.cards.filter { !snapIds.contains($0.id) }
+            self.saveFolders()
+            self.saveLibrary()
+        }
+    }
+
+    /// حذف مادة أو مجلد مع لوحة «تراجع» تُرجع كل شيء كما كان.
+    func deleteFolderWithUndo(_ name: String, deleteCards: Bool = false) {
+        let restore = folderSnapshot()
+        let sub = name.contains("/")
+        deleteFolder(name, deleteCards: deleteCards)
+        UndoBar.shared.show(
+            sub ? L("حُذف المجلد «\(leafOf(name))»", "Deleted folder “\(leafOf(name))”") : L("حُذفت المادة «\(name)»", "Deleted subject “\(name)”"),
+            sub ? L("مستنداته رجعت إلى «\(folderLabel(parentOf(name)))»", "Its documents moved to “\(folderLabel(parentOf(name)))”")
+                : L("مستنداتها باقية في «كل المستندات»", "Its documents stay in All documents"),
+            onUndo: restore)
+    }
+
+    /// المادة التي تُسأل عن حذفها الآن (نافذة «حذف المادة»)، nil = لا شيء.
+    @Published var deletingSubject: String? = nil
+
+    /// يحذف المادة وكل ما بداخلها: المستندات والخرائط الذهنية (وبطاقاتها معها) والبطاقات بلا ملف.
+    /// لا يُحذف شيء نهائيًا قبل انتهاء لوحة التراجع (10 ثوانٍ).
+    func deleteSubjectEverything(_ name: String) {
+        let restore = folderSnapshot()
+        let docs = library.filter { inFolder($0.folder, name) }
+        let ids = Set(docs.map { $0.id })
+        let positions = library.enumerated().filter { ids.contains($0.element.id) }.map { ($0.offset, $0.element) }
+        for e in docs {
+            if AudioNotes.shared.recordingDoc == e.id { AudioNotes.shared.stop() }
+            closeTab(e.id)
+        }
+        library.removeAll { ids.contains($0.id) }
+        pendingDocs.append(contentsOf: docs)
+        savePendingIds()
+        let loose = cards.filter { $0.docId == nil && inFolder($0.folder, name) }.count
+        cards.removeAll { ($0.docId.map(ids.contains) ?? false) || ($0.docId == nil && inFolder($0.folder, name)) }
+        deleteFolder(name, deleteCards: true)
+        let n = docs.count
+        UndoBar.shared.show(
+            L("حُذفت المادة «\(name)» وكل ما بداخلها", "Deleted “\(name)” and everything in it"),
+            L("\(Self.docsWord(n)) و\(loose) بطاقة بلا ملف", "\(Self.docsWord(n)), \(loose) cards without a file"),
+            onUndo: { [weak self] in
+                guard let self else { return }
+                self.pendingDocs.removeAll { ids.contains($0.id) }
+                self.savePendingIds()
+                var lib = self.library
+                for (i, e) in positions where !lib.contains(where: { $0.id == e.id }) { lib.insert(e, at: min(i, lib.count)) }
+                self.library = lib
+                restore()
+            },
+            onCommit: { [weak self] in
+                guard let self else { return }
+                self.pendingDocs.removeAll { ids.contains($0.id) }
+                self.savePendingIds()
+                docs.forEach { self.purge($0) }
+            })
+    }
+
+    /// يحذف بطاقات مع لوحة «تراجع».
+    func deleteCardsWithUndo(_ list: [Card], title: String? = nil) {
+        guard !list.isEmpty else { return }
+        let ids = Set(list.map { $0.id })
+        let positions = cards.enumerated().filter { ids.contains($0.element.id) }.map { ($0.offset, $0.element) }
+        cards.removeAll { ids.contains($0.id) }
+        let n = list.count
+        UndoBar.shared.show(
+            title ?? (n == 1 ? L("حُذفت البطاقة", "Card deleted") : L("حُذفت \(n) بطاقة", "Deleted \(n) cards")),
+            L("يمكنك التراجع خلال 10 ثوانٍ", "You can undo it for 10 seconds"),
+            onUndo: { [weak self] in
+                guard let self else { return }
+                var cs = self.cards
+                for (i, c) in positions where !cs.contains(where: { $0.id == c.id }) { cs.insert(c, at: min(i, cs.count)) }
+                self.cards = cs
+            })
+    }
+
+    /// الحذف النهائي لملفات مستند خرج من المكتبة.
+    private func purge(_ e: DocEntry) {
+        pendingRead.removeValue(forKey: e.id)
+        let suffix = "|" + e.id
+        if stats.keys.contains(where: { $0.hasSuffix(suffix) }) {
+            stats = stats.filter { !$0.key.hasSuffix(suffix) }
+            prefs.set(stats, forKey: "stats")
+        }
+        repo.delete(e.id)
     }
 
     func delete(_ e: DocEntry) {

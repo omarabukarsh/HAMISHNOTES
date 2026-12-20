@@ -126,6 +126,7 @@ struct RootView: View {
             }
             .simultaneousGesture(TapGesture().onEnded { app.noteInteraction() })
             if let t = app.toast { ToastView(text: t, kind: app.toastKind, action: app.toastAction).id(t) }
+            UndoBarHost()
             PremiumHost()
         }
         .bigSheet(isPresented: $app.settingsOpen) {

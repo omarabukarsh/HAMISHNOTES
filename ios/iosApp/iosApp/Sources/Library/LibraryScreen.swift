@@ -141,8 +141,8 @@ struct LibraryScreen: View {
                                              endSelect()
                                          },
                                          onDelete: {
-                                             deleteTarget = app.library.filter { selected.contains($0.id) }
-                                             confirmDelete = !deleteTarget.isEmpty
+                                             app.deleteDocs(app.library.filter { selected.contains($0.id) })
+                                             endSelect()
                                          },
                                          onDone: endSelect)
                             .transition(.headerSwap)
@@ -226,18 +226,8 @@ struct LibraryScreen: View {
             if let s = sheet { sheetView(s) }
         }
         .sheet(item: Binding(get: { sheet.flatMap { LibraryScreen.isNameDialog($0) || LibraryScreen.isCoverPaper($0) ? nil : $0 } }, set: { sheet = $0 })) { s in sheetView(s) }
-        .alert(deleteTarget.count == 1 ? L("حذف المستند؟", "Delete document?") : L("حذف \(deleteTarget.count) مستندات؟", "Delete \(deleteTarget.count) documents?"),
-               isPresented: $confirmDelete) {
-            Button(L("حذف", "Delete"), role: .destructive) {
-                deleteTarget.forEach { app.delete($0) }
-                deleteTarget = []
-                endSelect()
-            }
-            Button(L("إلغاء", "Cancel"), role: .cancel) { deleteTarget = [] }
-        } message: {
-            Text(deleteTarget.count == 1
-                 ? L("سيتم حذف «\(deleteTarget.first?.name ?? "")» وكل الكتابة عليه نهائيًا، ولا يمكن التراجع.", "“\(deleteTarget.first?.name ?? "")” and everything written on it will be deleted permanently. This cannot be undone.")
-                 : L("ستُحذف المستندات المحددة وكل الكتابة عليها نهائيًا، ولا يمكن التراجع.", "The selected documents and everything written on them will be deleted permanently. This cannot be undone."))
+        .dialogSheet(item: Binding(get: { app.deletingSubject.map { IdString(id: $0) } }, set: { app.deletingSubject = $0?.id })) { f in
+            DeleteSubjectSheet(name: f.id).environmentObject(app)
         }
     }
 
@@ -372,7 +362,7 @@ struct LibraryScreen: View {
                                         if e.locked { app.say(.error, L("افتح قفل المستند أولًا", "Unlock the document first")) }
                                         else { sheet = .share([e.id]) }
                                     },
-                                    onDelete: { deleteTarget = [e]; confirmDelete = true })
+                                    onDelete: { app.deleteDocs([e]) })
                             // أماكن البطاقات أثناء التحديد (للتحديد بالسحب)
                             .background {
                                 if selecting {
@@ -637,11 +627,9 @@ private struct FolderSection: View {
         Button { sheet = .renameFolder(path) } label: { Text(L("إعادة تسمية", "Rename")) }
         Button { sheet = .moveFolder(path) } label: { Text(subject ? L("نقل المادة إلى مجلد…", "Move subject into a folder…") : L("نقل المجلد إلى…", "Move folder to…")) }
         if subject {
-            Button(role: .destructive) {
-                if app.folderCardCount(path) > 0 { folderToDelete = path } else { app.deleteFolder(path) }
-            } label: { Text(L("حذف المادة (تبقى المستندات)", "Delete subject (documents stay)")) }
+            Button(role: .destructive) { app.deletingSubject = path } label: { Text(L("حذف المادة…", "Delete subject…")) }
         } else {
-            Button(role: .destructive) { app.deleteFolder(path) } label: { Text(L("حذف المجلد (تبقى المستندات)", "Delete folder (documents stay)")) }
+            Button(role: .destructive) { app.deleteFolderWithUndo(path) } label: { Text(L("حذف المجلد (تبقى المستندات)", "Delete folder (documents stay)")) }
         }
     }
 
@@ -691,21 +679,6 @@ private struct FolderSection: View {
         }
         .sheet(item: Binding(get: { exportURL.map { IdURL(url: $0) } }, set: { exportURL = $0?.url })) { u in
             ShareSheet(items: [u.url])
-        }
-        .alert(L("حذف المادة «\(folderToDelete ?? "")»؟", "Delete the subject “\(folderToDelete ?? "")”?"),
-               isPresented: Binding(get: { folderToDelete != nil }, set: { if !$0 { folderToDelete = nil } })) {
-            Button(L("حذف المادة وبطاقاتها", "Delete the subject and its cards"), role: .destructive) {
-                if let f = folderToDelete { app.deleteFolder(f, deleteCards: true) }
-                folderToDelete = nil
-            }
-            Button(L("حذف المادة وإبقاء البطاقات", "Delete the subject, keep the cards")) {
-                if let f = folderToDelete { app.deleteFolder(f, deleteCards: false) }
-                folderToDelete = nil
-            }
-            Button(L("إلغاء", "Cancel"), role: .cancel) { folderToDelete = nil }
-        } message: {
-            Text(L("لهذه المادة \(app.folderCardCount(folderToDelete ?? "")) بطاقة. المستندات تبقى في المكتبة، والبطاقات التي تُبقيها تصير بلا مادة.",
-                   "This subject has \(app.folderCardCount(folderToDelete ?? "")) card(s). Documents stay in the library; cards you keep will have no subject."))
         }
     }
 }
@@ -1432,7 +1405,7 @@ private struct SectionFolders: View {
         .alert(L("حذف مجلد «\(leafOf(deleting ?? ""))»؟", "Delete folder “\(leafOf(deleting ?? ""))”?"),
                isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
             Button(L("حذف المجلد", "Delete folder"), role: .destructive) {
-                if let d = deleting { app.deleteFolder(d) }
+                if let d = deleting { app.deleteFolderWithUndo(d) }
                 deleting = nil
             }
             Button(L("إلغاء", "Cancel"), role: .cancel) { deleting = nil }

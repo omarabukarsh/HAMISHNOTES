@@ -120,7 +120,7 @@ final class SubjectPackageTests: XCTestCase {
             try? FileManager.default.removeItem(at: u)
         }
         try SubjectPackage.write(to: u, subject: "Pkg", docs: [a, b], sections: ["Week 1"], exam: nil,
-                                 cards: [Card(id: "c", front: "Q", back: "A", folder: "Pkg/Week 1")], withWriting: true)
+                                 cards: [Card(id: "c", front: "Q", back: "A", folder: "Pkg/Week 1")], parts: .init())
         let m = try XCTUnwrap(SubjectPackage.readManifest(u))
         XCTAssertEqual(m["sections"] as? [String], ["Week 1"])
         let metas = try XCTUnwrap(m["docs"] as? [[String: Any]])

@@ -254,7 +254,7 @@ enum Demo {
         c.selectTool(.fountain)
         if ["library", "subject", "cards", "stats", "settings", "paywall", "signin", "compose", "timerlib", "settings-study",
             "nested", "libsearch", "movedoc", "toast", "coversheet", "newnote", "sharesubject", "importcards", "importcards-preview",
-            "shareparts", "sharefolder", "subjectimport", "subjectdamaged",
+            "shareparts", "sharefolder", "subjectimport", "subjectdamaged", "undodoc", "undosubject", "deletesubject",
             "anim-settings", "anim-stats", "anim-compose"].contains(screen) { c.activate(nil) }
         if screen == "library" { return }
         if screen == "compose" { c.openCompose(demoCompose()); return }
@@ -290,6 +290,25 @@ enum Demo {
             return
         }
         if screen == "subjectdamaged" { demoDamagedImport(subjectOf(e.folder)); return }
+        // الحذف مع التراجع: نسخة مؤقتة تُحذف (لا يضيع شيء من بيانات اللقطات الأخرى)
+        if screen == "undodoc" || screen == "undosubject" || screen == "deletesubject" {
+            let subject = I18n.english ? "Old notes" : "ملاحظات قديمة"
+            let name = I18n.english ? "Lecture 1 (old)" : "المحاضرة الأولى (قديمة)"
+            c.library.removeAll { $0.name == name }
+            if !c.folders.contains(subject) { _ = c.addFolder(subject) }
+            guard let copy = c.repo.importPDF(from: URL(fileURLWithPath: path), name: name, folder: screen == "undodoc" ? "" : subject) else { return }
+            c.library.insert(copy, at: 0)
+            c.addCard(front: I18n.english ? "Old question" : "سؤال قديم", back: "…", folder: subject)
+            c.saveLibrary()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                switch screen {
+                case "undodoc": c.deleteDocs([copy])
+                case "undosubject": c.deleteSubjectEverything(subject)
+                default: c.deletingSubject = subject
+                }
+            }
+            return
+        }
         if screen == "importcards" { c.librarySheetRequest = "importcards"; return }
         if screen == "importcards-preview" {
             CardImportSheet.demoText = I18n.english

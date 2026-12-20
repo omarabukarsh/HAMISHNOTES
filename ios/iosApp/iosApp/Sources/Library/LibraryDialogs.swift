@@ -1066,3 +1066,103 @@ struct PkgOption: View {
         .buttonStyle(.plain)
     }
 }
+
+/// حذف مادة: المادة فقط (تبقى المستندات والبطاقات بلا مادة) أو كل ما بداخلها، مع التراجع خلال 10 ثوانٍ.
+struct DeleteSubjectSheet: View {
+    @EnvironmentObject var app: AppController
+    let name: String
+    @State private var everything = true
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let docs = app.library.filter { inFolder($0.folder, name) }
+        let maps = docs.filter { $0.isMap }.count
+        let files = docs.count - maps
+        let ids = Set(docs.map { $0.id })
+        let cards = app.cards.filter { ($0.docId.map(ids.contains) ?? false) || ($0.docId == nil && inFolder($0.folder, name)) }.count
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                PhIcon("ph_trash", Dlg.danger, 22)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(Dlg.danger.opacity(0.12)))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L("حذف المادة «\(name)»؟", "Delete subject “\(name)”?")).font(Fonts.sans(19, .heavy)).foregroundColor(Dlg.text).lineLimit(2)
+                    Text(L("اختر ماذا يحدث لما بداخلها", "Choose what happens to what’s inside it")).font(Fonts.sans(12.5)).foregroundColor(Dlg.sub)
+                }
+            }
+            VStack(spacing: 10) {
+                option(L("حذف المادة فقط", "Delete the subject only"),
+                       L("المستندات تنتقل إلى «كل المستندات»، والبطاقات والخرائط الذهنية تبقى في «بلا مادة»",
+                         "Documents move to All documents, cards and mind maps stay in “No subject”"),
+                       selected: !everything, danger: false) { everything = false }
+                option(L("حذف كل ما بداخلها", "Delete everything inside it"), L("يُحذف مع المادة:", "These are deleted with the subject:"),
+                       selected: everything, danger: true, pills: [
+                        ("ph_note", L("\(files) مستند", "\(files) documents")),
+                        ("ph_cards", L("\(cards) بطاقة", "\(cards) cards")),
+                        ("ph_mindmap", L("\(maps) خريطة ذهنية", "\(maps) mind maps"))
+                       ]) { everything = true }
+            }
+            .padding(.top, 16)
+            HStack(spacing: 6) {
+                PhIcon("ph_undo", Dlg.sub, 14)
+                Text(L("يمكنك التراجع خلال 10 ثوانٍ", "You can undo it for 10 seconds")).font(Fonts.sans(12)).foregroundColor(Dlg.sub)
+            }
+            .padding(.top, 12)
+            HStack(spacing: 10) {
+                Button {
+                    dismiss()
+                    app.deletingSubject = nil
+                    if everything { app.deleteSubjectEverything(name) } else { app.deleteFolderWithUndo(name) }
+                } label: {
+                    Text(everything ? L("حذف كل شيء", "Delete everything") : L("حذف", "Delete"))
+                        .font(Fonts.sans(15, .bold)).foregroundColor(.white)
+                        .frame(maxWidth: .infinity).frame(height: 46)
+                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Dlg.danger))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressScale())
+                DlgButton(label: L("إلغاء", "Cancel"), primary: false) { app.deletingSubject = nil; dismiss() }
+            }
+            .padding(.top, 16)
+        }
+        .padding(22)
+        .frame(maxWidth: 460)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Dlg.card))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Dlg.border, lineWidth: 1))
+        .shadow(color: .black.opacity(0.22), radius: 18, y: 8)
+    }
+
+    private func option(_ title: String, _ desc: String, selected: Bool, danger: Bool, pills: [(String, String)] = [],
+                        action: @escaping () -> Void) -> some View {
+        let accent = danger ? Dlg.danger : Dlg.primary
+        return Button(action: action) {
+            HStack(alignment: .top, spacing: 10) {
+                Circle().strokeBorder(selected ? accent : Dlg.sub, lineWidth: selected ? 5 : 2)
+                    .frame(width: 20, height: 20).padding(.top, 1)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(Fonts.sans(14.5, .bold)).foregroundColor(danger && selected ? Dlg.danger : Dlg.text)
+                    Text(desc).font(Fonts.sans(12)).foregroundColor(Dlg.sub).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+                    if !pills.isEmpty {
+                        HStack(spacing: 8) {
+                            ForEach(pills, id: \.1) { p in
+                                HStack(spacing: 5) {
+                                    PhIcon(p.0, Dlg.text, 14)
+                                    Text(p.1).font(Fonts.sans(12, .bold)).foregroundColor(Dlg.text).lineLimit(1)
+                                }
+                                .padding(.horizontal, 10).padding(.vertical, 6)
+                                .background(Capsule().fill(Dlg.secondary))
+                            }
+                        }
+                        .padding(.top, 6)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(selected ? accent.opacity(0.08) : .clear))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(selected ? accent : Dlg.border, lineWidth: 1.5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}

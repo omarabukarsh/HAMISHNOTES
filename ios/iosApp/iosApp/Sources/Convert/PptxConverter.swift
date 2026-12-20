@@ -79,8 +79,8 @@ enum OfficeFonts {
 final class PptxDeck {
     struct Rel { let type: String; let target: String }
 
-    let zip: ZipArchive.Reader
-    private var index: [String: ZipArchive.Entry] = [:]
+    let zip: Zip.Reader
+    private var index: [String: Zip.Entry] = [:]
     let width: CGFloat
     let height: CGFloat
     let slides: [String]
@@ -91,7 +91,7 @@ final class PptxDeck {
     var imgCache: [String: CGImage?] = [:]
 
     init(_ url: URL) throws {
-        zip = try ZipArchive.Reader.open(url, tolerant: true)
+        zip = try Zip.Reader.open(url, tolerant: true)
         for e in zip.entries { index[e.name] = e }
         guard let pres = PptxDeck.readXml(zip, index, "ppt/presentation.xml") else { throw PptxConverter.Failure.notPresentation }
         let sz = pres.kid("sldSz")
@@ -123,12 +123,12 @@ final class PptxDeck {
         return r
     }
 
-    static func readXml(_ zip: ZipArchive.Reader, _ index: [String: ZipArchive.Entry], _ path: String) -> XEl? {
+    static func readXml(_ zip: Zip.Reader, _ index: [String: Zip.Entry], _ path: String) -> XEl? {
         guard let e = index[path], let d = zip.data(e) else { return nil }
         return XParser.parse(d)
     }
 
-    static func readRels(_ zip: ZipArchive.Reader, _ index: [String: ZipArchive.Entry], _ path: String) -> [String: Rel] {
+    static func readRels(_ zip: Zip.Reader, _ index: [String: Zip.Entry], _ path: String) -> [String: Rel] {
         let dir = path.contains("/") ? String(path[..<path.lastIndex(of: "/")!]) : ""
         let name = path.split(separator: "/").last.map(String.init) ?? path
         let relPath = (dir.isEmpty ? "" : dir + "/") + "_rels/" + name + ".rels"

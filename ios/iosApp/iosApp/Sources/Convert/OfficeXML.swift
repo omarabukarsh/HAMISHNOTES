@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 /// عنصر XML خفيف (مثل org.w3c.dom.Element في أندرويد): الاسم المحلي والخصائص والأبناء والنص.
 final class XEl {

@@ -128,6 +128,7 @@ fun StudyDialog(s: DocSession, cards: List<Card>, onDismiss: () -> Unit) {
     var editingCard by remember { mutableStateOf<Card?>(null) }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+      Box(contentAlignment = Alignment.Center) {
         Surface(
             Modifier.fillMaxWidth(0.82f).heightIn(min = 460.dp, max = 700.dp),
             shape = RoundedCornerShape(24.dp),
@@ -185,7 +186,7 @@ fun StudyDialog(s: DocSession, cards: List<Card>, onDismiss: () -> Unit) {
                                 IconButton(onClick = { editingCard = card }) {
                                     PhIcon(R.drawable.ph_pencil, Palette.TextSecondary, 20.dp, L("تعديل البطاقة", "Edit card"))
                                 }
-                                IconButton(onClick = { s.deleteCustomCard(card.id) }) {
+                                IconButton(onClick = { scope.launch { CardDeck.deleteWithUndo(listOf(DeckCard(card, s.id, "", "", false))) { L("حُذفت البطاقة", "Card deleted") } } }) {
                                     PhIcon(R.drawable.ph_trash, Palette.TextSecondary, 20.dp, L("حذف البطاقة", "Delete card"))
                                 }
                                 IconButton(onClick = { s.toggleStar(card.id) }) {
@@ -219,6 +220,9 @@ fun StudyDialog(s: DocSession, cards: List<Card>, onDismiss: () -> Unit) {
                 }
             }
         }
+        AppMessageHost(Modifier.align(Alignment.BottomCenter), bottom = 70.dp, inDialog = true)
+        UndoBarHost(bottom = 24.dp, inDialog = true)
+      }
     }
     if (adding) {
         AddCardDialog("", "", onSave = { f, b ->
@@ -396,6 +400,7 @@ fun DeckDialog(folder: String?, onDismiss: () -> Unit) {
     var adding by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<DeckCard?>(null) }
+    var deletingAll by remember { mutableStateOf(false) }
     val loaded = all ?: emptyList()
     val base = loaded.filter { (subject == null || it.folder == subject) && (!hardOnly || it.starred) }
     val deck = shuffled?.let { order -> order.mapNotNull { id -> base.firstOrNull { it.card.id == id } } + base.filter { it.card.id !in order } } ?: base
@@ -406,6 +411,7 @@ fun DeckDialog(folder: String?, onDismiss: () -> Unit) {
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+      Box(contentAlignment = Alignment.Center) {
         Surface(
             Modifier.fillMaxWidth(0.86f).heightIn(min = 460.dp, max = 720.dp),
             shape = RoundedCornerShape(24.dp),
@@ -432,6 +438,9 @@ fun DeckDialog(folder: String?, onDismiss: () -> Unit) {
                     }
                     IconButton(onClick = { importing = true }) {
                         PhIcon(R.drawable.ph_cards_down, Palette.NavyText, 20.dp, L("استيراد بطاقات", "Import cards"))
+                    }
+                    if (loaded.isNotEmpty()) IconButton(onClick = { deletingAll = true }) {
+                        PhIcon(R.drawable.ph_trash, DlgColors.danger, 20.dp, L("حذف البطاقات", "Delete cards"))
                     }
                     if (deck.size > 1) {
                         TextButton(onClick = { shuffled = deck.map { it.card.id }.shuffled(); restart() }) {
@@ -489,7 +498,7 @@ fun DeckDialog(folder: String?, onDismiss: () -> Unit) {
                                     IconButton(onClick = { editing = dc }) {
                                         PhIcon(R.drawable.ph_pencil, Palette.TextSecondary, 20.dp, L("تعديل البطاقة", "Edit card"))
                                     }
-                                    IconButton(onClick = { scope.launch { CardDeck.delete(dc) } }) {
+                                    IconButton(onClick = { scope.launch { CardDeck.deleteWithUndo(listOf(dc)) { L("حُذفت البطاقة", "Card deleted") } } }) {
                                         PhIcon(R.drawable.ph_trash, Palette.TextSecondary, 20.dp, L("حذف البطاقة", "Delete card"))
                                     }
                                     IconButton(onClick = { scope.launch { CardDeck.toggleStar(dc) } }) {
@@ -516,13 +525,118 @@ fun DeckDialog(folder: String?, onDismiss: () -> Unit) {
                 }
             }
         }
+        AppMessageHost(Modifier.align(Alignment.BottomCenter), bottom = 70.dp, inDialog = true)
+        UndoBarHost(bottom = 24.dp, inDialog = true)
+      }
     }
     if (adding) NewLooseCardDialog(initialFolder = folder ?: subject.orEmpty()) { adding = false }
     if (importing) CardImportDialog(initialFolder = folder ?: subject.orEmpty()) { importing = false }
+    if (deletingAll) DeleteCardsDialog(folder, if (folder == null) subject else null) { deletingAll = false }
     editing?.let { ec ->
         AddCardDialog(ec.card.front, ec.card.back, title = L("تعديل البطاقة", "Edit card"), confirm = L("حفظ", "Save"), onSave = { f, b ->
             scope.launch { CardDeck.update(ec, f, b) }
             editing = null
         }, onDismiss = { editing = null })
+    }
+}
+
+/**
+ * حذف البطاقات دفعة واحدة. folder = null من «كل البطاقات» (مع خيار المادة المختارة chip)، وإلا بطاقات هذه المادة.
+ * بطاقات الملفات (من الملخصات) لا تُحذف إلا بتحديد مربعها. تظهر بعد الحذف لوحة «تراجع» لمدة 10 ثوانٍ.
+ */
+@Composable
+fun DeleteCardsDialog(folder: String?, chip: String? = null, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var all by remember { mutableStateOf<List<DeckCard>?>(null) }
+    LaunchedEffect(folder) { all = CardDeck.collect(folder) }
+    var onlyChip by remember { mutableStateOf(false) }
+    var withDocs by remember { mutableStateOf(false) }
+    val chipName = when (chip) { null -> null; "" -> L("بلا مادة", "No subject"); else -> chip }
+    val scoped = (all ?: emptyList()).filter { !onlyChip || it.folder == chip }
+    val docCount = scoped.count { it.docId != null }
+    val target = scoped.filter { withDocs || it.docId == null }
+    AppDialog(
+        icon = R.drawable.ph_trash,
+        title = if (folder == null) L("حذف البطاقات؟", "Delete cards?") else L("حذف كل بطاقات $folder؟", "Delete all $folder cards?"),
+        subtitle = L("يمكنك التراجع خلال 10 ثوانٍ من اللوحة التي تظهر في الأسفل", "You can undo this for 10 seconds from the panel at the bottom"),
+        confirm = L("حذف ${target.size} بطاقة", "Delete ${target.size} cards"),
+        confirmEnabled = target.isNotEmpty(),
+        danger = true,
+        onConfirm = {
+            val list = target
+            val where = if (folder != null) folder else if (onlyChip) chipName else null
+            onDismiss()
+            scope.launch {
+                CardDeck.deleteWithUndo(list) { n ->
+                    if (where != null) L("حُذفت $n بطاقة من $where", "Deleted $n cards from $where") else L("حُذفت $n بطاقة", "Deleted $n cards")
+                }
+            }
+        },
+        onDismiss = onDismiss
+    ) {
+        if (all == null) {
+            Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                androidx.compose.material3.CircularProgressIndicator(color = Palette.NavyText, modifier = Modifier.size(24.dp))
+            }
+            return@AppDialog
+        }
+        val loadedAll = all ?: emptyList()
+        if (folder == null && chipName != null) {
+            DeleteScopeOption(
+                L("كل بطاقات التطبيق · ${loadedAll.size}", "All cards in the app · ${loadedAll.size}"),
+                L("كل المواد، والبطاقات بلا مادة", "Every subject, and cards without a subject"),
+                !onlyChip
+            ) { onlyChip = false }
+            Spacer(Modifier.height(8.dp))
+            DeleteScopeOption(
+                L("بطاقات $chipName فقط · ${loadedAll.count { it.folder == chip }}", "$chipName cards only · ${loadedAll.count { it.folder == chip }}"),
+                L("المادة المختارة في القائمة", "The subject chosen in the list"),
+                onlyChip
+            ) { onlyChip = true }
+            Spacer(Modifier.height(4.dp))
+        }
+        if (docCount > 0) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { withDocs = !withDocs }.padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                androidx.compose.material3.Checkbox(
+                    checked = withDocs, onCheckedChange = { withDocs = it },
+                    colors = androidx.compose.material3.CheckboxDefaults.colors(checkedColor = DlgColors.danger, uncheckedColor = DlgColors.sub)
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(L("ومعها بطاقات الملفات · $docCount", "Also cards made inside documents · $docCount"), fontSize = 14.sp, color = DlgColors.text)
+                    Text(
+                        L("المصنوعة من ملخصاتك. الملفات والملخصات تبقى.", "From your summaries. The documents and summaries stay."),
+                        fontSize = 12.sp, color = DlgColors.sub
+                    )
+                }
+            }
+        }
+        if (target.isEmpty() && docCount > 0) {
+            Text(
+                L("كل البطاقات هنا من الملفات؛ حدّد المربع لحذفها.", "All cards here come from documents; tick the box to delete them."),
+                fontSize = 12.sp, color = DlgColors.sub
+            )
+        }
+    }
+}
+
+@Composable
+private fun DeleteScopeOption(title: String, desc: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .border(1.5.dp, if (selected) DlgColors.danger else DlgColors.border, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        androidx.compose.material3.RadioButton(
+            selected = selected, onClick = onClick,
+            colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = DlgColors.danger, unselectedColor = DlgColors.sub)
+        )
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = DlgColors.text)
+            Text(desc, fontSize = 12.sp, color = DlgColors.sub)
+        }
     }
 }

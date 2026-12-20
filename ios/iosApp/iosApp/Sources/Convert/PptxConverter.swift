@@ -686,7 +686,7 @@ final class PptxRenderer {
         }
         if let tb = sp.kid("txBody") {
             let box: CGRect
-            if let t = sp.kid("txXfrm").flatMap({ xf($0) }) { box = t.rect }
+            if let t = sp.kid("txXfrm").flatMap({ self.xf($0) }) { box = t.rect }
             else { box = textRect(geomPr, xf.w, xf.h).offsetBy(dx: xf.x, dy: xf.y) }
             drawText(ctx, tb, box, sp, inh, style)
         }

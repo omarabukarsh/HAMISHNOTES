@@ -189,6 +189,36 @@ object AppController {
         saveLibrary()
     }
 
+    /** حذف مادة أو مجلد مع لوحة «تراجع» تُرجع كل شيء كما كان. */
+    fun deleteFolderWithUndo(name: String) {
+        val snapFolders = folders.toList()
+        val snapSections = sections.toList()
+        val snapExpanded = expandedSubjects.toList()
+        val snapDocs = library.associate { it.id to it.folder }
+        val snapExam = examDates.toMap()
+        val snapLib = libraryFolder
+        val snapCards = CardDeck.looseFolders()
+        val sub = '/' in name
+        deleteFolder(name)
+        UndoBar.show(
+            if (sub) L("حُذف المجلد «${leafOf(name)}»", "Deleted folder “${leafOf(name)}”") else L("حُذفت المادة «$name»", "Deleted subject “$name”"),
+            if (sub) L("مستنداته رجعت إلى «${folderLabel(parentOf(name))}»", "Its documents moved to “${folderLabel(parentOf(name))}”")
+            else L("مستنداتها باقية في «كل المستندات»", "Its documents stay in All documents"),
+            onUndo = {
+                folders.clear(); folders.addAll(snapFolders)
+                sections.clear(); sections.addAll(snapSections)
+                expandedSubjects.clear(); expandedSubjects.addAll(snapExpanded)
+                for (k in library.indices) snapDocs[library[k].id]?.let { f -> if (library[k].folder != f) library[k] = library[k].copy(folder = f) }
+                examDates.clear(); examDates.putAll(snapExam)
+                libraryFolder = snapLib
+                CardDeck.restoreLooseFolders(snapCards)
+                saveExamDates()
+                saveFolders()
+                saveLibrary()
+            }
+        )
+    }
+
     fun deleteFolder(name: String) {
         // مجلد داخلي: مستنداته ومجلداته الفرعية تصعد إلى المجلد الأب، ولا يُحذف شيء منها
         val parent = parentOf(name)
@@ -986,6 +1016,15 @@ object AppController {
     /** مستند ينتظر إدخال الرمز أو البصمة قبل فتحه. */
     var unlockRequest by mutableStateOf<String?>(null)
 
+    /** ما يحدث بعد التحقق: 0 فتح المستند، 1 إلغاء قفله، 2 تغيير الرمز (unlockRequest = ""). */
+    var unlockPurpose by mutableStateOf(0)
+
+    /** تغيير الرمز يحتاج الرمز الحالي أولًا. */
+    fun requestPinChange() {
+        unlockPurpose = 2
+        unlockRequest = ""
+    }
+
     /** طلب تعيين رمز جديد (ثم قفل هذا المستند). */
     var setPinFor by mutableStateOf<String?>(null)
 
@@ -1010,18 +1049,45 @@ object AppController {
             setPinFor = id
             return
         }
+        // إلغاء القفل يحتاج الرمز أو البصمة إن لم يُفتح المستند في هذه الجلسة
+        if (e.locked && id !in unlocked && hasPin()) {
+            unlockPurpose = 1
+            unlockRequest = id
+            return
+        }
         updateEntry(id) { it.copy(locked = !it.locked) }
-        if (e.locked) unlocked.remove(id) else unlocked.add(id)
+        unlocked.remove(id)
+        // قُفل الآن: يُغلق تبويبه، ويحتاج الرمز أو البصمة في الفتح التالي
+        if (!e.locked) closeTab(id)
         saveLibrary()
         say(MsgKind.DONE, if (e.locked) L("أُلغي قفل المستند", "Document unlocked") else L("قُفل المستند: يحتاج الرمز أو البصمة لفتحه", "Document locked: needs your PIN or fingerprint to open"))
+    }
+
+    /** خرج المستخدم من التطبيق: تُقفل المستندات المقفلة من جديد وتُغلق تبويباتها. */
+    fun relockAll() {
+        if (unlocked.isEmpty()) return
+        val ids = unlocked.toList()
+        unlocked.clear()
+        ids.filter { id -> library.any { it.id == id && it.locked } }.forEach { closeTab(it) }
     }
 
     /** بعد التحقق: يُفتح المستند المطلوب. */
     fun unlockGranted() {
         val id = unlockRequest ?: return
+        val purpose = unlockPurpose
         unlockRequest = null
-        if (id !in unlocked) unlocked.add(id)
-        openDocument(id)
+        unlockPurpose = 0
+        when (purpose) {
+            2 -> setPinFor = ""
+            1 -> {
+                if (id !in unlocked) unlocked.add(id)
+                toggleLock(id)
+            }
+            else -> {
+                if (id !in unlocked) unlocked.add(id)
+                openDocument(id)
+            }
+        }
     }
 
     /** فتح آخر مستند (من أداة الشاشة الرئيسية). */
@@ -1370,7 +1436,7 @@ object AppController {
         openAsTabs = prefs.getBoolean("open_as_tabs", true)
 
         scope.launch {
-            val list = withContext(Dispatchers.IO) { repo.loadIndex() }
+            val list = withContext(Dispatchers.IO) { repo.loadIndex().toMutableList().also { purgeInterruptedDeletes(it) } }
             library.clear()
             library.addAll(list)
             // مواد موجودة في المستندات ولم تُسجَّل بعد
@@ -1398,6 +1464,7 @@ object AppController {
     fun openDocument(id: String) {
         val e0 = library.firstOrNull { it.id == id }
         if (e0 != null && e0.locked && id !in unlocked) {
+            unlockPurpose = 0
             unlockRequest = id
             return
         }
@@ -2112,7 +2179,8 @@ object AppController {
 
     internal fun saveLibrary() {
         if (!libraryLoaded) return
-        val snap = library.toList()
+        // المحذوف بانتظار التراجع يبقى في الفهرس المحفوظ (يُحذف عند التشغيل التالي إن أُغلق التطبيق)
+        val snap = library.toList() + pendingDocs.toList()
         scope.launch {
             repo.saveIndex(snap)
             Widgets.refresh(appContext, Widgets.Group.LIBRARY)
@@ -2528,6 +2596,70 @@ object AppController {
                 say(MsgKind.ERROR, L("تعذر نسخ المستند", "Could not duplicate the document"))
             }
         }
+    }
+
+    // ---------- حذف المستندات مع التراجع ----------
+
+    /** مستندات حُذفت من المكتبة وتنتظر انتهاء عدّاد التراجع؛ تبقى ملفاتها حتى ذلك الحين. */
+    private val pendingDocs = mutableListOf<DocEntry>()
+
+    private fun savePendingIds() {
+        prefs.edit().putString("pending_delete", pendingDocs.joinToString(",") { it.id }).apply()
+    }
+
+    /** عند التشغيل: مستندات حُذفت ثم أُغلق التطبيق قبل انتهاء العدّاد تُحذف نهائيًا. */
+    private fun purgeInterruptedDeletes(list: MutableList<DocEntry>) {
+        val ids = (prefs.getString("pending_delete", "") ?: "").split(",").filter { it.isNotBlank() }.toSet()
+        if (ids.isEmpty()) return
+        val gone = list.filter { it.id in ids }
+        list.removeAll { it.id in ids }
+        prefs.edit().remove("pending_delete").apply()
+        gone.forEach { e ->
+            val keepCover = e.coverImage.isNotEmpty() && list.any { it.coverImage == e.coverImage }
+            if (e.sticker.isNotEmpty() && list.none { it.sticker == e.sticker }) CoverImages.deleteSticker(e.sticker)
+            runCatching { repo.delete(if (keepCover) e.copy(coverImage = "") else e) }
+        }
+        if (gone.isNotEmpty()) scope.launch { repo.saveIndex(list.toList()) }
+    }
+
+    /** يحذف المستندات بلا سؤال، مع لوحة «تراجع» لمدة 10 ثوانٍ قبل حذف ملفاتها نهائيًا. */
+    fun deleteDocs(list: List<DocEntry>) {
+        val ids = list.map { it.id }.toSet()
+        val positions = library.withIndex().filter { it.value.id in ids }.map { it.index to it.value }
+        if (positions.isEmpty()) return
+        val removed = positions.map { it.second }
+        removed.forEach { closeTab(it.id) }
+        library.removeAll { it.id in ids }
+        pendingDocs.addAll(removed)
+        savePendingIds()
+        saveLibrary()
+        val n = removed.size
+        UndoBar.show(
+            if (n == 1) L("حُذف «${removed[0].name}»", "Deleted “${removed[0].name}”") else L("حُذف ${docsAr(n)}", "Deleted $n ${docsEn(n)}"),
+            L("يُحذف نهائيًا عند انتهاء العدّاد", "Removed for good when the timer ends"),
+            onUndo = {
+                pendingDocs.removeAll { p -> p.id in ids }
+                savePendingIds()
+                // يرجع كل مستند إلى مكانه في المكتبة
+                positions.forEach { (i, e) -> if (library.none { it.id == e.id }) library.add(i.coerceAtMost(library.size), e) }
+                saveLibrary()
+            },
+            onCommit = {
+                pendingDocs.removeAll { p -> p.id in ids }
+                savePendingIds()
+                removed.forEach { purge(it) }
+                saveLibrary()
+            }
+        )
+    }
+
+    /** الحذف النهائي لملفات مستند خرج من المكتبة. */
+    private fun purge(entry: DocEntry) {
+        val sticker = entry.sticker
+        if (sticker.isNotEmpty() && library.none { it.sticker == sticker } && pendingDocs.none { it.sticker == sticker }) CoverImages.deleteSticker(sticker)
+        val shared = entry.coverImage.isNotEmpty() && (library.any { it.coverImage == entry.coverImage } || pendingDocs.any { it.coverImage == entry.coverImage })
+        val gone = if (shared) entry.copy(coverImage = "") else entry
+        scope.launch { withContext(Dispatchers.IO) { repo.delete(gone) } }
     }
 
     fun delete(entry: DocEntry) {

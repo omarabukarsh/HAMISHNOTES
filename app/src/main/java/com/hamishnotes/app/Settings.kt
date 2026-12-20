@@ -619,7 +619,7 @@ private fun SettingsPane(
                             R.drawable.ph_lock, TileRed,
                             L("قفل بالرمز أو البصمة", "Lock with PIN or fingerprint"),
                             L("اقفل مستندًا من قائمته في المكتبة", "Lock a document from its menu in the library"),
-                            onClick = if (c.hasPin()) ({ c.setPinFor = "" }) else null
+                            onClick = if (c.hasPin()) ({ c.requestPinChange() }) else null
                         ) {
                             if (c.hasPin()) ValueChevron(L("تغيير الرمز", "Change PIN"))
                         }

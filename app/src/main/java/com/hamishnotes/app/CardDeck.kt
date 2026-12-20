@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -146,6 +147,21 @@ object CardDeck {
         if (changed) save()
     }
 
+    /** مواد البطاقات بلا ملف بالترتيب (لإرجاعها عند التراجع عن حذف مادة). */
+    fun looseFolders(): List<Pair<String, String>> = loose.map { it.card.id to it.folder }
+
+    fun restoreLooseFolders(snap: List<Pair<String, String>>) {
+        val m = snap.toMap()
+        var changed = false
+        for (i in loose.indices) m[loose[i].card.id]?.let { f ->
+            if (loose[i].folder != f) {
+                loose[i] = loose[i].copy(folder = f)
+                changed = true
+            }
+        }
+        if (changed) save()
+    }
+
     /** المادة أُعيدت تسميتها أو حُذفت (new = "" للحذف). */
     fun onFolderRenamed(old: String, new: String) {
         var changed = false
@@ -225,6 +241,102 @@ object CardDeck {
         openSession(id)?.let { it.deleteCustomCard(dc.card.id); version++; return }
         editDoc(id) { d -> d.with(cards = d.cards.filter { it.id != dc.card.id }, starred = d.starred - dc.card.id) }
         version++
+    }
+
+    /** ما حُذف دفعة واحدة، بمواضعه ونجومه، لإرجاعه بالتراجع. */
+    class Removed(
+        val loose: List<Pair<Int, LooseCard>>,
+        val looseStars: Set<String>,
+        val docs: Map<String, Pair<List<Pair<Int, Card>>, Set<String>>>
+    ) {
+        val count get() = loose.size + docs.values.sumOf { it.first.size }
+    }
+
+    /** يحذف هذه البطاقات من أماكنها (بلا ملف أو داخل مستنداتها) ويعيد ما حُذف للتراجع. */
+    suspend fun deleteCards(cards: List<DeckCard>): Removed {
+        val looseIds = cards.filter { it.docId == null }.map { it.card.id }.toSet()
+        val looseStars = looseStarred.intersect(looseIds)
+        val removedLoose = loose.withIndex().filter { it.value.card.id in looseIds }.map { it.index to it.value }
+        if (removedLoose.isNotEmpty() || looseStars.isNotEmpty()) {
+            loose.removeAll { it.card.id in looseIds }
+            looseStarred = looseStarred - looseIds
+            save()
+        }
+        val docs = LinkedHashMap<String, Pair<List<Pair<Int, Card>>, Set<String>>>()
+        cards.filter { it.docId != null }.groupBy { it.docId!! }.forEach { (id, list) ->
+            val ids = list.map { it.card.id }.toSet()
+            val s = openSession(id)
+            if (s != null) {
+                val gone = s.customCards.withIndex().filter { it.value.id in ids }.map { it.index to it.value }
+                val stars = s.starred.intersect(ids)
+                if (gone.isNotEmpty()) {
+                    s.customCards = s.customCards.filter { it.id !in ids }
+                    s.starred = s.starred - ids
+                    s.persist()
+                    docs[id] = gone to stars
+                }
+            } else withContext(Dispatchers.IO) {
+                try {
+                    val d = AppController.repo.loadDocData(id)
+                    val gone = d.cards.withIndex().filter { it.value.id in ids }.map { it.index to it.value }
+                    if (gone.isNotEmpty()) {
+                        AppController.repo.saveDocData(id, d.with(cards = d.cards.filter { it.id !in ids }, starred = d.starred - ids))
+                        docs[id] = gone to d.starred.intersect(ids)
+                    }
+                } catch (t: Throwable) {
+                    android.util.Log.e("CardDeck", "delete cards failed in $id", t)
+                }
+            }
+        }
+        if (docs.isNotEmpty()) {
+            version++
+            Widgets.refresh(AppController.appContext, Widgets.Group.CARDS)
+        }
+        return Removed(removedLoose, looseStars, docs)
+    }
+
+    /** يعيد ما حذفته deleteCards إلى مواضعه بنجومه. */
+    suspend fun restore(r: Removed) {
+        if (r.loose.isNotEmpty() || r.looseStars.isNotEmpty()) {
+            r.loose.sortedBy { it.first }.forEach { (i, l) ->
+                if (loose.none { it.card.id == l.card.id }) loose.add(i.coerceIn(0, loose.size), l)
+            }
+            looseStarred = looseStarred + r.looseStars
+            save()
+        }
+        r.docs.forEach { (id, v) ->
+            val (gone, stars) = v
+            fun put(list: List<Card>): List<Card> {
+                val out = list.toMutableList()
+                gone.sortedBy { it.first }.forEach { (i, card) -> if (out.none { it.id == card.id }) out.add(i.coerceIn(0, out.size), card) }
+                return out
+            }
+            val s = openSession(id)
+            if (s != null) {
+                s.customCards = put(s.customCards)
+                s.starred = s.starred + stars
+                s.persist()
+            } else withContext(Dispatchers.IO) {
+                try {
+                    val d = AppController.repo.loadDocData(id)
+                    AppController.repo.saveDocData(id, d.with(cards = put(d.cards), starred = d.starred + stars))
+                } catch (t: Throwable) {
+                    android.util.Log.e("CardDeck", "restore cards failed in $id", t)
+                }
+            }
+        }
+        if (r.docs.isNotEmpty()) {
+            version++
+            Widgets.refresh(AppController.appContext, Widgets.Group.CARDS)
+        }
+    }
+
+    /** يحذف ويعرض لوحة «تراجع» لمدة 10 ثوانٍ (تظهر حتى لو أُخفيت رسائل التأكيد). */
+    suspend fun deleteWithUndo(cards: List<DeckCard>, text: (Int) -> String) {
+        val r = deleteCards(cards)
+        if (r.count == 0) return
+        val scope = AppController.scope
+        UndoBar.show(text(r.count), L("اضغط «تراجع» لإرجاعها", "Tap Undo to bring it back"), onUndo = { scope.launch { restore(r) } })
     }
 
     suspend fun toggleStar(dc: DeckCard) {

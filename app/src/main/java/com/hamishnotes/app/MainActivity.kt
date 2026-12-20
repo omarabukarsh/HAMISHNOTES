@@ -183,6 +183,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     /** Android 8–11: الدخول إلى النافذة الصغيرة عند الخروج بزر الشاشة الرئيسية (12+ يدخلها تلقائيًا). */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
+        // الخروج بـ«الرئيسية» أو «الأخيرة» (لا يُستدعى عند فتح منتقي الملفات أو البصمة): تُقفل المستندات المقفلة من جديد
+        AppController.relockAll()
         if (pipSupported && Build.VERSION.SDK_INT < Build.VERSION_CODES.S && AppController.pomoPhase != 0 && !isInPictureInPictureMode && !AppController.overlayActive()) {
             try { enterPictureInPictureMode(pipParams()) } catch (_: Throwable) {}
         }
@@ -371,9 +373,15 @@ fun MyNotesApp() {
             }
         }
         // داخل المستند في الهاتف: فوق الشريط السفلي حتى لا يغطيها
+        // لوحة التراجع تأخذ أسفل الشاشة: الرسائل تظهر فوقها
         AppMessageHost(
             Modifier.align(Alignment.BottomCenter),
-            bottom = if (c.activeId != null && isPhoneWidth() && !c.focusMode && !c.readOnly) PHONE_DOCK_SPACE else 16.dp
+            bottom = (if (c.activeId != null && isPhoneWidth() && !c.focusMode && !c.readOnly) PHONE_DOCK_SPACE else 16.dp) +
+                (if (UndoBar.current != null) 84.dp else 0.dp)
+        )
+        UndoBarHost(
+            Modifier.align(Alignment.BottomCenter),
+            bottom = if (c.activeId != null && isPhoneWidth() && !c.focusMode && !c.readOnly) PHONE_DOCK_SPACE else 24.dp
         )
     }
     if (c.settingsOpen) SettingsDialog(onDismiss = { c.settingsOpen = false })

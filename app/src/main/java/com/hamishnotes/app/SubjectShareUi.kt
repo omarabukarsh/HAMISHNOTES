@@ -292,34 +292,103 @@ private fun SharePartsDialog(
     onChange: (SubjectPackage.Parts) -> Unit, onDismiss: () -> Unit
 ) {
     var p by remember { mutableStateOf(parts) }
-    PkgDialogFrame(L("ما يُشارك من عملك", "Your work to include"), L("اختر ما يذهب مع الملفات", "Choose what goes with the files"), onDismiss) {
-        val rows = listOf(
-            Triple(L("الكتابة والرسم", "Writing & drawings"), p.writing, "") to { v: Boolean -> p = p.copy(writing = v) },
-            Triple(L("التظليل", "Highlights"), p.highlights, "") to { v: Boolean -> p = p.copy(highlights = v, summaries = p.summaries && v) },
-            Triple(L("الملخصات", "Summaries"), p.summaries, "") to { v: Boolean -> p = p.copy(summaries = v, highlights = p.highlights || v) },
-            Triple(L("الخرائط الذهنية", "Mind maps"), p.maps, "") to { v: Boolean -> p = p.copy(maps = v) },
-            Triple(L("البطاقات", "Flashcards"), p.cards, st?.takeIf { it.cards > 0 }?.let { L("${it.cards} بطاقة", "${it.cards} cards") } ?: "") to { v: Boolean -> p = p.copy(cards = v) },
-            Triple(L("موعد الامتحان", "Exam date"), p.exam, if (st?.hasExam == false) L("غير محدد", "not set") else "") to { v: Boolean -> p = p.copy(exam = v) },
-            Triple(L("الأغلفة", "Covers"), p.covers, "") to { v: Boolean -> p = p.copy(covers = v) }
-        )
-        rows.forEachIndexed { i, (r, set) ->
-            val (label, on, note) = r
+    class Part(val icon: Int, val title: String, val desc: String, val on: Boolean, val set: (Boolean) -> Unit)
+    val inside = listOf(
+        Part(R.drawable.ph_pen, L("الكتابة والرسم", "Writing & drawings"), L("القلم والنصوص والصور والملاحظات", "Pen, text, images and notes"), p.writing) { p = p.copy(writing = it) },
+        Part(R.drawable.ph_highlighter, L("التظليل", "Highlights"), L("النص المظلل في ملفاتك", "Marked text in your files"), p.highlights) { p = p.copy(highlights = it, summaries = p.summaries && it) },
+        Part(R.drawable.ph_summary, L("الملخصات", "Summaries"), L("التظليل الذي أضفته إلى الملخصات", "Highlights you added to summaries"), p.summaries) { p = p.copy(summaries = it, highlights = p.highlights || it) },
+        Part(R.drawable.ph_mindmap, L("الخرائط الذهنية", "Mind maps"), L("خرائط صُنعت من ملفاتك", "Maps made from your files"), p.maps) { p = p.copy(maps = it) }
+    )
+    val withSubject = listOf(
+        Part(
+            R.drawable.ph_cards, L("البطاقات", "Flashcards"),
+            st?.let { L("${it.cards} بطاقة", if (it.cards == 1) "1 card" else "${it.cards} cards") } ?: L("بطاقات المادة", "Subject cards"), p.cards
+        ) { p = p.copy(cards = it) },
+        Part(
+            R.drawable.ph_timer, L("موعد الامتحان", "Exam date"),
+            if (st?.hasExam == false) L("غير محدد", "Not set") else L("يصل مع المادة", "Comes with the subject"), p.exam
+        ) { p = p.copy(exam = it) },
+        Part(R.drawable.ph_palette, L("الأغلفة", "Covers"), L("الألوان والملصقات والصور", "Colours, stickers and images"), p.covers) { p = p.copy(covers = it) }
+    )
+    val all = inside + withSubject
+    val onCount = all.count { it.on }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val shape = RoundedCornerShape(24.dp)
+        Column(
+            Modifier.padding(20.dp).widthIn(max = 470.dp).fillMaxWidth()
+                .shadow(18.dp, shape).clip(shape).background(DlgColors.card).border(1.dp, DlgColors.border, shape)
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp)
+        ) {
+            Row(verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f)) {
+                    Text(L("ما يُشارك من عملك", "Your work to include"), fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = DlgColors.text)
+                    Spacer(Modifier.height(3.dp))
+                    Text(L("اختر ما يذهب مع الملفات", "Choose what goes with the files"), fontSize = 12.5.sp, color = DlgColors.sub)
+                }
+                val allOn = onCount == all.size
+                Text(
+                    if (allOn) L("إلغاء الكل", "Clear all") else L("تحديد الكل", "Select all"),
+                    fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Lib.accentDeep,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                        val v = !allOn
+                        p = p.copy(writing = v, highlights = v, summaries = v, maps = v, cards = v, exam = v, covers = v)
+                    }.padding(horizontal = 6.dp, vertical = 4.dp)
+                )
+            }
+            PartsGroup(L("داخل المستندات", "INSIDE THE DOCUMENTS"), inside.map { PartRowData(it.icon, it.title, it.desc, it.on, it.set) })
+            PartsGroup(L("مع المادة", "WITH THE SUBJECT"), withSubject.map { PartRowData(it.icon, it.title, it.desc, it.on, it.set) })
+            Spacer(Modifier.height(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(L("$onCount من ${all.size} أجزاء", "$onCount of ${all.size} parts"), fontSize = 12.5.sp, color = DlgColors.sub, modifier = Modifier.weight(1f))
+                DlgButton(L("تم", "Done"), primary = true, modifier = Modifier.width(120.dp)) {
+                    onChange(p)
+                    onDismiss()
+                }
+            }
+        }
+    }
+}
+
+private class PartRowData(val icon: Int, val title: String, val desc: String, val on: Boolean, val set: (Boolean) -> Unit)
+
+@Composable
+private fun PartsGroup(label: String, rows: List<PartRowData>) {
+    Text(
+        label.uppercase(), fontSize = 11.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold, color = DlgColors.sub,
+        modifier = Modifier.padding(start = 2.dp, top = 16.dp, bottom = 6.dp)
+    )
+    val shape = RoundedCornerShape(16.dp)
+    Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, DlgColors.border, shape)) {
+        rows.forEachIndexed { i, r ->
+            if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(DlgColors.border))
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { set(!on) }.padding(vertical = 10.dp),
+                Modifier.fillMaxWidth().clickable { r.set(!r.on) }.padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                PkgCheck(on)
-                Spacer(Modifier.width(11.dp))
-                Text(label, fontSize = 14.sp, color = DlgColors.text, modifier = Modifier.weight(1f))
-                if (note.isNotEmpty()) Text(note, fontSize = 12.sp, color = DlgColors.sub)
+                Box(
+                    Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(DlgColors.secondary),
+                    contentAlignment = Alignment.Center
+                ) { PhIcon(r.icon, DlgColors.text, 18.dp) }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(r.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = DlgColors.text)
+                    Text(r.desc, fontSize = 11.5.sp, color = DlgColors.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.width(8.dp))
+                PartSwitch(r.on)
             }
-            if (i < rows.size - 1) Box(Modifier.fillMaxWidth().height(1.dp).background(DlgColors.border))
         }
-        Spacer(Modifier.height(14.dp))
-        DlgButton(L("تم", "Done"), primary = true, modifier = Modifier.fillMaxWidth()) {
-            onChange(p)
-            onDismiss()
-        }
+    }
+}
+
+/** مفتاح تشغيل صغير بألوان البرنامج. */
+@Composable
+private fun PartSwitch(on: Boolean) {
+    val x by androidx.compose.animation.core.animateDpAsState(if (on) 19.dp else 3.dp, label = "sw")
+    val track = if (on) Lib.accent else if (ThemeState.light) Color(0xFFC9CFD9) else Color(0xFF3A404C)
+    Box(Modifier.size(40.dp, 24.dp).clip(RoundedCornerShape(12.dp)).background(track)) {
+        Box(Modifier.padding(start = x, top = 3.dp).size(18.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color.White))
     }
 }
 

@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,15 +53,26 @@ import kotlin.math.abs
  * الرسائل المنبثقة بألوان البرنامج: بطاقة داكنة في الوضع الليلي وفاتحة في النهاري،
  * وأيقونة حسب النوع. الرسالة الجديدة تحل محل القديمة فورًا (لا طابور).
  */
+/** عدد النوافذ المفتوحة التي فيها مضيف رسائل خاص بها؛ المضيف الرئيسي يسكت ما دامت مفتوحة. */
+object DialogMessages {
+    var hosts by mutableStateOf(0)
+}
+
+/** inDialog: مضيف داخل نافذة منبثقة كي تظهر رسائلها (مثل «تراجع») فوق النافذة وتُلمس. */
 @Composable
-fun AppMessageHost(modifier: Modifier = Modifier, bottom: Dp = 16.dp) {
+fun AppMessageHost(modifier: Modifier = Modifier, bottom: Dp = 16.dp, inDialog: Boolean = false) {
     val c = AppController
+    if (inDialog) DisposableEffect(Unit) {
+        DialogMessages.hosts++
+        onDispose { DialogMessages.hosts-- }
+    }
     // seq يميّز رسالتين بالنص نفسه كي تبدأ مدة الثانية من جديد
     var current by remember { mutableStateOf<Pair<Int, AppMsg>?>(null) }
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         var seq = 0
         c.messages.collect { m ->
+            if (!inDialog && DialogMessages.hosts > 0) return@collect
             current = ++seq to m
             visible = true
         }

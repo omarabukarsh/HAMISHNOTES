@@ -68,6 +68,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -444,21 +445,13 @@ fun LibraryScreen() {
         else MoveToFolderDialog(list, onDismiss = { moveMany = false; selected.clear(); selecting = false })
     }
     if (deleteMany) {
-        val list = c.library.filter { it.id in selected }
-        AlertDialog(
-            onDismissRequest = { deleteMany = false },
-            title = { Text(L("حذف ${list.size} مستندات؟", "Delete ${list.size} documents?")) },
-            text = { Text(L("ستُحذف المستندات المحددة وكل الكتابة عليها نهائيًا، ولا يمكن التراجع.", "The selected documents and everything written on them will be deleted permanently. This cannot be undone.")) },
-            confirmButton = {
-                TextButton(onClick = {
-                    list.forEach { c.delete(it) }
-                    deleteMany = false
-                    selected.clear()
-                    selecting = false
-                }) { Text(L("حذف", "Delete"), color = Palette.Danger) }
-            },
-            dismissButton = { TextButton(onClick = { deleteMany = false }) { Text(L("إلغاء", "Cancel")) } }
-        )
+        // الحذف بلا سؤال: لوحة «تراجع» لمدة 10 ثوانٍ
+        LaunchedEffect(Unit) {
+            c.deleteDocs(c.library.filter { it.id in selected })
+            deleteMany = false
+            selected.clear()
+            selecting = false
+        }
     }
 
     val mt = moveTarget
@@ -468,20 +461,10 @@ fun LibraryScreen() {
 
     val dt = deleteTarget
     if (dt != null) {
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text(L("حذف المستند؟", "Delete document?")) },
-            text = { Text(L("سيتم حذف «${dt.name}» وكل الكتابة عليه نهائيًا، ولا يمكن التراجع.", "“${dt.name}” and everything written on it will be deleted permanently. This cannot be undone.")) },
-            confirmButton = {
-                TextButton(onClick = {
-                    c.delete(dt)
-                    deleteTarget = null
-                }) { Text(L("حذف", "Delete"), color = Palette.Danger) }
-            },
-            dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) { Text(L("إلغاء", "Cancel")) }
-            }
-        )
+        LaunchedEffect(dt) {
+            c.deleteDocs(listOf(dt))
+            deleteTarget = null
+        }
     }
 }
 
@@ -696,6 +679,7 @@ private fun FolderSection() {
     var movingFolder by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<String?>(null) }
     var sharingSubject by remember { mutableStateOf<String?>(null) }
+    var deletingCards by remember { mutableStateOf<String?>(null) }
     val act: (FolderAct, String) -> Unit = { a, p ->
         when (a) {
             FolderAct.SHARE -> sharingSubject = p
@@ -724,24 +708,16 @@ private fun FolderSection() {
                 }
             }
             if (open) subs.forEach { SidebarSubfolder(it, 1, act) }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text(L("مشاركة المادة", "Share subject")) }, onClick = { menu = false; sharingSubject = f })
-                DropdownMenuItem(text = { Text(L("مجلد جديد بداخلها…", "New folder inside…")) }, onClick = { menu = false; sectionFor = f })
-                DropdownMenuItem(text = { Text(L("حفظ ملخص المادة كاملة (PDF)", "Save the whole subject summary (PDF)")) }, onClick = {
-                    menu = false
+            SubjectMenu(
+                f, menu, { menu = false },
+                onShare = { sharingSubject = f }, onExam = { examFor = f }, onRename = { renaming = f },
+                onNewFolder = { sectionFor = f }, onMove = { movingFolder = f }, onDeleteCards = { deletingCards = f },
+                onSavePdf = {
                     exportFolder = f
                     val safeF = f.replace(Regex("[\\\\/:*?\"<>|]"), "-")
                     saver.launch(L("ملخص مادة $safeF.pdf", "Subject summary $safeF.pdf"))
-                })
-                DropdownMenuItem(text = { Text(L("بطاقات المادة", "Subject cards")) }, onClick = { menu = false; CardDeck.openDeck = f })
-                DropdownMenuItem(text = { Text(L("موعد الامتحان…", "Exam date…")) }, onClick = { menu = false; examFor = f })
-                DropdownMenuItem(text = { Text(L("إعادة تسمية", "Rename")) }, onClick = { menu = false; renaming = f })
-                DropdownMenuItem(text = { Text(L("نقل المادة إلى مجلد…", "Move subject into a folder…")) }, onClick = { menu = false; movingFolder = f })
-                DropdownMenuItem(
-                    text = { Text(L("حذف المادة (تبقى المستندات)", "Delete subject (documents stay)"), color = Palette.Danger) },
-                    onClick = { menu = false; c.deleteFolder(f) }
-                )
-            }
+                }
+            )
         }
     }
     examFor?.let { f -> ExamDateDialog(f) { examFor = null } }
@@ -749,8 +725,9 @@ private fun FolderSection() {
     movingFolder?.let { f -> MoveFolderDialog(f) { movingFolder = null } }
     deleting?.let { d -> DeleteSectionDialog(d) { deleting = null } }
     sharingSubject?.let { f -> SubjectShareDialog(f) { sharingSubject = null } }
+    deletingCards?.let { f -> DeleteCardsDialog(f) { deletingCards = null } }
     if (adding) {
-        NewSubjectDialog { adding = false }
+        NameDialog(L("مادة جديدة", "New subject"), "", onSave = { c.addFolder(it); adding = false }, onDismiss = { adding = false })
     }
     val r = renaming
     if (r != null) {
@@ -798,15 +775,58 @@ private fun SidebarSubfolder(path: String, depth: Int, act: (FolderAct, String) 
 /** قائمة المجلد الداخلي: مجلد جديد بداخله، إعادة تسمية، نقل، حذف. */
 @Composable
 private fun FolderMenu(expanded: Boolean, onDismiss: () -> Unit, path: String, act: (FolderAct, String) -> Unit) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        DropdownMenuItem(text = { Text(L("مشاركة المجلد", "Share folder")) }, onClick = { onDismiss(); act(FolderAct.SHARE, path) })
-        DropdownMenuItem(text = { Text(L("مجلد جديد بداخله…", "New folder inside…")) }, onClick = { onDismiss(); act(FolderAct.NEW, path) })
-        DropdownMenuItem(text = { Text(L("إعادة تسمية", "Rename")) }, onClick = { onDismiss(); act(FolderAct.RENAME, path) })
-        DropdownMenuItem(text = { Text(L("نقل المجلد إلى…", "Move folder to…")) }, onClick = { onDismiss(); act(FolderAct.MOVE, path) })
-        DropdownMenuItem(
-            text = { Text(L("حذف المجلد (تبقى المستندات)", "Delete folder (documents stay)"), color = Palette.Danger) },
-            onClick = { onDismiss(); act(FolderAct.DELETE, path) }
+    val c = AppController
+    FolderActionMenu(
+        expanded, onDismiss, leafOf(path),
+        docsCountLabel(c.countIn(path)) + L(" · في ${folderLabel(parentOf(path))}", " · in ${folderLabel(parentOf(path))}"),
+        quick = listOf(
+            MenuQuick(R.drawable.ph_export, L("مشاركة", "Share")) { act(FolderAct.SHARE, path) },
+            MenuQuick(R.drawable.ph_pencil, L("تسمية", "Rename")) { act(FolderAct.RENAME, path) },
+            MenuQuick(R.drawable.ph_folder_down, L("نقل", "Move")) { act(FolderAct.MOVE, path) }
         )
+    ) {
+        FolderMenuRow(R.drawable.ph_plus, L("مجلد جديد بداخله…", "New folder inside…")) { onDismiss(); act(FolderAct.NEW, path) }
+        MenuDivider()
+        FolderMenuRow(R.drawable.ph_trash, L("حذف المجلد", "Delete folder"), danger = true, hint = L("تبقى المستندات", "documents stay")) {
+            onDismiss(); act(FolderAct.DELETE, path)
+        }
+    }
+}
+
+/** قائمة المادة (الشريط الجانبي وشريحة المادة في الهاتف). onSavePdf = null يخفي حفظ الملخص. */
+@Composable
+private fun SubjectMenu(
+    f: String,
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onShare: () -> Unit,
+    onExam: () -> Unit,
+    onRename: () -> Unit,
+    onNewFolder: () -> Unit,
+    onMove: () -> Unit,
+    onDeleteCards: () -> Unit,
+    onSavePdf: (() -> Unit)?
+) {
+    val c = AppController
+    FolderActionMenu(
+        expanded, onDismiss, f, docsCountLabel(c.countIn(f)), c.daysToExam(f)?.let { examLabel(it) },
+        quick = listOf(
+            MenuQuick(R.drawable.ph_cards, L("البطاقات", "Cards")) { CardDeck.openDeck = f },
+            MenuQuick(R.drawable.ph_export, L("مشاركة", "Share"), onShare),
+            MenuQuick(R.drawable.ph_timer, L("الامتحان", "Exam"), onExam),
+            MenuQuick(R.drawable.ph_pencil, L("تسمية", "Rename"), onRename)
+        )
+    ) {
+        FolderMenuRow(R.drawable.ph_plus, L("مجلد جديد بداخلها…", "New folder inside…")) { onDismiss(); onNewFolder() }
+        if (onSavePdf != null) {
+            FolderMenuRow(R.drawable.ph_arrow_down, L("حفظ ملخص المادة كاملة (PDF)", "Save the whole summary (PDF)")) { onDismiss(); onSavePdf() }
+        }
+        FolderMenuRow(R.drawable.ph_folder_down, L("نقل المادة إلى مجلد…", "Move into a folder…")) { onDismiss(); onMove() }
+        MenuDivider()
+        FolderMenuRow(R.drawable.ph_cards, L("حذف بطاقات المادة…", "Delete subject cards…"), danger = true) { onDismiss(); onDeleteCards() }
+        FolderMenuRow(R.drawable.ph_trash, L("حذف المادة", "Delete subject"), danger = true, hint = L("تبقى المستندات", "documents stay")) {
+            onDismiss(); c.deleteFolderWithUndo(f)
+        }
     }
 }
 
@@ -957,86 +977,6 @@ private fun NameDialog(title: String, initial: String, onSave: (String) -> Unit,
     }
 }
 
-/** «مادة جديدة»: الاسم، وملف بطاقات اختياري يدخل المادة مباشرة. */
-@Composable
-private fun NewSubjectDialog(onDismiss: () -> Unit) {
-    val c = AppController
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var name by remember { mutableStateOf("") }
-    var cards by remember { mutableStateOf<CardImport.Parsed?>(null) }
-    var cardsName by remember { mutableStateOf("") }
-    var reading by remember { mutableStateOf(false) }
-    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-    ) { uri: android.net.Uri? ->
-        if (uri != null) {
-            reading = true
-            scope.launch {
-                val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    CardImport.readUri(ctx, uri)?.let { CardImport.parse(it) to CardImport.nameOf(ctx, uri) }
-                }
-                reading = false
-                if (r == null || r.first.cards.isEmpty()) {
-                    c.say(MsgKind.ERROR, L("لم أجد بطاقات بالشكل «السؤال | الجواب» في هذا الملف", "No cards in the form “Question | Answer” were found in this file"))
-                } else {
-                    cards = r.first
-                    cardsName = r.second
-                }
-            }
-        }
-    }
-    fun create() {
-        val n = c.addFolder(name) ?: return
-        val p = cards
-        if (p != null) {
-            val ids = CardDeck.addLooseManyIds(p.cards, n)
-            c.say(MsgKind.DONE, L("أُنشئت «$n» مع ${ids.size} بطاقة", "Created “$n” with ${ids.size} cards"), L("تراجع عن البطاقات", "Undo cards")) {
-                CardDeck.removeLooseIds(ids.toSet())
-            }
-        }
-        onDismiss()
-    }
-    AppDialog(
-        icon = R.drawable.ph_folder,
-        title = L("مادة جديدة", "New subject"),
-        subtitle = L("مجلد لمقرر واحد، مع موعد امتحانه", "A folder for one course, with its exam date"),
-        confirm = L("إنشاء", "Create"),
-        confirmEnabled = name.isNotBlank() && !reading,
-        onConfirm = { create() },
-        onDismiss = onDismiss
-    ) {
-        DlgTextField(name, { name = it.replace("/", "") }, L("الاسم", "Name"), onDone = { if (name.isNotBlank()) create() })
-        Spacer(Modifier.height(12.dp))
-        Text(L("البطاقات (اختياري)", "FLASHCARDS (OPTIONAL)"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = DlgColors.sub)
-        Spacer(Modifier.height(6.dp))
-        val shape = RoundedCornerShape(14.dp)
-        val p = cards
-        Row(
-            Modifier.fillMaxWidth().clip(shape).border(1.5.dp, DlgColors.border, shape)
-                .clickable(enabled = !reading) { picker.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream")) }
-                .padding(horizontal = 13.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    when {
-                        reading -> L("جارٍ القراءة…", "Reading…")
-                        p != null -> cardsName
-                        else -> L("ملف بطاقات (cards.txt)", "A cards file (cards.txt)")
-                    },
-                    fontSize = 13.5.sp, color = DlgColors.text, maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
-                if (p != null) Text(
-                    L("${p.cards.size} بطاقة جاهزة", "${p.cards.size} cards ready") + if (p.joined) L(" · جُمعت الأسطر المكسورة", " · broken lines were joined") else "",
-                    fontSize = 11.5.sp, color = DlgColors.sub
-                )
-            }
-            Text(if (p != null) L("تغيير ›", "Change ›") else L("اختيار ›", "Choose ›"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Lib.accentDeep)
-        }
-    }
-}
-
 /** نقل مستند (أو عدة مستندات) إلى مادة أو مجلد، موجود أو جديد، أو إزالته من مادته. */
 @Composable
 internal fun MoveToFolderDialog(entries: List<DocEntry>, onDismiss: () -> Unit) {
@@ -1166,7 +1106,7 @@ private fun FilterRow() {
         }
     }
     if (adding) {
-        NewSubjectDialog { adding = false }
+        NameDialog(L("مادة جديدة", "New subject"), "", onSave = { c.addFolder(it); adding = false }, onDismiss = { adding = false })
     }
 }
 
@@ -1215,6 +1155,8 @@ private fun SubjectChip(f: String) {
     var exam by remember(f) { mutableStateOf(false) }
     var renaming by remember(f) { mutableStateOf(false) }
     var moving by remember(f) { mutableStateOf(false) }
+    var deletingCards by remember(f) { mutableStateOf(false) }
+    var newFolder by remember(f) { mutableStateOf(false) }
     Box {
         LibChip(
             f, R.drawable.ph_book, if (on) Lib.accent else Lib.accentSoft, if (on) Color.White else Lib.accentDeep,
@@ -1223,35 +1165,16 @@ private fun SubjectChip(f: String) {
             c.libraryFolder = f
             c.libraryFilter = LibraryFilter.ALL
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Lib.card) {
-            DropdownMenuItem(
-                text = { Text(L("مشاركة المادة", "Share subject"), color = Lib.text) },
-                leadingIcon = { PhIcon(R.drawable.ph_export, Lib.accentDeep, 20.dp) },
-                onClick = { menu = false; sharing = true }
-            )
-            DropdownMenuItem(
-                text = { Text(L("موعد الامتحان…", "Exam date…"), color = Lib.text) },
-                leadingIcon = { PhIcon(R.drawable.ph_timer, Lib.text, 20.dp) },
-                onClick = { menu = false; exam = true }
-            )
-            DropdownMenuItem(
-                text = { Text(L("إعادة تسمية", "Rename"), color = Lib.text) },
-                leadingIcon = { PhIcon(R.drawable.ph_pencil, Lib.text, 20.dp) },
-                onClick = { menu = false; renaming = true }
-            )
-            DropdownMenuItem(
-                text = { Text(L("نقل المادة إلى مجلد…", "Move subject into a folder…"), color = Lib.text) },
-                leadingIcon = { PhIcon(R.drawable.ph_folder, Lib.text, 20.dp) },
-                onClick = { menu = false; moving = true }
-            )
-            DropdownMenuItem(
-                text = { Text(L("حذف المادة (تبقى المستندات)", "Delete subject (documents stay)"), color = Palette.Danger) },
-                leadingIcon = { PhIcon(R.drawable.ph_trash, Palette.Danger, 20.dp) },
-                onClick = { menu = false; c.deleteFolder(f) }
-            )
-        }
+        SubjectMenu(
+            f, menu, { menu = false },
+            onShare = { sharing = true }, onExam = { exam = true }, onRename = { renaming = true },
+            onNewFolder = { newFolder = true }, onMove = { moving = true }, onDeleteCards = { deletingCards = true },
+            onSavePdf = null
+        )
     }
     if (sharing) SubjectShareDialog(f) { sharing = false }
+    if (newFolder) NewSectionDialog(f) { newFolder = false }
+    if (deletingCards) DeleteCardsDialog(f) { deletingCards = false }
     if (exam) ExamDateDialog(f) { exam = false }
     if (moving) MoveFolderDialog(f) { moving = false }
     if (renaming) {
@@ -1929,7 +1852,7 @@ private fun DeleteSectionDialog(path: String, onDismiss: () -> Unit) {
             )
         },
         confirmButton = {
-            TextButton(onClick = { c.deleteFolder(path); onDismiss() }) {
+            TextButton(onClick = { c.deleteFolderWithUndo(path); onDismiss() }) {
                 Text(L("حذف المجلد", "Delete folder"), color = Palette.Danger)
             }
         },

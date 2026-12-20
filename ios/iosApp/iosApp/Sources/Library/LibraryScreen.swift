@@ -717,7 +717,7 @@ private struct FolderSection: View {
                         app.libraryFilter = .all
                     }
                     .simultaneousGesture(LongPressGesture(minimumDuration: 0.4).onEnded { _ in menuPath = path })
-                    .popover(isPresented: Binding(get: { menuPath == path }, set: { if !$0 { menuPath = nil } }), arrowEdge: .trailing) {
+                    .popover(isPresented: Binding(get: { menuPath == path }, set: { if !$0 { menuPath = nil } }), arrowEdge: .leading) {
                         folderMenu(path).environmentObject(app).presentationCompactAdaptation(.popover)
                     }
                 }

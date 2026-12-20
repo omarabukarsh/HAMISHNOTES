@@ -7,7 +7,7 @@ import VisionKit
 enum LibrarySheet: Identifiable {
     case rename(DocEntry), move([DocEntry]), cover(DocEntry), share([String])
     case newNote, newMap, newCard, importCards, addFolder, renameFolder(String), exam(String), textSearch, scan
-    case newSection(String), moveFolder(String), shareSubject(String)
+    case newSection(String), moveFolder(String), shareSubject(String), cardsChoice
     var id: String {
         switch self {
         case .rename(let e): return "rename" + e.id
@@ -26,11 +26,14 @@ enum LibrarySheet: Identifiable {
         case .newSection(let f): return "ns" + f
         case .moveFolder(let f): return "mf" + f
         case .shareSubject(let f): return "ss" + f
+        case .cardsChoice: return "cardsChoice"
         }
     }
 }
 
 struct LibraryScreen: View {
+    /// لقطات المحاكي: تفتح قائمة أول مادة ("*") أو أول مجلد داخلي ("sub").
+    static var demoFolderMenu: String? = nil
     @EnvironmentObject var app: AppController
     @ObservedObject var pm = Premium.shared
     @State private var sheet: LibrarySheet? = nil
@@ -88,9 +91,10 @@ struct LibraryScreen: View {
         let folder = app.libraryFolder
         // داخل مجلد له مجلدات فرعية: «خارج المجلدات» فقط، أو كل ما تحته (أو عند البحث)
         let onlyLoose = folder.map { !app.subjectShowAll && query.isEmpty && !app.childrenOf($0).isEmpty } ?? false
+        let looseOnly = folder == nil && allLoose
         let base = app.library.filter { e in
             guard query.isEmpty || e.name.localizedCaseInsensitiveContains(query) else { return false }
-            guard let f = folder else { return true }
+            guard let f = folder else { return !looseOnly || e.folder.isEmpty }
             return onlyLoose ? e.folder == f : inFolder(e.folder, f)
         }
         switch app.libraryFilter {
@@ -99,6 +103,9 @@ struct LibraryScreen: View {
         case .favorites: return sortDocs(base.filter { $0.favorite })
         }
     }
+
+    /// «خارج المواد» مفعّل في «كل المستندات» (بلا بحث).
+    private var allLoose: Bool { app.allLooseOnly && app.libraryFilter == .all && query.isEmpty && !app.folders.isEmpty }
 
     /// أقسام المادة المفتوحة (تظهر كمجلدات فوق المستندات).
     private var openSections: [String] {
@@ -181,13 +188,22 @@ struct LibraryScreen: View {
         .onChange(of: app.librarySearchRequest) { _, _ in takeRequests() }
         .onChange(of: app.libraryMoveRequest) { _, _ in takeRequests() }
         .onChange(of: app.librarySheetRequest) { _, _ in takeRequests() }
-        .fileImporter(isPresented: $importing, allowedContentTypes: importingSubject ? [SubjectPackage.type, .zip] : OfficeConverter.types + [SubjectPackage.type],
+        .fileImporter(isPresented: $importing, allowedContentTypes: importingSubject ? [SubjectPackage.type, .zip]
+                      : OfficeConverter.types + [SubjectPackage.type, .zip, .image],
                       allowsMultipleSelection: !importingSubject) { r in
             importingSubject = false
             guard case .success(var urls) = r else { return }
-            // ملف مادة (.hamish): يُفتح مادةً كاملة
-            for u in urls where u.pathExtension.lowercased() == SubjectPackage.ext || u.pathExtension.lowercased() == "zip" { SubjectPackage.openPicked(u) }
-            urls.removeAll { $0.pathExtension.lowercased() == SubjectPackage.ext || $0.pathExtension.lowercased() == "zip" }
+            // «استيراد» واحد يعرف النوع: ملف مادة (.hamish) يُفتح مادةً كاملة، والصور تصير ملاحظة
+            func isPkg(_ u: URL) -> Bool { [SubjectPackage.ext, "zip"].contains(u.pathExtension.lowercased()) }
+            func isImage(_ u: URL) -> Bool { UTType(filenameExtension: u.pathExtension)?.conforms(to: .image) == true }
+            for u in urls where isPkg(u) { SubjectPackage.openPicked(u) }
+            let images: [ComposeItem] = urls.filter(isImage).compactMap { u in
+                let scoped = u.startAccessingSecurityScopedResource()
+                defer { if scoped { u.stopAccessingSecurityScopedResource() } }
+                return (try? Data(contentsOf: u)).map { ComposeItem(image: $0) }
+            }
+            if !images.isEmpty { app.openCompose(ComposeRequest(pdf: false, items: images)) }
+            urls.removeAll { isPkg($0) || isImage($0) }
             guard !urls.isEmpty else { return }
             // عدة ملفات PDF: نافذة تسأل مستند واحد أم كل ملف وحده؛ ملف واحد يُستورد مباشرة كما كان
             let pdfs = urls.filter { $0.pathExtension.lowercased() == "pdf" }
@@ -272,6 +288,7 @@ struct LibraryScreen: View {
             else if r == "newmap" { sheet = .newMap }
             else if r == "importcards" { sheet = .importCards }
             else if r == "newcard" { sheet = .newCard }
+            else if r == "cardschoice" { sheet = .cardsChoice }
             else if r == "import" { importingSubject = false; importing = true }
             else if r.hasPrefix("cover:"), let e = app.entry(String(r.dropFirst(6))) { sheet = .cover(e) }
             else if r.hasPrefix("share:") { sheet = .shareSubject(String(r.dropFirst(6))) }
@@ -301,8 +318,8 @@ struct LibraryScreen: View {
                 IconCircleButton(icon: "ph_search", label: L("بحث", "Search")) { searchOpen = true }
                 IconCircleButton(icon: "ph_check", label: L("تحديد", "Select")) { withAnimation(Motion.enter) { selecting = true } }
                 NewMenuButton(onNewNote: { sheet = .newNote }, onImport: { importingSubject = false; importing = true },
-                              onScan: { sheet = .scan }, onNewMap: { sheet = .newMap }, onNewCard: { sheet = .newCard }, onImportCards: { sheet = .importCards },
-                              onPhotoNote: { photoPicking = true }, onImportSubject: { importingSubject = true; importing = true })
+                              onScan: { sheet = .scan }, onNewMap: { sheet = .newMap }, onCards: { sheet = .cardsChoice },
+                              onPhotoNote: { photoPicking = true })
             }
         }
         .padding(.horizontal, wide ? 28 : 20)
@@ -318,8 +335,8 @@ struct LibraryScreen: View {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if app.library.isEmpty {
             EmptyLibrary(onNewNote: { sheet = .newNote }, onImport: { importing = true }, onScan: { sheet = .scan },
-                         onNewMap: { sheet = .newMap }, onNewCard: { sheet = .newCard }, onImportCards: { sheet = .importCards }, onPhotoNote: { photoPicking = true })
-        } else if docs.isEmpty && (openSections.isEmpty || !query.isEmpty) {
+                         onNewMap: { sheet = .newMap }, onCards: { sheet = .cardsChoice }, onPhotoNote: { photoPicking = true })
+        } else if docs.isEmpty && (openSections.isEmpty || !query.isEmpty) && !(app.libraryFolder == nil && allLoose) {
             Text(app.libraryFolder != nil && query.isEmpty && app.libraryFilter != .favorites
                  ? L("لا توجد مستندات هنا بعد. انقلها من قائمة أي مستند «نقل إلى مادة».", "No documents here yet. Move one here with “Move to subject” in any document’s menu.")
                  : app.libraryFilter == .favorites && query.isEmpty
@@ -377,10 +394,15 @@ struct LibraryScreen: View {
                                 Text(L("المستندات", "Documents")).font(Fonts.display(22)).foregroundColor(Lib.text)
                                 Spacer()
                                 if let f = app.libraryFolder, !openSections.isEmpty { SectionDocsToggle(subject: f) }
+                                else if app.libraryFolder == nil && app.libraryFilter == .all && query.isEmpty && !app.folders.isEmpty {
+                                    DocsToggle(left: L("خارج المواد", "Not in a subject"), leftSel: app.allLooseOnly, onLeft: { app.allLooseOnly = true },
+                                               right: L("الكل \(app.library.count)", "All \(app.library.count)"), onRight: { app.allLooseOnly = false })
+                                }
                                 if app.libraryFilter != .recent { SortMenu() }
                             }
                             if docs.isEmpty {
-                                Text(L("كل المستندات هنا داخل المجلدات", "All documents here are inside folders"))
+                                Text(app.libraryFolder == nil && allLoose ? L("كل المستندات داخل المواد", "All documents are inside subjects")
+                                     : L("كل المستندات هنا داخل المجلدات", "All documents here are inside folders"))
                                     .font(Fonts.sans(14)).foregroundColor(Lib.muted)
                             }
                         }
@@ -410,7 +432,7 @@ struct LibraryScreen: View {
 
     static func isNameDialog(_ s: LibrarySheet) -> Bool {
         switch s {
-        case .rename, .addFolder, .renameFolder, .newCard, .importCards, .newSection, .shareSubject: return true
+        case .rename, .addFolder, .renameFolder, .newCard, .importCards, .newSection, .shareSubject, .cardsChoice: return true
         default: return false
         }
     }
@@ -449,6 +471,9 @@ struct LibraryScreen: View {
                 MoveFolderSheet(path: f)
             case .shareSubject(let f):
                 SubjectShareSheet(subject: f)
+            case .cardsChoice:
+                CardsChoiceSheet(onWrite: { sheet = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { sheet = .newCard } },
+                                 onImport: { sheet = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { sheet = .importCards } })
             case .exam(let f):
                 ExamDateSheet(folder: f)
             case .textSearch:
@@ -607,30 +632,49 @@ private struct FolderSection: View {
         }
     }
 
+    /// المجلد الذي قائمته مفتوحة الآن (ضغطة طويلة).
+    @State private var menuPath: String? = nil
+    @State private var deleteCardsOf: String? = nil
+
+    private func saveSummary(_ path: String) {
+        app.message(L("جارٍ حفظ ملخص المادة…", "Saving subject summary…"))
+        DispatchQueue.main.async {
+            if let u = Exporter.folderSummary(path) { exportURL = u }
+            else { app.say(.error, L("لا توجد ملخصات في مستندات هذه المادة", "No summaries in this subject’s documents")) }
+        }
+    }
+
     @ViewBuilder
     private func folderMenu(_ path: String) -> some View {
-        let subject = !path.contains("/")
-        Button { sheet = .newSection(path) } label: { Text(subject ? L("مجلد جديد بداخلها…", "New folder inside…") : L("مجلد جديد بداخله…", "New folder inside…")) }
-        if subject {
-            Button {
-                app.message(L("جارٍ حفظ ملخص المادة…", "Saving subject summary…"))
-                DispatchQueue.main.async {
-                    if let u = Exporter.folderSummary(path) { exportURL = u }
-                    else { app.say(.error, L("لا توجد ملخصات في مستندات هذه المادة", "No summaries in this subject’s documents")) }
+        let close = { menuPath = nil }
+        if !path.contains("/") {
+            FolderActionMenu(title: path, info: docsCount(app.countIn(path)), infoAlert: app.daysToExam(path).map(examLabel),
+                             quick: [
+                                MenuQuick(icon: "ph_cards", label: L("البطاقات", "Cards")) { app.openDeck = path },
+                                MenuQuick(icon: "ph_export", label: L("مشاركة", "Share")) { sheet = .shareSubject(path) },
+                                MenuQuick(icon: "ph_timer", label: L("الامتحان", "Exam")) { sheet = .exam(path) },
+                                MenuQuick(icon: "ph_pencil", label: L("تسمية", "Rename")) { sheet = .renameFolder(path) },
+                             ], dismiss: close) {
+                FolderMenuRow(icon: "ph_plus", label: L("مجلد جديد بداخلها…", "New folder inside…")) { close(); sheet = .newSection(path) }
+                FolderMenuRow(icon: "ph_summary", label: L("حفظ ملخص المادة كاملة (PDF)", "Save the whole summary (PDF)")) { close(); saveSummary(path) }
+                FolderMenuRow(icon: "ph_folder", label: L("نقل المادة إلى مجلد…", "Move into a folder…")) { close(); sheet = .moveFolder(path) }
+                MenuDivider()
+                FolderMenuRow(icon: "ph_cards", label: L("حذف بطاقات المادة…", "Delete subject cards…"), danger: true) { close(); deleteCardsOf = path }
+                FolderMenuRow(icon: "ph_trash", label: L("حذف المادة…", "Delete subject…"), danger: true) { close(); app.deletingSubject = path }
+            }
+        } else {
+            FolderActionMenu(title: leafOf(path), info: docsCount(app.countIn(path)) + L(" · في \(folderLabel(parentOf(path)))", " · in \(folderLabel(parentOf(path)))"),
+                             quick: [
+                                MenuQuick(icon: "ph_export", label: L("مشاركة", "Share")) { sheet = .shareSubject(path) },
+                                MenuQuick(icon: "ph_pencil", label: L("تسمية", "Rename")) { sheet = .renameFolder(path) },
+                                MenuQuick(icon: "ph_folder", label: L("نقل", "Move")) { sheet = .moveFolder(path) },
+                             ], dismiss: close) {
+                FolderMenuRow(icon: "ph_plus", label: L("مجلد جديد بداخله…", "New folder inside…")) { close(); sheet = .newSection(path) }
+                MenuDivider()
+                FolderMenuRow(icon: "ph_trash", label: L("حذف المجلد", "Delete folder"), danger: true, hint: L("تبقى المستندات", "documents stay")) {
+                    close(); app.deleteFolderWithUndo(path)
                 }
-            } label: { Text(L("حفظ ملخص المادة كاملة (PDF)", "Save the whole subject summary (PDF)")) }
-            Button { app.openDeck = path } label: { Text(L("بطاقات المادة", "Subject cards")) }
-            Button { sheet = .exam(path) } label: { Text(L("موعد الامتحان…", "Exam date…")) }
-            Button { sheet = .shareSubject(path) } label: { Text(L("مشاركة المادة كملف واحد…", "Share subject as one file…")) }
-        } else {
-            Button { sheet = .shareSubject(path) } label: { Text(L("مشاركة المجلد كملف واحد…", "Share folder as one file…")) }
-        }
-        Button { sheet = .renameFolder(path) } label: { Text(L("إعادة تسمية", "Rename")) }
-        Button { sheet = .moveFolder(path) } label: { Text(subject ? L("نقل المادة إلى مجلد…", "Move subject into a folder…") : L("نقل المجلد إلى…", "Move folder to…")) }
-        if subject {
-            Button(role: .destructive) { app.deletingSubject = path } label: { Text(L("حذف المادة…", "Delete subject…")) }
-        } else {
-            Button(role: .destructive) { app.deleteFolderWithUndo(path) } label: { Text(L("حذف المجلد (تبقى المستندات)", "Delete folder (documents stay)")) }
+            }
         }
     }
 
@@ -672,7 +716,10 @@ private struct FolderSection: View {
                         app.libraryFolder = path
                         app.libraryFilter = .all
                     }
-                    .contextMenu { folderMenu(path) }
+                    .simultaneousGesture(LongPressGesture(minimumDuration: 0.4).onEnded { _ in menuPath = path })
+                    .popover(isPresented: Binding(get: { menuPath == path }, set: { if !$0 { menuPath = nil } }), arrowEdge: .trailing) {
+                        folderMenu(path).environmentObject(app).presentationCompactAdaptation(.popover)
+                    }
                 }
                 .padding(.leading, CGFloat(min(depth, 6)) * 20)
                 .transition(.opacity)
@@ -680,6 +727,15 @@ private struct FolderSection: View {
         }
         .sheet(item: Binding(get: { exportURL.map { IdURL(url: $0) } }, set: { exportURL = $0?.url })) { u in
             ShareSheet(items: [u.url])
+        }
+        .dialogSheet(item: Binding(get: { deleteCardsOf.map { IdString(id: $0) } }, set: { deleteCardsOf = $0?.id })) { f in
+            DeleteCardsSheet(current: .folder(f.id)).environmentObject(app)
+        }
+        .onAppear {
+            if let d = LibraryScreen.demoFolderMenu {
+                LibraryScreen.demoFolderMenu = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { menuPath = d == "*" ? app.folders.first : app.sections.first { $0.hasPrefix((app.libraryFolder ?? "") + "/") } }
+            }
         }
     }
 }
@@ -786,20 +842,21 @@ struct NewMenuButton: View {
     let onImport: () -> Void
     var onScan: () -> Void = {}
     var onNewMap: () -> Void = {}
-    var onNewCard: () -> Void = {}
-    var onImportCards: () -> Void = {}
+    var onCards: () -> Void = {}
     var onPhotoNote: () -> Void = {}
-    var onImportSubject: () -> Void = {}
 
     var body: some View {
         Menu {
             Button(action: onNewNote) { Label { Text(L("ملاحظة جديدة", "New note")) } icon: { Image("ph_note") } }
             Button(action: onPhotoNote) { Label { Text(L("ملاحظة من الصور", "Note from photos")) } icon: { Image("ph_image") } }
-            Button(action: onImport) { Label { Text(L("استيراد PDF", "Import PDF")) } icon: { Image("ph_export") } }
-            Button(action: onImportSubject) { Label { Text(L("استيراد مادة (.hamish)", "Import subject (.hamish)")) } icon: { Image("ph_folder") } }
+            Button(action: onScan) { Label { Text(L("مسح بالكاميرا", "Scan with camera")) } icon: { Image("ph_scan") } }
+            Button(action: onImport) {
+                Label { Text(L("استيراد", "Import")); Text(L("PDF، عروض، صور أو ملف مادة", "PDF, slides, images or a subject file")) } icon: { Image("ph_export") }
+            }
             Button(action: onNewMap) { Label { Text(L("خريطة ذهنية جديدة", "New mind map")) } icon: { Image("ph_mindmap") } }
-            Button(action: onNewCard) { Label { Text(L("بطاقة جديدة", "New card")) } icon: { Image("ph_cards") } }
-            Button(action: onImportCards) { Label { Text(L("استيراد بطاقات", "Import cards")) } icon: { Image("ph_cards_down") } }
+            Button(action: onCards) {
+                Label { Text(L("البطاقات", "Cards")); Text(L("اكتب بطاقة أو استوردها من ملف", "Write a card or import them from a file")) } icon: { Image("ph_cards") }
+            }
         } label: {
             HStack(spacing: 6) {
                 PhIcon("ph_plus", .white, 18)
@@ -1332,8 +1389,7 @@ private struct EmptyLibrary: View {
     let onImport: () -> Void
     let onScan: () -> Void
     let onNewMap: () -> Void
-    let onNewCard: () -> Void
-    var onImportCards: () -> Void = {}
+    let onCards: () -> Void
     var onPhotoNote: () -> Void = {}
     var body: some View {
         VStack(spacing: 0) {
@@ -1344,7 +1400,7 @@ private struct EmptyLibrary: View {
             Text(L("استورد محاضرة أو كتابًا بصيغة PDF لتقرأه وتكتب عليه بالقلم،\nأو أنشئ ملاحظة فارغة.", "Import a lecture or book as PDF to read and write on it with your pen,\nor create a blank note."))
                 .font(Fonts.sans(15)).lineSpacing(6).foregroundColor(Palette.textSecondary).multilineTextAlignment(.center)
             Spacer().frame(height: 20)
-            NewMenuButton(onNewNote: onNewNote, onImport: onImport, onScan: onScan, onNewMap: onNewMap, onNewCard: onNewCard, onImportCards: onImportCards, onPhotoNote: onPhotoNote)
+            NewMenuButton(onNewNote: onNewNote, onImport: onImport, onScan: onScan, onNewMap: onNewMap, onCards: onCards, onPhotoNote: onPhotoNote)
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1424,14 +1480,28 @@ private struct SectionDocsToggle: View {
     let subject: String
 
     var body: some View {
+        DocsToggle(left: L("خارج المجلدات", "Not in a folder"), leftSel: !app.subjectShowAll, onLeft: { app.subjectShowAll = false },
+                   right: L("الكل \(app.countIn(subject))", "All \(app.countIn(subject))"), onRight: { app.subjectShowAll = true })
+    }
+}
+
+/// زر من جزأين: الأول (leftSel) أو الثاني.
+private struct DocsToggle: View {
+    let left: String
+    let leftSel: Bool
+    let onLeft: () -> Void
+    let right: String
+    let onRight: () -> Void
+
+    var body: some View {
         HStack(spacing: 0) {
-            seg(L("خارج المجلدات", "Not in a folder"), !app.subjectShowAll) { app.subjectShowAll = false }
-            seg(L("الكل \(app.countIn(subject))", "All \(app.countIn(subject))"), app.subjectShowAll) { app.subjectShowAll = true }
+            seg(left, leftSel, onLeft)
+            seg(right, !leftSel, onRight)
         }
         .padding(3)
         .background(Capsule().fill(Lib.card))
         .overlay(Capsule().stroke(Lib.line, lineWidth: 1))
-        .animation(Motion.enter, value: app.subjectShowAll)
+        .animation(Motion.enter, value: leftSel)
     }
 
     private func seg(_ label: String, _ sel: Bool, _ action: @escaping () -> Void) -> some View {

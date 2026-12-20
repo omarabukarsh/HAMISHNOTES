@@ -34,6 +34,8 @@ final class AppController: ObservableObject {
     @Published var expandedSubjects: [String] = []
     /// داخل مجلد المادة: true = كل مستنداتها مع الأقسام، false = التي بلا قسم فقط.
     @Published var subjectShowAll = false
+    /// «كل المستندات» مع «خارج المواد»: المستندات التي ليست في أي مادة فقط.
+    @Published var allLooseOnly = false
     @Published var librarySort: SortMode = .lastOpened { didSet { prefs.set(librarySort.rawValue, forKey: "lib_sort") } }
     @Published var libraryQuery = ""
     /// طلب فتح صفحة البحث في المكتبة (من اختصار لوحة المفاتيح أو لقطات المعاينة).

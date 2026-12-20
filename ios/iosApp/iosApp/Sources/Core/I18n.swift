@@ -11,7 +11,8 @@ func L(_ ar: String, _ en: String) -> String { I18n.english ? en : ar }
 /// وقت القراءة بصيغة مختصرة: «45 د»، «2 س 15 د».
 func formatReading(_ ms: Int64) -> String {
     let m = ms / 60_000
-    if m < 1 { return L("أقل من دقيقة", "under a minute") }
+    // أقل من دقيقة تُكتب «1 د» مباشرة، والصفر «0 د»
+    if m < 1 { return ms <= 0 ? L("0 د", "0 min") : L("1 د", "1 min") }
     let h = m / 60, mm = m % 60
     if h == 0 { return L("\(mm) د", "\(mm) min") }
     if mm == 0 { return L("\(h) س", "\(h) h") }

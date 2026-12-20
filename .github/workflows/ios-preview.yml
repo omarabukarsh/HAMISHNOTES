@@ -185,6 +185,11 @@ jobs:
           shot 89-cards-undo cards-undo -hamishLight
           shot 90-new-card newcard -hamishLight
           shot 91-import-wrapped importcards-wrapped -hamishLight
+          shot 92-folder-menu foldermenu -hamishLight
+          shot 93-section-menu sectionmenu -hamishLight
+          shot 94-cards-choice cardschoice -hamishLight
+          shot 95-loose-only looseonly -hamishLight
+          shot 96-folder-menu-dark foldermenu
           fi
           # تقارير الانهيار إن وُجدت
           cp ~/Library/Logs/DiagnosticReports/*Hamish* shots/ 2>/dev/null || true

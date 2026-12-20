@@ -255,6 +255,7 @@ enum Demo {
         if ["library", "subject", "cards", "stats", "settings", "paywall", "signin", "compose", "timerlib", "settings-study",
             "nested", "libsearch", "movedoc", "toast", "coversheet", "newnote", "sharesubject", "importcards", "importcards-preview",
             "shareparts", "sharefolder", "subjectimport", "subjectdamaged", "undodoc", "undosubject", "deletesubject", "importcards-wrapped", "newcard",
+            "foldermenu", "sectionmenu", "cardschoice", "looseonly",
             "anim-settings", "anim-stats", "anim-compose"].contains(screen) || screen.hasPrefix("cards-") { c.activate(nil) }
         if screen == "library" { return }
         if screen == "compose" { c.openCompose(demoCompose()); return }
@@ -331,6 +332,10 @@ enum Demo {
             c.librarySheetRequest = "importcards"; return
         }
         if screen == "newcard" { c.librarySheetRequest = "newcard"; return }
+        if screen == "foldermenu" { c.libraryFilter = .all; LibraryScreen.demoFolderMenu = "*"; return }
+        if screen == "sectionmenu" { c.libraryFolder = subjectOf(e.folder); c.libraryFilter = .all; LibraryScreen.demoFolderMenu = "sub"; return }
+        if screen == "cardschoice" { c.librarySheetRequest = "cardschoice"; return }
+        if screen == "looseonly" { c.libraryFilter = .all; c.allLooseOnly = true; return }
         if screen == "paywall" {
             Premium.shared.endTest()
             Premium.shared.paywallOpen = true

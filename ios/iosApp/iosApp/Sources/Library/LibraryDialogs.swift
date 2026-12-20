@@ -1166,3 +1166,54 @@ struct DeleteSubjectSheet: View {
         .buttonStyle(.plain)
     }
 }
+
+/// «البطاقات» من قائمة «جديد»: كتابة بطاقة أو استيرادها من ملف.
+struct CardsChoiceSheet: View {
+    let onWrite: () -> Void
+    let onImport: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(L("البطاقات", "Cards")).font(Fonts.sans(19, .heavy)).foregroundColor(Dlg.text)
+            Text(L("كيف تريد إضافة البطاقات؟", "How do you want to add cards?")).font(Fonts.sans(12.5)).foregroundColor(Dlg.sub).padding(.top, 3)
+            VStack(spacing: 10) {
+                option("ph_pencil", L("اكتب بطاقة", "Write a card"),
+                       L("السؤال والجواب بنفسك، واحفظها في مادة أو فرع أو ملف", "Type the question and the answer, and save it to a subject, folder or document"), onWrite)
+                option("ph_cards_down", L("استيراد من ملف", "Import from a file"),
+                       L("ملف يصنعه لك الذكاء الاصطناعي مثل ChatGPT أو Claude", "A file an AI like ChatGPT or Claude makes for you"), onImport)
+            }
+            .padding(.top, 16)
+            Button { dismiss() } label: {
+                Text(L("إلغاء", "Cancel")).font(Fonts.sans(13.5)).foregroundColor(Dlg.sub)
+                    .frame(maxWidth: .infinity).padding(.vertical, 6).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 10)
+        }
+        .padding(22)
+        .frame(maxWidth: 440)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Dlg.card))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Dlg.border, lineWidth: 1))
+        .shadow(color: .black.opacity(0.22), radius: 18, y: 8)
+    }
+
+    private func option(_ icon: String, _ title: String, _ desc: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                PhIcon(icon, CardTeal, 22).frame(width: 46, height: 46)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Lib.accentSoft))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(Fonts.sans(15, .bold)).foregroundColor(Dlg.text)
+                    Text(desc).font(Fonts.sans(12)).foregroundColor(Dlg.sub).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                PhIcon("ph_caret_down", Dlg.sub, 16).rotationEffect(.degrees(I18n.english ? -90 : 90))
+            }
+            .padding(14)
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Dlg.border, lineWidth: 1.5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScale())
+    }
+}

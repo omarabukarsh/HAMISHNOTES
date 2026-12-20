@@ -215,12 +215,12 @@ struct UnlockDialog: View {
 
     private let ctx = LAContext()
     private var canBio: Bool {
-        if UnlockDialog.demoBio != nil { return true }
+        if UnlockDialog.demoBio != nil || demoBioShown { return true }
         var e: NSError?
         return ctx.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &e)
     }
     private var face: Bool {
-        if UnlockDialog.demoBio != nil { return true }
+        if UnlockDialog.demoBio != nil || demoBioShown { return true }
         var e: NSError?
         _ = ctx.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &e)
         return ctx.biometryType != .touchID
@@ -273,7 +273,7 @@ struct UnlockDialog: View {
             }
         }
         .onAppear {
-            if let d = UnlockDialog.demoBio { UnlockDialog.demoBio = nil; state = d; demoBioShown = true; return }
+            if let d = UnlockDialog.demoBio { demoBioShown = true; state = d; UnlockDialog.demoBio = nil; return }
             if canBio { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { bio() } }
             else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { focus = 1 } }
         }

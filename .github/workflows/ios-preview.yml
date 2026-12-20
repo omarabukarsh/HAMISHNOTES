@@ -190,16 +190,16 @@ jobs:
           shot 93-section-menu sectionmenu -hamishLight
           shot 94-cards-choice cardschoice -hamishLight
           shot 95-loose-only looseonly -hamishLight
-          shot 96-folder-menu-dark foldermenu
+          shot 96-folder-menu-dark foldermenu -hamishDark
           shot 97-lock-set lockset -hamishLight
           shot 98-lock-open lockopen -hamishLight
           shot 99-lock-open-ok lockopen-ok -hamishLight
           shot 100-lock-change lockchange -hamishLight
-          shot 101-lock-open-dark lockopen
+          shot 101-lock-open-dark lockopen -hamishDark
           shot 102-widgets-1 widgets -hamishLight
           shot 103-widgets-2 widgets2 -hamishLight
-          shot 104-widgets-1-dark widgetsdark
-          shot 105-widgets-2-dark widgetsdark2
+          shot 104-widgets-1-dark widgetsdark -hamishDark
+          shot 105-widgets-2-dark widgetsdark2 -hamishDark
           for k in 0 1 2 3; do shot 10$((6 + k))-pptx-$((k + 1)) slides-pptx-$k; done
           for k in 0 1 2 3; do shot 1$((10 + k))-ppt-$((k + 1)) slides-ppt-$k; done
           fi

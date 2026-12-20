@@ -332,8 +332,8 @@ enum Demo {
             c.librarySheetRequest = "importcards"; return
         }
         if screen == "newcard" { c.librarySheetRequest = "newcard"; return }
-        if screen == "foldermenu" { c.libraryFilter = .all; LibraryScreen.demoFolderMenu = "*"; return }
-        if screen == "sectionmenu" { c.libraryFolder = subjectOf(e.folder); c.libraryFilter = .all; LibraryScreen.demoFolderMenu = "sub"; return }
+        if screen == "foldermenu" { c.libraryFilter = .all; LibraryScreen.demoFolderMenu = "*"; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { c.demoMenuTick += 1 }; return }
+        if screen == "sectionmenu" { c.libraryFolder = subjectOf(e.folder); c.libraryFilter = .all; LibraryScreen.demoFolderMenu = "sub"; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { c.demoMenuTick += 1 }; return }
         if screen == "cardschoice" { c.librarySheetRequest = "cardschoice"; return }
         // محوّل العروض: يُحوَّل الملف إلى PDF ثم تُعرض الصفحة المطلوبة من الـ PDF الناتج
         if screen.hasPrefix("slides-") {

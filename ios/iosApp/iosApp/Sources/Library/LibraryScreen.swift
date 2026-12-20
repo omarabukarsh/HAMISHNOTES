@@ -731,11 +731,16 @@ private struct FolderSection: View {
         .dialogSheet(item: Binding(get: { deleteCardsOf.map { IdString(id: $0) } }, set: { deleteCardsOf = $0?.id })) { f in
             DeleteCardsSheet(current: .folder(f.id)).environmentObject(app)
         }
-        .onAppear {
-            if let d = LibraryScreen.demoFolderMenu {
-                LibraryScreen.demoFolderMenu = nil
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { menuPath = d == "*" ? app.folders.first : app.sections.first { $0.hasPrefix((app.libraryFolder ?? "") + "/") } }
-            }
+        .onAppear { openDemoMenu() }
+        .onChange(of: app.demoMenuTick) { _, _ in openDemoMenu() }
+    }
+
+    /// للقطات: يفتح قائمة مادة (أو قسم داخل المادة المفتوحة).
+    private func openDemoMenu() {
+        guard let d = LibraryScreen.demoFolderMenu else { return }
+        LibraryScreen.demoFolderMenu = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            menuPath = d == "*" ? app.folders.first : app.sections.first { $0.hasPrefix((app.libraryFolder ?? "") + "/") }
         }
     }
 }

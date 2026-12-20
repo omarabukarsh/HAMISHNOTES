@@ -38,6 +38,7 @@ struct HamishApp: App {
                     UIApplication.shared.endBackgroundTask(bg); bg = .invalid
                 }
                 app.setVisible(false, save: true)
+                app.relockAll()
                 // المهمة تنتهي بعد أن يفرغ طابور الكتابة (قد تكون فيه كتابة سابقة غير منتظَرة)
                 Repository.io.async {
                     DispatchQueue.main.async { if bg != .invalid { UIApplication.shared.endBackgroundTask(bg); bg = .invalid } }
@@ -138,11 +139,11 @@ struct RootView: View {
         .fullScreenCover(isPresented: Binding(get: { app.openDeck != nil }, set: { if !$0 { app.openDeck = nil } })) {
             CardsScreen(initial: CardPlace(deck: app.openDeck)).environmentObject(app).environment(\.layoutDirection, .leftToRight)
         }
-        .sheet(item: Binding(get: { app.setPinFor.map { IdString(id: $0) } }, set: { app.setPinFor = $0?.id })) { t in
-            SetPinSheet(docId: t.id).environmentObject(app).environment(\.layoutDirection, .leftToRight)
+        .dialogSheet(item: Binding(get: { app.setPinFor.map { IdString(id: $0) } }, set: { app.setPinFor = $0?.id })) { t in
+            SetPinDialog(docId: t.id).environmentObject(app)
         }
-        .sheet(item: $app.pinPrompt) { p in
-            PinPromptSheet(prompt: p).environmentObject(app).environment(\.layoutDirection, .leftToRight)
+        .dialogSheet(item: $app.pinPrompt) { p in
+            UnlockDialog(prompt: p).environmentObject(app)
         }
         .onChange(of: app.unlockRequest) { _, id in
             if let id = id { app.requestUnlock(id) }
@@ -350,80 +351,6 @@ private struct SplitReaders: View {
 }
 
 // ---------------------------------------------------------------- رمز القفل
-
-private struct SetPinSheet: View {
-    @EnvironmentObject var app: AppController
-    let docId: String
-    @State private var pin = ""
-    @State private var again = ""
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        SheetScaffold(title: app.hasPin() ? L("تغيير الرمز", "Change PIN") : L("رمز قفل المستندات", "Document lock PIN")) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(L("يُستخدم الرمز إن لم ينجح Face ID أو Touch ID.", "The PIN is used if Face ID or Touch ID doesn’t work.")).font(Fonts.sans(13)).foregroundColor(Palette.textSecondary)
-                SecureField(L("الرمز (4 أرقام أو أكثر)", "PIN (4+ digits)"), text: $pin).keyboardType(.numberPad).font(Fonts.sans(16))
-                    .padding(12).background(RoundedRectangle(cornerRadius: 12).fill(Palette.surface))
-                SecureField(L("أعد كتابة الرمز", "Repeat the PIN"), text: $again).keyboardType(.numberPad).font(Fonts.sans(16))
-                    .padding(12).background(RoundedRectangle(cornerRadius: 12).fill(Palette.surface))
-                HStack {
-                    Spacer()
-                    NavyButton(label: L("إلغاء", "Cancel"), filled: false) { dismiss() }
-                    NavyButton(label: L("حفظ", "Save")) {
-                        guard pin.count >= 4, pin == again else {
-                            app.say(.error, L("الرمزان غير متطابقين أو أقصر من 4 أرقام", "The PINs don’t match or are shorter than 4 digits"))
-                            return
-                        }
-                        app.setPin(pin)
-                        dismiss()
-                        if !docId.isEmpty { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { app.toggleLock(docId) } }
-                    }
-                }
-            }
-            .padding(.horizontal, 22)
-        }
-        .presentationDetents([.height(330)])
-    }
-}
-
-private struct PinPromptSheet: View {
-    @EnvironmentObject var app: AppController
-    let prompt: AppController.PinPrompt
-    @State private var pin = ""
-    @State private var answered = false
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        SheetScaffold(title: prompt.reason) {
-            VStack(alignment: .leading, spacing: 12) {
-                SecureField(L("الرمز", "PIN"), text: $pin).keyboardType(.numberPad).font(Fonts.sans(18))
-                    .padding(12).background(RoundedRectangle(cornerRadius: 12).fill(Palette.surface))
-                    .onSubmit(check)
-                HStack {
-                    Spacer()
-                    NavyButton(label: L("إلغاء", "Cancel"), filled: false) { answered = true; prompt.done(false); dismiss() }
-                    NavyButton(label: L("فتح", "Unlock"), action: check)
-                }
-            }
-            .padding(.horizontal, 22)
-        }
-        .presentationDetents([.height(230)])
-        // إغلاق النافذة بالسحب = إلغاء، فلا يبقى طلب الفتح معلّقًا
-        .onDisappear { if !answered { answered = true; prompt.done(false) } }
-    }
-
-    private func check() {
-        if app.checkPin(pin) {
-            answered = true
-            dismiss()
-            prompt.done(true)
-        } else {
-            pin = ""
-            app.say(.error, L("الرمز غير صحيح", "Wrong PIN"))
-        }
-    }
-}
-
 
 /// نافذة إضافة ملف: الاسم والنسبة والمرحلة وزر الإلغاء؛ التطبيق يبقى يستجيب أثناءها.
 private struct ImportProgressOverlay: View {

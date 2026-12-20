@@ -255,7 +255,7 @@ enum Demo {
         if ["library", "subject", "cards", "stats", "settings", "paywall", "signin", "compose", "timerlib", "settings-study",
             "nested", "libsearch", "movedoc", "toast", "coversheet", "newnote", "sharesubject", "importcards", "importcards-preview",
             "shareparts", "sharefolder", "subjectimport", "subjectdamaged", "undodoc", "undosubject", "deletesubject", "importcards-wrapped", "newcard",
-            "foldermenu", "sectionmenu", "cardschoice", "looseonly",
+            "foldermenu", "sectionmenu", "cardschoice", "looseonly", "lockset", "lockopen", "lockopen-ok", "lockchange",
             "anim-settings", "anim-stats", "anim-compose"].contains(screen) || screen.hasPrefix("cards-") { c.activate(nil) }
         if screen == "library" { return }
         if screen == "compose" { c.openCompose(demoCompose()); return }
@@ -335,6 +335,14 @@ enum Demo {
         if screen == "foldermenu" { c.libraryFilter = .all; LibraryScreen.demoFolderMenu = "*"; return }
         if screen == "sectionmenu" { c.libraryFolder = subjectOf(e.folder); c.libraryFilter = .all; LibraryScreen.demoFolderMenu = "sub"; return }
         if screen == "cardschoice" { c.librarySheetRequest = "cardschoice"; return }
+        if screen == "lockset" { SetPinDialog.demo = ("1234", "1234"); c.setPinFor = e.id; return }
+        if screen.hasPrefix("lockopen") || screen == "lockchange" {
+            if !c.hasPin() { c.setPin("1234") }
+            if screen == "lockchange" { c.authenticate(reason: "", purpose: .change) { _ in }; return }
+            UnlockDialog.demoBio = screen == "lockopen-ok" ? .success : .scanning
+            c.authenticate(reason: "", purpose: .open, docId: e.id) { _ in }
+            return
+        }
         if screen == "looseonly" { c.libraryFilter = .all; c.allLooseOnly = true; return }
         if screen == "paywall" {
             Premium.shared.endTest()

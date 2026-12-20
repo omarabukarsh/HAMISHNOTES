@@ -824,7 +824,7 @@ final class AppController: ObservableObject {
     func duplicate(_ e: DocEntry) {
         // المستند المقفل: نسخه يحتاج الرمز أو البصمة، والنسخة تبقى مقفلة
         if e.locked && !unlocked.contains(e.id) {
-            authenticate(reason: L("إنشاء نسخة من المستند المقفل", "Duplicate the locked document")) { ok in
+            authenticate(reason: L("إنشاء نسخة من المستند المقفل", "Duplicate the locked document"), docId: e.id) { ok in
                 guard ok else { return }
                 self.unlocked.insert(e.id)
                 self.duplicate(e)
@@ -2004,7 +2004,7 @@ final class AppController: ObservableObject {
     func toggleLock(_ id: String) {
         guard let e = entry(id) else { return }
         if e.locked {
-            authenticate(reason: L("إلغاء قفل المستند", "Unlock the document")) { ok in
+            authenticate(reason: L("إلغاء قفل المستند", "Unlock the document"), purpose: .remove, docId: id) { ok in
                 if ok {
                     self.update(id) { $0.locked = false }
                     self.say(.done, L("أُلغي قفل المستند", "Document unlocked"))
@@ -2023,31 +2023,42 @@ final class AppController: ObservableObject {
         message(L("قُفل المستند: يحتاج رمزك أو بصمتك لفتحه", "Document locked: needs your PIN or fingerprint to open"))
     }
 
-    /// Face ID / Touch ID، ثم الرمز إن لم تنجح.
-    func authenticate(reason: String, _ done: @escaping (Bool) -> Void) {
-        let ctx = LAContext()
-        var err: NSError?
-        if ctx.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &err) {
-            ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { ok, _ in
-                DispatchQueue.main.async {
-                    if ok { done(true) } else { self.pinPrompt = PinPrompt(reason: reason, done: done) }
-                }
-            }
-        } else {
-            pinPrompt = PinPrompt(reason: reason, done: done)
-        }
+    /// نافذة القفل: Face ID / Touch ID بحركتها، أو الرمز.
+    func authenticate(reason: String, purpose: LockPurpose = .other, docId: String? = nil, _ done: @escaping (Bool) -> Void) {
+        pinPrompt = PinPrompt(reason: reason, purpose: purpose, docId: docId, done: done)
     }
+
+    enum LockPurpose { case open, remove, change, other }
 
     struct PinPrompt: Identifiable {
         let id = UUID()
         let reason: String
+        var purpose: LockPurpose = .other
+        var docId: String? = nil
         let done: (Bool) -> Void
+    }
+
+    /// تغيير الرمز يحتاج الرمز الحالي (أو البصمة) أولًا.
+    func requestPinChange() {
+        guard hasPin() else { setPinFor = ""; return }
+        authenticate(reason: L("تغيير رمز القفل", "Change the lock PIN"), purpose: .change) { ok in
+            guard ok else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { self.setPinFor = "" }
+        }
+    }
+
+    /// الخروج من التطبيق: المستندات المقفلة المفتوحة تُقفل من جديد وتُغلق تبويباتها.
+    func relockAll() {
+        guard !unlocked.isEmpty else { return }
+        let ids = unlocked
+        unlocked.removeAll()
+        for id in ids where library.contains(where: { $0.id == id && $0.locked }) { closeTab(id) }
     }
 
     @Published var pinPrompt: PinPrompt? = nil
 
     func requestUnlock(_ id: String) {
-        authenticate(reason: L("فتح المستند المقفل", "Open the locked document")) { ok in
+        authenticate(reason: L("فتح المستند المقفل", "Open the locked document"), purpose: .open, docId: id) { ok in
             self.unlockRequest = nil
             if ok {
                 self.unlocked.insert(id)

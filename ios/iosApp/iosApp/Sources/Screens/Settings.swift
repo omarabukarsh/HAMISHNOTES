@@ -364,7 +364,7 @@ struct SettingsView: View {
             SettingsGroup {
                 GroupRow(icon: "ph_lock", color: TileRed, title: L("قفل بالرمز أو Face ID", "Lock with PIN or Face ID"),
                          desc: L("اقفل مستندًا من قائمته في المكتبة", "Lock a document from its menu in the library"),
-                         action: app.hasPin() ? { app.setPinFor = "" } : nil) {
+                         action: app.hasPin() ? { app.requestPinChange() } : nil) {
                     if app.hasPin() { ValueChevron(value: L("تغيير الرمز", "Change PIN")) }
                 }
             }

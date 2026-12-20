@@ -190,6 +190,11 @@ jobs:
           shot 94-cards-choice cardschoice -hamishLight
           shot 95-loose-only looseonly -hamishLight
           shot 96-folder-menu-dark foldermenu
+          shot 97-lock-set lockset -hamishLight
+          shot 98-lock-open lockopen -hamishLight
+          shot 99-lock-open-ok lockopen-ok -hamishLight
+          shot 100-lock-change lockchange -hamishLight
+          shot 101-lock-open-dark lockopen
           fi
           # تقارير الانهيار إن وُجدت
           cp ~/Library/Logs/DiagnosticReports/*Hamish* shots/ 2>/dev/null || true

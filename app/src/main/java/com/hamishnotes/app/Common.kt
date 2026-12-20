@@ -73,7 +73,8 @@ fun PaperColorRow(selected: Int, onSelect: (Int) -> Unit, onCustom: () -> Unit) 
 /** وقت القراءة بصيغة مختصرة: «45 د»، «2 س 15 د». */
 fun formatReading(ms: Long): String {
     val m = ms / 60_000L
-    if (m < 1L) return L("أقل من دقيقة", "under a minute")
+    // أقل من دقيقة تُكتب «1 د» مباشرة، والصفر «0 د»
+    if (m < 1L) return if (ms <= 0L) L("0 د", "0 min") else L("1 د", "1 min")
     val h = m / 60L
     val mm = m % 60L
     return when {

@@ -457,25 +457,6 @@ fun SubjectImportConflictDialog() {
     }
 }
 
-/** زر صغير لاختيار ملف مادة واستيراده (من قائمة «جديد»). */
-@Composable
-fun rememberSubjectImporter(): () -> Unit {
-    val ctx = LocalContext.current
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) SubjectPackage.open(ctx, uri)
-    }
-    return { picker.launch(arrayOf("*/*")) }
-}
-
-/** اختيار ملف مادة لفحصه فقط (من قائمة «جديد»). */
-@Composable
-fun rememberSubjectChecker(): () -> Unit {
-    val ctx = LocalContext.current
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) SubjectPackage.check(ctx, uri)
-    }
-    return { picker.launch(arrayOf("*/*")) }
-}
 
 /** تقرير «فحص ملف المادة»: يُرسل نصه كما هو. */
 @Composable

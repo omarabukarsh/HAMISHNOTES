@@ -299,7 +299,9 @@ fun LibraryScreen() {
                         c.library.isEmpty() -> EmptyLibrary(startImport, { showNewMap = true }, { showNewCard = true }) { showNewNote = true }
                         // المادة الفارغة تبقى في الشبكة كي يظهر زر «قسم جديد»
                         docs.isEmpty() && (openSections.isEmpty() || query.isNotEmpty()) &&
-                            !(folder != null && query.isEmpty()) -> NoResults(
+                            !(folder != null && query.isEmpty()) &&
+                            // «خارج المواد» الفارغ يبقى في الشبكة كي يبقى الزر ظاهرًا للرجوع إلى «الكل»
+                            !(folder == null && c.allLooseOnly && c.libraryFilter == LibraryFilter.ALL && query.isEmpty()) -> NoResults(
                             if (folder != null && query.isEmpty() && c.libraryFilter != LibraryFilter.FAVORITES)
                                 L("لا توجد مستندات هنا بعد. انقلها من قائمة أي مستند «نقل إلى مادة».", "No documents here yet. Move one here with “Move to subject” in any document’s menu.")
                             else if (c.libraryFilter == LibraryFilter.FAVORITES && query.isEmpty())

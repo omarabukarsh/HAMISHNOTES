@@ -66,8 +66,9 @@ struct WidgetGallery: View {
     }
 
     private func tile<C: View>(_ size: CGSize, @ViewBuilder _ content: () -> C) -> some View {
-        TileBG(dark: dark) {
-            content().padding(16)
+        let v = content()
+        return TileBG(dark: dark) {
+            v.padding(16)
         }
         .frame(width: size.width, height: size.height)
     }

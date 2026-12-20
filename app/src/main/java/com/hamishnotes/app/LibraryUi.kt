@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -199,8 +200,7 @@ fun IconPlainButton(icon: Int, description: String, onClick: () -> Unit) {
 @Composable
 fun NewMenuButton(onNewNote: () -> Unit, onImport: () -> Unit, onNewMap: () -> Unit = {}, onNewCard: () -> Unit = {}, compact: Boolean = false) {
     var open by remember { mutableStateOf(false) }
-    val importSubject = rememberSubjectImporter()
-    val checkSubject = rememberSubjectChecker()
+    var cardsChooser by remember { mutableStateOf(false) }
     val caret by animateFloatAsState(if (open) 180f else 0f, Motion.grow(), label = "newCaret")
     Box {
         Row(
@@ -228,19 +228,11 @@ fun NewMenuButton(onNewNote: () -> Unit, onImport: () -> Unit, onNewMap: () -> U
                 onClick = { open = false; ComposeImport.photoPick = true }
             )
             DropdownMenuItem(
-                text = { Text(L("استيراد", "Import"), color = Lib.text) },
+                text = {
+                    MenuTwoLines(L("استيراد", "Import"), L("PDF أو باوربوينت أو صور أو ملف مادة", "PDF, PowerPoint, photos or a subject file"))
+                },
                 leadingIcon = { PhIcon(R.drawable.ph_export, Lib.text, 20.dp, modifier = Modifier.rotate(180f)) },
                 onClick = { open = false; onImport() }
-            )
-            DropdownMenuItem(
-                text = { Text(L("استيراد مادة", "Import subject"), color = Lib.text) },
-                leadingIcon = { PhIcon(R.drawable.ph_folder_down, Lib.text, 20.dp) },
-                onClick = { open = false; importSubject() }
-            )
-            DropdownMenuItem(
-                text = { Text(L("فحص ملف مادة", "Check subject file"), color = Lib.text) },
-                leadingIcon = { PhIcon(R.drawable.ph_check_circle, Lib.text, 20.dp) },
-                onClick = { open = false; checkSubject() }
             )
             DropdownMenuItem(
                 text = { Text(L("خريطة ذهنية جديدة", "New mind map"), color = Lib.text) },
@@ -248,15 +240,76 @@ fun NewMenuButton(onNewNote: () -> Unit, onImport: () -> Unit, onNewMap: () -> U
                 onClick = { open = false; onNewMap() }
             )
             DropdownMenuItem(
-                text = { Text(L("بطاقة جديدة", "New card"), color = Lib.text) },
+                text = { MenuTwoLines(L("البطاقات", "Flashcards"), L("اكتب بطاقة أو استوردها من ملف", "Write a card or import from a file")) },
                 leadingIcon = { PhIcon(R.drawable.ph_cards, CardTeal, 20.dp) },
-                onClick = { open = false; onNewCard() }
+                trailingIcon = { Text("›", color = Lib.muted, fontSize = 18.sp) },
+                onClick = { open = false; cardsChooser = true }
             )
-            DropdownMenuItem(
-                text = { Text(L("استيراد بطاقات", "Import cards"), color = Lib.text) },
-                leadingIcon = { PhIcon(R.drawable.ph_cards_down, CardTeal, 20.dp) },
-                onClick = { open = false; CardDeck.importFor = AppController.libraryFolder.orEmpty() }
-            )
+        }
+    }
+    if (cardsChooser) {
+        CardsChooserDialog(
+            onWrite = { cardsChooser = false; onNewCard() },
+            onImport = { cardsChooser = false; CardDeck.importFor = AppController.libraryFolder.orEmpty() },
+            onDismiss = { cardsChooser = false }
+        )
+    }
+}
+
+@Composable
+private fun MenuTwoLines(title: String, sub: String) {
+    Column {
+        Text(title, color = Lib.text)
+        Text(sub, color = Lib.muted, fontSize = 11.5.sp, maxLines = 1)
+    }
+}
+
+/** «البطاقات» من قائمة «جديد»: كتابة بطاقة أو استيرادها من ملف. */
+@Composable
+private fun CardsChooserDialog(onWrite: () -> Unit, onImport: () -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        val shape = RoundedCornerShape(24.dp)
+        val soft = if (ThemeState.light) Color(0xFFE3ECFB) else Color(0xFF12264A)
+        val deep = if (ThemeState.light) Color(0xFF0E52B4) else Color(0xFF7FB0FF)
+        Column(
+            Modifier.padding(20.dp).widthIn(max = 440.dp).fillMaxWidth()
+                .shadow(18.dp, shape).clip(shape).background(DlgColors.card).border(1.dp, DlgColors.border, shape)
+                .padding(22.dp)
+        ) {
+            Row(verticalAlignment = Alignment.Top) {
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(soft), contentAlignment = Alignment.Center) {
+                    PhIcon(R.drawable.ph_cards, CardTeal, 22.dp)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(L("البطاقات", "Flashcards"), fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = DlgColors.text)
+                    Spacer(Modifier.height(3.dp))
+                    Text(L("تُضاف إلى «كل البطاقات» أو إلى المادة المفتوحة", "Add cards to “All cards” or the open subject"), fontSize = 12.5.sp, color = DlgColors.sub)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            listOf(
+                Triple(R.drawable.ph_pencil, L("كتابة بطاقة", "Write a card") to L("اكتب السؤال والجواب", "Type the question and the answer"), onWrite),
+                Triple(R.drawable.ph_cards_down, L("استيراد بطاقات من ملف", "Import cards from a file") to
+                    L("من ملف يصنعه لك الذكاء الاصطناعي مثل ChatGPT أو Claude", "From a file an AI like ChatGPT or Claude makes for you"), onImport)
+            ).forEach { (icon, texts, action) ->
+                val o = RoundedCornerShape(16.dp)
+                Row(
+                    Modifier.padding(top = 10.dp).fillMaxWidth().clip(o).border(1.5.dp, DlgColors.border, o).clickable(onClick = action).padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(soft), contentAlignment = Alignment.Center) {
+                        PhIcon(icon, deep, 22.dp)
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(texts.first, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = DlgColors.text)
+                        Text(texts.second, fontSize = 12.sp, color = DlgColors.sub)
+                    }
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+            DlgButton(L("إلغاء", "Cancel"), primary = false, modifier = Modifier.fillMaxWidth(), onClick = onDismiss)
         }
     }
 }

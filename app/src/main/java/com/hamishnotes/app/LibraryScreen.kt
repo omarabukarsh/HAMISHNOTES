@@ -116,9 +116,12 @@ fun LibraryScreen() {
     val pickCtx = androidx.compose.ui.platform.LocalContext.current
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
-    ) { picked: List<Uri> ->
+    ) { all: List<Uri> ->
+        // «استيراد» واحد: ملف المادة يُعرف من اسمه ويفتح نافذة استيراد المادة (وفيها الفحص)
+        val (pkgs, picked) = all.partition { CardImport.nameOf(pickCtx, it, "").lowercase().endsWith("." + SubjectPackage.EXT) }
+        pkgs.forEach { SubjectPackage.open(pickCtx, it) }
         // عدة ملفات (PDF وعروض PowerPoint معًا) تفتح نافذة المراجعة: مستند واحد أم كل ملف وحده، مع الأغلفة.
-        // ملف واحد يُستورد مباشرة؛ العرض يُحوَّل إلى PDF داخل التطبيق
+        // ملف واحد يُستورد مباشرة (ملف مادة وصل باسم آخر يُعرف من محتواه)؛ العرض يُحوَّل إلى PDF داخل التطبيق
         when {
             picked.size > 1 -> ComposeImport.pdfs = picked
             picked.size == 1 && c.isPresentationUri(picked[0]) -> c.importPresentations(picked)
@@ -126,7 +129,9 @@ fun LibraryScreen() {
         }
     }
     val mimes = remember {
-        (DocType.values().filter { it.supported }.map { it.mime } + Presentations.mimes).distinct().toTypedArray()
+        // ملف المادة (.hamish) يصل غالبًا بنوع عام أو zip
+        (DocType.values().filter { it.supported }.map { it.mime } + Presentations.mimes +
+            listOf("application/octet-stream", "application/zip", "application/x-zip-compressed")).distinct().toTypedArray()
     }
     val startImport: () -> Unit = { picker.launch(mimes) }
 
@@ -1198,7 +1203,7 @@ private fun LibraryHeader(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (phone) 4.dp else 10.dp)) {
-            if (phone) IconPlainButton(R.drawable.ph_list, L("القائمة", "Menu"), onClick = onMenu)
+            if (phone) IconPlainButton(R.drawable.ph_sidebar, L("القائمة", "Menu"), onClick = onMenu)
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     UnderlinedTitle(title, if (wide) 40 else if (phone) 21 else 30, modifier = Modifier.weight(1f, fill = false))

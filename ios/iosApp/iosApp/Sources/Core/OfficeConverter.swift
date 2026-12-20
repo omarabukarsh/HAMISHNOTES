@@ -18,7 +18,34 @@ final class OfficeConverter: NSObject, WKNavigationDelegate {
     private static var running: [OfficeConverter] = []
 
     /// يحوّل الملف إلى PDF مؤقت (على الخيط الرئيسي).
+    /// عروض الباوربوينت (pptx وppt) يحوّلها محوّل التطبيق نفسه؛ إن فشل تُعرض بمحرك الويب كالبقية.
     static func convert(_ url: URL, completion: @escaping (URL?) -> Void) {
+        if PptxConverter.isConvertible(url) || PptConverter.isConvertible(url) {
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("convert-\(UUID().uuidString)", isDirectory: true)
+            try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+            let local = tmp.appendingPathComponent(url.lastPathComponent)
+            let scoped = url.startAccessingSecurityScopedResource()
+            try? FileManager.default.copyItem(at: url, to: local)
+            if scoped { url.stopAccessingSecurityScopedResource() }
+            let out = local.deletingPathExtension().appendingPathExtension("pdf")
+            DispatchQueue.global(qos: .userInitiated).async {
+                let ok: Bool = autoreleasepool {
+                    do {
+                        if PptxConverter.isConvertible(local) { try PptxConverter.convert(local, to: out) }
+                        else { try PptConverter.convert(local, to: out) }
+                        return FileManager.default.fileExists(atPath: out.path)
+                    } catch { return false }
+                }
+                DispatchQueue.main.async {
+                    if ok { completion(out) } else { webConvert(local, completion: completion) }
+                }
+            }
+            return
+        }
+        webConvert(url, completion: completion)
+    }
+
+    private static func webConvert(_ url: URL, completion: @escaping (URL?) -> Void) {
         let c = OfficeConverter()
         running.append(c)
         c.start(url) { out in

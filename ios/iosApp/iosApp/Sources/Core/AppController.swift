@@ -38,6 +38,8 @@ final class AppController: ObservableObject {
     @Published var allLooseOnly = false
     /// للقطات: معرض الأدوات (الصفحة 1 أو 2؛ سالبة = الوضع الداكن).
     @Published var demoGallery: Int? = nil
+    /// صفحة PDF محوّلة من عرض (لقطات المحاكي فقط).
+    @Published var demoSlide: UIImage? = nil
     @Published var librarySort: SortMode = .lastOpened { didSet { prefs.set(librarySort.rawValue, forKey: "lib_sort") } }
     @Published var libraryQuery = ""
     /// طلب فتح صفحة البحث في المكتبة (من اختصار لوحة المفاتيح أو لقطات المعاينة).

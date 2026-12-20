@@ -335,6 +335,27 @@ enum Demo {
         if screen == "foldermenu" { c.libraryFilter = .all; LibraryScreen.demoFolderMenu = "*"; return }
         if screen == "sectionmenu" { c.libraryFolder = subjectOf(e.folder); c.libraryFilter = .all; LibraryScreen.demoFolderMenu = "sub"; return }
         if screen == "cardschoice" { c.librarySheetRequest = "cardschoice"; return }
+        // محوّل العروض: يُحوَّل الملف إلى PDF ثم تُعرض الصفحة المطلوبة من الـ PDF الناتج
+        if screen.hasPrefix("slides-") {
+            let parts = screen.split(separator: "-")
+            let ext = parts.count > 1 ? String(parts[1]) : "pptx"
+            let page = parts.count > 2 ? Int(parts[2]) ?? 0 : 0
+            let src = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("sample." + ext)
+            let out = FileManager.default.temporaryDirectory.appendingPathComponent("slides-\(ext).pdf")
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    try? FileManager.default.removeItem(at: out)
+                    if ext == "ppt" { try PptConverter.convert(src, to: out) } else { try PptxConverter.convert(src, to: out) }
+                    guard let pdf = PDFDocument(url: out), let pg = pdf.page(at: min(page, pdf.pageCount - 1)) else { return }
+                    let b = pg.bounds(for: .mediaBox)
+                    let img = pg.thumbnail(of: CGSize(width: 1800, height: 1800 * b.height / max(1, b.width)), for: .mediaBox)
+                    DispatchQueue.main.async { c.demoSlide = img }
+                } catch {
+                    NSLog("slides demo failed: \(error)")
+                }
+            }
+            return
+        }
         if screen.hasPrefix("widgets") {
             let n = screen.hasSuffix("2") ? 2 : 1
             c.demoGallery = screen.contains("dark") ? -n : n

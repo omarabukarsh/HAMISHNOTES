@@ -148,6 +148,12 @@ struct RootView: View {
         }
         .overlay {
             if let g = app.demoGallery { WidgetGallery(page: abs(g), dark: g < 0).environmentObject(app) }
+            if let img = app.demoSlide {
+                ZStack {
+                    Color(white: 0.16).ignoresSafeArea()
+                    Image(uiImage: img).resizable().scaledToFit().shadow(radius: 12).padding(40)
+                }
+            }
         }
         .onChange(of: app.unlockRequest) { _, id in
             if let id = id { app.requestUnlock(id) }

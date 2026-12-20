@@ -59,6 +59,7 @@ jobs:
           DATA=$(xcrun simctl get_app_container "$UDID" $BID data)
           mkdir -p "$DATA/Documents"
           cp ios/iosApp/TestAssets/antibiotics.pdf "$DATA/Documents/demo.pdf"
+          cp ios/iosApp/TestAssets/sample.pptx ios/iosApp/TestAssets/sample.ppt "$DATA/Documents/"
           shot() {
             # $1 = اسم الصورة، $2 = الشاشة، والباقي وسائط إضافية
             local name=$1; local screen=$2; shift 2
@@ -199,6 +200,8 @@ jobs:
           shot 103-widgets-2 widgets2 -hamishLight
           shot 104-widgets-1-dark widgetsdark
           shot 105-widgets-2-dark widgetsdark2
+          for k in 0 1 2 3; do shot 10$((6 + k))-pptx-$((k + 1)) slides-pptx-$k; done
+          for k in 0 1 2 3; do shot 1$((10 + k))-ppt-$((k + 1)) slides-ppt-$k; done
           fi
           # تقارير الانهيار إن وُجدت
           cp ~/Library/Logs/DiagnosticReports/*Hamish* shots/ 2>/dev/null || true

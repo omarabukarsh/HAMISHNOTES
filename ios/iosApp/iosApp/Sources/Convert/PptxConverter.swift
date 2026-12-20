@@ -91,16 +91,20 @@ final class PptxDeck {
     var imgCache: [String: CGImage?] = [:]
 
     init(_ url: URL) throws {
-        zip = try Zip.Reader.open(url, tolerant: true)
-        for e in zip.entries { index[e.name] = e }
-        guard let pres = PptxDeck.readXml(zip, index, "ppt/presentation.xml") else { throw PptxConverter.Failure.notPresentation }
+        let z = try Zip.Reader.open(url, tolerant: true)
+        var idx: [String: Zip.Entry] = [:]
+        for e in z.entries { idx[e.name] = e }
+        guard let pres = PptxDeck.readXml(z, idx, "ppt/presentation.xml") else { throw PptxConverter.Failure.notPresentation }
         let sz = pres.kid("sldSz")
+        let rels = PptxDeck.readRels(z, idx, "ppt/presentation.xml")
+        let list: [String] = (pres.kid("sldIdLst")?.kids ?? []).compactMap { $0.rid("id").flatMap { rels[$0]?.target } }.filter { idx[$0] != nil }
+        let tsPath = rels.values.first { $0.type.hasSuffix("/tableStyles") }?.target
+        zip = z
+        index = idx
         width = (sz?.num("cx") ?? 9_144_000) / PptxConverter.EMU
         height = (sz?.num("cy") ?? 6_858_000) / PptxConverter.EMU
-        let rels = PptxDeck.readRels(zip, index, "ppt/presentation.xml")
-        let idx = index
-        slides = (pres.kid("sldIdLst")?.kids ?? []).compactMap { $0.rid("id").flatMap { rels[$0]?.target } }.filter { idx[$0] != nil }
-        tableStyles = rels.values.first { $0.type.hasSuffix("/tableStyles") }.flatMap { PptxDeck.readXml(zip, idx, $0.target) }
+        slides = list
+        tableStyles = tsPath.flatMap { PptxDeck.readXml(z, idx, $0) }
         defaultText = pres.kid("defaultTextStyle")
     }
 

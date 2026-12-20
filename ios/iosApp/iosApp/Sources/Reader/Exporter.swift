@@ -59,16 +59,22 @@ enum Exporter {
     }
 
     /// ما كُتب على المستند بصيغة المرفقات الموحدة (بلا الأصل): بيانات أندرويد، والصور، وبيانات الآيباد وحبره.
-    static func writingFiles(_ docId: String) -> [(name: String, data: Data)]? {
+    /// filter: يحذف من البيانات ما لم يُختر (مشاركة المادة بأجزاء)؛ ink=false بلا حبر.
+    static func writingFiles(_ docId: String, filter: ((inout DocData) -> Void)? = nil, ink withInk: Bool = true) -> [(name: String, data: Data)]? {
         let repo = Repository.shared
         let fm = FileManager.default
-        guard let dj = try? Data(contentsOf: repo.dir(docId).appendingPathComponent("data.json")),
+        guard var dj = try? Data(contentsOf: repo.dir(docId).appendingPathComponent("data.json")),
               let pdf = PDFDocument(url: repo.pdfURL(docId)) else { return nil }
-        let data = repo.loadData(docId)
+        var data = repo.loadData(docId)
+        if let f = filter {
+            f(&data)
+            if let d = try? JSONEncoder().encode(data) { dj = d }
+        }
         let widths = (0..<pdf.pageCount).map { AndroidSchema.pageSize(pdf, $0).width }
-        let raw = (try? Data(contentsOf: repo.dir(docId).appendingPathComponent(EditablePDF.androidRaw))).flatMap { AJSON.parse($0) }
+        // البيانات الأصلية من أندرويد تحمل كل شيء: لا تُضاف مع التصفية
+        let raw = filter != nil ? nil : (try? Data(contentsOf: repo.dir(docId).appendingPathComponent(EditablePDF.androidRaw))).flatMap { AJSON.parse($0) }
         let media = repo.mediaDir(docId)
-        let ex = AndroidSchema.export(data, widths: widths, ink: { repo.loadInk(docId, page: $0) }, raw: raw) { item in
+        let ex = AndroidSchema.export(data, widths: widths, ink: { withInk ? repo.loadInk(docId, page: $0) : InkDrawing() }, raw: raw) { item in
             if item.file.hasPrefix("sticker:") { return image(docId, item)?.pngData() }
             guard Repository.safeName(item.file) else { return nil }
             return try? Data(contentsOf: media.appendingPathComponent(item.file))
@@ -82,7 +88,7 @@ enum Exporter {
         ]
         for im in ex.images { files.append((EditablePDF.imgPrefix + im.name, im.data)) }
         let inkDir = repo.dir(docId).appendingPathComponent("ink", isDirectory: true)
-        for f in (try? fm.contentsOfDirectory(atPath: inkDir.path)) ?? [] where PdfAttachments.isSafe(f) {
+        for f in (withInk ? (try? fm.contentsOfDirectory(atPath: inkDir.path)) ?? [] : []) where PdfAttachments.isSafe(f) {
             if let d = try? Data(contentsOf: inkDir.appendingPathComponent(f)) { files.append((EditablePDF.iosInk + f, d)) }
         }
         return files

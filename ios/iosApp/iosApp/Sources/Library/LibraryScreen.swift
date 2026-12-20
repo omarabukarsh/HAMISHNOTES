@@ -197,15 +197,8 @@ struct LibraryScreen: View {
                 app.importDocuments(urls)
             }
         }
-        .alert(L("توجد مادة بالاسم نفسه", "A subject with this name exists"),
-               isPresented: Binding(get: { app.subjectImportPending != nil }, set: { if !$0 { app.subjectImportPending = nil } }),
-               presenting: app.subjectImportPending) { p in
-            Button(L("دمج معها", "Merge into it")) { SubjectPackage.resolve(p, merge: true) }
-            Button(L("مادة جديدة", "New subject")) { SubjectPackage.resolve(p, merge: false) }
-            Button(L("إلغاء", "Cancel"), role: .cancel) { app.subjectImportPending = nil }
-        } message: { p in
-            Text(L("في مكتبتك مادة «\(p.subject)». الدمج يضيف الملفات (\(p.count)) إليها دون تكرار الموجود منها، أو أضفها مادة جديدة.",
-                   "Your library already has “\(p.subject)”. Merging adds its \(p.count) files without duplicating ones you have, or add it as a new subject."))
+        .dialogSheet(item: Binding(get: { app.subjectImportPending }, set: { app.subjectImportPending = $0 })) { p in
+            SubjectImportSheet(p: p).environmentObject(app)
         }
         .photosPicker(isPresented: $photoPicking, selection: $photoPicks, maxSelectionCount: nil,
                       selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .compatible)
@@ -638,6 +631,8 @@ private struct FolderSection: View {
             Button { app.openDeck = path } label: { Text(L("بطاقات المادة", "Subject cards")) }
             Button { sheet = .exam(path) } label: { Text(L("موعد الامتحان…", "Exam date…")) }
             Button { sheet = .shareSubject(path) } label: { Text(L("مشاركة المادة كملف واحد…", "Share subject as one file…")) }
+        } else {
+            Button { sheet = .shareSubject(path) } label: { Text(L("مشاركة المجلد كملف واحد…", "Share folder as one file…")) }
         }
         Button { sheet = .renameFolder(path) } label: { Text(L("إعادة تسمية", "Rename")) }
         Button { sheet = .moveFolder(path) } label: { Text(subject ? L("نقل المادة إلى مجلد…", "Move subject into a folder…") : L("نقل المجلد إلى…", "Move folder to…")) }

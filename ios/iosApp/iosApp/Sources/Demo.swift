@@ -8,6 +8,8 @@ import PDFKit
 ///   شاشات anim-*: تفتح نافذة وتغلقها مرتين بعد 6 ثوانٍ (لتسجيل فيديو الحركة)
 enum Demo {
     private static var path = ""
+    /// لقطة نافذة الأجزاء: تفتح مباشرة فوق نافذة المشاركة.
+    static var sharePartsOpen = false
 
     static func run(args: [String]) {
         guard let i = args.firstIndex(of: "-hamishDemo"), i + 1 < args.count else { return }
@@ -32,6 +34,25 @@ enum Demo {
         }
         guard let e = entry else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { show(screen, e) }
+    }
+
+    /// ملف مادة حقيقي يُكتب ثم يُتلف بايت داخل مستنده الثاني ويُقطع آخره (بلا فهرس)، ثم يُستورد:
+    /// تظهر رسالة الاستيراد المتسامح بأسماء ما تلف.
+    private static func demoDamagedImport(_ subject: String) {
+        let c = AppController.shared
+        let docs = c.library.filter { inFolder($0.folder, subject) && !$0.isMap }
+        guard docs.count >= 2 else { return }
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("demo-damaged.hamish")
+        try? FileManager.default.removeItem(at: u)
+        guard (try? SubjectPackage.write(to: u, subject: subject, docs: docs, sections: [], exam: nil, cards: [], parts: .init())) != nil,
+              let z = try? Zip.Reader(url: u), let bad = z.entry("d/1/main"), var d = try? Data(contentsOf: u) else { return }
+        let at = Int(bad.offset) + 30 + "d/1/main".utf8.count + Int(bad.csize / 2)
+        d[at] ^= 0xFF
+        // قطع الفهرس: يُقرأ الملف بالترتيب
+        if let cd = d.range(of: Data([0x50, 0x4b, 0x01, 0x02])) { d = d.prefix(cd.lowerBound) }
+        try? d.write(to: u)
+        guard let m = SubjectPackage.readManifest(u) else { return }
+        SubjectPackage.runImport(u, m, target: SubjectPackage.freeName(subject, taken: c.folders), merge: false, addCards: false)
     }
 
     /// أمثلة على المستند والمكتبة.
@@ -233,6 +254,7 @@ enum Demo {
         c.selectTool(.fountain)
         if ["library", "subject", "cards", "stats", "settings", "paywall", "signin", "compose", "timerlib", "settings-study",
             "nested", "libsearch", "movedoc", "toast", "coversheet", "newnote", "sharesubject", "importcards", "importcards-preview",
+            "shareparts", "sharefolder", "subjectimport", "subjectdamaged",
             "anim-settings", "anim-stats", "anim-compose"].contains(screen) { c.activate(nil) }
         if screen == "library" { return }
         if screen == "compose" { c.openCompose(demoCompose()); return }
@@ -253,6 +275,21 @@ enum Demo {
         if screen == "coversheet" { c.librarySheetRequest = "cover:" + e.id; return }
         if screen == "newnote" { c.librarySheetRequest = "newnote"; return }
         if screen == "sharesubject" { c.librarySheetRequest = "share:" + subjectOf(e.folder); return }
+        if screen == "shareparts" { sharePartsOpen = true; c.librarySheetRequest = "share:" + subjectOf(e.folder); return }
+        if screen == "sharefolder", let f = c.sections.first(where: { depthOf($0) == 1 && subjectOf($0) == subjectOf(e.folder) }) {
+            c.libraryFolder = f; c.libraryFilter = .all
+            c.librarySheetRequest = "share:" + f; return
+        }
+        if screen == "subjectimport" {
+            let subject = subjectOf(e.folder)
+            var p = SubjectPackage.Pending(url: URL(fileURLWithPath: path), subject: subject,
+                                           count: c.library.filter { inFolder($0.folder, subject) }.count)
+            p.cards = max(1, c.cards.filter { inFolder($0.folder, subject) }.count)
+            p.folders = c.sections.filter { $0.hasPrefix(subject + "/") }.count
+            c.subjectImportPending = p
+            return
+        }
+        if screen == "subjectdamaged" { demoDamagedImport(subjectOf(e.folder)); return }
         if screen == "importcards" { c.librarySheetRequest = "importcards"; return }
         if screen == "importcards-preview" {
             CardImportSheet.demoText = I18n.english

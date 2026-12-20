@@ -155,7 +155,109 @@ enum Zip {
 
     final class Reader {
         let entries: [Entry]
+        /// الفهرس (central directory) مفقود: قُرئت الرؤوس المحلية بالترتيب حتى موضع الانقطاع.
+        private(set) var truncated = false
         private let h: FileHandle
+
+        /// tolerant: إن تلف الفهرس أو انقطع الملف تُقرأ الملفات المحلية بالترتيب بدل الرفض.
+        static func open(_ url: URL, tolerant: Bool) throws -> Reader {
+            do { return try Reader(url: url) } catch {
+                guard tolerant else { throw error }
+                let h = try FileHandle(forReadingFrom: url)
+                let list = scanLocal(h)
+                guard !list.isEmpty else { try? h.close(); throw Broken() }
+                return Reader(handle: h, entries: list, truncated: true)
+            }
+        }
+
+        private init(handle: FileHandle, entries: [Entry], truncated: Bool) {
+            h = handle
+            self.entries = entries
+            self.truncated = truncated
+        }
+
+        /// يمشي على الرؤوس المحلية من أول الملف ويتوقف عند أول رأس ناقص.
+        static func scanLocal(_ h: FileHandle) -> [Entry] {
+            guard let size = try? h.seekToEnd() else { return [] }
+            var list: [Entry] = []
+            var p: UInt64 = 0
+            while p + 30 <= size {
+                guard (try? h.seek(toOffset: p)) != nil, let l = try? h.read(upToCount: 30), l.count == 30,
+                      l.u32(0) == 0x0403_4b50 else { break }
+                let flags = l.u16(6), method = l.u16(8)
+                var crc = l.u32(14)
+                var csize = UInt64(l.u32(18)), usize = UInt64(l.u32(22))
+                let nl = UInt64(l.u16(26)), xl = UInt64(l.u16(28))
+                guard p + 30 + nl <= size, let nd = try? h.read(upToCount: Int(nl)), nd.count == Int(nl) else { break }
+                let name = String(decoding: nd, as: UTF8.self)
+                let start = p + 30 + nl + xl
+                var next: UInt64
+                if flags & 0x08 != 0 {
+                    // الحجم بعد البيانات (data descriptor): نفك الضغط لنعرف أين تنتهي
+                    #if canImport(Compression)
+                    let len = method == 8 ? deflatedLength(h, from: start, size: size) : nil
+                    #else
+                    let len: UInt64? = nil
+                    #endif
+                    guard let n = len else { break }
+                    var q = start + n
+                    guard (try? h.seek(toOffset: q)) != nil, let dd = try? h.read(upToCount: 16), dd.count >= 12 else { break }
+                    var o = 0
+                    if dd.u32(0) == 0x0807_4b50 { o = 4; guard dd.count == 16 else { break } }
+                    crc = dd.u32(o); csize = UInt64(dd.u32(o + 4)); usize = UInt64(dd.u32(o + 8))
+                    guard csize == n else { break }
+                    q += UInt64(o + 12)
+                    next = q
+                } else {
+                    next = start + csize
+                }
+                guard next <= size else { break }
+                list.append(Entry(name: name, method: method, crc: crc, csize: csize, usize: usize, offset: p))
+                p = next
+            }
+            return list
+        }
+
+        #if canImport(Compression)
+        /// طول البيانات المضغوطة من موضعها حتى نهاية تيار deflate (nil إن انقطع).
+        private static func deflatedLength(_ h: FileHandle, from start: UInt64, size: UInt64) -> UInt64? {
+            guard (try? h.seek(toOffset: start)) != nil else { return nil }
+            let dstCap = 256 * 1024
+            let dst = UnsafeMutablePointer<UInt8>.allocate(capacity: dstCap)
+            defer { dst.deallocate() }
+            let sp = UnsafeMutablePointer<compression_stream>.allocate(capacity: 1)
+            defer { sp.deallocate() }
+            guard compression_stream_init(sp, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB) == COMPRESSION_STATUS_OK else { return nil }
+            defer { compression_stream_destroy(sp) }
+            var used: UInt64 = 0
+            var left = size - start
+            while left > 0 {
+                guard let input = try? h.read(upToCount: Int(min(left, 256 * 1024))), !input.isEmpty else { return nil }
+                left -= UInt64(input.count)
+                let last = left == 0
+                var rest = input.count
+                var ended = false
+                var failed = false
+                input.withUnsafeBytes { (ib: UnsafeRawBufferPointer) in
+                    guard let base = ib.bindMemory(to: UInt8.self).baseAddress else { failed = true; return }
+                    sp.pointee.src_ptr = base
+                    sp.pointee.src_size = input.count
+                    repeat {
+                        sp.pointee.dst_ptr = dst
+                        sp.pointee.dst_size = dstCap
+                        let st = compression_stream_process(sp, last ? Int32(COMPRESSION_STREAM_FINALIZE.rawValue) : 0)
+                        if st == COMPRESSION_STATUS_ERROR { failed = true; return }
+                        if st == COMPRESSION_STATUS_END { ended = true }
+                    } while !ended && sp.pointee.dst_size == 0
+                    rest = sp.pointee.src_size
+                }
+                if failed { return nil }
+                used += UInt64(input.count - rest)
+                if ended { return used }
+            }
+            return nil
+        }
+        #endif
 
         init(url: URL) throws {
             h = try FileHandle(forReadingFrom: url)

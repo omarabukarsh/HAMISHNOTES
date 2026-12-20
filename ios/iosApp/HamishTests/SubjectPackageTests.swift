@@ -45,6 +45,37 @@ final class SubjectPackageTests: XCTestCase {
         XCTAssertEqual(z.data(z.entry("d/0/main")!), big)
     }
 
+    /// ملف مقطوع (بلا فهرس): تُقرأ الملفات الكاملة بالترتيب، ومنها المضغوط بـ data descriptor (أندرويد).
+    func testTruncatedFileIsReadUpToTheCut() throws {
+        let u = tmp("t.zip")
+        defer { try? FileManager.default.removeItem(at: u) }
+        let full = Data(base64Encoded: androidLike)!
+        // قطع الفهرس كله
+        let cdStart = Int(full.range(of: Data([0x50, 0x4b, 0x01, 0x02]))!.lowerBound)
+        try full.prefix(cdStart).write(to: u)
+        XCTAssertThrowsError(try Zip.Reader(url: u))
+        let z = try Zip.Reader.open(u, tolerant: true)
+        XCTAssertTrue(z.truncated)
+        XCTAssertEqual(z.entries.map(\.name), ["manifest.json", "d/0/ann.json"])
+        XCTAssertEqual(String(decoding: try XCTUnwrap(z.data(z.entry("d/0/ann.json")!)), as: UTF8.self), String(repeating: "ابدأ", count: 200))
+        XCTAssertNotNil(SubjectPackage.readManifest(u))
+        // قطع داخل الملف الثاني: يبقى الأول
+        try full.prefix(cdStart - 20).write(to: u)
+        let z2 = try Zip.Reader.open(u, tolerant: true)
+        XCTAssertEqual(z2.entries.map(\.name), ["manifest.json"])
+    }
+
+    func testVerifyCatchesMissingEntries() throws {
+        let u = tmp("v.zip")
+        defer { try? FileManager.default.removeItem(at: u) }
+        let w = try Zip.Writer(url: u)
+        try w.add("a.txt", data: Data("a".utf8))
+        try w.add("b.txt", data: Data("b".utf8))
+        try w.finish()
+        XCTAssertNil(SubjectPackage.verify(u, expected: 2))
+        XCTAssertNotNil(SubjectPackage.verify(u, expected: 3))
+    }
+
     func testCorruptEntryIsRejected() throws {
         let u = tmp("c.zip")
         defer { try? FileManager.default.removeItem(at: u) }

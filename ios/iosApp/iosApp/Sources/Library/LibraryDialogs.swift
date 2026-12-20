@@ -662,11 +662,14 @@ struct ChoiceChipLabel: View {
 
 
 
-/// مشاركة مادة كاملة كملف واحد (.hamish): الملفات فقط أو مع ما كتبته، مشاركة أو حفظ على الجهاز.
+/// مشاركة مادة أو مجلد داخلها كملف واحد (.hamish): الملفات فقط أو مع ما تختاره من عملك، مشاركة أو حفظ على الجهاز.
 struct SubjectShareSheet: View {
     @EnvironmentObject var app: AppController
+    /// المادة أو مجلد داخلها.
     let subject: String
     @State private var withWriting = true
+    @State private var parts = SubjectPackage.Parts()
+    @State private var choosing = false
     @State private var stats: SubjectPackage.Stats? = nil
     @State private var busy = false
     @State private var cancel = CancelFlag()
@@ -677,6 +680,9 @@ struct SubjectShareSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     final class CancelFlag { var on = false }
+
+    private var isFolder: Bool { subject.contains("/") }
+    private var effective: SubjectPackage.Parts { withWriting ? parts : .none }
 
     /// حجم تقريبي: «نحو 38 MB».
     static func approx(_ b: Int64) -> String {
@@ -707,10 +713,13 @@ struct SubjectShareSheet: View {
         }
     }
 
+    private var count: Int? { stats.map { withWriting && parts.maps ? $0.filesAll : $0.filesOnly } }
+
     private var subtitle: String {
         var s = ""
-        if let st = stats {
-            s += Self.filesWord(withWriting ? st.filesAll : st.filesOnly)
+        if isFolder { s += L("من ", "From ") + subjectOf(subject) + " · " }
+        if let st = stats, let n = count {
+            s += Self.filesWord(n)
             if st.folders > 0 { s += L(" في ", " in ") + Self.foldersWord(st.folders) }
             s += " · "
         }
@@ -718,10 +727,9 @@ struct SubjectShareSheet: View {
     }
 
     var body: some View {
-        let count = stats.map { withWriting ? $0.filesAll : $0.filesOnly }
         let ready = (count ?? 0) > 0 && !busy
         VStack(alignment: .leading, spacing: 0) {
-            Text(L("مشاركة \(subject)", "Share \(subject)"))
+            Text(L("مشاركة \(leafOf(subject))", "Share \(leafOf(subject))"))
                 .font(Fonts.sans(19, .heavy)).foregroundColor(Dlg.text).lineLimit(2)
             Text(subtitle).font(Fonts.sans(12.5)).foregroundColor(Dlg.sub).padding(.top, 3)
             VStack(spacing: 10) {
@@ -731,7 +739,8 @@ struct SubjectShareSheet: View {
                 PkgOption(title: L("الملفات مع ما كتبته", "Files with your work"),
                           desc: L("مع الكتابة والتظليل والملخصات والخريطة الذهنية والبطاقات وموعد الامتحان والأغلفة.",
                                   "With your writing, highlights, summaries, mind maps, cards, exam date and covers."),
-                          size: stats.map { Self.approx($0.bytesAll) }, selected: withWriting) { withWriting = true }
+                          size: stats.map { Self.approx($0.bytesAll) }, selected: withWriting,
+                          footer: AnyView(partsLine)) { withWriting = true }
             }
             .padding(.top, 16)
             if let st = stats, st.locked > 0 {
@@ -744,7 +753,7 @@ struct SubjectShareSheet: View {
             }
             .padding(.top, 16)
             if count == 0 {
-                Text(L("لا توجد ملفات في هذه المادة", "This subject has no files"))
+                Text(L("لا توجد ملفات هنا", "There are no files here"))
                     .font(Fonts.sans(12)).foregroundColor(Dlg.sub).padding(.top, 8)
             }
             if busy {
@@ -768,7 +777,22 @@ struct SubjectShareSheet: View {
         .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Dlg.card))
         .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Dlg.border, lineWidth: 1))
         .shadow(color: .black.opacity(0.22), radius: 18, y: 8)
-        .onAppear { if stats == nil { stats = SubjectPackage.stats(subject) } }
+        .opacity(choosing ? 0 : 1)
+        .overlay {
+            if choosing {
+                SharePartsView(parts: parts, stats: stats) { p in
+                    parts = p
+                    if !p.any { withWriting = false }
+                    choosing = false
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
+        }
+        .animation(Motion.enter, value: choosing)
+        .onAppear {
+            if stats == nil { stats = SubjectPackage.stats(subject) }
+            if Demo.sharePartsOpen { choosing = true }
+        }
         .sheet(item: Binding(get: { shareItems.map { IdURLs(urls: $0) } }, set: { shareItems = $0?.urls })) { u in
             ShareSheet(items: u.urls)
         }
@@ -776,9 +800,29 @@ struct SubjectShareSheet: View {
             FileSaver(urls: u.urls) { ok in
                 saveItems = nil
                 guard ok else { return }
-                app.say(.done, L("حُفظت المادة «\(subject)» في ملف واحد", "Saved “\(subject)” as one file"))
+                app.say(.done, L("حُفظت «\(leafOf(subject))» في ملف واحد", "Saved “\(leafOf(subject))” as one file"))
                 dismiss()
             }
+        }
+    }
+
+    /// سطر «اختيار» الأجزاء تحت الخيار الثاني: يفتح نافذة الأجزاء.
+    private var partsLine: some View {
+        VStack(spacing: 0) {
+            Rectangle().fill(Dlg.border).frame(height: 1).padding(.top, 9)
+            Button {
+                withWriting = true
+                choosing = true
+            } label: {
+                HStack {
+                    Text(L("\(parts.count) من \(SubjectPackage.Parts.total) أجزاء", "\(parts.count) of \(SubjectPackage.Parts.total) parts"))
+                        .font(Fonts.sans(13)).foregroundColor(Dlg.text)
+                    Spacer()
+                    Text(L("اختيار ›", "Choose ›")).font(Fonts.sans(13, .bold)).foregroundColor(Lib.accentDeep)
+                }
+                .padding(.top, 8).padding(.bottom, 2).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -788,7 +832,7 @@ struct SubjectShareSheet: View {
         cancel = flag
         progress = 0
         status = L("تجهيز…", "Preparing…")
-        SubjectPackage.export(subject, withWriting: withWriting, progress: { f, name in
+        SubjectPackage.export(subject, parts: effective, progress: { f, name in
             progress = f
             status = name
         }, cancelled: { flag.on }, completion: { url in
@@ -798,12 +842,205 @@ struct SubjectShareSheet: View {
     }
 }
 
+/// نافذة «ما يُشارك من عملك»: مفتاح لكل جزء في مجموعتين.
+struct SharePartsView: View {
+    @State var parts: SubjectPackage.Parts
+    let stats: SubjectPackage.Stats?
+    let done: (SubjectPackage.Parts) -> Void
+
+    struct Row: Identifiable {
+        let id: String
+        let icon: String
+        let title: String
+        let desc: String
+        let on: Bool
+        let set: (Bool) -> Void
+    }
+
+    private var inside: [Row] {
+        [
+            Row(id: "w", icon: "ph_pen", title: L("الكتابة والرسم", "Writing & drawings"), desc: L("القلم والنصوص والصور والملاحظات", "Pen, text, images and notes"),
+                on: parts.writing) { parts.writing = $0 },
+            Row(id: "h", icon: "ph_highlighter", title: L("التظليل", "Highlights"), desc: L("النص المظلل في ملفاتك", "Marked text in your files"),
+                on: parts.highlights) { v in parts.highlights = v; parts.summaries = parts.summaries && v },
+            Row(id: "s", icon: "ph_summary", title: L("الملخصات", "Summaries"), desc: L("التظليل الذي أضفته إلى الملخصات", "Highlights you added to summaries"),
+                on: parts.summaries) { v in parts.summaries = v; parts.highlights = parts.highlights || v },
+            Row(id: "m", icon: "ph_mindmap", title: L("الخرائط الذهنية", "Mind maps"), desc: L("خرائط صُنعت من ملفاتك", "Maps made from your files"),
+                on: parts.maps) { parts.maps = $0 }
+        ]
+    }
+
+    private var withSubject: [Row] {
+        let cards = stats.map { L("\($0.cards) بطاقة", $0.cards == 1 ? "1 card" : "\($0.cards) cards") } ?? L("بطاقات المادة", "Subject cards")
+        return [
+            Row(id: "c", icon: "ph_cards", title: L("البطاقات", "Flashcards"), desc: cards, on: parts.cards) { parts.cards = $0 },
+            Row(id: "e", icon: "ph_timer", title: L("موعد الامتحان", "Exam date"),
+                desc: stats?.hasExam == false ? L("غير محدد", "Not set") : L("يصل مع المادة", "Comes with the subject"),
+                on: parts.exam) { parts.exam = $0 },
+            Row(id: "v", icon: "ph_palette", title: L("الأغلفة", "Covers"), desc: L("الألوان والملصقات والصور", "Colours, stickers and images"),
+                on: parts.covers) { parts.covers = $0 }
+        ]
+    }
+
+    var body: some View {
+        let all = parts.count == SubjectPackage.Parts.total
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(L("ما يُشارك من عملك", "Your work to include")).font(Fonts.sans(19, .heavy)).foregroundColor(Dlg.text)
+                        Text(L("اختر ما يذهب مع الملفات", "Choose what goes with the files")).font(Fonts.sans(12.5)).foregroundColor(Dlg.sub)
+                    }
+                    Spacer()
+                    Button {
+                        parts = all ? .none : SubjectPackage.Parts()
+                    } label: {
+                        Text(all ? L("إلغاء الكل", "Clear all") : L("تحديد الكل", "Select all"))
+                            .font(Fonts.sans(13, .bold)).foregroundColor(Lib.accentDeep)
+                            .padding(.horizontal, 6).padding(.vertical, 4)
+                    }
+                    .buttonStyle(.plain)
+                }
+                group(L("داخل المستندات", "INSIDE THE DOCUMENTS"), inside)
+                group(L("مع المادة", "WITH THE SUBJECT"), withSubject)
+                HStack {
+                    Text(L("\(parts.count) من \(SubjectPackage.Parts.total) أجزاء", "\(parts.count) of \(SubjectPackage.Parts.total) parts"))
+                        .font(Fonts.sans(12.5)).foregroundColor(Dlg.sub)
+                    Spacer()
+                    DlgButton(label: L("تم", "Done"), primary: true) { done(parts) }.frame(width: 120)
+                }
+                .padding(.top, 16)
+            }
+            .padding(20)
+        }
+        .frame(maxWidth: 470, maxHeight: 640)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Dlg.card))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Dlg.border, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .shadow(color: .black.opacity(0.22), radius: 18, y: 8)
+    }
+
+    @ViewBuilder
+    private func group(_ label: String, _ rows: [Row]) -> some View {
+        Text(label).font(Fonts.sans(11, .bold)).kerning(1.2).foregroundColor(Dlg.sub)
+            .padding(.leading, 2).padding(.top, 16).padding(.bottom, 6)
+        VStack(spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
+                if i > 0 { Rectangle().fill(Dlg.border).frame(height: 1) }
+                Button { withAnimation(Motion.segment) { r.set(!r.on) } } label: {
+                    HStack(spacing: 12) {
+                        Image(r.icon).renderingMode(.template).resizable().scaledToFit().frame(width: 18, height: 18)
+                            .foregroundColor(Dlg.text)
+                            .frame(width: 34, height: 34)
+                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Dlg.secondary))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(r.title).font(Fonts.sans(14, .bold)).foregroundColor(Dlg.text)
+                            Text(r.desc).font(Fonts.sans(11.5)).foregroundColor(Dlg.sub).lineLimit(1)
+                        }
+                        Spacer(minLength: 8)
+                        PartSwitch(on: r.on)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 10)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Dlg.border, lineWidth: 1))
+    }
+}
+
+/// مفتاح تشغيل صغير بألوان البرنامج.
+struct PartSwitch: View {
+    let on: Bool
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Capsule().fill(on ? Lib.accent : (ThemeState.light ? Color(hex: 0xFFC9CFD9) : Color(hex: 0xFF3A404C)))
+            Circle().fill(Color.white).frame(width: 18, height: 18).padding(.leading, on ? 19 : 3)
+        }
+        .frame(width: 40, height: 24)
+        .environment(\.layoutDirection, .leftToRight)
+    }
+}
+
+/// مربع اختيار بألوان البرنامج.
+struct PkgCheck: View {
+    let on: Bool
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? Lib.accent : .clear)
+            RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(on ? Lib.accent : Dlg.sub, lineWidth: 2)
+            if on { Text("✓").font(.system(size: 13, weight: .black)).foregroundColor(.white) }
+        }
+        .frame(width: 20, height: 20)
+    }
+}
+
+/// ملف مادة مستلَم: مادة جديدة أم دمج (إن وُجدت بالاسم نفسه)، وهل تُضاف بطاقاتها.
+struct SubjectImportSheet: View {
+    @EnvironmentObject var app: AppController
+    let p: SubjectPackage.Pending
+    @State private var merge = false
+    @State private var addCards = true
+
+    var body: some View {
+        let sub = L("الملف المستلَم: ", "Received file: ") + SubjectShareSheet.filesWord(p.count) +
+            (p.folders > 0 ? L(" في ", " in ") + SubjectShareSheet.foldersWord(p.folders) : "")
+        let free = SubjectPackage.freeName(p.subject, taken: app.folders)
+        VStack(alignment: .leading, spacing: 0) {
+            Text(p.conflict ? L("عندك مادة باسم \(p.subject)", "You already have \(p.subject)") : L("استيراد \(p.subject)", "Import \(p.subject)"))
+                .font(Fonts.sans(19, .heavy)).foregroundColor(Dlg.text).lineLimit(2)
+            Text(sub).font(Fonts.sans(12.5)).foregroundColor(Dlg.sub).padding(.top, 3)
+            if p.conflict {
+                VStack(spacing: 10) {
+                    PkgOption(title: L("مادة جديدة", "New subject"),
+                              desc: L("تُضاف باسم «\(free)»، ولا يتغير شيء في مادتك.", "Added as “\(free)”; nothing changes in your subject."),
+                              selected: !merge) { merge = false }
+                    PkgOption(title: L("دمج مع مادتي", "Merge with mine"),
+                              desc: L("كل ملف في مجلده داخل مادتك. الملف الموجود عندك لا يُضاف مرتين.",
+                                      "Each file goes into its folder in your subject. Files you already have aren’t added twice."),
+                              selected: merge) { merge = true }
+                }
+                .padding(.top, 16)
+            }
+            if p.cards > 0 {
+                Button { addCards.toggle() } label: {
+                    HStack(spacing: 11) {
+                        PkgCheck(on: addCards)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(L("إضافة بطاقاتها", "Add its flashcards")).font(Fonts.sans(14, .bold)).foregroundColor(Dlg.text)
+                            Text(L("\(p.cards) بطاقة مع هذه المادة", "\(p.cards) cards come with this subject"))
+                                .font(Fonts.sans(12)).foregroundColor(Dlg.sub)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 8).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.top, p.conflict ? 8 : 14)
+            }
+            HStack(spacing: 10) {
+                DlgButton(label: L("إضافة", "Add"), primary: true) { SubjectPackage.resolve(p, merge: merge, addCards: addCards) }
+                DlgButton(label: L("إلغاء", "Cancel"), primary: false) { app.subjectImportPending = nil }
+            }
+            .padding(.top, 12)
+        }
+        .padding(22)
+        .frame(maxWidth: 440)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Dlg.card))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Dlg.border, lineWidth: 1))
+        .shadow(color: .black.opacity(0.22), radius: 18, y: 8)
+    }
+}
+
 /// خيار في نوافذ المادة: زر دائري، عنوان، وصف، وسطر الحجم الملوّن؛ المختار بحد أزرق وخلفية زرقاء فاتحة.
 struct PkgOption: View {
     let title: String
     let desc: String
     var size: String? = nil
     let selected: Bool
+    var footer: AnyView? = nil
     let action: () -> Void
     var body: some View {
         Button(action: action) {
@@ -817,6 +1054,7 @@ struct PkgOption: View {
                     if let s = size {
                         Text(s).font(Fonts.sans(12, .bold)).foregroundColor(Lib.accentDeep).padding(.top, 4)
                     }
+                    if let f = footer { f }
                 }
                 Spacer(minLength: 0)
             }

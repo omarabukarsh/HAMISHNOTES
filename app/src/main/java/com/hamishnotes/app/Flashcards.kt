@@ -107,186 +107,10 @@ object Flashcards {
     }
 }
 
-/**
- * بطاقات مباشرة (Flashcards): الوجه عنوان أو مصطلح، والظهر شرحه. انقر البطاقة لقلبها،
- * واسحب يمينًا أو يسارًا للتنقل. بدون أسئلة ولا تقييم.
- */
-@OptIn(ExperimentalFoundationApi::class)
+/** بطاقات ملف مفتوح: نافذة البطاقات على هذا الملف (ومنها التنقل لأي موضوع). */
 @Composable
-fun StudyDialog(s: DocSession, cards: List<Card>, onDismiss: () -> Unit) {
-    var shuffled by remember { mutableStateOf<List<String>?>(null) }
-    var hardOnly by remember { mutableStateOf(false) }
-    // البطاقات المعروضة: كل البطاقات أو المميزة بنجمة فقط، بترتيب الخلط إن وُجد
-    val base = if (hardOnly) cards.filter { it.id in s.starred } else cards
-    val deck = shuffled?.let { order -> order.mapNotNull { id -> base.firstOrNull { it.id == id } } + base.filter { it.id !in order } } ?: base
-    val pager = rememberPagerState(pageCount = { deck.size })
-    val scope = rememberCoroutineScope()
-    // البطاقات المقلوبة حاليًا (حسب المعرّف)
-    var flipped by remember { mutableStateOf(setOf<String>()) }
-    // إضافة بطاقة جديدة أو تعديل بطاقة موجودة
-    var adding by remember { mutableStateOf(false) }
-    var editingCard by remember { mutableStateOf<Card?>(null) }
-
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-      Box(contentAlignment = Alignment.Center) {
-        Surface(
-            Modifier.fillMaxWidth(0.82f).heightIn(min = 460.dp, max = 700.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = Palette.Background
-        ) {
-            Column(Modifier.padding(20.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            L("بطاقات المراجعة", "Review cards"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp, color = Palette.NavyText
-                        )
-                        Text(s.title, fontSize = 12.sp, color = Palette.TextSecondary, maxLines = 1)
-                    }
-                    TextButton(onClick = { adding = true }) {
-                        PhIcon(R.drawable.ph_plus, Palette.NavyText, 16.dp)
-                        Spacer(Modifier.width(4.dp))
-                        Text(L("بطاقة جديدة", "New card"), color = Palette.NavyText, fontWeight = FontWeight.Bold)
-                    }
-                    ChoiceChip(L("الصعبة فقط (${cards.count { it.id in s.starred }})", "Hard only (${cards.count { it.id in s.starred }})"), hardOnly) {
-                        hardOnly = !hardOnly
-                        flipped = emptySet()
-                        scope.launch { pager.scrollToPage(0) }
-                    }
-                    if (deck.size > 1) {
-                        TextButton(onClick = {
-                            shuffled = deck.map { it.id }.shuffled()
-                            flipped = emptySet()
-                            scope.launch { pager.scrollToPage(0) }
-                        }) { Text(L("خلط", "Shuffle"), color = Palette.GoldDeep, fontWeight = FontWeight.Bold) }
-                    }
-                    IconButton(onClick = onDismiss) { PhIcon(R.drawable.ph_close, Palette.TextSecondary, 20.dp, L("إغلاق", "Close")) }
-                }
-                Spacer(Modifier.height(12.dp))
-
-                if (deck.isEmpty()) {
-                    EmptyCards(
-                        if (hardOnly) L("لا توجد بطاقات مميزة بنجمة. اضغط النجمة على أي بطاقة صعبة لتظهر هنا.", "No starred cards. Tap the star on any hard card to see it here.")
-                        else L("لا توجد بطاقات بعد. اضغط «بطاقة جديدة» واكتب العنوان والمحتوى، ", "No cards yet. Tap “New card” and write a title and content, ") +
-                            L("أو حدد نصًا في المستند أو الملخص واختر «اجعله بطاقة».", "or select text in the document or summary and choose “Make it a card”.")
-                    )
-                } else {
-                    HorizontalPager(
-                        state = pager,
-                        pageSpacing = 16.dp,
-                        modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
-                    ) { i ->
-                        val card = deck[i]
-                        val isFlipped = card.id in flipped
-                        Box {
-                            FlipCard(card, isFlipped) {
-                                flipped = if (isFlipped) flipped - card.id else flipped + card.id
-                            }
-                            Row(Modifier.align(Alignment.TopEnd).padding(8.dp)) {
-                                IconButton(onClick = { editingCard = card }) {
-                                    PhIcon(R.drawable.ph_pencil, Palette.TextSecondary, 20.dp, L("تعديل البطاقة", "Edit card"))
-                                }
-                                IconButton(onClick = { scope.launch { CardDeck.deleteWithUndo(listOf(DeckCard(card, s.id, "", "", false))) { L("حُذفت البطاقة", "Card deleted") } } }) {
-                                    PhIcon(R.drawable.ph_trash, Palette.TextSecondary, 20.dp, L("حذف البطاقة", "Delete card"))
-                                }
-                                IconButton(onClick = { s.toggleStar(card.id) }) {
-                                    StarGlyph(card.id in s.starred, Palette.Gold, Modifier.size(24.dp))
-                                }
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(
-                            enabled = pager.currentPage > 0,
-                            onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } }
-                        ) { Text(L("السابقة", "Previous")) }
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            "${pager.currentPage + 1} / ${deck.size}",
-                            fontSize = 14.sp, color = Palette.TextSecondary, fontWeight = FontWeight.Bold
-                        )
-                        Spacer(Modifier.weight(1f))
-                        TextButton(
-                            enabled = pager.currentPage < deck.lastIndex,
-                            onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }
-                        ) { Text(L("التالية", "Next")) }
-                    }
-                    Text(
-                        L("انقر البطاقة لقلبها، واسحب للتنقل", "Tap a card to flip it, swipe to move"),
-                        fontSize = 12.sp, color = Palette.TextSecondary,
-                        modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
-                    )
-                }
-            }
-        }
-        AppMessageHost(Modifier.align(Alignment.BottomCenter), bottom = 70.dp, inDialog = true)
-        UndoBarHost(bottom = 24.dp, inDialog = true)
-      }
-    }
-    if (adding) {
-        AddCardDialog("", "", onSave = { f, b ->
-            s.addCustomCard(f, b)
-            adding = false
-        }, onDismiss = { adding = false })
-    }
-    editingCard?.let { ec ->
-        AddCardDialog(ec.front, ec.back, title = L("تعديل البطاقة", "Edit card"), confirm = L("حفظ", "Save"), onSave = { f, b ->
-            s.updateCustomCard(ec.id, f, b)
-            editingCard = null
-        }, onDismiss = { editingCard = null })
-    }
-}
-
-/** بطاقة تنقلب ثلاثيًا عند النقر: الوجه ثم الظهر. */
-@Composable
-private fun FlipCard(card: Card, flipped: Boolean, onFlip: () -> Unit) {
-    val angle by animateFloatAsState(if (flipped) 180f else 0f, tween(380), label = "flip")
-    val showBack = angle > 90f
-    val shape = RoundedCornerShape(20.dp)
-    Box(
-        Modifier.fillMaxWidth().heightIn(min = 300.dp, max = 460.dp)
-            .graphicsLayer {
-                rotationY = angle
-                cameraDistance = 14f * density
-            }
-            .clip(shape)
-            .background(if (showBack) Palette.Ivory else if (ThemeState.light) Color.White else Palette.Surface)
-            .border(1.5.dp, if (showBack) Palette.Gold else Palette.Divider, shape)
-            .clickable(onClick = onFlip),
-        contentAlignment = Alignment.Center
-    ) {
-        // الظهر يُعكس مرة ثانية حتى لا يظهر النص مقلوبًا
-        Column(
-            Modifier.graphicsLayer { rotationY = if (showBack) 180f else 0f }
-                .verticalScroll(rememberScrollState())
-                .padding(26.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            if (!showBack) {
-                Text(
-                    card.front, fontSize = 22.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold,
-                    fontFamily = Fonts.Display, color = Palette.NavyText, textAlign = TextAlign.Center
-                )
-            } else {
-                Text(
-                    card.front.lineSequence().first(), fontSize = 13.sp, color = Palette.GoldDeep,
-                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
-                )
-                Spacer(Modifier.height(10.dp))
-                Box(Modifier.width(48.dp).height(2.dp).background(Palette.Gold))
-                Spacer(Modifier.height(12.dp))
-                Text(card.back, fontSize = 17.sp, lineHeight = 28.sp, color = Palette.TextPrimary, textAlign = TextAlign.Center)
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmptyCards(text: String) {
-    Box(Modifier.fillMaxWidth().heightIn(min = 200.dp), contentAlignment = Alignment.Center) {
-        Text(text, fontSize = 15.sp, lineHeight = 24.sp, color = Palette.TextSecondary, textAlign = TextAlign.Center)
-    }
+fun StudyDialog(s: DocSession, @Suppress("UNUSED_PARAMETER") cards: List<Card>, onDismiss: () -> Unit) {
+    CardsScreen(CardPlace.doc(s.id), onDismiss)
 }
 
 /** إضافة بطاقة أو تعديلها: العنوان (الوجه) والمحتوى (الظهر) يكتبهما المستخدم. */
@@ -336,235 +160,55 @@ fun SubjectChips(selected: String, onSelect: (String) -> Unit) {
     }
 }
 
-/** بطاقة جديدة بلا ملف: العنوان والمحتوى والمادة، و«حفظ وإضافة أخرى». */
+/** بطاقة جديدة من المكتبة أو الأداة: تبدأ بالمادة/المجلد المفتوح، ويمكن اختيار فرع أو ملف. */
 @Composable
 fun NewLooseCardDialog(initialFolder: String, onDismiss: () -> Unit) {
-    var front by remember { mutableStateOf("") }
-    var back by remember { mutableStateOf("") }
-    var folder by remember { mutableStateOf(initialFolder) }
-    var added by remember { mutableStateOf(0) }
-    val ok = front.isNotBlank() && back.isNotBlank()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(L("بطاقة جديدة", "New card") + if (added > 0) L(" · أُضيفت $added", " · $added added") else "") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                androidx.compose.material3.OutlinedTextField(
-                    value = front, onValueChange = { front = it },
-                    label = { Text(L("العنوان (الوجه)", "Title (front)")) }, modifier = Modifier.fillMaxWidth()
-                )
-                androidx.compose.material3.OutlinedTextField(
-                    value = back, onValueChange = { back = it },
-                    label = { Text(L("المحتوى (الظهر)", "Content (back)")) }, modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp)
-                )
-                Text(L("المادة", "Subject"), fontSize = 13.sp, color = Palette.TextSecondary)
-                SubjectChips(folder) { folder = it }
-            }
-        },
-        confirmButton = {
-            Row {
-                TextButton(enabled = ok, onClick = {
-                    if (CardDeck.addLoose(front, back, folder)) {
-                        added++
-                        front = ""
-                        back = ""
-                    }
-                }) { Text(L("حفظ وإضافة أخرى", "Save & add another"), color = CardTeal) }
-                TextButton(enabled = ok, onClick = {
-                    if (CardDeck.addLoose(front, back, folder)) {
-                        AppController.say(MsgKind.DONE, L("أُضيفت البطاقة", "Card added"))
-                        onDismiss()
-                    }
-                }) { Text(L("حفظ", "Save"), fontWeight = FontWeight.Bold) }
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(if (added > 0) L("تم", "Done") else L("إلغاء", "Cancel")) } }
-    )
+    NewCardDialog(CardPlace.folder(initialFolder), onDismiss)
 }
 
-/**
- * مراجعة بطاقات عدة مصادر: folder = null لكل بطاقات التطبيق (حتى التي بلا ملف)،
- * وإلا بطاقات هذه المادة فقط. كل بطاقة تُظهر مصدرها، والتعديل يُحفظ في مكانها الأصلي.
- */
-@OptIn(ExperimentalFoundationApi::class)
+/** مراجعة من المكتبة: folder = null لكل البطاقات، وإلا بطاقات المادة أو المجلد. */
 @Composable
 fun DeckDialog(folder: String?, onDismiss: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var all by remember { mutableStateOf<List<DeckCard>?>(null) }
-    LaunchedEffect(folder, CardDeck.version) { all = CardDeck.collect(folder) }
-    // التصفية: null = الكل، "" = بلا مادة، وإلا اسم مادة (في «كل البطاقات» فقط)
-    var subject by remember { mutableStateOf<String?>(null) }
-    var hardOnly by remember { mutableStateOf(false) }
-    var shuffled by remember { mutableStateOf<List<String>?>(null) }
-    var flipped by remember { mutableStateOf(setOf<String>()) }
-    var adding by remember { mutableStateOf(false) }
-    var importing by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<DeckCard?>(null) }
-    var deletingAll by remember { mutableStateOf(false) }
-    val loaded = all ?: emptyList()
-    val base = loaded.filter { (subject == null || it.folder == subject) && (!hardOnly || it.starred) }
-    val deck = shuffled?.let { order -> order.mapNotNull { id -> base.firstOrNull { it.card.id == id } } + base.filter { it.card.id !in order } } ?: base
-    val pager = rememberPagerState(pageCount = { deck.size })
-    fun restart() {
-        flipped = emptySet()
-        scope.launch { pager.scrollToPage(0) }
-    }
-
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-      Box(contentAlignment = Alignment.Center) {
-        Surface(
-            Modifier.fillMaxWidth(0.86f).heightIn(min = 460.dp, max = 720.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = Palette.Background
-        ) {
-            Column(Modifier.padding(20.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            (if (folder == null) L("كل البطاقات", "All cards") else L("بطاقات $folder", "$folder cards")) +
-                                (all?.let { " · ${it.size}" } ?: ""),
-                            fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Palette.NavyText
-                        )
-                        Text(
-                            if (folder == null) L("كل بطاقات التطبيق، حتى التي بلا ملف", "Every card in the app, including those without a file")
-                            else L("بطاقات مستندات هذه المادة وبطاقاتها بلا ملف فقط", "Only this subject’s documents and its cards without a file"),
-                            fontSize = 12.sp, color = Palette.TextSecondary, maxLines = 1
-                        )
-                    }
-                    TextButton(onClick = { adding = true }) {
-                        PhIcon(R.drawable.ph_plus, Palette.NavyText, 16.dp)
-                        Spacer(Modifier.width(4.dp))
-                        Text(L("بطاقة جديدة", "New card"), color = Palette.NavyText, fontWeight = FontWeight.Bold)
-                    }
-                    IconButton(onClick = { importing = true }) {
-                        PhIcon(R.drawable.ph_cards_down, Palette.NavyText, 20.dp, L("استيراد بطاقات", "Import cards"))
-                    }
-                    if (loaded.isNotEmpty()) IconButton(onClick = { deletingAll = true }) {
-                        PhIcon(R.drawable.ph_trash, DlgColors.danger, 20.dp, L("حذف البطاقات", "Delete cards"))
-                    }
-                    if (deck.size > 1) {
-                        TextButton(onClick = { shuffled = deck.map { it.card.id }.shuffled(); restart() }) {
-                            Text(L("خلط", "Shuffle"), color = Palette.GoldDeep, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    IconButton(onClick = onDismiss) { PhIcon(R.drawable.ph_close, Palette.TextSecondary, 20.dp, L("إغلاق", "Close")) }
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    ChoiceChip(L("الكل ${loaded.size}", "All ${loaded.size}"), subject == null && !hardOnly) { subject = null; hardOnly = false; restart() }
-                    if (folder == null) {
-                        val subjects = loaded.map { it.folder }.filter { it.isNotEmpty() }.distinct()
-                        AppController.folders.toList().filter { it in subjects }.plus(subjects.filter { it !in AppController.folders }).forEach { f ->
-                            ChoiceChip("$f ${loaded.count { it.folder == f }}", subject == f) { subject = if (subject == f) null else f; restart() }
-                        }
-                        val none = loaded.count { it.folder.isEmpty() }
-                        if (none > 0) ChoiceChip(L("بلا مادة $none", "No subject $none"), subject == "") { subject = if (subject == "") null else ""; restart() }
-                    }
-                    ChoiceChip(L("الصعبة ★ ${loaded.count { it.starred }}", "Hard ★ ${loaded.count { it.starred }}"), hardOnly) { hardOnly = !hardOnly; restart() }
-                }
-                Spacer(Modifier.height(12.dp))
-
-                when {
-                    all == null -> Box(Modifier.fillMaxWidth().heightIn(min = 200.dp), contentAlignment = Alignment.Center) {
-                        androidx.compose.material3.CircularProgressIndicator(color = Palette.NavyText)
-                    }
-                    deck.isEmpty() -> EmptyCards(
-                        if (hardOnly) L("لا توجد بطاقات مميزة بنجمة هنا.", "No starred cards here.")
-                        else L("لا توجد بطاقات بعد. اضغط «بطاقة جديدة»، أو اصنعها من الملخصات.", "No cards yet. Tap “New card”, or make them from your summaries.")
-                    )
-                    else -> {
-                        HorizontalPager(
-                            state = pager,
-                            pageSpacing = 16.dp,
-                            modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
-                        ) { i ->
-                            val dc = deck[i]
-                            val isFlipped = dc.card.id in flipped
-                            Box {
-                                FlipCard(dc.card, isFlipped) {
-                                    flipped = if (isFlipped) flipped - dc.card.id else flipped + dc.card.id
-                                }
-                                Text(
-                                    dc.source + if (dc.folder.isNotEmpty()) " · ${dc.folder}" else "",
-                                    fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                                    color = if (dc.docId == null) CardTeal else Palette.TextSecondary, maxLines = 1,
-                                    modifier = Modifier.align(Alignment.TopStart).padding(14.dp)
-                                        .clip(RoundedCornerShape(8.dp)).background(if (ThemeState.light) Color(0xFFF1F3F7) else Palette.Divider).padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                                Row(Modifier.align(Alignment.TopEnd).padding(8.dp)) {
-                                    IconButton(onClick = { editing = dc }) {
-                                        PhIcon(R.drawable.ph_pencil, Palette.TextSecondary, 20.dp, L("تعديل البطاقة", "Edit card"))
-                                    }
-                                    IconButton(onClick = { scope.launch { CardDeck.deleteWithUndo(listOf(dc)) { L("حُذفت البطاقة", "Card deleted") } } }) {
-                                        PhIcon(R.drawable.ph_trash, Palette.TextSecondary, 20.dp, L("حذف البطاقة", "Delete card"))
-                                    }
-                                    IconButton(onClick = { scope.launch { CardDeck.toggleStar(dc) } }) {
-                                        StarGlyph(dc.starred, Palette.Gold, Modifier.size(24.dp))
-                                    }
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(14.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(
-                                enabled = pager.currentPage > 0,
-                                onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } }
-                            ) { Text(L("السابقة", "Previous")) }
-                            Spacer(Modifier.weight(1f))
-                            Text("${pager.currentPage + 1} / ${deck.size}", fontSize = 14.sp, color = Palette.TextSecondary, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.weight(1f))
-                            TextButton(
-                                enabled = pager.currentPage < deck.lastIndex,
-                                onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }
-                            ) { Text(L("التالية", "Next")) }
-                        }
-                    }
-                }
-            }
-        }
-        AppMessageHost(Modifier.align(Alignment.BottomCenter), bottom = 70.dp, inDialog = true)
-        UndoBarHost(bottom = 24.dp, inDialog = true)
-      }
-    }
-    if (adding) NewLooseCardDialog(initialFolder = folder ?: subject.orEmpty()) { adding = false }
-    if (importing) CardImportDialog(initialFolder = folder ?: subject.orEmpty()) { importing = false }
-    if (deletingAll) DeleteCardsDialog(folder, if (folder == null) subject else null) { deletingAll = false }
-    editing?.let { ec ->
-        AddCardDialog(ec.card.front, ec.card.back, title = L("تعديل البطاقة", "Edit card"), confirm = L("حفظ", "Save"), onSave = { f, b ->
-            scope.launch { CardDeck.update(ec, f, b) }
-            editing = null
-        }, onDismiss = { editing = null })
-    }
+    CardsScreen(if (folder == null) CardPlace.All else CardPlace.folder(folder), onDismiss)
 }
 
 /**
- * حذف البطاقات دفعة واحدة. folder = null من «كل البطاقات» (مع خيار المادة المختارة chip)، وإلا بطاقات هذه المادة.
- * بطاقات الملفات (من الملخصات) لا تُحذف إلا بتحديد مربعها. تظهر بعد الحذف لوحة «تراجع» لمدة 10 ثوانٍ.
+ * حذف البطاقات دفعة واحدة: هذا الموضوع، أو مادة/مجلد/ملف يُختار من قائمة المواضيع، أو كل البطاقات.
+ * بطاقات الملفات لا تُحذف إلا بتحديد مربعها (إلا إن كان النطاق ملفًا). تظهر بعد الحذف لوحة «تراجع» لمدة 10 ثوانٍ.
  */
 @Composable
-fun DeleteCardsDialog(folder: String?, chip: String? = null, onDismiss: () -> Unit) {
+fun DeleteCardsDialog(folder: String?, onDismiss: () -> Unit) {
+    DeleteCardsDialog(if (folder == null) CardPlace.All else CardPlace.folder(folder), onDismiss)
+}
+
+@Composable
+fun DeleteCardsDialog(current: CardPlace, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var all by remember { mutableStateOf<List<DeckCard>?>(null) }
-    LaunchedEffect(folder) { all = CardDeck.collect(folder) }
-    var onlyChip by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { all = CardDeck.collect(null) }
+    val hasTopic = current.kind != CardPlace.ALL
+    // 0 = هذا الموضوع، 1 = مكان يُختار، 2 = كل البطاقات
+    var mode by remember { mutableStateOf(if (hasTopic) 0 else 2) }
+    var picked by remember {
+        mutableStateOf(if (current.savable) current else CardPlace.folder(AppController.folders.firstOrNull().orEmpty()))
+    }
     var withDocs by remember { mutableStateOf(false) }
-    val chipName = when (chip) { null -> null; "" -> L("بلا مادة", "No subject"); else -> chip }
-    val scoped = (all ?: emptyList()).filter { !onlyChip || it.folder == chip }
+    val loaded = all ?: emptyList()
+    val scopePlace = when (mode) { 0 -> current; 1 -> picked; else -> CardPlace.All }
+    val scoped = loaded.filter { scopePlace.matches(it) }
+    val docOnly = scopePlace.kind == CardPlace.DOC
     val docCount = scoped.count { it.docId != null }
-    val target = scoped.filter { withDocs || it.docId == null }
+    val target = scoped.filter { docOnly || withDocs || it.docId == null }
     AppDialog(
         icon = R.drawable.ph_trash,
-        title = if (folder == null) L("حذف البطاقات؟", "Delete cards?") else L("حذف كل بطاقات $folder؟", "Delete all $folder cards?"),
+        title = L("حذف البطاقات", "Delete cards"),
         subtitle = L("يمكنك التراجع خلال 10 ثوانٍ من اللوحة التي تظهر في الأسفل", "You can undo this for 10 seconds from the panel at the bottom"),
         confirm = L("حذف ${target.size} بطاقة", "Delete ${target.size} cards"),
         confirmEnabled = target.isNotEmpty(),
         danger = true,
         onConfirm = {
             val list = target
-            val where = if (folder != null) folder else if (onlyChip) chipName else null
+            val where = if (scopePlace.kind == CardPlace.ALL) null else placeShort(scopePlace)
             onDismiss()
             scope.launch {
                 CardDeck.deleteWithUndo(list) { n ->
@@ -580,22 +224,34 @@ fun DeleteCardsDialog(folder: String?, chip: String? = null, onDismiss: () -> Un
             }
             return@AppDialog
         }
-        val loadedAll = all ?: emptyList()
-        if (folder == null && chipName != null) {
+        if (hasTopic) {
             DeleteScopeOption(
-                L("كل بطاقات التطبيق · ${loadedAll.size}", "All cards in the app · ${loadedAll.size}"),
-                L("كل المواد، والبطاقات بلا مادة", "Every subject, and cards without a subject"),
-                !onlyChip
-            ) { onlyChip = false }
+                L("هذا الموضوع · ${loaded.count { current.matches(it) }}", "This topic · ${loaded.count { current.matches(it) }}"),
+                placeLabel(current), mode == 0
+            ) { mode = 0 }
             Spacer(Modifier.height(8.dp))
-            DeleteScopeOption(
-                L("بطاقات $chipName فقط · ${loadedAll.count { it.folder == chip }}", "$chipName cards only · ${loadedAll.count { it.folder == chip }}"),
-                L("المادة المختارة في القائمة", "The subject chosen in the list"),
-                onlyChip
-            ) { onlyChip = true }
-            Spacer(Modifier.height(4.dp))
         }
-        if (docCount > 0) {
+        DeleteScopeOption(
+            L("مادة أو مجلد", "A subject or folder"),
+            L("اختر من أين تحذف", "Pick where to delete from"), mode == 1
+        ) { mode = 1 }
+        if (mode == 1) {
+            CardPlaceField(
+                picked, L("مادة أو مجلد أو ملف", "Subject, folder or document"),
+                Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp)
+            ) { picked = it }
+            Text(
+                L("${loaded.count { picked.matches(it) }} بطاقة هنا", "${loaded.count { picked.matches(it) }} cards here"),
+                fontSize = 12.sp, color = DlgColors.sub, modifier = Modifier.padding(start = 14.dp, top = 4.dp)
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        DeleteScopeOption(
+            L("كل بطاقات التطبيق · ${loaded.size}", "All cards in the app · ${loaded.size}"),
+            L("كل المواد، والبطاقات بلا مادة", "Every subject, and cards without a subject"), mode == 2
+        ) { mode = 2 }
+        if (docCount > 0 && !docOnly) {
+            Spacer(Modifier.height(4.dp))
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { withDocs = !withDocs }.padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -606,18 +262,9 @@ fun DeleteCardsDialog(folder: String?, chip: String? = null, onDismiss: () -> Un
                 )
                 Column(Modifier.weight(1f)) {
                     Text(L("ومعها بطاقات الملفات · $docCount", "Also cards made inside documents · $docCount"), fontSize = 14.sp, color = DlgColors.text)
-                    Text(
-                        L("المصنوعة من ملخصاتك. الملفات والملخصات تبقى.", "From your summaries. The documents and summaries stay."),
-                        fontSize = 12.sp, color = DlgColors.sub
-                    )
+                    Text(L("البطاقات التي أضفتها داخل ملف أو من الملخصات", "Cards you added inside a file or from summaries"), fontSize = 12.sp, color = DlgColors.sub)
                 }
             }
-        }
-        if (target.isEmpty() && docCount > 0) {
-            Text(
-                L("كل البطاقات هنا من الملفات؛ حدّد المربع لحذفها.", "All cards here come from documents; tick the box to delete them."),
-                fontSize = 12.sp, color = DlgColors.sub
-            )
         }
     }
 }

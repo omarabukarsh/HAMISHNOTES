@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +60,19 @@ import kotlinx.coroutines.withContext
  */
 object CardImport {
     class Parsed(val cards: List<Pair<String, String>>, val skipped: Int, val joined: Boolean = false, val raw: String = "")
+
+    /** الموجّه الذي يُنسخ للذكاء الاصطناعي، مع عدد البطاقات المطلوب (0 = يختار هو حسب الملف). */
+    fun prompt(count: Int): String {
+        val p = prompt()
+        if (count <= 0) return p
+        return p.replace(
+            "- غطِّ كل الأفكار المهمة في الملف، ولا تكرر نفس المعلومة.",
+            "- اصنع $count بطاقة بالضبط، واختر أهم الأفكار في الملف، ولا تكرر نفس المعلومة."
+        ).replace(
+            "- Cover every important idea in the file, without repeating the same fact.",
+            "- Make exactly $count cards. Pick the most important ideas in the file, without repeating the same fact."
+        )
+    }
 
     /** الموجّه الذي يُنسخ للذكاء الاصطناعي ليكتب الملف بالصيغة التي يفهمها البرنامج. */
     fun prompt(): String = L(
@@ -243,8 +257,10 @@ fun CardImportDialog(initialFolder: String, onDismiss: () -> Unit) {
     var pasted by remember { mutableStateOf("") }
     var parsed by remember { mutableStateOf<CardImport.Parsed?>(null) }
     var source by remember { mutableStateOf("") }
-    var folder by remember { mutableStateOf(initialFolder.substringBefore('/')) }
+    var place by remember { mutableStateOf(CardPlace.folder(initialFolder)) }
     var loading by remember { mutableStateOf(false) }
+    // عدد البطاقات الذي يُطلب من الذكاء الاصطناعي (0 = تلقائي)
+    var count by remember { mutableStateOf(0) }
 
     fun show(p: CardImport.Parsed, from: String) {
         if (p.cards.isEmpty()) {
@@ -283,9 +299,24 @@ fun CardImportDialog(initialFolder: String, onDismiss: () -> Unit) {
                     CiStep(1, L("انسخ الموجّه", "Copy the prompt"),
                         L("افتح الذكاء الاصطناعي، أرفق ملف المحاضرة، والصق الموجّه. سيعطيك ملف cards.txt.",
                             "Open the AI, attach your lecture file and paste the prompt. It will give you a cards.txt file.")) {
+                        Text(L("كم بطاقة؟", "How many cards?"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = DlgColors.sub)
+                        Spacer(Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                CiChip(L("تلقائي", "Auto"), count == 0) { count = 0; copied = false }
+                                listOf(10, 20, 30, 50).forEach { n -> CiChip("$n", count == n) { count = n; copied = false } }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            CountStepper(count) { count = it; copied = false }
+                        }
+                        Text(
+                            if (count == 0) L("يختار الذكاء الاصطناعي العدد حسب الملف", "The AI picks how many from the file")
+                            else L("سيطلب الموجّه $count بطاقة بالضبط", "The prompt asks for exactly $count cards"),
+                            fontSize = 12.sp, color = DlgColors.sub, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp)
+                        )
                         DlgButton(L("نسخ الموجّه", "Copy the prompt"), primary = true, modifier = Modifier.fillMaxWidth()) {
                             val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText(L("موجّه البطاقات", "Cards prompt"), CardImport.prompt()))
+                            cm.setPrimaryClip(ClipData.newPlainText(L("موجّه البطاقات", "Cards prompt"), CardImport.prompt(count)))
                             copied = true
                         }
                     }
@@ -305,7 +336,7 @@ fun CardImportDialog(initialFolder: String, onDismiss: () -> Unit) {
                                 // ما في الحافظة يُوضع جاهزًا إن لم يكن الموجّه نفسه
                                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 val clip = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
-                                if (pasted.isEmpty() && clip != CardImport.prompt()) pasted = clip
+                                if (pasted.isEmpty() && clip != CardImport.prompt(count)) pasted = clip
                                 stage = CiStage.PASTE
                             }
                         }
@@ -340,16 +371,17 @@ fun CardImportDialog(initialFolder: String, onDismiss: () -> Unit) {
                 }
                 CiStage.PREVIEW -> {
                     val p = parsed ?: return@Column
-                    val existing = CardDeck.countExisting(p.cards, folder)
+                    val folder = if (place.kind == CardPlace.FOLDER) place.key else ""
+                    val toDoc = place.kind == CardPlace.DOC
+                    var docExisting by remember(p, place) { mutableStateOf(0) }
+                    if (toDoc) LaunchedEffect(p, place) { docExisting = CardDeck.countExistingInDoc(place.key, p.cards) }
+                    val existing = if (toDoc) docExisting else CardDeck.countExisting(p.cards, folder)
                     val dupInFile = p.cards.size - p.cards.map { it.first.trim() + "\u0000" + it.second.trim() }.toSet().size
                     val toAdd = (p.cards.size - existing - dupInFile).coerceAtLeast(0)
                     CiTitle(L("${p.cards.size} بطاقة جاهزة", "${p.cards.size} cards ready"), L("من ", "From ") + source)
-                    Text(L("المادة", "Subject"), fontSize = 13.sp, color = DlgColors.sub)
+                    Text(L("حفظ في", "Save to"), fontSize = 13.sp, color = DlgColors.sub)
                     Spacer(Modifier.height(6.dp))
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CiChip(L("بلا مادة", "No subject"), folder.isEmpty()) { folder = "" }
-                        AppController.folders.toList().forEach { f -> CiChip(f, folder == f) { folder = f } }
-                    }
+                    CardPlaceField(place, L("مادة أو فرع أو ملف", "Subject, folder or document")) { if (it.savable) place = it }
                     Spacer(Modifier.height(12.dp))
                     Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
                         p.cards.take(5).forEach { (f, b) ->
@@ -367,7 +399,7 @@ fun CardImportDialog(initialFolder: String, onDismiss: () -> Unit) {
                         L("و${p.cards.size - 5} غيرها", "and ${p.cards.size - 5} more"), fontSize = 13.sp, color = DlgColors.sub,
                         modifier = Modifier.padding(bottom = 6.dp)
                     )
-                    val broken = remember(p, folder) { CardDeck.brokenFrom(p.raw, p.cards, folder) }
+                    val broken = remember(p, place) { if (toDoc) emptyList() else CardDeck.brokenFrom(p.raw, p.cards, folder) }
                     if (p.joined || broken.isNotEmpty()) Text(
                         buildList {
                             add(L("✓ ${p.cards.size} بطاقة", "✓ ${p.cards.size} cards"))
@@ -391,6 +423,18 @@ fun CardImportDialog(initialFolder: String, onDismiss: () -> Unit) {
                         DlgButton(
                             L("إضافة $toAdd بطاقة", "Add $toAdd cards"), primary = true, enabled = toAdd > 0, modifier = Modifier.weight(1f)
                         ) {
+                            if (toDoc) {
+                                val docId = place.key
+                                val name = placeShort(place)
+                                AppController.scope.launch {
+                                    val ids = CardDeck.addToDoc(docId, p.cards)
+                                    AppController.say(MsgKind.DONE, L("أُضيفت ${ids.size} بطاقة إلى $name", "Added ${ids.size} cards to $name"), L("تراجع", "Undo")) {
+                                        AppController.scope.launch { CardDeck.removeFromDoc(docId, ids.toSet()) }
+                                    }
+                                }
+                                onDismiss()
+                                return@DlgButton
+                            }
                             val removed = CardDeck.removeLooseIds(broken.map { it.card.id }.toSet())
                             val ids = CardDeck.addLooseManyIds(p.cards, folder)
                             val n = ids.size
@@ -398,7 +442,7 @@ fun CardImportDialog(initialFolder: String, onDismiss: () -> Unit) {
                             AppController.say(
                                 MsgKind.DONE,
                                 if (folder.isEmpty()) L("أُضيفت $n بطاقة", "Added $n cards")
-                                else L("أُضيفت $n بطاقة إلى $folder", "Added $n cards to $folder"),
+                                else L("أُضيفت $n بطاقة إلى ${folderLabel(folder)}", "Added $n cards to ${folderLabel(folder)}"),
                                 L("تراجع", "Undo")
                             ) {
                                 CardDeck.removeLooseIds(ids.toSet())
@@ -456,4 +500,22 @@ private fun CiCancel(onDismiss: () -> Unit) {
         L("إلغاء", "Cancel"), fontSize = 13.5.sp, color = DlgColors.sub, textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onDismiss).padding(vertical = 6.dp)
     )
+}
+
+/** عدّاد −/+ لعدد البطاقات (5 إلى 200). */
+@Composable
+private fun CountStepper(value: Int, onChange: (Int) -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(Modifier.clip(shape).border(1.5.dp, DlgColors.border, shape), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(36.dp).clickable { onChange(if (value <= 5) 0 else value - 5) }, contentAlignment = Alignment.Center) {
+            Text("−", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Lib.accentDeep)
+        }
+        Text(
+            if (value == 0) "–" else "$value", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = DlgColors.text,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(44.dp)
+        )
+        Box(Modifier.size(36.dp).clickable { onChange(if (value == 0) 20 else (value + 5).coerceAtMost(200)) }, contentAlignment = Alignment.Center) {
+            Text("+", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Lib.accentDeep)
+        }
+    }
 }

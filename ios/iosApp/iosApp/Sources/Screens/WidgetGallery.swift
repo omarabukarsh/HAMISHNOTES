@@ -15,8 +15,13 @@ struct WidgetGallery: View {
         let e = StudyBoardEntry.sample(app.english)
         var shown = e
         shown.shown = true
-        if page == 3 { return AnyView(home(e, shown)) }
-        return AnyView(ZStack {
+        return Group {
+            if page == 3 { home(e, shown) } else { gallery(e, shown) }
+        }
+    }
+
+    private func gallery(_ e: StudyBoardEntry, _ shown: StudyBoardEntry) -> some View {
+        ZStack {
             LinearGradient(colors: dark ? [Color(hex: 0xFF1B2433), Color(hex: 0xFF0B0F17)] : [Color(hex: 0xFFB9D3EE), Color(hex: 0xFFE9D8C4)],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
                 .ignoresSafeArea()
@@ -50,7 +55,7 @@ struct WidgetGallery: View {
             }
             .padding(30)
         }
-        .environment(\.colorScheme, dark ? .dark : .light))
+        .environment(\.colorScheme, dark ? .dark : .light)
     }
 
     /// الأدوات على صورة حقيقية للشاشة الرئيسية في المحاكي (تُلتقط قبلها وتُمرَّر بـ -hamishHomeBg)، بمقاساتها على iPad.
@@ -58,9 +63,14 @@ struct WidgetGallery: View {
         let args = ProcessInfo.processInfo.arguments
         let bg = args.firstIndex(of: "-hamishHomeBg").flatMap { $0 + 1 < args.count ? UIImage(contentsOfFile: args[$0 + 1]) : nil }
         return GeometryReader { g in
-            let sc = g.size.width / max(1, bg?.size.width ?? g.size.width)
+            let bgW: CGFloat = bg?.size.width ?? g.size.width
+            let bgH: CGFloat = bg?.size.height ?? g.size.height
+            let imgH: CGFloat = bgH * g.size.width / max(1, bgW)
+            let rowW: CGFloat = 379 * 2 + 170 * 2 + 30 * 3
+            let left: CGFloat = max(0, (g.size.width - rowW) / 2)
+            let top: CGFloat = g.size.height * 0.52
             ZStack(alignment: .topLeading) {
-                if let bg { Image(uiImage: bg).resizable().frame(width: g.size.width, height: (bg.size.height) * sc) } else { Color.black }
+                if let bg { Image(uiImage: bg).resizable().frame(width: g.size.width, height: imgH) } else { Color.black }
                 VStack(alignment: .leading, spacing: 30) {
                     HStack(alignment: .top, spacing: 30) {
                         tile(medium) { ExamSoonView(e: e, family: .systemMedium) }
@@ -69,8 +79,8 @@ struct WidgetGallery: View {
                         tile(medium) { SubjectsMonthView(e: e, family: .systemMedium) }
                     }
                 }
-                .padding(.leading, (g.size.width - (379 * 2 + 170 * 2 + 30 * 3)) / 2)
-                .padding(.top, g.size.height * 0.52)
+                .padding(.leading, left)
+                .padding(.top, top)
             }
             .environment(\.layoutDirection, .leftToRight)
         }

@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -32,14 +33,18 @@ fun PhIcon(id: Int, tint: Color, size: Dp = 22.dp, description: String? = null, 
     Icon(painterResource(id), description, modifier.size(size), tint = tint)
 }
 
+/**
+ * أيقونات الأدوات صور جاهزة (tool_*.png من أيقونات Phosphor نفسها) لا رسوم متجهة:
+ * بعض الأجهزة ترسم منحنيات المتجهة مشوّهة عند تبديل الأداة.
+ */
 fun toolIcon(tool: Tool, filled: Boolean): Int = when (tool) {
-    Tool.BALLPOINT -> if (filled) R.drawable.ph_pen_fill else R.drawable.ph_pen
-    Tool.FOUNTAIN -> if (filled) R.drawable.ph_pen_nib_fill else R.drawable.ph_pen_nib
-    Tool.PENCIL -> if (filled) R.drawable.ph_pencil_fill else R.drawable.ph_pencil
-    Tool.HIGHLIGHTER -> if (filled) R.drawable.ph_highlighter_fill else R.drawable.ph_highlighter
-    Tool.ERASER -> if (filled) R.drawable.ph_eraser_fill else R.drawable.ph_eraser
-    Tool.LASER -> if (filled) R.drawable.ph_laser_fill else R.drawable.ph_laser
-    Tool.BRUSH -> R.drawable.ph_brush
+    Tool.BALLPOINT -> if (filled) R.drawable.tool_pen_fill else R.drawable.tool_pen
+    Tool.FOUNTAIN -> if (filled) R.drawable.tool_pen_nib_fill else R.drawable.tool_pen_nib
+    Tool.PENCIL -> if (filled) R.drawable.tool_pencil_fill else R.drawable.tool_pencil
+    Tool.HIGHLIGHTER -> if (filled) R.drawable.tool_highlighter_fill else R.drawable.tool_highlighter
+    Tool.ERASER -> if (filled) R.drawable.tool_eraser_fill else R.drawable.tool_eraser
+    Tool.LASER -> if (filled) R.drawable.tool_laser_fill else R.drawable.tool_laser
+    Tool.BRUSH -> R.drawable.tool_brush
 }
 
 /** النسخة الممتلئة من أيقونة إن وُجدت. */
@@ -54,20 +59,22 @@ fun filledOf(id: Int): Int = when (id) {
     else -> id
 }
 
-/** أيقونة الأداة، مع نقطة صغيرة بلون الحبر في الزاوية (accent). المختارة تظهر ممتلئة. */
+/** أيقونة الأداة، مع نقطة صغيرة بلون الحبر في الزاوية (accent، وnull = بلا نقطة). المختارة تظهر ممتلئة. */
 @Composable
 fun ToolGlyph(
     tool: Tool,
     tint: Color,
-    accent: Color = tint,
+    accent: Color? = null,
     modifier: Modifier = Modifier.size(26.dp),
     filled: Boolean = false
 ) {
     Box(modifier) {
         PhIcon(toolIcon(tool, filled), tint, 22.dp, modifier = Modifier.align(Alignment.Center))
-        if (tool != Tool.ERASER && accent != tint) {
+        if (tool != Tool.ERASER && accent != null) {
             Box(
-                Modifier.align(Alignment.BottomEnd).size(7.dp).clip(CircleShape).background(Color.White)
+                Modifier.align(Alignment.BottomEnd).size(7.dp).clip(CircleShape)
+                    // الحبر الأبيض بحلقة رمادية، وإلا ضاع على خلفية الأداة المختارة
+                    .background(if (accent.luminance() > 0.85f) Color(0xFF9AA3B2) else Color.White)
             ) {
                 Box(Modifier.align(Alignment.Center).size(5.dp).clip(CircleShape).background(accent))
             }

@@ -1562,7 +1562,7 @@ private fun ToolSlot(
         TBtn(selected = selected, onClick = onTap) {
             ToolGlyph(
                 tool, tint,
-                if (tool == Tool.ERASER) tint else c.colorFor(tool),
+                if (tool == Tool.ERASER) null else c.colorFor(tool),
                 filled = selected
             )
         }

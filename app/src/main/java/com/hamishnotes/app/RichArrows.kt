@@ -23,9 +23,9 @@ internal class ArrowSeg(val x1: Float, val y1: Float, val x2: Float, val y2: Flo
  */
 internal object RichArrows {
     /** حبر الصفحة أبيض على أسود. */
-    fun ink(gray: Mat): Mat {
+    fun ink(gray: Mat, contrast: Double = 18.0): Mat {
         val out = Mat()
-        Imgproc.adaptiveThreshold(gray, out, 255.0, Imgproc.ADAPTIVE_THRESH_MEAN_C, Imgproc.THRESH_BINARY_INV, 51, 18.0)
+        Imgproc.adaptiveThreshold(gray, out, 255.0, Imgproc.ADAPTIVE_THRESH_MEAN_C, Imgproc.THRESH_BINARY_INV, 51, contrast)
         return out
     }
 
@@ -38,7 +38,7 @@ internal object RichArrows {
         for ((i, c) in cs.withIndex()) {
             if (hier.get(0, i)[3] < 0) continue // ثقب داخل خط، لا الشكل نفسه
             val r = Imgproc.boundingRect(c)
-            if (r.height < 1.1f * h || r.width < 1.5f * h || r.width > ink.cols() * 0.9f || r.height > ink.rows() * 0.6f) continue
+            if (r.height < 1.1f * h || r.width < 1.5f * h || r.width > ink.cols() * 0.9f || r.height > ink.rows() * 0.85f) continue
             val bx = Bx(r.x.toFloat(), r.y.toFloat(), (r.x + r.width).toFloat(), (r.y + r.height).toFloat())
             if (lines.none { bx.has(it.cx, it.cy) }) continue
             val hull = MatOfInt()

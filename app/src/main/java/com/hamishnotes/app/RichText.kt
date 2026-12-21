@@ -114,6 +114,43 @@ object RichText {
         return out
     }
 
+    /**
+     * ترتيب كلمات القراءة العادية عمودًا بعد عمود (فهارس base بالترتيب)، ليبقى التحديد داخل العمود.
+     * null = لا أعمدة متجاورة في الصفحة، فيبقى الترتيب كما هو.
+     */
+    fun columnOrder(page: RichPage, base: List<OcrWord>): IntArray? {
+        class Line(val block: Int, val row: Int, val l: Float, val t: Float, val r: Float, val b: Float)
+        val lines = page.words.groupBy { it.line }.values.map { ws ->
+            val table = page.blocks[ws[0].block] == RichKind.T
+            Line(ws[0].block, if (table) ws[0].row else -1, ws.minOf { it.l }, ws.minOf { it.t }, ws.maxOf { it.r }, ws.maxOf { it.b })
+        }
+        if (lines.isEmpty() || base.isEmpty()) return null
+        val blocks = lines.groupBy { it.block }.filterKeys { page.blocks[it] != RichKind.T }.values.map { g ->
+            floatArrayOf(g.minOf { it.l }, g.minOf { it.t }, g.maxOf { it.r }, g.maxOf { it.b })
+        }
+        val columns = blocks.indices.any { i ->
+            (i + 1 until blocks.size).any { k ->
+                val a = blocks[i]
+                val c = blocks[k]
+                (a[2] <= c[0] || c[2] <= a[0]) && min(a[3], c[3]) - max(a[1], c[1]) > 0.3f * min(a[3] - a[1], c[3] - c[1])
+            }
+        }
+        if (!columns) return null
+        val at = base.map { w ->
+            val cx = (w.l + w.r) / 2f
+            val cy = (w.t + w.b) / 2f
+            lines.minByOrNull { q ->
+                val dx = max(0f, max(q.l - cx, cx - q.r))
+                val dy = max(0f, max(q.t - cy, cy - q.b))
+                // السطر المجاور في العمود نفسه أقرب من سطر في العمود الآخر
+                dx * dx + dy * dy + if (dx == 0f && dy == 0f) (q.b - q.t) * 1e-6f else 0f
+            }!!
+        }
+        return base.indices.sortedWith(
+            compareBy<Int>({ at[it].block }, { at[it].row }, { if (at[it].row >= 0) 0f else (at[it].t + at[it].b) / 2f }, { it })
+        ).toIntArray()
+    }
+
     fun build(page: RichPage, base: List<OcrWord>, idx: Collection<Int>): String = build(page, select(page, base, idx))
 
     fun buildAll(page: RichPage): String = build(page, page.words.indices.toSet())

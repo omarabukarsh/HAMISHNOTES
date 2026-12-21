@@ -1587,14 +1587,45 @@ class DocSession(entry: DocEntry) {
 
     // ---------- التحديد والنسخ ----------
 
+    private val columnOrders = HashMap<Int, Pair<OcrPage, IntArray?>>()
+
+    /** ترتيب كلمات الصفحة عمودًا بعد عمود، أو null لصفحة بلا أعمدة (أو لم تُقرأ قراءة محسّنة بعد). */
+    private fun columnOrder(page: Int): IntArray? {
+        val o = ocr[page] ?: return null
+        columnOrders[page]?.let { if (it.first === o) return it.second }
+        val r = richPage(page) ?: return null
+        val order = try {
+            RichText.columnOrder(r, o.words)
+        } catch (t: Throwable) {
+            null
+        }
+        columnOrders[page] = o to order
+        return order
+    }
+
+    /** الكلمات المحددة بترتيب القراءة: من البداية إلى النهاية داخل العمود، لا عبر العمودين. */
+    fun selected(sel: TextSelection): List<Int> {
+        val order = columnOrder(sel.page) ?: return (minOf(sel.start, sel.end)..maxOf(sel.start, sel.end)).toList()
+        val a = order.indexOf(sel.start)
+        val b = order.indexOf(sel.end)
+        if (a < 0 || b < 0) return emptyList()
+        return order.slice(minOf(a, b)..maxOf(a, b))
+    }
+
+    /** تحديد كل كلمات الصفحة. */
+    fun selectPage(page: Int) {
+        val n = ocr[page]?.words?.size ?: 0
+        if (n == 0) return
+        val order = columnOrder(page)
+        selection = TextSelection(page, order?.first() ?: 0, order?.last() ?: (n - 1))
+    }
+
     fun selectionText(): String {
         val sel = selection ?: return ""
         val words = ocr[sel.page]?.words ?: return ""
-        val a = minOf(sel.start, sel.end)
-        val b = maxOf(sel.start, sel.end)
         val sb = StringBuilder()
         var lastLine = -1
-        for (i in a..b) {
+        for (i in selected(sel)) {
             val w = words.getOrNull(i) ?: continue
             if (lastLine != -1) sb.append(if (w.line == lastLine) " " else "\n")
             sb.append(w.text)
@@ -1679,9 +1710,7 @@ class DocSession(entry: DocEntry) {
     fun markSelection(color: Color) {
         val sel = selection ?: return
         val words = ocr[sel.page]?.words ?: return
-        val a = minOf(sel.start, sel.end)
-        val b = maxOf(sel.start, sel.end)
-        addMark(sel.page, words, (a..b).toList(), color)
+        addMark(sel.page, words, selected(sel), color)
         selection = null
         AppController.say(MsgKind.DONE, 
             if (AppController.highlightToSummary && UiPrefs.summariesOn) L("أُضيف النص إلى الملخصات", "Text added to summaries") else L("مُيّز النص دون إضافته إلى الملخصات", "Text highlighted without adding it to summaries")

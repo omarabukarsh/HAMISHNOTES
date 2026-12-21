@@ -26,6 +26,18 @@ object LatexText {
     private val atom = Regex("√?[\\p{L}∞][\u0300-\u036F\u20D7]*[$SUP_TO$SUB_TO]*")
     private val tokenRe = Regex("\\\\[a-zA-Z]+\\*?|\\\\.|[{}^_&]|\\s+|[^\\\\{}^_&\\s]")
 
+    /** إطار مرسوم حول المعادلة يُقرأ أحيانًا قوسًا كبيرًا يحيط بها كلها. */
+    private fun unframe(text: String): String {
+        var s = text.trim()
+        if (s.startsWith("{") && s.count { it == '{' } > s.count { it == '}' }) s = s.drop(1).trim()
+        if (s.startsWith("[") && s.endsWith("]") && '=' in s) {
+            var d = 0
+            val end = s.indices.first { k -> if (s[k] == '[') d++ else if (s[k] == ']') d--; d == 0 || k == s.lastIndex }
+            if (end == s.lastIndex) s = s.substring(1, end).trim()
+        }
+        return s
+    }
+
     /** null = الناتج لا يبدو معادلة سليمة (أقواس ناقصة أو تكرار بلا معنى)، فيبقى النص العادي. */
     fun convert(latex: String): String? {
         val toks = tokenRe.findAll(latex).map { it.value }.filter { it.isNotBlank() }.toList()
@@ -36,7 +48,9 @@ object LatexText {
         } catch (e: IndexOutOfBoundsException) {
             return null
         }
-        return tidy(s).takeIf { it.isNotBlank() }
+        // مصفوفة خاناتها فارغة: قراءة خاطئة لقوس أو إطار
+        if (Regex("\\[\\s*,|;\\s*,").containsMatchIn(s)) return null
+        return tidy(unframe(s)).takeIf { it.isNotBlank() }
     }
 
     /** النموذج يكرر المقطع نفسه حين لا تكون الصورة معادلة. */
@@ -138,7 +152,7 @@ object LatexText {
         }
 
         private fun sup(s: String): String = mapAll(s, SUP_FROM, SUP_TO) ?: if (simple(s) && s.trim().length == 1) "^" + s.trim() else "^(${s.trim()})"
-        private fun sub(s: String): String = mapAll(s, SUB_FROM, SUB_TO) ?: if (simple(s)) "_" + s.trim() else "_(${s.trim()})"
+        private fun sub(s: String): String = if (s.isNotBlank() && s.trim().all { it in SUB_TO }) s.trim() else mapAll(s, SUB_FROM, SUB_TO) ?: if (simple(s)) "_" + s.trim() else "_(${s.trim()})"
 
         /** حدود ∫ و Σ و lim: (من→إلى). */
         private fun limits(op: String): String {
@@ -158,6 +172,7 @@ object LatexText {
 
         private fun item(): String {
             val x = t[i++]
+            if (x == "~") return " "
             return when {
                 x == "{" -> {
                     i--

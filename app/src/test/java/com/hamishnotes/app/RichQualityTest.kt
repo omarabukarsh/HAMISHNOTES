@@ -32,6 +32,7 @@ class RichQualityTest {
             val name = f.nameWithoutExtension
             val typedFile = File(dir, "$name.typed.tsv")
             for (typed in listOf(false, true)) {
+                if (System.getenv("RICH_MODE")?.let { it != (if (typed) "typed" else "image") } == true) continue
                 val src = if (typed) typedFile else File(dir, "$name.words.tsv")
                 if (typed && !src.exists()) continue
                 val words = if (!src.exists()) emptyList() else src.readLines().filter { it.isNotBlank() }.map { l ->
@@ -46,6 +47,7 @@ class RichQualityTest {
                 log.append("$name typed=$typed $ms ms ${a.times} ${a.lastTable} links=${page.links.size}\n")
                 File(dir, "$name.${if (typed) "typed" else "image"}.new.txt").writeText(RichText.buildAll(page))
                 if (words.isNotEmpty()) File(dir, "$name.${if (typed) "typed" else "image"}.old.txt").writeText(TextLayout.buildText(words, words.indices.toList()))
+                RichText.columnOrder(page, words)?.let { o -> File(dir, "$name.order.txt").writeText(o.joinToString(" ") { words[it].text }) }
                 img.release()
             }
         }

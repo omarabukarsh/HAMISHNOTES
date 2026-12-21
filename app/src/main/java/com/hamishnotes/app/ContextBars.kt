@@ -263,10 +263,9 @@ internal fun DocSession.lassoRect(): Rect? {
 internal fun DocSession.selectionBounds(): Rect? {
     val sel = selection ?: return null
     val words = ocr[sel.page]?.words ?: return null
-    val a = minOf(sel.start, sel.end).coerceAtLeast(0)
-    val z = maxOf(sel.start, sel.end).coerceAtMost(words.lastIndex)
-    if (a > z) return null
+    val picked = selected(sel).filter { it in words.indices }
+    if (picked.isEmpty()) return null
     var l = Float.MAX_VALUE; var t = Float.MAX_VALUE; var r = -Float.MAX_VALUE; var b = -Float.MAX_VALUE
-    for (i in a..z) { val w = words[i]; l = minOf(l, w.l); t = minOf(t, w.t); r = maxOf(r, w.r); b = maxOf(b, w.b) }
+    for (i in picked) { val w = words[i]; l = minOf(l, w.l); t = minOf(t, w.t); r = maxOf(r, w.r); b = maxOf(b, w.b) }
     return Rect(l, t, r, b)
 }

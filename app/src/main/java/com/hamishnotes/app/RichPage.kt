@@ -48,7 +48,7 @@ data class RichPage(
 
     companion object {
         /** يتغير عند تحسين القارئ نفسه، فتُعاد قراءة ما حُفظ بنسخة أقدم. */
-        const val READER = 1
+        const val READER = 2
 
         fun fromJson(s: String): RichPage {
             val o = JSONObject(s)

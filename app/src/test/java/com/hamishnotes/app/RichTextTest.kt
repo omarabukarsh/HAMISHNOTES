@@ -45,6 +45,27 @@ class RichTextTest {
     }
 
     @Test
+    fun selectionStaysInsideItsColumn() {
+        // القراءة العادية تخلط العمودين سطرًا بسطر؛ Q2 في اليسار و Q6 في اليمين (أعلى قليلًا)
+        fun o(t: String, x: Float, y: Float, line: Int) = OcrWord(t, x, y, x + 0.1f, y + 0.02f, line)
+        val base = listOf(
+            o("Q6", 0.52f, 0.29f, 0), o("Q2", 0.05f, 0.30f, 1), o("a6", 0.52f, 0.32f, 2), o("a2", 0.05f, 0.33f, 3),
+            o("b6", 0.52f, 0.35f, 4), o("b2", 0.05f, 0.36f, 5)
+        )
+        val rich = RichPage(base.mapIndexed { i, w -> RichWord(w.text, w.l, w.t, w.r, w.b, i, if (w.l < 0.5f) 0 else 1) }, listOf(RichKind.P, RichKind.P), emptyList(), 1)
+        val order = RichText.columnOrder(rich, base)!!
+        assertEquals(listOf("Q2", "a2", "b2", "Q6", "a6", "b6"), order.map { base[it].text })
+    }
+
+    @Test
+    fun singleColumnAndTablesKeepTheirOrder() {
+        fun o(t: String, x: Float, y: Float) = OcrWord(t, x, y, x + 0.1f, y + 0.02f, 0)
+        val base = listOf(o("A", 0f, 0f), o("B", 0.5f, 0f), o("C", 0f, 0.1f), o("D", 0.5f, 0.1f))
+        val table = RichPage(base.mapIndexed { i, w -> RichWord(w.text, w.l, w.t, w.r, w.b, i, 0, i / 2, i % 2) }, listOf(RichKind.T), emptyList(), 1)
+        assertNull(RichText.columnOrder(table, base))
+    }
+
+    @Test
     fun jsonRoundTrip() {
         val p = RichPage(listOf(w("E = mc²", 0, 0, l = 0.1f, formula = true), w("نص", 1, 1, 2, 3, l = 0f)), listOf(RichKind.F, RichKind.T), listOf(RichLink(listOf(0), listOf(1), true)), 1)
         assertEquals(p, RichPage.fromJson(p.toJson()))

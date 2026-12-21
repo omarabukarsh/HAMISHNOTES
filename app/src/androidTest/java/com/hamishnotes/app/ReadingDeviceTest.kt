@@ -132,4 +132,45 @@ class ReadingDeviceTest {
         rule.waitUntil(30_000) { !s.richRunning }
         out("e2e-inked.txt", rule.runOnUiThread { markAll(); summary() })
     }
+
+    /** صفحة أسئلة بعمودين: التحديد في عمود لا يأخذ شيئًا من العمود المجاور، لا في النسخ ولا في الملخص. */
+    @Test
+    fun selectionFollowsTheColumn() {
+        assumeTrue("h_mcq.pdf" in names(".pdf"))
+        val c = AppController
+        rule.waitUntil(20_000) { c.libraryLoaded }
+        val before = rule.runOnUiThread { c.library.map { it.id }.toSet() }
+        rule.runOnUiThread { c.importDocuments(listOf(Uri.fromFile(pdf("h_mcq.pdf")))) }
+        rule.waitUntil(30_000) { c.library.any { it.id !in before } }
+        val entry = rule.runOnUiThread { c.library.first { it.id !in before } }
+        rule.runOnUiThread { c.openDocument(entry.id) }
+        rule.waitUntil(30_000) { c.tabs.firstOrNull { it.id == entry.id }?.status is SessionStatus.Ready }
+        val s = rule.runOnUiThread { c.tabs.first { it.id == entry.id } }
+        rule.waitUntil(120_000) { s.ocr[0] != null && !s.richRunning && s.selected(TextSelection(0, 0, 1)).isNotEmpty() }
+        val words = s.ocr[0]!!.words
+        val from = words.indexOfFirst { it.text.startsWith("Q2") }
+        val to = words.indexOfFirst { it.text.startsWith("hypothesis") && it.l < 0.5f }
+        var copied = ""
+        rule.waitUntil(60_000) {
+            rule.runOnUiThread {
+                s.selection = TextSelection(0, from, to)
+                copied = s.selectionText()
+            }
+            "bias" !in copied
+        }
+        out("selection-copy.txt", copied)
+        assertTrue(copied, listOf("Q2.", "Presence of a comparison group", "Formulate the hypothesis").all { it in copied } && "Q6" !in copied)
+        rule.waitForIdle()
+        android.os.SystemClock.sleep(1500)
+        InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()?.let { b ->
+            File(DeviceFiles.reportDir(), "reading/selection.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        rule.runOnUiThread {
+            s.selection = TextSelection(0, from, to)
+            s.markSelection(Color(0xFFFFEB3B))
+        }
+        val text = rule.runOnUiThread { Summary.view(s.allMarks(), true, s.summaryEdits).joinToString("\n") { b -> when (b) { is SHeading -> b.text; is SPara -> b.text; is STable -> "TABLE" } } }
+        out("selection-summary.txt", text)
+        assertTrue(text, "Q2." in text && "Q6" !in text && "bias" !in text && "TABLE" !in text)
+    }
 }

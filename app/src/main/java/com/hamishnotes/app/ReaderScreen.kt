@@ -2449,8 +2449,7 @@ private fun SelectionBar(s: DocSession) {
         CtxMore { close ->
             CtxItem(L("تحديد كل الصفحة", "Select whole page")) {
                 close()
-                val n = s.ocr[sel.page]?.words?.size ?: 0
-                if (n > 0) s.selection = TextSelection(sel.page, 0, n - 1)
+                s.selectPage(sel.page)
             }
             CtxItem(L("إلغاء", "Cancel")) { close(); s.selection = null }
         }
@@ -2677,10 +2676,10 @@ private class LaserState {
  * أسطر التحديد المتصلة: كلمات كل سطر في مستطيل واحد (l, t, r, b بنسبة عرض الصفحة)،
  * والأسطر المتتالية تتلاصق فيظهر التحديد كتلة واحدة.
  */
-private fun selectionLines(words: List<OcrWord>, a: Int, e: Int): List<FloatArray> {
+private fun selectionLines(words: List<OcrWord>, picked: List<Int>): List<FloatArray> {
     val out = ArrayList<FloatArray>()
     var curLine = Int.MIN_VALUE
-    for (i in a..e) {
+    for (i in picked) {
         val wd = words.getOrNull(i) ?: continue
         val last = out.lastOrNull()
         if (last != null && wd.line == curLine && wd.l >= last[0] - (wd.b - wd.t)) {
@@ -3023,10 +3022,8 @@ private fun PageView(
                     }
                 }
                 if (sel != null) {
-                    val a = minOf(sel.start, sel.end)
-                    val e = maxOf(sel.start, sel.end)
                     // تحديد متصل بحواف مستديرة، ومقبضان عند البداية والنهاية
-                    val lines = selectionLines(words, a, e)
+                    val lines = selectionLines(words, session.selected(sel))
                     val pad = 1.5.dp.toPx()
                     val rad = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx())
                     for (ln in lines) {
@@ -3759,9 +3756,10 @@ private fun PageView(
                         val selNow = session.selection
                         val selWords = session.ocr[index]?.words
                         if (selNow != null && selNow.page == index && !selWords.isNullOrEmpty()) {
-                            val a = minOf(selNow.start, selNow.end)
-                            val e = maxOf(selNow.start, selNow.end)
-                            val ls = selectionLines(selWords, a, e)
+                            val picked = session.selected(selNow)
+                            val a = picked.firstOrNull() ?: selNow.start
+                            val e = picked.lastOrNull() ?: selNow.end
+                            val ls = selectionLines(selWords, picked)
                             if (ls.isNotEmpty()) {
                                 val hr = SEL_KNOB.toPx()
                                 val pad = 1.5.dp.toPx()

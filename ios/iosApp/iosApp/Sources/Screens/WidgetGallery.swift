@@ -60,33 +60,14 @@ struct WidgetGallery: View {
 
     /// الأدوات على صورة حقيقية للشاشة الرئيسية في المحاكي (تُلتقط قبلها وتُمرَّر بـ -hamishHomeBg)، بمقاساتها على iPad.
     private func home(_ e: StudyBoardEntry, _ shown: StudyBoardEntry) -> some View {
-        let args = ProcessInfo.processInfo.arguments
-        let bg = args.firstIndex(of: "-hamishHomeBg").flatMap { $0 + 1 < args.count ? UIImage(contentsOfFile: args[$0 + 1]) : nil }
-        return GeometryReader { g in
-            let bgW: CGFloat = bg?.size.width ?? g.size.width
-            let bgH: CGFloat = bg?.size.height ?? g.size.height
-            let imgH: CGFloat = bgH * g.size.width / max(1, bgW)
-            let rowW: CGFloat = 379 * 2 + 170 * 2 + 30 * 3
-            let left: CGFloat = max(0, (g.size.width - rowW) / 2)
-            let top: CGFloat = g.size.height * 0.52
-            ZStack(alignment: .topLeading) {
-                if let bg { Image(uiImage: bg).resizable().frame(width: g.size.width, height: imgH) } else { Color.black }
-                VStack(alignment: .leading, spacing: 30) {
-                    HStack(alignment: .top, spacing: 30) {
-                        tile(medium) { ExamSoonView(e: e, family: .systemMedium) }
-                        tile(small) { QuickReviewView(e: e, family: .systemSmall) }
-                        tile(small) { StudyMapView(e: e, family: .systemSmall) }
-                        tile(medium) { SubjectsMonthView(e: e, family: .systemMedium) }
-                    }
-                }
-                .padding(.leading, left)
-                .padding(.top, top)
-            }
-            .environment(\.layoutDirection, .leftToRight)
+        let row = HStack(alignment: .top, spacing: 30) {
+            tile(medium) { ExamSoonView(e: e, family: .systemMedium) }
+            tile(small) { QuickReviewView(e: e, family: .systemSmall) }
+            tile(small) { StudyMapView(e: e, family: .systemSmall) }
+            tile(medium) { SubjectsMonthView(e: e, family: .systemMedium) }
         }
-        .ignoresSafeArea()
-        .statusBarHidden(true)
-        .environment(\.colorScheme, dark ? .dark : .light)
+        return HomeBackdrop(row: AnyView(row))
+            .environment(\.colorScheme, dark ? .dark : .light)
     }
 
     private func noExam(_ e: StudyBoardEntry) -> StudyBoardEntry {
@@ -120,5 +101,42 @@ private struct TileBG<C: View>: View {
             .background(WX.bg(dark ? .dark : .light))
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+    }
+}
+
+/// خلفية الشاشة الرئيسية الملتقطة، وصف الأدوات فوقها.
+private struct HomeBackdrop: View {
+    let row: AnyView
+    private static let image: UIImage? = {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-hamishHomeBg"), i + 1 < args.count else { return nil }
+        return UIImage(contentsOfFile: args[i + 1])
+    }()
+
+    var body: some View {
+        GeometryReader { g in
+            content(g.size)
+        }
+        .ignoresSafeArea()
+        .statusBarHidden(true)
+    }
+
+    private func content(_ size: CGSize) -> some View {
+        let rowW: CGFloat = 379 * 2 + 170 * 2 + 30 * 3
+        let left: CGFloat = max(0, (size.width - rowW) / 2)
+        let top: CGFloat = size.height * 0.52
+        return ZStack(alignment: .topLeading) {
+            backdrop(size)
+            row.padding(.leading, left).padding(.top, top)
+        }
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    @ViewBuilder private func backdrop(_ size: CGSize) -> some View {
+        if let bg = Self.image {
+            Image(uiImage: bg).resizable().frame(width: size.width, height: size.height)
+        } else {
+            Color.black
+        }
     }
 }

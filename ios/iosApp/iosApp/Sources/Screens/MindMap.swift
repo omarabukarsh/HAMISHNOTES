@@ -352,7 +352,7 @@ private struct MapPlan {
         let r = (s as NSString).boundingRect(with: CGSize(width: maxW, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin],
                                              attributes: [.font: font, .paragraphStyle: ps], context: nil)
         // هامش صغير: Text يرسم أعرض قليلاً من قياس UIKit، فكانت الكلمة الإنجليزية تنكسر قبل آخر حرف ("Penicillin s")
-        return CGSize(width: ceil(min(maxW, r.width)) + 6, height: ceil(r.height) + 2)
+        return CGSize(width: ceil(min(maxW, r.width)) + 6, height: ceil(r.height) + 8)
     }
 
     /// نفس تكبير خط الواجهة (Fonts.scale × Fonts.base) حتى يطابق القياس ما يُرسم.

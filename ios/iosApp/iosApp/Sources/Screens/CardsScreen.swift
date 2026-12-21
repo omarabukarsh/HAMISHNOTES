@@ -518,20 +518,18 @@ private struct BigFlipCard: View {
                     }
                 }
                 .padding(.leading, 24).padding(.trailing, 18).padding(.top, 18)
-                ScrollView {
-                    VStack(spacing: 0) {
-                        if !showBack {
-                            Text(card.front).font(Fonts.display(36)).foregroundColor(Lib.text).multilineTextAlignment(.center).lineSpacing(8)
-                        } else {
-                            Text(card.front.components(separatedBy: "\n").first ?? "").font(Fonts.sans(18, .bold)).foregroundColor(Lib.accent)
-                                .multilineTextAlignment(.center)
-                            Capsule().fill(Lib.accent).frame(width: 64, height: 3).padding(.vertical, 16)
-                            Text(card.back).font(Fonts.sans(24)).foregroundColor(Lib.text).multilineTextAlignment(.center).lineSpacing(10)
+                // النص في وسط البطاقة، وبأكبر خط يتسع لها؛ وإن طال جداً يُمرَّر بأصغر خط.
+                GeometryReader { geo in
+                    ViewThatFits(in: .vertical) {
+                        ForEach(showBack ? [40, 34, 30, 26, 23, 20] : [58, 50, 44, 38, 33, 29, 25], id: \.self) { size in
+                            face(showBack, CGFloat(size)).frame(width: geo.size.width)
+                                .frame(minHeight: geo.size.height)
+                        }
+                        ScrollView {
+                            face(showBack, showBack ? 20 : 25).frame(width: geo.size.width)
+                                .frame(minHeight: geo.size.height)
                         }
                     }
-                    .frame(maxWidth: 900)
-                    .padding(.horizontal, 30).padding(.vertical, 40)
-                    .frame(maxWidth: .infinity)
                 }
                 HStack(spacing: 6) {
                     Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 15)).foregroundColor(Lib.muted)
@@ -549,6 +547,26 @@ private struct BigFlipCard: View {
         .onTapGesture(perform: onFlip)
         .onAppear { angle = flipped ? 180 : 0 }
         .onChange(of: flipped) { _, f in withAnimation(Motion.std(0.38)) { angle = f ? 180 : 0 } }
+    }
+
+    @ViewBuilder
+    private func face(_ back: Bool, _ size: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            if !back {
+                Text(card.front).font(Fonts.display(size)).foregroundColor(Lib.text)
+                    .multilineTextAlignment(.center).lineSpacing(size * 0.22)
+            } else {
+                Text(card.front.components(separatedBy: "\n").first ?? "").font(Fonts.sans(max(17, size * 0.6), .bold)).foregroundColor(Lib.accent)
+                    .multilineTextAlignment(.center)
+                Capsule().fill(Lib.accent).frame(width: 64, height: 3).padding(.vertical, max(14, size * 0.5))
+                Text(card.back).font(Fonts.sans(size)).foregroundColor(Lib.text)
+                    .multilineTextAlignment(.center).lineSpacing(size * 0.35)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: 900)
+        .padding(.horizontal, 40).padding(.vertical, 24)
+        .frame(maxWidth: .infinity)
     }
 }
 

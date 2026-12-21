@@ -1250,11 +1250,14 @@ struct DocCard: View {
         .contentShape(Rectangle())
         .onTapGesture { if selecting { onToggleSelect() } else { onOpen() } }
         .contextMenu { menu }
-        .onAppear {
-            guard DocCard.demoMenuFor == entry.id else { return }
-            DocCard.demoMenuFor = nil
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { menuOpen = true }
-        }
+        .onAppear { openDemoMenu() }
+        .onChange(of: app.demoMenuTick) { openDemoMenu() }
+    }
+
+    private func openDemoMenu() {
+        guard DocCard.demoMenuFor == entry.id else { return }
+        DocCard.demoMenuFor = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { menuOpen = true }
     }
 
     @ViewBuilder private var menu: some View {

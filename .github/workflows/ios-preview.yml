@@ -230,17 +230,19 @@ jobs:
             shot 133-widgets-home-dark widgets-home-dark -hamishDark -hamishHomeBg "$RUNNER_TEMP/home-dark.png"
           fi
           # المؤقت في النشاط المباشر على شاشة القفل: ⌘L يقفل، ثم ⇧⌘H يوقظ الشاشة
-          if [ "$SHOTS" = "true" ] || [[ " $SHOTS " == *" 132 "* ]]; then
+          if [ "$SHOTS" = "true" ] || [[ " $SHOTS " == *" 132 "* ]] || [[ " $SHOTS " == *" 134 "* ]]; then
             xcrun simctl terminate "$UDID" $BID 2>/dev/null || true
             xcrun simctl launch "$UDID" $BID -hamishDemo "$DATA/Documents/demo.pdf" -hamishScreen timer -hamishLight || true
             sleep 10
             osascript -e 'tell application "Simulator" to activate' -e 'delay 1' \
               -e 'tell application "System Events" to key code 37 using command down' || echo "lock failed"
             sleep 3
-            osascript -e 'tell application "Simulator" to activate' -e 'delay 1' \
-              -e 'tell application "System Events" to key code 4 using {command down, shift down}' || echo "wake failed"
-            sleep 4
             xcrun simctl io "$UDID" screenshot shots/132-live-activity-lock.png
+            # إيقاظ الشاشة بزر الطاقة نفسه (⌘L مرة أخرى في المحاكي) دون فتح القفل
+            osascript -e 'tell application "Simulator" to activate' -e 'delay 1' \
+              -e 'tell application "System Events" to key code 37 using command down' || echo "wake failed"
+            sleep 3
+            xcrun simctl io "$UDID" screenshot shots/134-live-activity-lock-wake.png
             # فتح القفل من جديد
             osascript -e 'tell application "Simulator" to activate' -e 'delay 1' \
               -e 'tell application "System Events" to key code 4 using {command down, shift down}' || true

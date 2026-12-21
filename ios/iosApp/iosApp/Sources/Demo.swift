@@ -373,7 +373,8 @@ enum Demo {
         if screen == "signin" { c.loginSeen = false; return }
         if screen == "settings" { c.settingsOpen = true; return }
         if screen == "toolbarcustom" { SettingsView.demoToolbar = true; c.settingsOpen = true; return }
-        if screen == "docmenu" { c.libraryFolder = c.entry(e.id)?.folder; c.libraryFilter = .all; DocCard.demoMenuFor = e.id; return }
+        if screen == "docmenu" { c.libraryFolder = c.entry(e.id)?.folder; c.libraryFilter = .all; DocCard.demoMenuFor = e.id
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { c.demoMenuTick += 1 }; return }
         if screen.hasPrefix("widgets-home") { c.demoGallery = screen.hasSuffix("dark") ? -3 : 3; return }
         // محرر فارغ (ملاحظة جديدة بلا كتابة)، وصفحة فيها كل الأدوات معًا
         if screen == "blanknote" || screen == "allinone" {
@@ -384,7 +385,9 @@ enum Demo {
             if screen == "allinone" { seedAllTools(n) }
             c.openDocument(n.id)
             if screen == "allinone", let s = c.tabs.first(where: { $0.id == n.id }) {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { writeAllTools(s) }
+                // تصغير حتى تظهر الصفحة كلها (العرض الافتراضي يملأ عرض الشاشة)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { s.fitHook?() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { writeAllTools(s) }
             }
             return
         }

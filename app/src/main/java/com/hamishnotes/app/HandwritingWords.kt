@@ -212,6 +212,7 @@ object HandwritingReader {
 
     /** ينزّل حزم اللغة في الخلفية إن لم تكن موجودة. */
     fun prefetch(lang: Int) {
+        if (BuildConfig.TEST_APP) return // نسخة TEST لا تنزّل أي حزمة
         AppController.scope.launch { tagsFor(lang).forEach { ensure(it) } }
     }
 
@@ -243,6 +244,7 @@ object HandwritingReader {
     /** true إن كانت حزمة اللغة جاهزة (تُنزَّل إن لزم، بمحاولة كل دقيقة على الأكثر). */
     suspend fun ensure(tag: String): Boolean {
         if (tag in ready) return true
+        if (BuildConfig.TEST_APP) return false
         val m = model(tag) ?: return false
         val mgr = RemoteModelManager.getInstance()
         if (mgr.isModelDownloaded(m).result() == true) {

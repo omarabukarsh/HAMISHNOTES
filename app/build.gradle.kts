@@ -38,6 +38,15 @@ android {
     defaultConfig {
         // اسم التطبيق في المتجر (لا يتغير بعد أول رفع)، وهو نفسه لنسخ التجربة
         applicationId = "com.hamishnotes.app"
+        // -PTEST_APP=true: نسخة قياس منفصلة اسمها TEST، تُثبَّت بجانب التطبيق لا فوقه، وفيها مؤقت القراءة
+        val testApp = setting("TEST_APP").equals("true", ignoreCase = true)
+        if (testApp && storeBuild) throw GradleException("نسخة TEST لا تُبنى بمفتاح المتجر")
+        buildConfigField("boolean", "TEST_APP", testApp.toString())
+        manifestPlaceholders["appLabel"] = if (testApp) "TEST" else "@string/app_name"
+        if (testApp) {
+            applicationIdSuffix = ".test"
+            ndk { abiFilters += setting("TEST_ABI").ifEmpty { "arm64-v8a" } }
+        }
         minSdk = 26
         // شرط Google Play للتطبيقات الجديدة والتحديثات منذ أغسطس 2026
         targetSdk = 36
@@ -138,6 +147,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    // النماذج تُقرأ من ملف التطبيق مباشرة دون نسخها إلى الذاكرة، فلا تُضغط
+    androidResources { noCompress += "onnx" }
+    // المكتبتان تحملان نسخة من مكتبة C++ نفسها
+    packaging { jniLibs { pickFirsts += "**/libc++_shared.so" } }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -187,8 +200,14 @@ dependencies {
     implementation("androidx.biometric:biometric:1.1.0")
     // قراءة النص الرقمي داخل PDF (يدعم العربية) والكتابة على PDF عند الحفظ
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    // القراءة المحسّنة للملخصات: مشغّل النماذج (MIT) ومعالجة الصور (Apache 2.0). النماذج في assets/rich.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    implementation("org.opencv:opencv:4.12.0")
 
     testImplementation("junit:junit:4.13.2")
+    // نفس المكتبتين لنظام الحاسوب: اختبار جودة القراءة دون جهاز
+    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.32.0")
+    testImplementation("org.openpnp:opencv:4.9.0-0")
     // اختبارات الواجهة على الحاسوب (سحب العناصر من النافذة إلى الصفحة) بلا جهاز
     testImplementation("org.robolectric:robolectric:4.14.1") {
         // مكتبة الرسم الأصلية (≈160MB) غير لازمة: الاختبارات تقيس المواضع لا البكسلات

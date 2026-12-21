@@ -60,6 +60,8 @@ class LibraryRepository(context: Context) {
     private val thumbDir = File(root, "thumbs").apply { mkdirs() }
     private val imgRoot = File(root, "images").apply { mkdirs() }
     private val ocrRoot = File(root, "ocr").apply { mkdirs() }
+    /** القراءة المحسّنة للملخصات، منفصلة عن القراءة العادية. */
+    private val richRoot = File(root, "ocr2").apply { mkdirs() }
     private val partsRoot = File(root, "parts").apply { mkdirs() }
     /** مرفقات تطبيق الآيباد في النسخ القابلة للتعديل: تُحفظ كما هي ويُعاد إرفاقها عند التصدير. */
     private val extrasRoot = File(root, "extras").apply { mkdirs() }
@@ -361,6 +363,7 @@ class LibraryRepository(context: Context) {
         File(thumbDir, "${src.id}.jpg").takeIf { it.exists() }?.copyTo(File(thumbDir, "$id.jpg"))
         File(imgRoot, src.id).takeIf { it.exists() }?.copyRecursively(File(imgRoot, id))
         File(ocrRoot, src.id).takeIf { it.exists() }?.copyRecursively(File(ocrRoot, id))
+        File(richRoot, src.id).takeIf { it.exists() }?.copyRecursively(File(richRoot, id))
         File(pagesDir, "${src.id}.json").takeIf { it.exists() }?.copyTo(File(pagesDir, "$id.json"))
         File(partsRoot, src.id).takeIf { it.exists() }?.copyRecursively(File(partsRoot, id))
         File(extrasRoot, src.id).takeIf { it.exists() }?.copyRecursively(File(extrasRoot, id))
@@ -385,6 +388,7 @@ class LibraryRepository(context: Context) {
         File(thumbDir, "${entry.id}.jpg").delete()
         File(imgRoot, entry.id).deleteRecursively()
         File(ocrRoot, entry.id).deleteRecursively()
+        File(richRoot, entry.id).deleteRecursively()
         File(pagesDir, "${entry.id}.json").delete()
         File(partsRoot, entry.id).deleteRecursively()
         File(extrasRoot, entry.id).deleteRecursively()
@@ -1283,6 +1287,8 @@ class LibraryRepository(context: Context) {
     }
 
     // ---------- القراءة الضوئية ----------
+
+    fun richStore(id: String) = RichStore(File(richRoot, id))
 
     fun saveOcrPage(id: String, page: Int, data: OcrPage) {
         try {

@@ -70,7 +70,8 @@ object Summary {
     private sealed interface Piece
     private class PHeading(val text: String) : Piece
     private class PTable(val rows: List<List<String>>) : Piece
-    private class PPara(val text: String) : Piece
+    /** verbatim: معادلة أو أسهم أو بند قائمة؛ يظهر كما هو دون دمج ولا تنظيف. */
+    private class PPara(val text: String, val verbatim: Boolean = false) : Piece
 
     /** يقرأ صيغة نص التمييز: فقرات بسطر فارغ، "# " عنوان، " | " بين خلايا الجدول. */
     private fun parse(text: String): List<Piece> {
@@ -79,6 +80,7 @@ object Summary {
             val lines = raw.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
             if (lines.isEmpty()) continue
             when {
+                lines[0][0] == RichText.VERBATIM -> out.add(PPara(lines.joinToString("\n").replace(RichText.VERBATIM.toString(), "").trim(), true))
                 lines[0].startsWith("# ") -> {
                     out.add(PHeading(lines[0].removePrefix("# ").trim()))
                     if (lines.size > 1) out.add(PPara(lines.drop(1).joinToString("\n")))
@@ -111,6 +113,7 @@ object Summary {
     fun build(marksInOrder: List<TextMark>, tidy: Boolean): List<SBlock> {
         val out = ArrayList<SBlock>()
         val seen = HashMap<String, Int>() // نص مطبَّع ← موضع الفقرة في out
+        val exact = HashSet<String>() // مفاتيح الفقرات التي تبقى كما هي
         val mode = if (tidy) "t" else "r"
         for (m in marksInOrder) {
             for ((pi, p) in parse(m.text).withIndex()) {
@@ -129,9 +132,10 @@ object Summary {
                             out.add(SPara(p.text.replace("\n", " ").trim(), emphasisOf(m, p.text.replace("\n", " ").trim()), listOf(m), key))
                             continue
                         }
-                        val c = TextTidy.clean(p.text)
+                        val c = if (p.verbatim) p.text else TextTidy.clean(p.text)
                         if (c.isEmpty()) continue
-                        val key = norm(c)
+                        // رموز المعادلة جزء من معناها، فلا تُحذف عند البحث عن المكرر
+                        val key = if (p.verbatim) c else norm(c)
                         // نفس النص ظُلّل في تمييز آخر: لا نكرره، بل نجعله مهمًا
                         val dup = seen[key]
                         if (dup != null) {
@@ -140,7 +144,7 @@ object Summary {
                             continue
                         }
                         val last = out.lastOrNull()
-                        if (last is SPara && continues(last.text, c)) {
+                        if (!p.verbatim && last is SPara && last.key !in exact && continues(last.text, c)) {
                             out[out.lastIndex] = SPara(
                                 "${last.text} $c",
                                 (last.emphasis + emphasisOf(m, c)).distinct(),
@@ -149,6 +153,7 @@ object Summary {
                             )
                         } else {
                             out.add(SPara(c, emphasisOf(m, c), listOf(m), key))
+                            if (p.verbatim) exact.add(key)
                         }
                         seen[key] = out.lastIndex
                     }
@@ -158,7 +163,7 @@ object Summary {
         if (!tidy) return out
         // تنظيف نهائي للفقرات: جمل واضحة تبدأ بحرف كبير وتنتهي بنقطة
         return out.map { b ->
-            if (b is SPara) b.copy(text = TextTidy.sentences(b.text).joinToString(" ")) else b
+            if (b is SPara && b.key !in exact) b.copy(text = TextTidy.sentences(b.text).joinToString(" ")) else b
         }
     }
 

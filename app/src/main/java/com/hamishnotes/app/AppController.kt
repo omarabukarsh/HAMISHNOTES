@@ -1538,6 +1538,7 @@ object AppController {
                 s.applyPending()
                 // قراءة النص تبدأ تلقائيًا دون انتظار المستخدم
                 s.startOcr()
+                s.startRich()
             }
         }
         saveSession()
@@ -1800,7 +1801,11 @@ object AppController {
                 val s = DocSession(e)
                 try {
                     s.load(repo.file(e), repo)
-                    if (s.status is SessionStatus.Ready) s.startOcr()?.join()
+                    if (s.status is SessionStatus.Ready) {
+                        s.startOcr()?.join()
+                        // القراءة المحسّنة؛ تتوقف إن فتح المستخدم المستند، فيكملها هو من حيث وصلت
+                        s.startRich { tabs.any { it.id == e.id } || library.none { it.id == e.id } }?.join()
+                    }
                 } finally {
                     s.dispose()
                 }

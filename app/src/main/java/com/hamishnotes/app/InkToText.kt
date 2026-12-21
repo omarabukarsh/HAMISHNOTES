@@ -121,6 +121,11 @@ fun InkToTextDialog(s: DocSession, onDismiss: () -> Unit) {
             busy = false
             return@DisposableEffect onDispose { alive = false }
         }
+        if (BuildConfig.TEST_APP) {
+            status = L("تحويل الخط غير متاح في نسخة TEST", "Handwriting conversion isn’t available in the TEST build")
+            busy = false
+            return@DisposableEffect onDispose { alive = false }
+        }
         status = L("جارٍ تجهيز حزمة اللغة…", "Preparing language pack…")
         val id = DigitalInkRecognitionModelIdentifier.fromLanguageTag(if (arabic) "ar" else "en-US")
         if (id == null) {

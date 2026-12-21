@@ -44,3 +44,9 @@
 # (دُمجت في نسخة سابقة تحت اسم واحد فصارت ويدجت تُرسم مكان أخرى)
 -keep class * extends androidx.glance.appwidget.GlanceAppWidget { *; }
 -keep class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver { *; }
+
+# القراءة المحسّنة: المكتبتان تناديان هذه الأصناف من الكود الأصلي (JNI) بأسمائها
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
+-keep class org.opencv.** { *; }
+-dontwarn org.opencv.**

@@ -315,6 +315,7 @@ private fun ReaderContent(s: DocSession) {
             }
             // نافذة الكتابة المكبّرة
             if (s.zoomBox != null && !c.focusMode) ZoomPanel(s, pdf)
+            if (BuildConfig.TEST_APP && !c.focusMode) ReadTimerCard(s)
         }
         if (c.focusMode) FocusOverlay(Modifier.align(Alignment.TopEnd).padding(14.dp))
         // مشغّل التسجيل الصوتي
@@ -869,6 +870,7 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                 PagesGlyph(chromeTint(s.drawerOpen))
             }
             ToolbarSep()
+            if (BuildConfig.TEST_APP) TestTag()
                 // الهاتف: الشريط العلوي للتنقل فقط، وأدوات الكتابة في الشريط السفلي (PhoneDock)
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     if (v("timer")) TimerToolbarButton()
@@ -942,6 +944,7 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                             PagesGlyph(chromeTint(s.drawerOpen))
                         }
                         ToolbarSep()
+                        if (BuildConfig.TEST_APP) TestTag()
                         ToolScale(fitAll) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (v("bookmark")) {

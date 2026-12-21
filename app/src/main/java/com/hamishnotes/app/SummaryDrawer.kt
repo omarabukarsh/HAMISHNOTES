@@ -740,7 +740,7 @@ private fun EditMarkDialog(initial: String, onSave: (String) -> Unit, onDismiss:
                         .clickable {
                             text = text.split(Regex("\\n\\s*\\n")).joinToString("\n\n") { para ->
                                 val t = para.trim()
-                                if (t.startsWith("#") || t.split('\n').all { it.contains('|') }) t
+                                if (t.startsWith("#") || t.startsWith(RichText.VERBATIM) || t.split('\n').all { it.contains('|') }) t
                                 else TextTidy.sentences(TextTidy.clean(t)).joinToString(" ")
                             }
                         }

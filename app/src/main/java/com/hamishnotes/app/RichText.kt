@@ -1,0 +1,216 @@
+package com.hamishnotes.app
+
+import kotlin.math.max
+import kotlin.math.min
+
+/** يبني نص الملخص من القراءة المحسّنة للجزء المحدد، بنفس صيغة TextLayout.buildText (فقرات، "# " عنوان، " | " خلايا). */
+object RichText {
+    /**
+     * علامة غير مرئية في بداية فقرة: تدخل الملخص كما هي (بند قائمة، معادلة، سهم) دون دمج أو تعديل حروف.
+     */
+    const val VERBATIM = '\u2063'
+
+    private val units = setOf(
+        "mg", "g", "kg", "mcg", "ml", "l", "dl", "mm", "cm", "m", "km", "mmol", "mol", "iu", "hz", "khz", "mhz",
+        "kpa", "mpa", "pa", "kn", "n", "v", "mv", "a", "ma", "w", "kw", "s", "ms", "h", "min", "°c", "bpm", "mg/dl", "mg/kg", "mmhg"
+    )
+
+    fun isArabic(c: Char) = c in '\u0600'..'\u06FF' || c in '\u0750'..'\u077F' || c in '\uFB50'..'\uFDFF' || c in '\uFE70'..'\uFEFC'
+
+    private fun arabicLetters(s: String) = s.count { isArabic(it) && it.isLetter() }
+    private fun latinLetters(s: String) = s.count { it.isLetter() && !isArabic(it) }
+
+    /** اتجاه مجموعة كلمات: عربية إن غلبت الحروف العربية. المعادلات لا تُحسب. */
+    fun isRtl(words: List<RichWord>): Boolean {
+        val plain = words.filter { !it.formula }
+        val ar = plain.sumOf { arabicLetters(it.text) }
+        return ar > 0 && ar * 2 >= plain.sumOf { latinLetters(it.text) }
+    }
+
+    /** كلمات سطر واحد بترتيبها المنطقي (المقاطع الإنجليزية داخل السطر العربي تبقى من اليسار لليمين). */
+    fun lineOrder(words: List<RichWord>, rtl: Boolean): List<RichWord> {
+        if (!rtl) return words.sortedBy { it.l }
+        val vis = words.sortedByDescending { it.r }
+        val out = ArrayList<RichWord>()
+        var i = 0
+        fun ltr(w: RichWord) = w.formula || arabicLetters(w.text) == 0 && w.text.any { it.isLetterOrDigit() || it == '-' || it == '–' }
+        while (i < vis.size) {
+            if (!ltr(vis[i])) {
+                out.add(vis[i++])
+                continue
+            }
+            var j = i
+            while (j < vis.size && ltr(vis[j])) j++
+            // من اليسار لليمين كما تظهر
+            val run = vis.subList(i, j).reversed()
+            // «5 mg» داخل نص عربي تُرسم والرقم إلى يمين الوحدة؛ والأرقام وحدها تتبع اتجاه السطر
+            val latin = run.any { !it.formula && latinLetters(it.text) > 0 }
+            when {
+                !latin -> out.addAll(run.reversed())
+                run.size == 2 && run[0].text.lowercase().trimEnd('.', ',', '،') in units && run[1].text.first().isDigit() -> out.addAll(run.reversed())
+                else -> out.addAll(run)
+            }
+            i = j
+        }
+        return out
+    }
+
+    fun lineText(words: List<RichWord>, rtl: Boolean): String = lineOrder(words, rtl).joinToString(" ") { it.text }
+
+    /**
+     * الكلمات المحسّنة الواقعة في الجزء المحدد.
+     * @param base كل كلمات القراءة العادية، و idx المحدد منها (التحديد نفسه يتم عليها).
+     */
+    fun select(page: RichPage, base: List<OcrWord>, idx: Collection<Int>): Set<Int> {
+        val rects = TextLayout.rectsFor(base, idx)
+        if (rects.isEmpty()) return emptySet()
+        val picked = idx.toHashSet()
+        val out = HashSet<Int>()
+        val byLine = page.words.indices.groupBy { page.words[it].line }
+        val lineTouched = HashSet<Int>()
+        for ((line, ids) in byLine) {
+            val ws = ids.map { page.words[it] }
+            val t = ws.minOf { it.t }
+            val b = ws.maxOf { it.b }
+            val l = ws.minOf { it.l }
+            val r = ws.maxOf { it.r }
+            val rows = rects.filter { q -> min(q.b, b) - max(q.t, t) > 0.4f * min(q.b - q.t, b - t) && min(q.r, r) > max(q.l, l) }
+            if (rows.isEmpty()) continue
+            // تغطية السطر كاملًا تقريبًا = كل كلماته (حدود القراءتين لا تتطابق تمامًا)
+            val inLine = base.indices.filter { i ->
+                val w = base[i]
+                val cx = (w.l + w.r) / 2f
+                val cy = (w.t + w.b) / 2f
+                cx in l..r && cy in t..b
+            }
+            val whole = inLine.isNotEmpty() && inLine.all { it in picked }
+            for (i in ids) {
+                val w = page.words[i]
+                val hit = whole || rows.any { q -> w.cx >= q.l && w.cx <= q.r } ||
+                    (w.formula && rows.any { q -> min(q.r, w.r) - max(q.l, w.l) > 0.3f * (w.r - w.l) })
+                if (hit) out.add(i)
+            }
+            if (ids.any { it in out }) lineTouched.add(line)
+        }
+        // سطر لم تره القراءة العادية أصلًا (عربي داخل صورة) بين سطرين محددين من الجزء نفسه: يدخل معهما
+        for ((_, ids) in page.words.indices.groupBy { page.words[it].block }) {
+            val lines = ids.groupBy { page.words[it].line }
+            val sel = lines.filterKeys { it in lineTouched }
+            if (sel.size < 2) continue
+            val top = sel.values.minOf { l -> l.minOf { page.words[it].t } }
+            val bottom = sel.values.maxOf { l -> l.maxOf { page.words[it].b } }
+            for ((ln, li) in lines) {
+                if (ln in lineTouched) continue
+                val ws = li.map { page.words[it] }
+                if (ws.minOf { it.t } < top || ws.maxOf { it.b } > bottom) continue
+                val seen = base.any { w ->
+                    val cx = (w.l + w.r) / 2f
+                    val cy = (w.t + w.b) / 2f
+                    ws.any { cx in it.l..it.r && cy in it.t..it.b }
+                }
+                if (!seen) out.addAll(li)
+            }
+        }
+        return out
+    }
+
+    fun build(page: RichPage, base: List<OcrWord>, idx: Collection<Int>): String = build(page, select(page, base, idx))
+
+    fun buildAll(page: RichPage): String = build(page, page.words.indices.toSet())
+
+    private fun build(page: RichPage, sel: Set<Int>): String {
+        if (sel.isEmpty()) return ""
+        val byBlock = sel.groupBy { page.words[it].block }.toSortedMap()
+        val lineBlock = HashMap<Int, Int>()
+        for (i in sel) lineBlock[page.words[i].line] = page.words[i].block
+        val byLine = sel.groupBy { page.words[it].line }
+
+        // الأسهم التي طرفاها داخل التحديد
+        val links = page.links.filter { k -> k.from.any { it in lineBlock } && k.to.any { it in lineBlock } }
+        val nodeLines = links.flatMap { it.from + it.to }.toHashSet()
+        fun nodeText(lines: List<Int>): String {
+            val ws = lines.filter { it in byLine }.map { ln -> byLine.getValue(ln).map { page.words[it] } }
+            return ws.sortedBy { l -> l.minOf { it.t } }.joinToString(" ") { lineText(it, isRtl(it)) }.trim()
+        }
+        val flows = flows(links)
+        var flowsDone = false
+
+        val out = ArrayList<String>()
+        for ((bi, ids) in byBlock) {
+            val kind = page.blocks[bi]
+            if (kind != RichKind.T && ids.all { page.words[it].line in nodeLines }) {
+                if (!flowsDone) {
+                    flowsDone = true
+                    for (f in flows) {
+                        val texts = f.nodes.map { nodeText(it) }
+                        val rtl = texts.all { t -> t.any { isArabic(it) } }
+                        // في النص العربي السهم «←» هو الذي يشير بصريًا إلى الكلمة التالية
+                        val arrow = if (f.both) " ↔ " else if (rtl) " ← " else " → "
+                        out.add(VERBATIM + texts.joinToString(arrow))
+                    }
+                }
+                continue
+            }
+            val ws = ids.map { page.words[it] }
+            when (kind) {
+                RichKind.T -> out.add(tableText(ws))
+                RichKind.F -> out.add(VERBATIM + ws.sortedBy { it.l }.joinToString(" ") { it.text })
+                else -> {
+                    val rtl = isRtl(ws)
+                    val lines = ws.groupBy { it.line }.values.sortedBy { l -> l.map { it.cy }.average() }.map { lineText(it, rtl) }
+                    when (kind) {
+                        RichKind.H -> out.add("# " + lines.joinToString(" "))
+                        RichKind.L -> out.add(VERBATIM + joinLines(lines))
+                        // فقرة فيها معادلة داخل السطر: لا تُغيَّر رموزها
+                        else -> out.add(if (ws.any { it.formula }) VERBATIM + joinLines(lines) else lines.joinToString("\n"))
+                    }
+                }
+            }
+        }
+        return out.filter { it.isNotBlank() }.joinToString("\n\n").trim()
+    }
+
+    /** يجمع الأسطر مع إصلاح الكلمة المقسومة بشرطة. */
+    private fun joinLines(lines: List<String>): String =
+        lines.joinToString("\n").replace(Regex("(\\p{Ll})[-‐]\\n(\\p{Ll})"), "$1$2").replace('\n', ' ')
+
+    private fun tableText(ws: List<RichWord>): String {
+        val rows = ws.map { it.row }.distinct().sorted()
+        val cols = (ws.minOf { it.col }..ws.maxOf { it.col }).toList()
+        // خلية أرقام بلا حروف تتبع اتجاه الجدول
+        val rtl = isRtl(ws)
+        fun dir(l: List<RichWord>) = if (l.none { w -> w.text.any { it.isLetter() } }) rtl else isRtl(l)
+        fun cell(r: Int, c: Int): String {
+            val w = ws.filter { it.row == r && it.col == c }
+            if (w.isEmpty()) return ""
+            return w.groupBy { it.line }.values.sortedBy { l -> l.map { it.cy }.average() }
+                .joinToString(" ") { lineText(it, dir(it)) }.replace("|", "/")
+        }
+        if (cols.size == 1) return rows.joinToString("\n\n") { VERBATIM + cell(it, cols[0]) }
+        return rows.joinToString("\n") { r -> cols.joinToString(" | ") { cell(r, it) } }
+    }
+
+    private class Flow(val nodes: List<List<Int>>, val both: Boolean)
+
+    /** يصل الأسهم المتتابعة: A → B ثم B → C تصبح A → B → C، ويبقى التفرع في أسطر منفصلة. */
+    private fun flows(links: List<RichLink>): List<Flow> {
+        val out = ArrayList<Flow>()
+        links.filter { it.both }.forEach { out.add(Flow(listOf(it.from, it.to), true)) }
+        val left = links.filter { !it.both }.toMutableList()
+        while (left.isNotEmpty()) {
+            val start = left.firstOrNull { k -> left.none { it.to == k.from } } ?: left.first()
+            left.remove(start)
+            val chain = arrayListOf(start.from, start.to)
+            while (true) {
+                val next = left.filter { it.from == chain.last() }
+                // نقطة تفرع أو التقاء: تتوقف السلسلة عندها
+                if (next.size != 1 || left.any { it.to == chain.last() }) break
+                left.remove(next[0])
+                chain.add(next[0].to)
+                if (next[0].to == chain.first()) break
+            }
+            out.add(Flow(chain, false))
+        }
+        return out
+    }
+}

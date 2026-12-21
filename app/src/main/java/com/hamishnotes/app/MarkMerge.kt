@@ -25,14 +25,21 @@ object MarkMerge {
         color: Color,
         now: Long,
         inSummary: Boolean = true,
+        /** يبني نص الملخص من كلمات مختارة (القراءة المحسّنة إن كانت جاهزة). */
+        build: (Collection<Int>) -> String = { TextLayout.buildText(words, it) },
         newId: () -> String
     ): Result? {
         // التمييز «بدون ملخص» لا يُدمج مع تمييزات الملخص (ولا العكس)
         val others = existing.filter { it.inSummary != inSummary }
         val same = existing.filter { it.inSummary == inSummary }
-        val res = addSame(same, page, words, idx, color, now, inSummary, newId) ?: return null
+        val res = addSame(same, page, words, idx, color, now, inSummary, build, newId) ?: return null
         return Result(others + res.marks, res.message)
     }
+
+    /** نص بلا علامات العناوين والجداول، ليُبرز كجزء مهم داخل نص أكبر. */
+    fun flat(text: String): String =
+        if (text.startsWith(RichText.VERBATIM) && '\n' !in text) text.drop(1)
+        else TextTidy.clean(text.replace("# ", "").replace(" | ", " ").replace(RichText.VERBATIM.toString(), ""))
 
     private fun addSame(
         existing: List<TextMark>,
@@ -42,9 +49,10 @@ object MarkMerge {
         color: Color,
         now: Long,
         inSummary: Boolean,
+        build: (Collection<Int>) -> String,
         newId: () -> String
     ): Result? {
-        val text = TextLayout.buildText(words, idx).trim()
+        val text = build(idx).trim()
         if (text.isEmpty()) return null
         val rects = TextLayout.rectsFor(words, idx)
         val newArea = TextLayout.area(rects).coerceAtLeast(1e-9f)
@@ -67,7 +75,7 @@ object MarkMerge {
                 break
             }
             if (ofNew >= 0.6f) {
-                val flat = TextTidy.clean(text.replace("# ", "").replace(" | ", " "))
+                val flat = flat(text)
                 next = existing.map {
                     if (it.id == old.id) it.copy(
                         emphasis = (it.emphasis + flat).distinct(),
@@ -88,7 +96,7 @@ object MarkMerge {
                 var emphasis = emptyList<String>()
                 var strong = emptyList<MarkRect>()
                 for (old in contained) {
-                    val oldFlat = TextTidy.clean(old.text.replace("# ", "").replace(" | ", " "))
+                    val oldFlat = flat(old.text)
                     emphasis = if (old.level >= 2) emphasis + oldFlat else emphasis + old.emphasis
                     strong = strong + (if (old.level >= 2) old.rects else old.strongRects)
                 }
@@ -133,11 +141,11 @@ object MarkMerge {
                     page = page,
                     rects = TextLayout.rectsFor(words, union),
                     color = first.color,
-                    text = TextLayout.buildText(words, union).trim(),
+                    text = build(union).trim(),
                     createdAt = first.createdAt,
                     // ما كان مهمًا قبل الدمج يبقى مهمًا كجزء بارز داخل التمييز الجديد
                     emphasis = adjacent.flatMap {
-                        if (it.level >= 2) listOf(TextTidy.clean(it.text.replace("# ", "").replace(" | ", " ")))
+                        if (it.level >= 2) listOf(flat(it.text))
                         else it.emphasis
                     }.distinct(),
                     strongRects = adjacent.flatMap { if (it.level >= 2) it.rects else it.strongRects }.distinct(),

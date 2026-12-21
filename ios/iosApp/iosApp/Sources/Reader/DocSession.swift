@@ -141,6 +141,7 @@ final class DocSession: ObservableObject, Identifiable {
     var zoomHook: ((CGFloat) -> Void)?
     /// صور المحاكي: يكتب خطوطًا بالقلم على صفحة (رقمها، والخطوط بنقاط الصفحة وضغطها).
     var demoInkHook: ((Int, [[(CGPoint, CGFloat)]]) -> Void)?
+    var demoLaserHook: ((Int, [CGPoint]) -> Void)?
     var fitHook: (() -> Void)?
     var reloadHook: (() -> Void)?
     var applyInkHook: ((String, InkDrawing) -> Void)?

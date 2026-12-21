@@ -15,7 +15,8 @@ struct WidgetGallery: View {
         let e = StudyBoardEntry.sample(app.english)
         var shown = e
         shown.shown = true
-        return ZStack {
+        if page == 3 { return AnyView(home(e, shown)) }
+        return AnyView(ZStack {
             LinearGradient(colors: dark ? [Color(hex: 0xFF1B2433), Color(hex: 0xFF0B0F17)] : [Color(hex: 0xFFB9D3EE), Color(hex: 0xFFE9D8C4)],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
                 .ignoresSafeArea()
@@ -49,6 +50,32 @@ struct WidgetGallery: View {
             }
             .padding(30)
         }
+        .environment(\.colorScheme, dark ? .dark : .light))
+    }
+
+    /// الأدوات على صورة حقيقية للشاشة الرئيسية في المحاكي (تُلتقط قبلها وتُمرَّر بـ -hamishHomeBg)، بمقاساتها على iPad.
+    private func home(_ e: StudyBoardEntry, _ shown: StudyBoardEntry) -> some View {
+        let args = ProcessInfo.processInfo.arguments
+        let bg = args.firstIndex(of: "-hamishHomeBg").flatMap { $0 + 1 < args.count ? UIImage(contentsOfFile: args[$0 + 1]) : nil }
+        return GeometryReader { g in
+            let sc = g.size.width / max(1, bg?.size.width ?? g.size.width)
+            ZStack(alignment: .topLeading) {
+                if let bg { Image(uiImage: bg).resizable().frame(width: g.size.width, height: (bg.size.height) * sc) } else { Color.black }
+                VStack(alignment: .leading, spacing: 30) {
+                    HStack(alignment: .top, spacing: 30) {
+                        tile(medium) { ExamSoonView(e: e, family: .systemMedium) }
+                        tile(small) { QuickReviewView(e: e, family: .systemSmall) }
+                        tile(small) { StudyMapView(e: e, family: .systemSmall) }
+                        tile(medium) { SubjectsMonthView(e: e, family: .systemMedium) }
+                    }
+                }
+                .padding(.leading, (g.size.width - (379 * 2 + 170 * 2 + 30 * 3)) / 2)
+                .padding(.top, g.size.height * 0.52)
+            }
+            .environment(\.layoutDirection, .leftToRight)
+        }
+        .ignoresSafeArea()
+        .statusBarHidden(true)
         .environment(\.colorScheme, dark ? .dark : .light)
     }
 

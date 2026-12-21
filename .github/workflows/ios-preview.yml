@@ -79,6 +79,7 @@ jobs:
             -e 'delay 1' \
             -e 'tell application "System Events" to key code 124 using command down' || echo "rotate failed"
           sleep 5
+          SHOTS="${{ inputs.shots }}"
           if [ "${{ inputs.shots }}" != "false" ]; then
           # 0) شاشة تسجيل الدخول (أول فتح)
           xcrun simctl launch "$UDID" $BID || true
@@ -202,11 +203,72 @@ jobs:
           shot 105-widgets-2-dark widgetsdark2 -hamishDark
           for k in 0 1 2 3; do shot 10$((6 + k))-pptx-$((k + 1)) slides-pptx-$k; done
           for k in 0 1 2 3; do shot 1$((10 + k))-ppt-$((k + 1)) slides-ppt-$k; done
+          # المحرر فارغًا، وصفحة فيها كل الأدوات (قلم، هايلايتر، ليزر، أشكال، صورة، ملصقات، شريط، نص، ملاحظة)
+          shot 114-editor-blank blanknote -hamishLight
+          shot 115-editor-blank-dark blanknote -hamishDark
+          WAIT=12 shot 116-all-tools allinone -hamishLight
+          WAIT=12 shot 120-all-tools-dark allinone -hamishDark
+          shot 121-doc-menu docmenu -hamishLight
+          shot 122-cover-paper coversheet -hamishLight
+          shot 123-mind-map map -hamishLight
+          shot 124-summaries summary -hamishLight
+          shot 125-toolbar-custom toolbarcustom -hamishLight
+          shot 126-settings-study settings-study -hamishLight
+          shot 127-timer-window timer -hamishLight
+          shot 128-study-stats stats -hamishLight
+          # الأدوات على الشاشة الرئيسية الحقيقية: تُلتقط الشاشة الرئيسية ثم تُعرض الأدوات فوقها بمقاساتها
+          if [ "$SHOTS" = "true" ] || [[ " $SHOTS " == *" 129 "* ]] || [[ " $SHOTS " == *" 133 "* ]]; then
+            for mode in light dark; do
+              xcrun simctl terminate "$UDID" $BID 2>/dev/null || true
+              xcrun simctl ui "$UDID" appearance $mode || true
+              sleep 4
+              xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/home-$mode.png"
+              sips -r 90 "$RUNNER_TEMP/home-$mode.png" >/dev/null
+            done
+            xcrun simctl ui "$UDID" appearance light || true
+            shot 129-widgets-home widgets-home -hamishLight -hamishHomeBg "$RUNNER_TEMP/home-light.png"
+            shot 133-widgets-home-dark widgets-home-dark -hamishDark -hamishHomeBg "$RUNNER_TEMP/home-dark.png"
+          fi
+          # المؤقت في النشاط المباشر على شاشة القفل: ⌘L يقفل، ثم ⇧⌘H يوقظ الشاشة
+          if [ "$SHOTS" = "true" ] || [[ " $SHOTS " == *" 132 "* ]]; then
+            xcrun simctl terminate "$UDID" $BID 2>/dev/null || true
+            xcrun simctl launch "$UDID" $BID -hamishDemo "$DATA/Documents/demo.pdf" -hamishScreen timer -hamishLight || true
+            sleep 10
+            osascript -e 'tell application "Simulator" to activate' -e 'delay 1' \
+              -e 'tell application "System Events" to key code 37 using command down' || echo "lock failed"
+            sleep 3
+            osascript -e 'tell application "Simulator" to activate' -e 'delay 1' \
+              -e 'tell application "System Events" to key code 4 using {command down, shift down}' || echo "wake failed"
+            sleep 4
+            xcrun simctl io "$UDID" screenshot shots/132-live-activity-lock.png
+            # فتح القفل من جديد
+            osascript -e 'tell application "Simulator" to activate' -e 'delay 1' \
+              -e 'tell application "System Events" to key code 4 using {command down, shift down}' || true
+            sleep 3
+          fi
           fi
           # تقارير الانهيار إن وُجدت
           cp ~/Library/Logs/DiagnosticReports/*Hamish* shots/ 2>/dev/null || true
           xcrun simctl spawn "$UDID" log show --last 15m --predicate 'process == "Hamish"' --style compact > shots/system.log 2>&1 || true
           ls -la shots
+      - name: Menu shots that need a real tap (UI test)
+        if: ${{ inputs.shots == 'true' || contains(format(' {0} ', inputs.shots), ' 130 ') || contains(format(' {0} ', inputs.shots), ' 131 ') }}
+        continue-on-error: true
+        working-directory: ios/iosApp
+        shell: bash
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices booted -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          print([x for r in d.values() for x in r][0]['udid'])")
+          DATA=$(xcrun simctl get_app_container "$UDID" com.omarabukarsh.hamish data)
+          cp "$DATA/Documents/demo.pdf" "$RUNNER_TEMP/demo.pdf" 2>/dev/null || cp TestAssets/antibiotics.pdf "$RUNNER_TEMP/demo.pdf"
+          TEST_RUNNER_SHOT_DIR="$GITHUB_WORKSPACE/shots" TEST_RUNNER_DEMO_PDF="$DATA/Documents/demo.pdf" \
+            xcodebuild test -project Hamish.xcodeproj -scheme HamishShots -destination "id=$UDID" \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee uitest.log | grep -E "error:|Test Case|TEST (SUCCEEDED|FAILED)" || true
+          cp uitest.log "$GITHUB_WORKSPACE/shots/" || true
+          ls "$GITHUB_WORKSPACE/shots" | grep -E "^13[01]" || echo "::warning::no new-menu shots"
       - name: Record window animations (videos)
         shell: bash
         run: |

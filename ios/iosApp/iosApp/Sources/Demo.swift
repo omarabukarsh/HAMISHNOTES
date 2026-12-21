@@ -245,6 +245,113 @@ enum Demo {
         c.selectTool(.fountain)
     }
 
+    /// صفحة «كل الأدوات»: نص، أشكال، صورة، ملصقات، شريط لاصق، ملاحظة لاصقة (الكتابة والتظليل والليزر بعد الفتح).
+    private static func seedAllTools(_ n: DocEntry) {
+        let c = AppController.shared
+        let s = DocSession(entry: n)
+        guard let pid = s.pageId(0) else { return }
+        let W = s.pageSize(0).width, H = s.pageSize(0).height
+        // صورة مرسومة (رسم بياني ملوّن) تُحفظ في مجلد المستند
+        let pic = UIGraphicsImageRenderer(size: CGSize(width: 800, height: 600)).image { ctx in
+            let g = ctx.cgContext
+            let colors = [UIColor(red: 0.11, green: 0.21, blue: 0.36, alpha: 1).cgColor, UIColor(red: 0.18, green: 0.44, blue: 0.86, alpha: 1).cgColor] as CFArray
+            if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
+                g.drawLinearGradient(grad, start: .zero, end: CGPoint(x: 800, y: 600), options: [])
+            }
+            let bars: [(CGFloat, UIColor)] = [(0.45, .systemYellow), (0.7, .systemGreen), (0.35, .systemPink), (0.85, .systemTeal), (0.6, .systemOrange)]
+            for (i, b) in bars.enumerated() {
+                b.1.setFill()
+                UIBezierPath(roundedRect: CGRect(x: 90 + CGFloat(i) * 130, y: 540 - 440 * b.0, width: 90, height: 440 * b.0), cornerRadius: 14).fill()
+            }
+            UIColor.white.withAlphaComponent(0.85).setStroke()
+            let axis = UIBezierPath(); axis.move(to: CGPoint(x: 60, y: 60)); axis.addLine(to: CGPoint(x: 60, y: 545)); axis.addLine(to: CGPoint(x: 760, y: 545))
+            axis.lineWidth = 6; axis.stroke()
+        }
+        let file = "demo-chart.png"
+        try? FileManager.default.createDirectory(at: c.repo.mediaDir(n.id), withIntermediateDirectories: true)
+        try? pic.pngData()?.write(to: c.repo.mediaDir(n.id).appendingPathComponent(file))
+        // أشكال: مستطيل، دائرة مملوءة، مثلث، سهم
+        var shapes: [InkStroke] = []
+        func rect(_ r: CGRect) -> [CGPoint] { [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.minX, y: r.minY)] }
+        let row = H * 0.36
+        shapes.append(InkStroke(points: rect(CGRect(x: W * 0.07, y: row, width: W * 0.2, height: H * 0.09)), color: 0xFF1565C0, width: 2.6))
+        let cc = CGPoint(x: W * 0.4, y: row + H * 0.045), rr = H * 0.048
+        let ring: [CGPoint] = (0...72).map { k -> CGPoint in
+            let a: CGFloat = CGFloat(k) / 72 * 2 * CGFloat.pi
+            return CGPoint(x: cc.x + cos(a) * rr, y: cc.y + sin(a) * rr)
+        }
+        var circle = InkStroke(points: ring, color: 0xFF2E7D32, width: 2.6)
+        circle.shapeFill = true
+        shapes.append(circle)
+        let t0 = CGPoint(x: W * 0.58, y: row + H * 0.09), t1 = CGPoint(x: W * 0.66, y: row), t2 = CGPoint(x: W * 0.74, y: row + H * 0.09)
+        shapes.append(InkStroke(points: [t0, t1, t2, t0], color: 0xFFC62828, width: 2.6))
+        let a0 = CGPoint(x: W * 0.79, y: row + H * 0.08), a1 = CGPoint(x: W * 0.93, y: row + H * 0.01)
+        let ang = atan2(a1.y - a0.y, a1.x - a0.x), hl = W * 0.03
+        shapes.append(InkStroke(points: [a0, a1], color: 0xFF6A1B9A, width: 2.6))
+        shapes.append(InkStroke(points: [CGPoint(x: a1.x - hl * cos(ang - 0.45), y: a1.y - hl * sin(ang - 0.45)), a1,
+                                         CGPoint(x: a1.x - hl * cos(ang + 0.45), y: a1.y - hl * sin(ang + 0.45))], color: 0xFF6A1B9A, width: 2.6))
+        for (i, _) in shapes.enumerated() { shapes[i].t = InkKey.now() + Int64(i) }
+        s.setInk(pid, InkDrawing(strokes: shapes), record: false)
+        s.edit { d in
+            d.boxes.append(TextBox(id: UUID().uuidString, page: pid, x: W * 0.07, y: H * 0.045, w: W * 0.86,
+                                   text: L("تجربة كل الأدوات في صفحة واحدة", "Every tool on one page"), color: 0xFF1B365D, size: 24, bold: true))
+            d.images.append(ImageItem(id: UUID().uuidString, file: file, page: pid, x: W * 0.07, y: H * 0.52, w: W * 0.46, aspect: 4.0 / 3.0))
+            d.tapes.append(Tape(page: pid, pts: [W * 0.04, H * 0.535, W * 0.15, H * 0.505], width: 20, color: 0xFFF2A65A, style: TapeStyle.washi))
+            for (i, k) in ["brain", "heart", "dna", "microscope"].enumerated() {
+                let sx: CGFloat = W * (0.6 + 0.17 * CGFloat(i % 2))
+                let sy: CGFloat = H * (0.53 + 0.085 * CGFloat(i / 2))
+                d.images.append(ImageItem(id: UUID().uuidString, file: "sticker:" + k, page: pid, x: sx, y: sy, w: W * 0.12, aspect: 1))
+            }
+            d.images.append(ImageItem(id: UUID().uuidString, file: "sticker:" + badgeKey(L("مهم", "Important"), 0xFFD9467A), page: pid, x: W * 0.6, y: H * 0.71, w: W * 0.2, aspect: 2.4))
+            d.notes.append(StickyNote(id: UUID().uuidString, page: pid, x: W * 0.6, y: H * 0.79, w: W * 0.32, h: W * 0.22,
+                                      color: 0xFFFFF59D, text: L("ملاحظة لاصقة: راجع الرسم البياني", "Sticky note: review the chart")))
+            d.boxes.append(TextBox(id: UUID().uuidString, page: pid, x: W * 0.07, y: H * 0.88, w: W * 0.48,
+                                   text: L("نص مكتوب بأداة النص", "Typed with the text tool"), color: 0xFFC62828, size: 15))
+        }
+        s.flush()
+    }
+
+    /// بعد الفتح: كتابة بأقلام مختلفة، تظليل فوقها، وأثر ليزر ظاهر.
+    private static func writeAllTools(_ s: DocSession) {
+        let c = AppController.shared
+        let W = s.pageSize(0).width, H = s.pageSize(0).height
+        func pressed(_ pts: [CGPoint]) -> [(CGPoint, CGFloat)] {
+            let n = CGFloat(max(1, pts.count - 1))
+            return pts.enumerated().map { (i: Int, p: CGPoint) -> (CGPoint, CGFloat) in
+                let f: CGFloat = 0.35 + 0.55 * sin(CGFloat.pi * CGFloat(i) / n)
+                return (p, f)
+            }
+        }
+        func write(_ t: Tool, _ color: UInt32, _ strokes: [[CGPoint]]) {
+            c.selectTool(t); c.setColor(color)
+            s.demoInkHook?(0, strokes.map(pressed))
+        }
+        // كتابة متصلة (حلقات) بثلاثة أقلام على أسطر الورقة
+        func cursive(_ x0: CGFloat, _ y: CGFloat, _ len: CGFloat, _ loopsN: CGFloat) -> [CGPoint] {
+            (0...260).map { k -> CGPoint in
+                let full: CGFloat = loopsN * 2 * CGFloat.pi
+                let t: CGFloat = CGFloat(k) / 260 * full
+                let px: CGFloat = x0 + t / full * len - W * 0.008 * sin(t)
+                let py: CGFloat = y - W * 0.011 * (1 - cos(t)) - sin(t / 5) * W * 0.003
+                return CGPoint(x: px, y: py)
+            }
+        }
+        write(.fountain, 0xFF1A1A1A, [cursive(W * 0.08, H * 0.165, W * 0.55, 11)])
+        write(.ballpoint, 0xFF1565C0, [cursive(W * 0.08, H * 0.225, W * 0.7, 14)])
+        write(.pencil, 0xFF5D4037, [cursive(W * 0.08, H * 0.285, W * 0.4, 8)])
+        // تظليل فوق السطر الأول
+        write(.highlighter, 0xFFFFEB3B, [(0...40).map { k in CGPoint(x: W * 0.07 + W * 0.58 * CGFloat(k) / 40, y: H * 0.157) }])
+        // الليزر (أثر مستمر) يمر حول الأشكال
+        c.laserMode = .line
+        c.selectTool(.laser)
+        let trail: [CGPoint] = (0...160).map { k -> CGPoint in
+            let t: CGFloat = CGFloat(k) / 160
+            let ty: CGFloat = 0.49 + 0.025 * sin(t * 3 * CGFloat.pi)
+            return CGPoint(x: W * (0.1 + 0.8 * t), y: H * ty)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { s.demoLaserHook?(0, trail) }
+    }
+
     private static func show(_ screen: String, _ e: DocEntry) {
         let c = AppController.shared
         c.nightPages = screen == "night"
@@ -256,7 +363,7 @@ enum Demo {
             "nested", "libsearch", "movedoc", "toast", "coversheet", "newnote", "sharesubject", "importcards", "importcards-preview",
             "shareparts", "sharefolder", "subjectimport", "subjectdamaged", "undodoc", "undosubject", "deletesubject", "importcards-wrapped", "newcard",
             "foldermenu", "sectionmenu", "cardschoice", "looseonly", "lockset", "lockopen", "lockopen-ok", "lockchange",
-            "anim-settings", "anim-stats", "anim-compose"].contains(screen) || screen.hasPrefix("cards-") { c.activate(nil) }
+            "anim-settings", "anim-stats", "anim-compose", "docmenu", "toolbarcustom", "widgets-home", "widgets-home-dark"].contains(screen) || screen.hasPrefix("cards-") { c.activate(nil) }
         if screen == "library" { return }
         if screen == "compose" { c.openCompose(demoCompose()); return }
         // كأن إصبعًا نقر الزر: تخرج النافذة منه وتعود إليه (أماكن الأزرار في iPad Pro 13 بالعرض)
@@ -265,6 +372,22 @@ enum Demo {
         if screen == "anim-compose" { loop(open: { TouchOrigin.record(CGPoint(x: 1292, y: 120)); c.openCompose(demoCompose()) }, close: { c.composeOpen = false }); return }
         if screen == "signin" { c.loginSeen = false; return }
         if screen == "settings" { c.settingsOpen = true; return }
+        if screen == "toolbarcustom" { SettingsView.demoToolbar = true; c.settingsOpen = true; return }
+        if screen == "docmenu" { c.libraryFolder = c.entry(e.id)?.folder; c.libraryFilter = .all; DocCard.demoMenuFor = e.id; return }
+        if screen.hasPrefix("widgets-home") { c.demoGallery = screen.hasSuffix("dark") ? -3 : 3; return }
+        // محرر فارغ (ملاحظة جديدة بلا كتابة)، وصفحة فيها كل الأدوات معًا
+        if screen == "blanknote" || screen == "allinone" {
+            let name = screen == "blanknote" ? L("ملاحظة جديدة", "New note") : L("كل الأدوات", "All tools")
+            guard let n = c.repo.createNote(name: name, choice: PaperChoice(kind: "lined", color: 0xFFFFFFFF, size: "a4", landscape: false), folder: "") else { return }
+            c.library.append(n)
+            c.saveLibrary()
+            if screen == "allinone" { seedAllTools(n) }
+            c.openDocument(n.id)
+            if screen == "allinone", let s = c.tabs.first(where: { $0.id == n.id }) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { writeAllTools(s) }
+            }
+            return
+        }
         if screen == "settings-study" { SettingsView.startPage = .study; c.settingsOpen = true; return }
         if screen == "timerlib" { c.startPomodoro(); return }
         if screen == "nested", let lab = c.sections.first(where: { depthOf($0) == 1 && !c.childrenOf($0).isEmpty }) {

@@ -96,6 +96,11 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
     private let marksView = MarksView()
     private let imagesLayer = UIView()
     private let topLayer = PassThroughView()
+    /// لقطات العرض: أثر ليزر بنقاط الصفحة.
+    func demoLaser(_ pts: [CGPoint]) {
+        laser.isHidden = false
+        laser.demoTrail(pts.map { CGPoint(x: $0.x * k, y: $0.y * k) })
+    }
     private let laser = LaserView()
     private let shapes = ShapeCaptureView()
     private let lasso = LassoView()
@@ -1461,6 +1466,16 @@ final class LaserView: UIView {
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { lifted() }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { lifted() }
+
+    /// لقطات العرض فقط: أثر ليزر ظاهر كأن القلم ما زال على الشاشة.
+    func demoTrail(_ pts: [CGPoint]) {
+        mode = .line
+        segs = [pts]
+        dot = pts.last
+        releasedAt = nil
+        needNewSeg = false
+        render()
+    }
 
     private func lifted() {
         dot = nil

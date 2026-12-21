@@ -70,6 +70,8 @@ struct SettingsView: View {
     @State private var page: SettingsPage? = SettingsView.startPage
     /// الصفحة الأولى عند الفتح (لقطات المعاينة تفتح صفحة بعينها).
     static var startPage: SettingsPage = .general
+    /// لقطات العرض: تفتح نافذة تخصيص الشريط مباشرة.
+    static var demoToolbar = false
     @State private var doc: LegalDoc? = nil
     @State private var toolbarOpen = false
     @State private var templateOpen = false
@@ -93,6 +95,11 @@ struct SettingsView: View {
             }
         }
         .background(Palette.background.ignoresSafeArea())
+        .onAppear {
+            guard SettingsView.demoToolbar else { return }
+            SettingsView.demoToolbar = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { toolbarOpen = true }
+        }
         .sheet(item: $doc) { LegalSheet(doc: $0) }
         .bigSheet(isPresented: $toolbarOpen, width: 0.92, height: 0.9) { ToolbarCustomizeSheet().environmentObject(app).environment(\.layoutDirection, .leftToRight) }
         .bigSheet(isPresented: $templateOpen, width: 0.92, height: 0.9, maxHeight: 900, maxWidth: 1040) {

@@ -1174,7 +1174,7 @@ private struct ExamDateButton: View {
 
 // ---------------------------------------------------------------- بطاقة المستند
 
-private struct DocCard: View {
+struct DocCard: View {
     @EnvironmentObject var app: AppController
     let entry: DocEntry
     let selecting: Bool
@@ -1187,6 +1187,8 @@ private struct DocCard: View {
     let onShare: () -> Void
     let onDelete: () -> Void
     @State private var menuOpen = false
+    /// لقطات العرض: يفتح قائمة خيارات هذا المستند.
+    static var demoMenuFor: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -1248,6 +1250,11 @@ private struct DocCard: View {
         .contentShape(Rectangle())
         .onTapGesture { if selecting { onToggleSelect() } else { onOpen() } }
         .contextMenu { menu }
+        .onAppear {
+            guard DocCard.demoMenuFor == entry.id else { return }
+            DocCard.demoMenuFor = nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { menuOpen = true }
+        }
     }
 
     @ViewBuilder private var menu: some View {

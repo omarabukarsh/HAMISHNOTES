@@ -102,3 +102,30 @@ targets:
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "2"
         CODE_SIGNING_ALLOWED: NO
+
+  # لقطات المعاينة التي تحتاج نقرات حقيقية (قائمة «جديد»، شاشة القفل)؛ لا تعمل في البناء ولا الاختبارات العادية
+  HamishUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: HamishUITests
+    dependencies:
+      - target: Hamish
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.omarabukarsh.hamish.uitests
+        TEST_TARGET_NAME: Hamish
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "2"
+        CODE_SIGNING_ALLOWED: NO
+
+schemes:
+  HamishShots:
+    build:
+      targets:
+        Hamish: all
+        HamishUITests: [test]
+    test:
+      targets:
+        - HamishUITests

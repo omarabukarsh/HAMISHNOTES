@@ -122,7 +122,7 @@ private struct HomeBackdrop: View {
     }
 
     private func content(_ size: CGSize) -> some View {
-        let rowW: CGFloat = 379 * 2 + 170 * 2 + 30 * 3
+        let rowW: CGFloat = 1188 // متوسطتان + صغيرتان + 3 فراغات (379·2 + 170·2 + 30·3)
         let left: CGFloat = max(0, (size.width - rowW) / 2)
         let top: CGFloat = size.height * 0.52
         return ZStack(alignment: .topLeading) {

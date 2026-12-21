@@ -73,7 +73,6 @@ struct RootView: View {
         removal: .opacity.animation(.easeIn(duration: 0.09))
     )
     @EnvironmentObject var app: AppController
-    @ObservedObject var pm = Premium.shared
     /// مظهر الجهاز (حين يكون المظهر «تلقائي» لا نفرض لونًا، فيصل هنا مظهر الجهاز نفسه).
     @Environment(\.colorScheme) private var deviceScheme
 

@@ -55,6 +55,14 @@ enum PremiumFeature: String, CaseIterable, Identifiable {
     }
 }
 
+/// أي نافذة اشتراك مفتوحة الآن؛ يراقبها PremiumHost وحده.
+final class PremiumUI: ObservableObject {
+    static let shared = PremiumUI()
+    @Published var lockedFeature: PremiumFeature? = nil
+    @Published var paywallOpen = false
+    @Published var limitOpen = false
+}
+
 /// حالة الاشتراك. نسخة المتجر: الاشتراك السنوي عبر App Store (StoreKit 2).
 /// نسخة التجربة (TEST_PREMIUM): زر الاشتراك يفعّل وضعًا تجريبيًا محليًا، مثل نسخة أندرويد التجريبية.
 final class Premium: ObservableObject {
@@ -65,9 +73,10 @@ final class Premium: ObservableObject {
     static let productId = "hamish_premium"
 
     @Published private(set) var active = false
-    @Published var lockedFeature: PremiumFeature? = nil
-    @Published var paywallOpen = false
-    @Published var limitOpen = false
+    /// النوافذ في كائن منفصل: تغيّرها لا يعيد بناء كل شاشة تراقب الاشتراك (كان يسبب تقطيعاً عند الفتح والإغلاق).
+    var lockedFeature: PremiumFeature? { get { PremiumUI.shared.lockedFeature } set { PremiumUI.shared.lockedFeature = newValue } }
+    var paywallOpen: Bool { get { PremiumUI.shared.paywallOpen } set { PremiumUI.shared.paywallOpen = newValue } }
+    var limitOpen: Bool { get { PremiumUI.shared.limitOpen } set { PremiumUI.shared.limitOpen = newValue } }
     @Published private(set) var product: Product? = nil
     @Published private(set) var busy = false
     @Published private(set) var expires: Date? = nil
@@ -195,7 +204,7 @@ final class Premium: ObservableObject {
 
 /// نوافذ Premium كلها، تُعرض من جذر التطبيق.
 struct PremiumHost: View {
-    @ObservedObject var pm = Premium.shared
+    @ObservedObject var pm = PremiumUI.shared
     /// كل نافذة تخرج من الزر الذي فتحها وتنكمش إليه (OriginDialog في أندرويد)
     @State private var origins = OriginMemo()
 
@@ -306,6 +315,8 @@ struct PaywallView: View {
             .frame(width: w, height: h)
             .background(Color(hex: 0xFFFFFDF7))
             .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+            // طبقة واحدة أثناء التكبير والتلاشي بدل تحريك كل عنصر وحده
+            .compositingGroup()
             .position(x: g.size.width / 2, y: g.size.height / 2)
         }
         .sheet(item: $doc) { d in LegalSheet(doc: d) }

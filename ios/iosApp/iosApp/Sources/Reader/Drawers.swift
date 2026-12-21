@@ -29,7 +29,8 @@ struct PageThumb: View {
         }
         .frame(width: width, height: h)
         .clipShape(RoundedRectangle(cornerRadius: 6))
-        .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
+        // الظل على شكل معروف (لا على الصورة نفسها) فلا يحتاج رسمًا خارج الشاشة لكل صورة أثناء الحركة والتمرير
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color.white).shadow(color: .black.opacity(0.12), radius: 3, y: 1))
         .task(id: "\(index)-\(version)") { await render() }
     }
 
@@ -105,7 +106,8 @@ enum ThumbStore {
     static func cached(_ j: Job) -> UIImage? {
         if j.unsaved { return nil }
         guard let data = try? Data(contentsOf: file(j, signature(j))) else { return nil }
-        return UIImage(data: data)
+        // يُفك هنا خارج الخيط الرئيسي، لا عند أول رسم أثناء حركة الدرج
+        return UIImage(data: data)?.preparingForDisplay() ?? UIImage(data: data)
     }
 
     static func render(_ j: Job) -> UIImage {

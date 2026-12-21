@@ -55,10 +55,12 @@ func filledIcon(_ name: String) -> String {
 struct AppLogo: View {
     var size: CGFloat
     var corner: CGFloat = 14
+    /// يُقرأ من القرص مرة واحدة (كان يُقرأ ويُفك في كل رسم، فيبطئ فتح النوافذ).
+    private static let image: UIImage? = Bundle.main.path(forResource: "logo_app", ofType: "png", inDirectory: "drawable-nodpi")
+        .flatMap { UIImage(contentsOfFile: $0)?.preparingForDisplay() }
     var body: some View {
         Group {
-            if let path = Bundle.main.path(forResource: "logo_app", ofType: "png", inDirectory: "drawable-nodpi"),
-               let img = UIImage(contentsOfFile: path) {
+            if let img = Self.image {
                 Image(uiImage: img).resizable().scaledToFit()
             } else {
                 Image("ic_logo").resizable().scaledToFit()

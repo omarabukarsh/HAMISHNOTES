@@ -821,7 +821,7 @@ final class DocSession: ObservableObject, Identifiable {
     }
 
     func duplicatePage(_ index: Int) {
-        guard let doc = pdf, let p = doc.page(at: index)?.copy() as? PDFPage, let old = pageId(index) else { return }
+        guard let doc = pdf, data.pages.indices.contains(index), let p = doc.page(at: index)?.copy() as? PDFPage, let old = pageId(index) else { return }
         let nid = UUID().uuidString
         let src = data.pages[index].src
         doc.insert(p, at: index + 1)

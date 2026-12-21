@@ -75,7 +75,14 @@ struct Tape: Codable, Identifiable, Equatable {
     }
 
     /// بذرة ثابتة للحواف الممزّقة والملمس: من نقطة البداية (لا تتغير بين المسودة والشريط المحفوظ).
-    private var seed: UInt64 { UInt64(bitPattern: Int64(pts[0] * 1000) &* 31 &+ Int64(pts[1] * 1000)) }
+    private var seed: UInt64 {
+        // ملف تالف (نقاط غير منتهية أو ناقصة) كان يُغلق التطبيق عند التحويل إلى عدد صحيح
+        func q(_ i: Int) -> Int64 {
+            guard i < pts.count, pts[i].isFinite, abs(pts[i]) < 1e12 else { return 0 }
+            return Int64(pts[i] * 1000)
+        }
+        return UInt64(bitPattern: q(0) &* 31 &+ q(1))
+    }
 
     /// حدود الشريط مضلعًا مغلقًا بمقياس k: جانباه على بعد نصف عرضه من مساره، وطرفاه بشكل نوعه
     /// (متعرّج للواشي، ممزّق للورقي، مائل للمنقّط، مستدير للناعم). نفس الحساب في أندرويد.
@@ -145,7 +152,8 @@ struct Tape: Codable, Identifiable, Equatable {
     /// يرسم الشريط: المغطّي بشكله ونقشه، والمكشوف حوافه فقط بتعبئة شفافة خفيفة جدًا، بدون أي خط في وسطه.
     /// forExport = المكشوف لا يُرسم.
     func draw(in c: CGContext, k: CGFloat = 1, forExport: Bool = false) {
-        guard pts.count >= 4 else { return }
+        // عرض صفر أو قيمة غير منتهية: حلقة النقش لا تنتهي (التطبيق يتجمد) والتحويل إلى عدد صحيح يغلقه
+        guard pts.count >= 4, width.isFinite, width * k > 0.01, pts.allSatisfy({ $0.isFinite }) else { return }
         if revealed && forExport { return }
         let o = outline(k: k)
         guard o.count >= 3 else { return }

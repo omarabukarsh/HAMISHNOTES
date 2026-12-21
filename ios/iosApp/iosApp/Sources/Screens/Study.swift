@@ -433,6 +433,18 @@ struct SignInScreen: View {
     @EnvironmentObject var app: AppController
     @State private var busy = false
     @State private var error: String? = nil
+    @State private var appleNonce: String? = nil
+
+    /// Apple يرسل البريد مرة واحدة فقط (أول دخول)؛ بعدها نقرؤه من رمز الهوية نفسه.
+    static func appleEmail(_ token: Data?) -> String? {
+        guard let t = token.flatMap({ String(data: $0, encoding: .utf8) }) else { return nil }
+        let parts = t.split(separator: ".")
+        guard parts.count >= 2 else { return nil }
+        var p = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while p.count % 4 != 0 { p += "=" }
+        guard let d = Data(base64Encoded: p), let c = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
+        return c["email"] as? String
+    }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -459,7 +471,7 @@ struct SignInScreen: View {
                     error = nil
                     Task { @MainActor in
                         switch await GoogleAuth.shared.signIn() {
-                        case .success(let r): app.setAccount(email: r.0, name: r.1)
+                        case .success(let r): await app.signInCloud(provider: "google", idToken: r.2, nonce: nil, email: r.0, name: r.1)
                         case .failure(let f): if f != .cancelled { error = GoogleAuth.message(f) }
                         }
                         busy = false
@@ -483,11 +495,25 @@ struct SignInScreen: View {
                 }
                 SignInWithAppleButton(.continue) { req in
                     req.requestedScopes = [.fullName, .email]
+                    // رمز عشوائي يربط رمز الهوية بهذا الطلب؛ Supabase يتحقق منه
+                    let n = Cloud.makeNonce()
+                    appleNonce = n.raw
+                    req.nonce = n.hashed
                 } onCompletion: { r in
                     if case .success(let auth) = r, let cred = auth.credential as? ASAuthorizationAppleIDCredential {
                         let name = [cred.fullName?.givenName, cred.fullName?.familyName].compactMap { $0 }.joined(separator: " ")
-                        app.setAccount(email: cred.email ?? UserDefaults.standard.string(forKey: "account_email") ?? L("حساب Apple", "Apple account"),
-                                       name: name.isEmpty ? nil : name)
+                        let email = cred.email ?? Self.appleEmail(cred.identityToken) ?? UserDefaults.standard.string(forKey: "account_email")
+                        let token = cred.identityToken.flatMap { String(data: $0, encoding: .utf8) }
+                        let nonce = appleNonce
+                        busy = true
+                        Task { @MainActor in
+                            if let t = token {
+                                await app.signInCloud(provider: "apple", idToken: t, nonce: nonce, email: email, name: name.isEmpty ? nil : name)
+                            } else {
+                                app.setAccount(email: email ?? L("حساب Apple", "Apple account"), name: name.isEmpty ? nil : name)
+                            }
+                            busy = false
+                        }
                     } else if case .failure = r {
                         app.say(.error, L("تعذر تسجيل الدخول", "Sign-in failed"))
                     }

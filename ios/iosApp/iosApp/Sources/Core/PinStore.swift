@@ -5,7 +5,7 @@ import CryptoKit
 /// رمز قفل المستندات: يُحفظ في سلسلة المفاتيح (Keychain) بصمةً مملّحة مكررة، لا في الإعدادات.
 /// إن تعذّر الحفظ هناك تُحفظ البصمة نفسها في الإعدادات حتى لا يتعطل القفل.
 enum PinStore {
-    private static let service = "com.omarabukarsh.hamish.lock"
+    private static let service = "com.specialnotebooks.app.lock"
     private static let account = "pin"
     private static let fallbackKey = "lock_pin_v2"
     private static let rounds = 20_000

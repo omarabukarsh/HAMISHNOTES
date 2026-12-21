@@ -4,7 +4,7 @@ import SwiftUI
 // أداة الشاشة الرئيسية (نفس StudyWidget في أندرويد): وقت دراسة اليوم مقابل الهدف،
 // أقرب امتحان، وزر لمتابعة آخر مستند. التطبيق يكتب البيانات في مجموعة التطبيق المشتركة.
 
-let appGroup = "group.com.omarabukarsh.hamish"
+let appGroup = "group.com.specialnotebooks.app"
 
 struct StudyEntry: TimelineEntry {
     let date: Date

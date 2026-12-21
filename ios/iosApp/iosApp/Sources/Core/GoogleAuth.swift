@@ -30,9 +30,9 @@ final class GoogleAuth: NSObject, ASWebAuthenticationPresentationContextProvidin
         d.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
     }
 
-    /// يعيد (البريد، الاسم).
+    /// يعيد (البريد، الاسم، رمز الهوية). رمز الهوية يُبدَّل بجلسة Supabase (Cloud.signIn).
     @MainActor
-    func signIn() async -> Result<(String, String?), Failure> {
+    func signIn() async -> Result<(String, String?, String), Failure> {
         guard configured else { return .failure(.notConfigured) }
         var bytes = [UInt8](repeating: 0, count: 32)
         _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
@@ -78,7 +78,7 @@ final class GoogleAuth: NSObject, ASWebAuthenticationPresentationContextProvidin
         guard let pd = Data(base64Encoded: p), let claims = try? JSONSerialization.jsonObject(with: pd) as? [String: Any],
               let email = claims["email"] as? String else { return .failure(.failed) }
         UserDefaults.standard.set("google", forKey: "account_provider")
-        return .success((email, claims["name"] as? String))
+        return .success((email, claims["name"] as? String, idToken))
     }
 
     static func message(_ f: Failure) -> String {

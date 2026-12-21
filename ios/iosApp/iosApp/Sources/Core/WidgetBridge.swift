@@ -3,7 +3,7 @@ import WidgetKit
 
 /// يكتب ما تعرضه أداة الشاشة الرئيسية في مجموعة التطبيق المشتركة، ويطلب تحديثها.
 enum WidgetBridge {
-    static let group = "group.com.omarabukarsh.hamish"
+    static let group = "group.com.specialnotebooks.app"
     private static var lastReload: Date = .distantPast
 
     static func update(force: Bool = false) {

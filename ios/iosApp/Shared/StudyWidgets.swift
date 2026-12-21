@@ -7,7 +7,7 @@ import AppIntents
 // الملف مشترك بين الأداة والتطبيق: التطبيق يكتب البيانات (WidgetBridge) ويعرض الأدوات في معرض اللقطات.
 
 enum StudyBoardKeys {
-    static let group = "group.com.omarabukarsh.hamish"
+    static let group = "group.com.specialnotebooks.app"
     static var defaults: UserDefaults? { UserDefaults(suiteName: group) }
 }
 

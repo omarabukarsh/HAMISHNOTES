@@ -9,7 +9,7 @@ enum SubjectPackage {
     static let ext = "hamish"
     static let format = "special-notebook-subject"
     static let manifestName = "manifest.json"
-    static let type = UTType(exportedAs: "com.omarabukarsh.hamish.subject", conformingTo: .zip)
+    static let type = UTType(exportedAs: "com.specialnotebooks.app.subject", conformingTo: .zip)
 
     /// ما يُشارك مع الملفات من عمل المستخدم.
     struct Parts: Equatable {

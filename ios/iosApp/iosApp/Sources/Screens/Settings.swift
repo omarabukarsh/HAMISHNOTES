@@ -453,7 +453,7 @@ private struct AccountPane: View {
         .sheet(isPresented: $deleting) { DeleteAccountSheet().environmentObject(app) }
         GroupLabel(L("الاشتراك", "Subscription"))
         SettingsGroup {
-            if pm.active && pm.testMode && pm.product == nil {
+            if pm.active && pm.testMode && !pm.hasStoreProduct {
                 GroupRow(icon: "ph_star_fill", color: TileGold, title: L("Special notebook Premium", "Special notebook Premium"), desc: L("وضع تجريبي · كل المزايا مفتوحة", "Test mode · every feature unlocked")) {
                     Button(L("إنهاء التجربة", "End test")) { pm.endTest() }.font(Fonts.sans(13, .bold)).foregroundColor(Palette.goldDeep)
                 }
@@ -708,6 +708,7 @@ private struct DeleteAccountSheet: View {
     @ObservedObject var pm = Premium.shared
     @Environment(\.dismiss) private var dismiss
     @State private var sure = false
+    @State private var deleting = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -721,7 +722,7 @@ private struct DeleteAccountSheet: View {
                 line(true, L("مستنداتك وملاحظاتك تبقى على هذا الجهاز", "Your documents and notes stay on this device"))
             }
             .padding(12).background(RoundedRectangle(cornerRadius: 14).fill(Palette.background))
-            if pm.active && !pm.testMode {
+            if pm.active && !pm.free && !pm.testMode {
                 (Text(L("لديك اشتراك Premium فعّال. ", "You have an active Premium subscription. ")).bold()
                  + Text(L("حذف الحساب لا يلغي الاشتراك؛ ألغه من إعدادات App Store.", "Deleting your account doesn’t cancel it; cancel it in App Store settings.")))
                     .font(Fonts.sans(13)).foregroundColor(Palette.textPrimary)
@@ -737,15 +738,20 @@ private struct DeleteAccountSheet: View {
                         .background(RoundedRectangle(cornerRadius: 14).stroke(Palette.divider, lineWidth: 1))
                 }
                 Button {
-                    app.deleteAccount()
-                    app.say(.done, L("حُذف حسابك من Special notebook. ملاحظاتك باقية على هذا الجهاز", "Your Special notebook account was deleted. Your notes stay on this device"))
-                    dismiss()
+                    deleting = true
+                    Task { @MainActor in
+                        if await app.deleteAccount() {
+                            app.say(.done, L("حُذف حسابك من Special notebook. ملاحظاتك باقية على هذا الجهاز", "Your Special notebook account was deleted. Your notes stay on this device"))
+                            dismiss()
+                        }
+                        deleting = false
+                    }
                 } label: {
                     Text(L("حذف الحساب", "Delete account")).font(Fonts.sans(15, .bold)).foregroundColor(.white)
                         .frame(maxWidth: .infinity).padding(.vertical, 13)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(Lib.exam.opacity(sure ? 1 : 0.4)))
+                        .background(RoundedRectangle(cornerRadius: 14).fill(Lib.exam.opacity(sure && !deleting ? 1 : 0.4)))
                 }
-                .disabled(!sure)
+                .disabled(!sure || deleting)
             }
         }
         .padding(24)

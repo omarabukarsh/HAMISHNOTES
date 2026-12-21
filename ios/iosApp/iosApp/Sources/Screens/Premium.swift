@@ -1,5 +1,8 @@
 import SwiftUI
 import StoreKit
+#if canImport(RevenueCat)
+import RevenueCat
+#endif
 
 /// الخصائص المدفوعة في هامش Premium.
 enum PremiumFeature: String, CaseIterable, Identifiable {
@@ -63,14 +66,22 @@ final class PremiumUI: ObservableObject {
     @Published var limitOpen = false
 }
 
-/// حالة الاشتراك. نسخة المتجر: الاشتراك السنوي عبر App Store (StoreKit 2).
-/// نسخة التجربة (TEST_PREMIUM): زر الاشتراك يفعّل وضعًا تجريبيًا محليًا، مثل نسخة أندرويد التجريبية.
+/// حالة الاشتراك (نفس Premium.kt في أندرويد):
+/// - RevenueCat هو مصدر الاشتراك (الاستحقاق «premium»)، ومعرّف المستخدم فيه = معرّف المستخدم في Supabase،
+///   فالاشتراك يتبع الحساب على أي جهاز. مفتاح iOS العام (appl_) من سر REVENUECAT_IOS_API_KEY عند البناء.
+/// - نسخة المتجر تبدأ بالإطلاق المجاني: كل المزايا مفتوحة حتى يُشغَّل الاشتراك عن بُعد
+///   (Supabase ← app_config ← subscriptions.enabled)، دون تحديث التطبيق.
+/// - نسخة التجربة (TEST_PREMIUM): مفتاح Test Store من RevenueCat، وإن لم يتوفر فزر الاشتراك يفتح Premium محليًا.
+/// - دون مفتاح RevenueCat: الشراء عبر StoreKit 2 مباشرة كما كان.
 final class Premium: ObservableObject {
     static let shared = Premium()
     static let freeDocs = 3
     static let trialDays = 7
     static let yearPrice = "$4"
     static let productId = "hamish_premium"
+    static let entitlement = "premium"
+    /// مفتاح Test Store في مشروع RevenueCat نفسه (عام، لنسخ التجربة فقط؛ نفس قيمة أندرويد).
+    private static let testStoreKey = "test_scwkJaAlyHrpdXlyshmEcZjqRam"
 
     @Published private(set) var active = false
     /// النوافذ في كائن منفصل: تغيّرها لا يعيد بناء كل شاشة تراقب الاشتراك (كان يسبب تقطيعاً عند الفتح والإغلاق).
@@ -81,6 +92,8 @@ final class Premium: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var expires: Date? = nil
     @Published private(set) var trial = false
+    /// الإطلاق المجاني: الاشتراك لم يُشغَّل بعد، فكل شيء مفتوح.
+    @Published private(set) var free = false
 
     #if TEST_PREMIUM
     let testMode = true
@@ -88,11 +101,97 @@ final class Premium: ObservableObject {
     let testMode = false
     #endif
 
+    #if canImport(RevenueCat)
+    @Published private(set) var rcPackage: Package? = nil
+    #endif
+    private var rcEntitled = false
+    private var storeEntitled = false
+    private var testLocal = false
+    private var started = false
     private var updates: Task<Void, Never>?
+    private let prefs = UserDefaults.standard
+
+    /// مفتاح RevenueCat العام لهذه النسخة، أو "" إن لم يتوفر.
+    var rcKey: String {
+        var k = (Bundle.main.object(forInfoDictionaryKey: "RevenueCatAPIKey") as? String ?? "").trimmingCharacters(in: .whitespaces)
+        if k.hasPrefix("$(") { k = "" }
+        #if TEST_PREMIUM
+        if k.isEmpty { k = Self.testStoreKey }
+        #else
+        // نسخة المتجر لا تقبل إلا المفتاح العام لتطبيق App Store
+        if !k.hasPrefix("appl_") { k = "" }
+        #endif
+        return k
+    }
+    var rcOn: Bool {
+        #if canImport(RevenueCat)
+        return !rcKey.isEmpty
+        #else
+        return false
+        #endif
+    }
+
+    /// هل يوجد منتج حقيقي من المتجر (App Store أو Test Store)؟ دونه يكون الاشتراك التجريبي محليًا.
+    var hasStoreProduct: Bool {
+        #if canImport(RevenueCat)
+        if rcPackage != nil { return true }
+        #endif
+        return product != nil
+    }
 
     private init() {
         #if TEST_PREMIUM
-        active = UserDefaults.standard.bool(forKey: "test_premium")
+        testLocal = prefs.bool(forKey: "test_premium")
+        #else
+        free = !prefs.bool(forKey: "subs_on")
+        #endif
+        evaluate()
+        #if !TEST_PREMIUM
+        // مفتاح التشغيل عن بُعد: يُقرأ عند كل فتح (بعد ثوانٍ، فلا يبطئ الفتح)
+        if Cloud.configured {
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                await self?.checkSwitch()
+            }
+        }
+        #endif
+        // الإطلاق المجاني: لا RevenueCat ولا فحص اشتراك
+        if !free { startSubscriptions() }
+    }
+
+    private func evaluate() {
+        let on = free || testLocal || rcEntitled || storeEntitled
+        if Thread.isMainThread { active = on } else { DispatchQueue.main.async { self.active = on } }
+    }
+
+    /// يقرأ مفتاح التشغيل من app_config ويطبّقه إن تغيّر.
+    private func checkSwitch() async {
+        guard let rows = try? await Cloud.select("app_config?key=eq.subscriptions&select=value"),
+              let value = rows.first?["value"] as? [String: Any] else { return } // لا إنترنت: يبقى آخر وضع معروف
+        let on = (value["enabled"] as? Bool) ?? false
+        await MainActor.run {
+            guard on == self.free else { return }
+            self.prefs.set(on, forKey: "subs_on")
+            self.free = !on
+            self.evaluate()
+            if on { self.startSubscriptions() }
+        }
+    }
+
+    /// الاشتراك: RevenueCat إن توفر مفتاحه، وإلا StoreKit مباشرة. مرة واحدة لكل تشغيل.
+    private func startSubscriptions() {
+        guard !started else { return }
+        started = true
+        #if canImport(RevenueCat)
+        if rcOn {
+            Purchases.logLevel = .warn
+            Purchases.configure(with: Configuration.Builder(withAPIKey: rcKey).with(appUserID: Cloud.userId).build())
+            updates = Task { [weak self] in
+                for await info in Purchases.shared.customerInfoStream { await self?.apply(info) }
+            }
+            Task { await self.load() }
+            return
+        }
         #endif
         updates = Task.detached { [weak self] in
             for await u in Transaction.updates {
@@ -103,18 +202,46 @@ final class Premium: ObservableObject {
         Task { await self.refresh(); await self.load() }
     }
 
+    #if canImport(RevenueCat)
+    @MainActor
+    private func apply(_ info: CustomerInfo) {
+        let e = info.entitlements[Self.entitlement]
+        rcEntitled = e?.isActive == true
+        expires = rcEntitled ? e?.expirationDate : nil
+        trial = rcEntitled && e?.periodType == .trial
+        evaluate()
+    }
+    #endif
+
     func load() async {
+        #if canImport(RevenueCat)
+        if rcOn {
+            let offerings = try? await Purchases.shared.offerings()
+            let pkgs = offerings?.current?.availablePackages ?? []
+            let pkg = pkgs.first { $0.packageType == .annual } ?? pkgs.first
+            await MainActor.run { self.rcPackage = pkg }
+            return
+        }
+        #endif
         let p = try? await Product.products(for: [Self.productId]).first
         await MainActor.run { self.product = p }
     }
 
-    var price: String { product?.displayPrice ?? Self.yearPrice }
+    var price: String {
+        #if canImport(RevenueCat)
+        if let p = rcPackage { return p.storeProduct.localizedPriceString }
+        #endif
+        return product?.displayPrice ?? Self.yearPrice
+    }
 
-    /// يقرأ الاشتراك الحالي من App Store.
+    /// يقرأ الاشتراك الحالي (RevenueCat أو App Store).
     func refresh() async {
-        #if TEST_PREMIUM
-        let test = UserDefaults.standard.bool(forKey: "test_premium")
-        await MainActor.run { if test { self.active = true } }
+        #if canImport(RevenueCat)
+        if rcOn {
+            guard started, let info = try? await Purchases.shared.customerInfo() else { return }
+            await apply(info)
+            return
+        }
         #endif
         var ok = false
         var exp: Date? = nil
@@ -127,15 +254,28 @@ final class Premium: ObservableObject {
                 tr = t.offerType == .introductory
             }
         }
-        #if TEST_PREMIUM
-        if UserDefaults.standard.bool(forKey: "test_premium") { ok = true }
-        #endif
         let fin = ok, fexp = exp, ftr = tr
         await MainActor.run {
-            self.active = fin
+            self.storeEntitled = fin
             self.expires = fexp
             self.trial = ftr
+            self.evaluate()
         }
+    }
+
+    /// بعد الدخول أو الخروج: RevenueCat يتبع الحساب نفسه (معرّف Supabase)، أو مستخدمًا مجهولًا بعد الخروج.
+    func onAccountChanged() {
+        #if canImport(RevenueCat)
+        guard rcOn, started else { return }
+        let uid = Cloud.userId
+        Task {
+            if let u = uid {
+                if let r = try? await Purchases.shared.logIn(u) { await self.apply(r.customerInfo) }
+            } else if !Purchases.shared.isAnonymous {
+                if let info = try? await Purchases.shared.logOut() { await self.apply(info) }
+            }
+        }
+        #endif
     }
 
     /// true إن كانت الخاصية متاحة؛ وإلا تظهر نافذة الخاصية المقفلة.
@@ -153,14 +293,49 @@ final class Premium: ObservableObject {
         return false
     }
 
+    private func welcome() {
+        AppController.shared.say(.done, L("مرحبًا بك في Special notebook Premium", "Welcome to Special notebook Premium"))
+        paywallOpen = false
+    }
+
     func purchase() async {
         #if TEST_PREMIUM
-        if product == nil {
+        if !hasStoreProduct {
             await MainActor.run {
-                UserDefaults.standard.set(true, forKey: "test_premium")
-                self.active = true
+                self.prefs.set(true, forKey: "test_premium")
+                self.testLocal = true
+                self.evaluate()
                 AppController.shared.say(.done, L("وضع تجريبي: فُتحت كل المزايا", "Test mode: every feature unlocked"))
             }
+            return
+        }
+        #endif
+        #if canImport(RevenueCat)
+        if rcOn {
+            guard let pkg = rcPackage else {
+                await MainActor.run { AppController.shared.say(.error, L("تعذر الاتصال بـ App Store، حاول لاحقًا", "Couldn’t reach the App Store, try again later")) }
+                return
+            }
+            // نسخة المتجر: الاشتراك يُربط بحسابك فينتقل معك إلى أي جهاز
+            if !testMode && Cloud.configured && Cloud.userId == nil {
+                await MainActor.run {
+                    AppController.shared.say(.error, L("سجّل الدخول أولًا ليُربط اشتراكك بحسابك", "Sign in first so your subscription is linked to your account"))
+                    self.paywallOpen = false
+                    AppController.shared.loginSeen = false
+                }
+                return
+            }
+            await MainActor.run { self.busy = true }
+            do {
+                let r = try await Purchases.shared.purchase(package: pkg)
+                if !r.userCancelled {
+                    await apply(r.customerInfo)
+                    await MainActor.run { if self.active { self.welcome() } }
+                }
+            } catch {
+                await MainActor.run { AppController.shared.say(.error, L("تعذّر إتمام الشراء، حاول مرة أخرى", "Purchase couldn’t be completed, please try again")) }
+            }
+            await MainActor.run { self.busy = false }
             return
         }
         #endif
@@ -174,6 +349,7 @@ final class Premium: ObservableObject {
             if case .success(let v) = r, case .verified(let t) = v {
                 await t.finish()
                 await refresh()
+                await MainActor.run { if self.active { self.welcome() } }
             }
         } catch {
             await MainActor.run { AppController.shared.say(.done, L("لم يكتمل الشراء", "The purchase didn’t complete")) }
@@ -183,8 +359,17 @@ final class Premium: ObservableObject {
 
     func restore() async {
         await MainActor.run { self.busy = true }
+        #if canImport(RevenueCat)
+        if rcOn && started {
+            if let info = try? await Purchases.shared.restorePurchases() { await apply(info) }
+        } else {
+            try? await AppStore.sync()
+            await refresh()
+        }
+        #else
         try? await AppStore.sync()
         await refresh()
+        #endif
         await MainActor.run {
             self.busy = false
             AppController.shared.message(self.active ? L("استُعيد اشتراكك", "Your subscription was restored") : L("لا يوجد اشتراك على هذا الحساب", "No subscription on this account"))
@@ -192,12 +377,18 @@ final class Premium: ObservableObject {
     }
 
     func endTest() {
-        UserDefaults.standard.set(false, forKey: "test_premium")
-        active = false
+        prefs.set(false, forKey: "test_premium")
+        testLocal = false
+        evaluate()
         Task { await refresh() }
     }
 
-    var trialAvailable: Bool { product?.subscription?.introductoryOffer != nil || testMode }
+    var trialAvailable: Bool {
+        #if canImport(RevenueCat)
+        if let p = rcPackage { return p.storeProduct.introductoryDiscount != nil || testMode }
+        #endif
+        return product?.subscription?.introductoryOffer != nil || testMode
+    }
 }
 
 // ======================================================== النوافذ
@@ -407,7 +598,7 @@ struct PaywallView: View {
                             }
                         }
                         Spacer().frame(height: 8)
-                        Text(pm.testMode && pm.product == nil
+                        Text(pm.testMode && !pm.hasStoreProduct
                              ? L("وضع تجريبي: الدفع غير مربوط بعد، ولن يُخصم أي مبلغ.", "Test mode: payment isn’t connected yet, nothing will be charged.")
                              : L("يتجدد سنويًا عبر App Store، وتلغيه متى شئت من إعدادات حسابك.", "Renews yearly through the App Store. Cancel anytime in your account settings."))
                             .font(Fonts.sans(11.5)).foregroundColor(Pw.muted).multilineTextAlignment(.center).frame(maxWidth: .infinity)

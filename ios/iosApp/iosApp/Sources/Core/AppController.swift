@@ -504,18 +504,50 @@ final class AppController: ObservableObject {
         prefs.set(true, forKey: "login_seen")
     }
 
+    /// يربط الحساب بـ Supabase برمز هوية Apple أو Google (نفس حساب نسخة أندرويد)، ثم يحفظه محليًا.
+    /// إن تعذّر الربط (لا إنترنت، أو مزوّد الدخول غير مُعدّ في Supabase) يبقى الحساب محليًا ويُبلَّغ المستخدم.
+    @MainActor
+    func signInCloud(provider: String, idToken: String, nonce: String?, email: String?, name: String?) async {
+        if Cloud.configured {
+            do {
+                _ = try await Cloud.signIn(provider: provider, idToken: idToken, nonce: nonce)
+            } catch {
+                say(.error, L("دخلت على هذا الجهاز، لكن تعذّر ربط حسابك بالخادم الآن", "Signed in on this device, but linking your account to the server failed for now"))
+            }
+        }
+        prefs.set(provider, forKey: "account_provider")
+        setAccount(email: email ?? accountEmail ?? (provider == "apple" ? L("حساب Apple", "Apple account") : nil), name: name ?? accountName)
+        Premium.shared.onAccountChanged()
+    }
+
     func signOutAccount() {
         accountEmail = nil
         accountName = nil
         prefs.removeObject(forKey: "account_email")
         prefs.removeObject(forKey: "account_name")
+        prefs.removeObject(forKey: "account_provider")
+        Cloud.signOut()
+        Premium.shared.onAccountChanged()
     }
 
-    /// حذف الحساب: بيانات الحساب وربط Apple في هذا التطبيق (الملفات تبقى على الجهاز).
-    func deleteAccount() {
+    /// حذف الحساب: من الخادم أولًا (Supabase وRevenueCat)، ثم بيانات الحساب في هذا التطبيق (الملفات تبقى على الجهاز).
+    /// false إن تعذّر الحذف من الخادم، فلا يُحذف شيء.
+    @MainActor
+    func deleteAccount() async -> Bool {
+        if Cloud.userId != nil {
+            do {
+                _ = try await Cloud.function("delete-account", [:])
+            } catch let e as Cloud.HTTPError where e.code == 401 {
+                // الجلسة انتهت أو الحساب محذوف أصلًا: نكمل الحذف المحلي
+            } catch {
+                say(.error, L("تعذّر حذف الحساب الآن، تحقق من الاتصال وحاول مجددًا", "Couldn’t delete your account now, check your connection and try again"))
+                return false
+            }
+        }
         signOutAccount()
         prefs.removeObject(forKey: "apple_user")
         prefs.removeObject(forKey: "account_apple_id")
+        return true
     }
 
     func skipLogin() {

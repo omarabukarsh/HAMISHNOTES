@@ -233,9 +233,9 @@ fun EraserAdvancedSection() {
     var confirm by remember { mutableStateOf(false) }
     Divider()
     PanelLabel(L("فلتر الممحاة", "Eraser filter"))
-    PanelSwitch(L("القلم", "Pen"), PenPrefs.erasePen, R.drawable.ph_pen) { PenPrefs.changeErasePen(it) }
-    PanelSwitch(L("قلم الرصاص", "Pencil"), PenPrefs.erasePencil, R.drawable.ph_pencil) { PenPrefs.changeErasePencil(it) }
-    PanelSwitch(L("الهايلايتر", "Highlighter"), PenPrefs.eraseHighlighter, R.drawable.ph_highlighter) { PenPrefs.changeEraseHighlighter(it) }
+    PanelSwitch(L("القلم", "Pen"), PenPrefs.erasePen, R.drawable.tool_pen) { PenPrefs.changeErasePen(it) }
+    PanelSwitch(L("قلم الرصاص", "Pencil"), PenPrefs.erasePencil, R.drawable.tool_pencil) { PenPrefs.changeErasePencil(it) }
+    PanelSwitch(L("الهايلايتر", "Highlighter"), PenPrefs.eraseHighlighter, R.drawable.tool_highlighter) { PenPrefs.changeEraseHighlighter(it) }
     PanelSwitch(L("الأشكال", "Shapes"), PenPrefs.eraseShapes, R.drawable.ph_shapes) { PenPrefs.changeEraseShapes(it) }
     Text(
         L("أطفئ أداة هنا لتحمي ما رسمته بها من المسح.", "Turn a tool off here to protect what you drew with it from erasing."),

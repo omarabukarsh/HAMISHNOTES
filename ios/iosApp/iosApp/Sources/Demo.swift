@@ -131,7 +131,10 @@ enum Demo {
             d.map = MindMapData(title: e.name, branches: [
                 MapNodeData(text: I18n.english ? "Cell wall" : "الجدار الخلوي", children: [MapNodeData(text: "Penicillins"), MapNodeData(text: "Cephalosporins")]),
                 MapNodeData(text: I18n.english ? "Protein synthesis" : "بناء البروتين", children: [MapNodeData(text: "Macrolides"), MapNodeData(text: "Aminoglycosides"), MapNodeData(text: "Tetracyclines")]),
-                MapNodeData(text: I18n.english ? "DNA" : "الحمض النووي", children: [MapNodeData(text: "Fluoroquinolones")])
+                MapNodeData(text: I18n.english ? "DNA" : "الحمض النووي", children: [MapNodeData(text: "Fluoroquinolones"),
+                    MapNodeData(text: I18n.english ? "Inhibit DNA gyrase and topoisomerase IV, so the bacterium cannot copy its DNA and dies during division." : "تثبط إنزيم الجيراز والتوبوإيزوميراز 4 فلا تستطيع البكتيريا نسخ حمضها النووي وتموت أثناء الانقسام.", children: [
+                        MapNodeData(text: I18n.english ? "Avoid in children and pregnancy because of cartilage damage; tendon rupture is a known side effect." : "تُتجنب عند الأطفال والحوامل لأنها تؤذي الغضاريف، ومن آثارها الجانبية المعروفة تمزق الأوتار.")
+                    ])])
             ])
         }
         // كتابة بالقلم: دائرة حول عنوان وسهم وتوقيع

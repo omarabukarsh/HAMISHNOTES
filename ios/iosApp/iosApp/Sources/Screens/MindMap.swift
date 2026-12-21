@@ -344,13 +344,15 @@ private struct MapPlan {
     var rightCount = 0
 
     static func textSize(_ s: String, _ font: UIFont, lineHeight: CGFloat, maxW: CGFloat) -> CGSize {
+        // نفس طريقة الرسم في nodeText: ارتفاع سطر الخط الطبيعي + تباعد (lineHeight − 1.2 × الحجم).
+        // القياس القديم ثبّت ارتفاع السطر على lineHeight، بينما سطر Almarai المرسوم أطول،
+        // فكانت الفقرات الطويلة تخرج من مربعها وتتداخل مع ما تحتها.
         let ps = NSMutableParagraphStyle()
-        ps.minimumLineHeight = lineHeight
-        ps.maximumLineHeight = lineHeight
+        ps.lineSpacing = max(0, lineHeight - font.pointSize * 1.2)
         let r = (s as NSString).boundingRect(with: CGSize(width: maxW, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin],
                                              attributes: [.font: font, .paragraphStyle: ps], context: nil)
         // هامش صغير: Text يرسم أعرض قليلاً من قياس UIKit، فكانت الكلمة الإنجليزية تنكسر قبل آخر حرف ("Penicillin s")
-        return CGSize(width: ceil(min(maxW, r.width)) + 6, height: ceil(r.height))
+        return CGSize(width: ceil(min(maxW, r.width)) + 6, height: ceil(r.height) + 2)
     }
 
     /// نفس تكبير خط الواجهة (Fonts.scale × Fonts.base) حتى يطابق القياس ما يُرسم.

@@ -61,78 +61,158 @@ enum ToolCatalog {
     /// أدوات الإدراج: في شريط عائم ثانٍ يفتحه سهم في شريط الأدوات.
     static let insertKeys = ["image", "stickers", "text", "sticky", "link", "split", "record", "zoomwin", "addpage", "search", "night", "export"]
 }
-
 struct ToolbarCustomizeSheet: View {
     @EnvironmentObject var app: AppController
     @Environment(\.dismiss) private var dismiss
-    @State private var learn = false
-    @State private var learnIndex = 0
+    @State private var selected = 0
 
     var body: some View {
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L("شريط الأدوات", "Toolbar")).font(Fonts.display(24)).foregroundColor(Palette.textPrimary)
-                        Text(L("اختر شكل شريطك والأدوات التي تظهر فيه.", "Choose how your toolbar looks and which tools it shows.")).font(Fonts.sans(13)).foregroundColor(Palette.textSecondary)
-                    }
-                    Spacer()
-                    Button { app.resetToolbar() } label: {
-                        Text(L("↺ استعادة الافتراضي", "↺ Restore default")).font(Fonts.sans(13, .bold)).foregroundColor(Palette.goldDeep)
-                            .padding(.horizontal, 14).padding(.vertical, 8).background(Capsule().fill(Palette.goldSoft))
-                    }
-                    CloseButton { dismiss() }.padding(.leading, 10)
-                }
-                HStack(spacing: 26) {
-                    tab(L("تخصيص", "Customize"), !learn) { learn = false }
-                    tab(L("تعرّف على الأدوات", "Learn the tools"), learn) { learn = true }
-                }
-            }
-            .padding(.leading, 26).padding(.trailing, 18).padding(.top, 20)
-            .background(Palette.surface)
+            header
             Rectangle().fill(Palette.divider).frame(height: 1)
-            GeometryReader { g in
-                let wide = g.size.width >= 640
-                if learn {
-                    LearnTools(index: $learnIndex, wide: wide)
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
-                            label(L("معاينة", "Preview"))
-                            livePreview
-                            label(L("شكل الشريط", "Toolbar style"))
-                            HStack(spacing: 14) {
-                                styleOption(.penBar, L("شريط الأقلام", "Pen bar"), L("زر قلم واحد؛ الضغط عليه يفتح شريطًا ثانيًا فيه كل الأقلام والهايلايتر والألوان والحجم.", "One pen button. Tapping it opens a second bar with all pens, the highlighter, colors and size."))
-                                styleOption(.classic, L("الكلاسيكي", "Classic"), L("القلم والهايلايتر زرّان منفصلان؛ نقرة ثانية على الأداة تفتح إعداداتها.", "Pen and highlighter are separate buttons. Tap a tool again to open its settings."))
-                            }
-                            let cols = wide ? 3 : 2
-                            label(L("الأدوات الأساسية", "Essential tools"))
-                            toolGrid(ToolCatalog.essentials, cols: cols, essential: true)
-                            label(L("أدوات إضافية · اضغط لإظهارها أو إخفائها", "More tools · tap to show or hide"))
-                            toolGrid(ToolCatalog.optional, cols: cols, essential: false)
-                        }
-                        .padding(.horizontal, 26).padding(.bottom, 28)
-                    }
-                }
+            VStack(spacing: 16) {
+                topRow
+                bottomRow
             }
+            .padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 22)
         }
         .background(Palette.background)
     }
 
-    private func tab(_ t: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 10) {
-                Text(t).font(Fonts.sans(14, .bold)).foregroundColor(on ? Palette.navy : Palette.textSecondary)
-                RoundedRectangle(cornerRadius: 2).fill(on ? Palette.gold : Color.clear).frame(height: 3)
+    private var header: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L("شريط الأدوات", "Toolbar")).font(Fonts.display(24)).foregroundColor(Palette.textPrimary)
+                Text(L("اختر شكل شريطك والأدوات التي تظهر فيه.", "Choose how your toolbar looks and which tools it shows.")).font(Fonts.sans(13)).foregroundColor(Palette.textSecondary)
             }
-            .fixedSize()
+            Spacer()
+            Button { app.resetToolbar() } label: {
+                Text(L("↺ استعادة الافتراضي", "↺ Restore default")).font(Fonts.sans(13, .bold)).foregroundColor(Palette.goldDeep)
+                    .padding(.horizontal, 14).padding(.vertical, 8).background(Capsule().fill(Palette.goldSoft))
+            }
+            CloseButton { dismiss() }.padding(.leading, 10)
+        }
+        .padding(.leading, 26).padding(.trailing, 18).padding(.vertical, 18)
+        .background(Palette.surface)
+    }
+
+    /// المعاينة الحية وبجانبها خيارا شكل الشريط.
+    private var topRow: some View {
+        HStack(alignment: .top, spacing: 16) {
+            livePreview.frame(maxWidth: .infinity)
+            VStack(spacing: 12) {
+                styleOption(.penBar, L("شريط الأقلام", "Pen bar"), L("زر قلم واحد يفتح شريطًا فيه كل الأقلام والألوان.", "One pen button opens a bar with all pens and colors."))
+                styleOption(.classic, L("الكلاسيكي", "Classic"), L("القلم والهايلايتر زرّان منفصلان.", "Pen and highlighter as separate buttons."))
+            }
+            .frame(width: 300)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// قائمة كل الأدوات وبجانبها شرح الأداة المختارة.
+    private var bottomRow: some View {
+        let tools = ToolCatalog.all
+        let i = min(max(selected, 0), tools.count - 1)
+        return HStack(alignment: .top, spacing: 16) {
+            toolList(tools, i).frame(width: 300)
+            detail(tools, i).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    private func toolList(_ tools: [ToolInfo], _ sel: Int) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 2) {
+                    ForEach(Array(tools.enumerated()), id: \.element.id) { i, t in
+                        toolRow(t, i == sel).id(i)
+                            .contentShape(Rectangle())
+                            .onTapGesture { selected = i }
+                    }
+                }
+                .padding(8)
+            }
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Palette.surface))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Palette.divider, lineWidth: 1))
+            .onChange(of: selected) { v in withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(v, anchor: .center) } }
         }
     }
 
-    private func label(_ t: String) -> some View {
-        Text(t).font(Fonts.sans(13, .bold)).foregroundColor(Palette.goldDeep).padding(.top, 22).padding(.bottom, 10)
+    private func toolRow(_ t: ToolInfo, _ on: Bool) -> some View {
+        HStack(spacing: 10) {
+            PhIcon(t.icon, on ? Palette.chromeOnChip : Palette.navy, 17).frame(width: 32, height: 32)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(on ? Palette.chromeChip : Palette.navySoft))
+            Text(t.name).font(Fonts.sans(13.5, .bold)).foregroundColor(on ? Palette.chromeFg : Palette.textPrimary).lineLimit(1)
+            Spacer(minLength: 4)
+            rowControl(t, on)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .frame(minHeight: 46)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(on ? Palette.chromeBg : Color.clear))
     }
 
+    @ViewBuilder
+    private func rowControl(_ t: ToolInfo, _ on: Bool) -> some View {
+        if t.essential {
+            alwaysOn
+        } else if !t.tourOnly {
+            Toggle("", isOn: visibleBinding(t.id)).labelsHidden().tint(on ? Palette.gold : Palette.navy)
+        }
+    }
+
+    private var alwaysOn: some View {
+        Text(L("دائمًا ظاهرة", "Always on")).font(Fonts.sans(10.5, .bold)).foregroundColor(Palette.goldDeep)
+            .padding(.horizontal, 8).padding(.vertical, 3).background(Capsule().fill(Palette.goldSoft))
+    }
+
+    private func visibleBinding(_ id: String) -> Binding<Bool> {
+        Binding(get: { app.toolVisible(id) }, set: { app.setToolVisible(id, $0) })
+    }
+
+    private func detail(_ tools: [ToolInfo], _ i: Int) -> some View {
+        let t = tools[i]
+        return VStack(alignment: .leading, spacing: 0) {
+            ToolDemo(kind: t.demo).frame(minHeight: 150, maxHeight: .infinity)
+            HStack(spacing: 12) {
+                PhIcon(t.icon, Palette.navy, 22).frame(width: 42, height: 42)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.navySoft))
+                Text(t.name).font(Fonts.display(20)).foregroundColor(Palette.textPrimary).lineLimit(1)
+                Spacer(minLength: 8)
+                detailBadge(t)
+            }
+            .padding(.top, 16)
+            Text(t.benefit).font(Fonts.sans(14)).foregroundColor(Palette.textSecondary).lineSpacing(5)
+                .fixedSize(horizontal: false, vertical: true).padding(.top, 8)
+            HStack {
+                arrow(I18n.english ? "‹" : "›", i > 0) { selected = i - 1 }
+                Spacer()
+                Text(L("\(i + 1) من \(tools.count)", "\(i + 1) of \(tools.count)")).font(Fonts.sans(12)).foregroundColor(Palette.textSecondary)
+                Spacer()
+                arrow(I18n.english ? "›" : "‹", i < tools.count - 1) { selected = i + 1 }
+            }
+            .padding(.top, 14)
+        }
+        .padding(18)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Palette.divider, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private func detailBadge(_ t: ToolInfo) -> some View {
+        if t.essential {
+            alwaysOn
+        } else if !t.tourOnly {
+            Toggle("", isOn: visibleBinding(t.id)).labelsHidden().tint(Palette.navy)
+        }
+    }
+
+    private func arrow(_ g: String, _ enabled: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(g).font(.system(size: 20)).foregroundColor(enabled ? Palette.navy : Palette.divider)
+                .frame(width: 38, height: 38).overlay(Circle().stroke(Palette.divider, lineWidth: 1))
+        }
+        .disabled(!enabled)
+    }
     /// شريط مصغّر يطابق شريط القارئ الحقيقي: أزرق بأيقونات بيضاء والأداة المختارة على شريحة بيضاء،
     /// وأدوات الإدراج خلف السهم، ويتغيّر فورًا مع الاختيار. في نمط «شريط الأقلام» يظهر تحته شريط الأقلام والألوان والأحجام.
     private var livePreview: some View {
@@ -192,178 +272,32 @@ struct ToolbarCustomizeSheet: View {
             .overlay(stageShape.stroke(Palette.divider, lineWidth: 1))
             Text(L("معاينة حية · \(shown.count) أداة في شريطك", "Live preview · \(shown.count) tools in your toolbar")).font(Fonts.sans(12)).foregroundColor(Palette.textSecondary)
         }
-        .padding(.vertical, 20).padding(.horizontal, 16)
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Palette.divider, lineWidth: 1))
     }
+
 
     private func styleOption(_ s: ToolbarStyle, _ t: String, _ d: String) -> some View {
         let sel = app.toolbarStyle == s
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         return Button { app.toolbarStyle = s } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                StylePreview(style: s).frame(height: 70)
-                HStack {
-                    Text(t).font(Fonts.sans(15, .bold)).foregroundColor(sel ? Palette.navy : Palette.textPrimary)
-                    Spacer()
-                    Circle().stroke(sel ? Palette.navy : Color(hex: 0xFFCDD2DA), lineWidth: sel ? 6 : 2).frame(width: 20, height: 20)
+            HStack(alignment: .top, spacing: 12) {
+                Circle().stroke(sel ? Palette.navy : Color(hex: 0xFFCDD2DA), lineWidth: sel ? 6 : 2).frame(width: 20, height: 20).padding(.top, 1)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(t).font(Fonts.sans(15, .bold)).foregroundColor(Palette.textPrimary)
+                    Text(d).font(Fonts.sans(12)).foregroundColor(Palette.textSecondary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 }
-                Text(d).font(Fonts.sans(12)).foregroundColor(Palette.textSecondary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
             }
             .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 16).fill(Palette.surface))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(sel ? Palette.navy : Palette.divider, lineWidth: sel ? 2 : 1))
-        }
-    }
-
-    private func toolGrid(_ tools: [ToolInfo], cols: Int, essential: Bool) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: cols), spacing: 10) {
-            ForEach(tools) { t in
-                let on = essential || app.toolVisible(t.id)
-                HStack(spacing: 11) {
-                    PhIcon(t.icon, on ? Palette.navy : Color(hex: 0xFF9AA1AD), 20).frame(width: 38, height: 38)
-                        .background(RoundedRectangle(cornerRadius: 11).fill(on ? Palette.navySoft : Color(hex: 0xFFF3F4F6)))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(t.name).font(Fonts.sans(13.5, .bold)).foregroundColor(Palette.textPrimary).lineLimit(2)
-                        Button {
-                            if let i = ToolCatalog.all.firstIndex(where: { $0.id == t.id }) { learnIndex = i; learn = true }
-                        } label: { Text(L("ⓘ كيف تعمل", "ⓘ How it works")).font(Fonts.sans(11)).foregroundColor(Palette.textSecondary) }
-                    }
-                    Spacer(minLength: 4)
-                    if essential {
-                        Text(L("دائمًا ظاهرة", "Always on")).font(Fonts.sans(10.5, .bold)).foregroundColor(Palette.goldDeep)
-                            .padding(.horizontal, 7).padding(.vertical, 3).background(RoundedRectangle(cornerRadius: 8).fill(Palette.goldSoft))
-                    } else {
-                        ZStack {
-                            if on { Circle().fill(Palette.navy); PhIcon("ph_check", .white, 14) } else { Circle().stroke(Color(hex: 0xFFCDD2DA), lineWidth: 2) }
-                        }
-                        .frame(width: 24, height: 24)
-                    }
-                }
-                .padding(12)
-                .background(RoundedRectangle(cornerRadius: 16).fill(Palette.surface))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Palette.divider, lineWidth: 1))
-                .contentShape(Rectangle())
-                .onTapGesture { if !essential { app.setToolVisible(t.id, !on) } }
-            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(shape.fill(Palette.surface))
+            .overlay(shape.stroke(sel ? Palette.navy : Palette.divider, lineWidth: sel ? 2 : 1))
         }
     }
 }
-
-/// معاينة مصغّرة لشكل الشريط.
-private struct StylePreview: View {
-    let style: ToolbarStyle
-    var body: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 6) {
-                ForEach(0..<(style == .penBar ? 5 : 6), id: \.self) { i in
-                    RoundedRectangle(cornerRadius: 6).fill(i == 0 ? Palette.chromeChip : Palette.chromeFg.opacity(0.3)).frame(width: 22, height: 22)
-                }
-            }
-            .padding(6).background(Capsule().fill(Palette.chromeBg).shadow(color: .black.opacity(0.1), radius: 3, y: 1))
-            if style == .penBar {
-                HStack(spacing: 5) {
-                    ForEach([0xFF000000, 0xFF1565C0, 0xFFC62828, 0xFF2E7D32, 0xFFFFEB3B] as [UInt32], id: \.self) { c in Circle().fill(Color(hex: c)).frame(width: 14, height: 14) }
-                }
-                .padding(5).background(Capsule().fill(Palette.barBg).shadow(color: .black.opacity(0.1), radius: 3, y: 1))
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: 12).fill(ThemeState.light ? Color(hex: 0xFFEDF0F5) : Color(hex: 0xFF15171C)))
-    }
-}
-
-/// «تعرّف على الأدوات»: قائمة الأدوات وبجانبها شرح الأداة المختارة مع رسم متحرك.
-private struct LearnTools: View {
-    @EnvironmentObject var app: AppController
-    @Binding var index: Int
-    let wide: Bool
-
-    var body: some View {
-        let tools = ToolCatalog.all
-        Group {
-            if wide {
-                HStack(spacing: 16) {
-                    list(tools).frame(width: 240)
-                    explainer(tools)
-                }
-                .padding(.horizontal, 26).padding(.top, 18).padding(.bottom, 26)
-            } else {
-                VStack(spacing: 14) {
-                    explainer(tools)
-                    list(tools)
-                }
-                .padding(20)
-            }
-        }
-    }
-
-    private func list(_ tools: [ToolInfo]) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(Array(tools.enumerated()), id: \.element.id) { i, t in
-                        Button { index = i } label: {
-                            HStack(spacing: 10) {
-                                PhIcon(t.icon, Palette.navy, 16).frame(width: 28, height: 28).background(RoundedRectangle(cornerRadius: 8).fill(Palette.background))
-                                Text(t.name).font(Fonts.sans(13, .bold)).foregroundColor(i == index ? Palette.navy : Palette.textPrimary).lineLimit(1)
-                                Spacer(minLength: 0)
-                            }
-                            .padding(.horizontal, 10).padding(.vertical, 8)
-                            .background(RoundedRectangle(cornerRadius: 11).fill(i == index ? Palette.navySoft : Color.clear))
-                        }
-                        .id(i)
-                    }
-                }
-                .padding(8)
-            }
-            .background(RoundedRectangle(cornerRadius: 18).fill(Palette.surface))
-            .overlay(RoundedRectangle(cornerRadius: 18).stroke(Palette.divider, lineWidth: 1))
-            .onAppear { proxy.scrollTo(max(0, index - 2), anchor: .top) }
-        }
-    }
-
-    private func explainer(_ tools: [ToolInfo]) -> some View {
-        let t = tools[index]
-        let inBar = t.essential || (!t.tourOnly && app.toolVisible(t.id))
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                ToolDemo(kind: t.demo).frame(height: 220)
-                HStack(spacing: 12) {
-                    PhIcon(t.icon, Palette.navy, 22).frame(width: 40, height: 40).background(RoundedRectangle(cornerRadius: 11).fill(Palette.navySoft))
-                    Text(t.name).font(Fonts.display(20)).foregroundColor(Palette.textPrimary)
-                    Spacer()
-                    if !t.tourOnly {
-                        Text(inBar ? L("في شريطك", "In your toolbar") : L("غير ظاهرة", "Hidden")).font(Fonts.sans(11, .bold))
-                            .foregroundColor(inBar ? Color(hex: 0xFF1F7A50) : Palette.textSecondary)
-                            .padding(.horizontal, 9).padding(.vertical, 4)
-                            .background(RoundedRectangle(cornerRadius: 9).fill(inBar ? Color(hex: 0xFFE5F4EC) : Color(hex: 0xFFF1F2F5)))
-                    }
-                }
-                .padding(.top, 16)
-                Text(t.benefit).font(Fonts.sans(14)).foregroundColor(Palette.textSecondary).lineSpacing(6).padding(.top, 8)
-                HStack {
-                    arrow(I18n.english ? "‹" : "›", index > 0) { index -= 1 }
-                    Spacer()
-                    Text(L("\(index + 1) من \(tools.count)", "\(index + 1) of \(tools.count)")).font(Fonts.sans(12)).foregroundColor(Palette.textSecondary)
-                    Spacer()
-                    arrow(I18n.english ? "›" : "‹", index < tools.count - 1) { index += 1 }
-                }
-                .padding(.top, 16)
-            }
-            .padding(18)
-        }
-        .background(RoundedRectangle(cornerRadius: 18).fill(Palette.surface))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Palette.divider, lineWidth: 1))
-    }
-
-    private func arrow(_ g: String, _ enabled: Bool, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(g).font(.system(size: 20)).foregroundColor(enabled ? Palette.navy : Palette.divider)
-                .frame(width: 38, height: 38).overlay(Circle().stroke(Palette.divider, lineWidth: 1))
-        }
-        .disabled(!enabled)
-    }
-}
-
 // ---------------------------------------------------------------- الرسوم المتحركة
 
 private let demoYellow = Color(hex: 0xFFFFE066)

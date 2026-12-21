@@ -213,6 +213,8 @@ jobs:
           shot 123-mind-map map -hamishLight
           shot 124-summaries summary -hamishLight
           shot 125-toolbar-custom toolbarcustom -hamishLight
+          shot 135-toolbar-custom-dark toolbarcustom -hamishDark
+          shot 136-mind-map-dark map -hamishDark
           shot 126-settings-study settings-study -hamishLight
           shot 127-timer-window timer -hamishLight
           shot 128-study-stats stats -hamishLight

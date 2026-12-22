@@ -153,7 +153,7 @@ fun NotesLayer(s: DocSession, page: Int, night: Boolean) {
 fun StickyBar() {
     val pill = BarShape
     var panel by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth().padding(start = 64.dp, end = 64.dp, top = 10.dp), contentAlignment = Alignment.Center) {
+    FloatingBarSlot {
         // الشريط منطقة إلغاء: ملاحظة تُسحب منه ثم تُعاد إليه وتُفلت فوقه لا تُضاف
         DisposableEffect(Unit) { onDispose { TrayDrag.barRect = androidx.compose.ui.geometry.Rect.Zero } }
         val cancelHere = TrayDrag.payload != null && TrayDrag.barRect.contains(TrayDrag.pos)

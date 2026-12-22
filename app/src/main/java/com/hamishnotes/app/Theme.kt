@@ -154,6 +154,8 @@ object Palette {
     /** الأداة المختارة في الأشرطة العائمة: سوداء بأيقونة بيضاء في الفاتح (الشريط أبيض)، وبيضاء في الداكن كالشريط الرئيسي. */
     val BarChip: Color get() = if (ThemeState.light) Color(0xFF111111) else ThemeState.scheme.chip
     val BarOnChip: Color get() = if (ThemeState.light) Color.White else bestOn(ThemeState.scheme.chip)
+    /** خانة الألوان داخل شريط القلم في الفاتح. */
+    val BarWell: Color get() = if (ThemeState.light) Color(0xFFEEF1F5) else Color.Transparent
     /** القلم المفضل النشط: خلفية رمادية هادئة كي يبقى لون القلم نفسه ظاهرًا. */
     val BarPresetChip: Color get() = if (ThemeState.light) Color(0xFFE6E8EC) else Color(0xFF3A3A3A)
     /** لون العلامة للأزرار الممتلئة بنص أبيض (يتبع الثيم في الوضعين). */

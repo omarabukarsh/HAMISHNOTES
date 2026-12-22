@@ -366,7 +366,7 @@ fun ShapeBar() {
     val pill = BarShape
     var strokeMenu by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth().padding(start = 64.dp, end = 64.dp, top = 10.dp), contentAlignment = Alignment.Center) {
+    FloatingBarSlot {
         Box(Modifier.shadow(6.dp, pill).background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).blockTouches()) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp, vertical = 4.dp),

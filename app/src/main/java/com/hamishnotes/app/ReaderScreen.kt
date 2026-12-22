@@ -176,6 +176,9 @@ import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.sin
 import kotlin.math.hypot
+import kotlinx.coroutines.flow.first
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.testTag
 import kotlin.math.roundToInt
 
 /** «الخط المستمر» لليزر: يبقى ظاهرًا بعد آخر رسم ثم يتلاشى خلال مدة التلاشي. */
@@ -297,7 +300,7 @@ private fun ReaderContent(s: DocSession) {
                 // الهاتف: قائمة ⋮ تغطي الشريط السفلي، فيختفي تحتها شريط القلم والتراجع ورقم الصفحة
                 val menuCovers = phone && s.pageMenuOpen
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = !c.focusMode && c.toolVisible("undo") && !s.drawerOpen && !(phone && c.readOnly) && !menuCovers,
+                    visible = undoWindowShown(s) && !(phone && c.readOnly) && !menuCovers,
                     modifier = if (phone) Modifier.align(androidx.compose.ui.AbsoluteAlignment.BottomLeft).padding(bottom = PHONE_DOCK_SPACE - 18.dp)
                         else Modifier.align(androidx.compose.ui.AbsoluteAlignment.TopLeft),
                     enter = fadeIn(tween(Motion.ENTER)), exit = fadeOut(tween(Motion.EXIT))
@@ -414,6 +417,11 @@ private fun FloatingBarsContent(s: DocSession, count: Int, modifier: Modifier = 
                         else -> 0.dp
                     }, tween(240), label = "barEnd"
                 )
+    // نافذة التراجع في أعلى اليسار (التابلت فقط): الأشرطة لا تدخل تحتها. تُحسب بكثافة الشاشة لأن النافذة لا تتبع مقياس الأشرطة
+    val undoSpace = androidx.compose.animation.core.animateIntAsState(
+        if (!isPhoneWidth() && undoWindowShown(s)) with(androidx.compose.ui.platform.LocalDensity.current) { UNDO_WINDOW_SPACE.roundToPx() } else 0,
+        tween(240), label = "undoSpace"
+    )
     // الإزاحة تُقرأ وقت التخطيط فقط (لا تعيد التركيب في كل إطار من حركة فتح اللوحة)
     Column(modifier.fillMaxWidth().layout { m, cs ->
         val st = barStart.value.roundToPx()
@@ -426,7 +434,8 @@ private fun FloatingBarsContent(s: DocSession, count: Int, modifier: Modifier = 
                     androidx.compose.runtime.CompositionLocalProvider(
                         androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
                             baseDensity.density * UiPrefs.toolbarScale, baseDensity.fontScale
-                        )
+                        ),
+                        LocalUndoSpace provides undoSpace
                     ) {
                     // شريط الإدراج (الصورة … المشاركة): يفتحه السهم في شريط الأدوات
                     AnimatedVisibility(
@@ -766,6 +775,30 @@ internal fun Modifier.scrollFade(state: androidx.compose.foundation.ScrollState)
         Brush.horizontalGradient(listOf(bg.copy(alpha = 0f), bg), startX = size.width - f, endX = size.width),
         topLeft = Offset(size.width - f, 0f), size = androidx.compose.ui.geometry.Size(f, size.height)
     )
+}
+
+/** ما تشغله نافذة التراجع من يسار الأشرطة العائمة بالبكسل (0 حين لا تظهر هناك). تُقرأ وقت التخطيط فقط. */
+internal val LocalUndoSpace = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.State<Int>?> { null }
+
+/**
+ * مكان الشريط العائم: في وسط العرض، فإن وصل إلى نافذة التراجع بدأ بعدها. وإن لم يتسع يُمرَّر من داخله.
+ * side = أقل مسافة عن الطرفين.
+ */
+@Composable
+internal fun FloatingBarSlot(side: androidx.compose.ui.unit.Dp = 64.dp, content: @Composable () -> Unit) {
+    val undo = LocalUndoSpace.current
+    Box(
+        Modifier.fillMaxWidth().layout { m, cs ->
+            val top = 10.dp.roundToPx()
+            val min = side.roundToPx()
+            val taken = undo?.value ?: 0
+            val left = maxOf(min, taken)
+            // ما أخذته نافذة التراجع يُعوَّض من الطرف الآخر، ويبقى منه 12
+            val right = (min - (left - min)).coerceIn(minOf(min, 12.dp.roundToPx()), min)
+            val p = m.measure(androidx.compose.ui.unit.Constraints(maxWidth = (cs.maxWidth - left - right).coerceAtLeast(0)))
+            layout(cs.maxWidth, p.height + top) { p.place(maxOf((cs.maxWidth - p.width) / 2, left), top) }
+        }
+    ) { content() }
 }
 
 /** شكل الأشرطة العائمة فوق الصفحة (القلم، الأشكال، الملاحظات، الشريط اللاصق): مستطيل بحواف ناعمة. */
@@ -1165,6 +1198,13 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
     }
 }
 
+/** هل تظهر نافذة التراجع والإعادة الآن؟ (الأشرطة العائمة في التابلت تبدأ بعدها) */
+private fun undoWindowShown(s: DocSession): Boolean =
+    !AppController.focusMode && AppController.toolVisible("undo") && !s.drawerOpen
+
+/** ما تشغله نافذة التراجع من يسار الصفحة (12 + عرضها 96 + حدّاها) ومعه مسافة تفصل عنها الشريط. */
+private val UNDO_WINDOW_SPACE = 116.dp
+
 /** نافذة عائمة صغيرة للتراجع والإعادة، في أقصى يسار الصفحة. */
 @Composable
 private fun UndoRedoWindow(s: DocSession, modifier: Modifier = Modifier) {
@@ -1204,7 +1244,7 @@ private fun InsertBar(s: DocSession, count: Int) {
         if (uri != null) c.addPdfPages(s, uri, pdfAfter)
     }
     val pill = BarShape
-    Box(Modifier.fillMaxWidth().padding(start = 64.dp, end = 64.dp, top = 10.dp), contentAlignment = Alignment.Center) {
+    FloatingBarSlot {
         Box(
             Modifier.shadow(6.dp, pill, ambientColor = Palette.Ink, spotColor = Palette.Ink)
                 .background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).blockTouches()
@@ -1359,16 +1399,19 @@ private fun InsertBar(s: DocSession, count: Int) {
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun PenBar() {
+internal fun PenBar() {
     val c = AppController
     val t = c.tool
     val pill = BarShape
     var picker by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     var allColors by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth().padding(start = 64.dp, end = 64.dp, top = 10.dp), contentAlignment = Alignment.Center) {
+    // شريط الأقلام المفضلة يأخذ عرض هذا الشريط نفسه
+    var barWidth by remember { mutableStateOf(0) }
+    FloatingBarSlot { Column {
         Box(
-            Modifier.shadow(6.dp, pill, ambientColor = Palette.Ink, spotColor = Palette.Ink)
+            Modifier.testTag("penBar").onSizeChanged { barWidth = it.width }
+                .shadow(6.dp, pill, ambientColor = Palette.Ink, spotColor = Palette.Ink)
                 .background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).blockTouches()
         ) {
             Row(
@@ -1396,25 +1439,9 @@ private fun PenBar() {
                     }
                 }
                 ToolbarSep()
-                // أقلامي المفضلة: نقرة تطبّقه، ضغط مطوّل يحذفه، والنجمة تحفظ القلم الحالي
-                c.presets.toList().forEach { p ->
-                    val col = Color(p.color)
-                    val active = c.tool == p.tool && c.colorFor(p.tool) == col && c.sizeFor(p.tool) == p.size
-                    Box(
-                        Modifier.barItem().clip(RoundedCornerShape(12.dp))
-                            .background(if (active) Palette.BarPresetChip else Color.Transparent)
-                            .combinedClickable(onClick = { c.applyPreset(p) }, onLongClick = { c.removePreset(p) }),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        PhIcon(toolIcon(p.tool, true), col, 20.dp)
-                        Box(
-                            Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)
-                                .width((6 + p.size * 2).dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(col)
-                        )
-                    }
-                }
-                TBtn(onClick = { c.addPreset() }) {
-                    PhIcon(R.drawable.ph_star_plus, Palette.GoldDeep, 20.dp, L("حفظ كقلم مفضل", "Save as favorite pen"))
+                // النجمة تفتح شريط الأقلام المفضلة تحت هذا الشريط وتغلقه
+                TBtn(onClick = { c.favPensOpen = !c.favPensOpen }) {
+                    PhIcon(if (c.favPensOpen) R.drawable.ph_star_fill else R.drawable.ph_star, Palette.GoldDeep, 20.dp, L("أقلامي المفضلة", "Favorite pens"))
                 }
                 // تجميل الخط: خاصية للكتابة بالقلم (تعمل أو تتوقف)، والنقر يفتح إعداداتها
                 if (c.toolVisible("autofont")) {
@@ -1425,13 +1452,10 @@ private fun PenBar() {
                     if (autoDlg) AutoFontDialog { autoDlg = false }
                 }
                 ToolbarSep()
-                // خمسة ألوان فقط بمسافة واسعة (آخر ما استُخدم)، و«+» يفتح بقية الألوان واللون المخصص
+                // ثلاثة ألوان ظاهرة والبقية بالتمرير داخل قسمها، و«+» يعرضها كلها ومعها اللون المخصص
                 val current = c.colorFor(t)
-                c.shownColors(t).forEach { col ->
-                    Box(Modifier.barItem(), contentAlignment = Alignment.Center) {
-                        ColorSwatch(col, selected = col == current) { c.setColor(col); c.noteRecentColor(col) }
-                    }
-                }
+                val all = c.paletteFor(t) + c.customColors.filter { it !in c.paletteFor(t) }
+                key(t) { ColorStrip(all, current) { c.setColor(it) } }
                 Box {
                     Box(
                         Modifier.barItem().clip(RoundedCornerShape(12.dp)).clickable { allColors = true },
@@ -1444,13 +1468,12 @@ private fun PenBar() {
                         containerColor = Palette.Surface,
                         shadowElevation = 12.dp
                     ) {
-                        val all = c.paletteFor(t) + c.customColors.filter { it !in c.paletteFor(t) }
                         Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             all.chunked(6).forEach { rowCols ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                     rowCols.forEach { col ->
                                         ColorSwatch(col, selected = col == current) {
-                                            c.setColor(col); c.noteRecentColor(col); allColors = false
+                                            c.setColor(col); allColors = false
                                         }
                                     }
                                 }
@@ -1475,7 +1498,10 @@ private fun PenBar() {
                 }
             }
         }
-    }
+        AnimatedVisibility(visible = c.favPensOpen && barWidth > 0, enter = Motion.barEnter, exit = Motion.barExit) {
+            FavPensBar(with(androidx.compose.ui.platform.LocalDensity.current) { barWidth.toDp() })
+        }
+    } }
     if (picker) {
         ColorPickerDialog(
             initial = c.colorFor(c.tool),
@@ -1486,6 +1512,127 @@ private fun PenBar() {
             },
             onDismiss = { picker = false }
         )
+    }
+}
+
+/**
+ * قسم الألوان في شريط القلم: ثلاثة ألوان وطرف الرابع، والبقية بالتمرير داخله وحده.
+ * الطرف الذي وراءه ألوان مظلّل: خانة رمادية بظل خفيف في الفاتح، وتلاشٍ في لون الشريط في الداكن.
+ */
+@Composable
+private fun ColorStrip(colors: List<Color>, current: Color, onPick: (Color) -> Unit) {
+    val scroll = rememberScrollState()
+    val item = with(androidx.compose.ui.platform.LocalDensity.current) { 46.dp.toPx() }
+    var opened by remember { mutableStateOf(false) }
+    // اللون المختار يبقى ظاهرًا: عند فتح الشريط، وعند تغيّره من قلم مفضل أو من «+»
+    LaunchedEffect(current, colors.size) {
+        val i = colors.indexOf(current)
+        val view = snapshotFlow { scroll.viewportSize }.first { it > 0 }
+        if (i >= 0 && (i * item < scroll.value || (i + 1) * item > scroll.value + view)) {
+            val to = (i * item + item / 2 - view / 2f).roundToInt().coerceAtLeast(0)
+            if (opened) scroll.animateScrollTo(to) else scroll.scrollTo(to)
+        }
+        opened = true
+    }
+    val light = ThemeState.light
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        Modifier.width(161.dp).height(42.dp).testTag("colorStrip")
+            .then(if (light) Modifier.clip(shape).background(Palette.BarWell) else Modifier)
+            .drawWithContent {
+                drawContent()
+                val f = (if (light) 12.dp else 27.dp).toPx()
+                val edge = if (light) Color.Black.copy(alpha = 0.18f) else Palette.BarBg
+                val rtl = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
+                if (if (rtl) scroll.canScrollForward else scroll.canScrollBackward) drawRect(
+                    Brush.horizontalGradient(listOf(edge, edge.copy(alpha = 0f)), startX = 0f, endX = f), size = Size(f, size.height)
+                )
+                if (if (rtl) scroll.canScrollBackward else scroll.canScrollForward) drawRect(
+                    Brush.horizontalGradient(listOf(edge.copy(alpha = 0f), edge), startX = size.width - f, endX = size.width),
+                    topLeft = Offset(size.width - f, 0f), size = Size(f, size.height)
+                )
+            }
+    ) {
+        Row(Modifier.horizontalScroll(scroll)) {
+            colors.forEachIndexed { i, col ->
+                Box(Modifier.barItem().testTag("barColor$i"), contentAlignment = Alignment.Center) {
+                    ColorSwatch(col, selected = col == current) { onPick(col) }
+                }
+            }
+        }
+    }
+}
+
+/** لون القلم كما يُرى على الشريط: الحبر الأسود والرمادي يُفتَّحان في الداكن، والأبيض يُغمَّق في الفاتح. لا يغيّر لون الكتابة. */
+internal fun inkOnBar(col: Color, light: Boolean): Color {
+    val gray = maxOf(col.red, col.green, col.blue) - minOf(col.red, col.green, col.blue) < 0.2f
+    val lum = col.luminance()
+    return when {
+        light && lum > 0.85f -> Color(0xFF9AA3B2)
+        !light && gray && lum < 0.03f -> Color(0xFFF2F2F2)
+        !light && gray && lum < 0.15f -> androidx.compose.ui.graphics.lerp(col, Color.White, 0.4f)
+        else -> col
+    }
+}
+
+/**
+ * شريط الأقلام المفضلة: تحت شريط القلم وبعرضه وارتفاعه. نقرة تختار القلم بلونه وحجمه،
+ * وضغط مطوّل يحذفه، و«+» يحفظ القلم الحالي.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun FavPensBar(width: androidx.compose.ui.unit.Dp) {
+    val c = AppController
+    val pill = BarShape
+    Row(
+        Modifier.padding(top = 8.dp).width(width).testTag("favBar")
+            .shadow(6.dp, pill, ambientColor = Palette.Ink, spotColor = Palette.Ink)
+            .background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).blockTouches()
+            .padding(horizontal = 2.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (c.presets.isEmpty()) {
+            Text(
+                L("اضغط + لحفظ القلم الحالي هنا", "Tap + to save the current pen here"),
+                Modifier.weight(1f).padding(horizontal = 14.dp), fontSize = 14.sp, color = Palette.BarMuted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        } else Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+            c.presets.toList().forEachIndexed { i, p ->
+                val col = Color(p.color)
+                val shown = inkOnBar(col, ThemeState.light)
+                val active = c.tool == p.tool && c.colorFor(p.tool) == col && c.sizeFor(p.tool) == p.size
+                Column(
+                    Modifier.barItem().testTag("favPen$i").clip(RoundedCornerShape(12.dp))
+                        .background(if (active) Palette.BarPresetChip else Color.Transparent)
+                        .combinedClickable(
+                            onLongClickLabel = L("حذف من المفضلة", "Remove from favorites"),
+                            onClick = { c.applyPreset(p) }, onLongClick = { c.removePreset(p) }
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
+                ) {
+                    PhIcon(toolIcon(p.tool, true), shown, 20.dp, toolName(p.tool))
+                    // خط متموّج بلون القلم وسماكته
+                    Canvas(Modifier.size(32.dp, 12.dp)) {
+                        val u = 1.dp.toPx()
+                        val line = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(4f * u, 7.5f * u)
+                            cubicTo(9f * u, 1.5f * u, 13f * u, 2.5f * u, 16f * u, 6f * u)
+                            cubicTo(19f * u, 9.5f * u, 23f * u, 10.5f * u, 28f * u, 4.5f * u)
+                        }
+                        val w = if (p.tool == Tool.HIGHLIGHTER) 3.4f + p.size * 0.2f else 1.3f + p.size * 0.28f
+                        drawPath(line, shown, style = Stroke(w * u, cap = StrokeCap.Round))
+                    }
+                }
+            }
+        }
+        ToolbarSep()
+        Box(Modifier.barItem().clip(RoundedCornerShape(12.dp)).clickable { c.addPreset() }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(32.dp).background(Palette.Brand, CircleShape), contentAlignment = Alignment.Center) {
+                PhIcon(R.drawable.ph_plus, Color.White, 17.dp, L("حفظ القلم الحالي", "Save current pen"))
+            }
+        }
     }
 }
 
@@ -1812,7 +1959,7 @@ private fun ReaderSearchBar(s: DocSession) {
     val total = s.pdf?.count ?: 0
     // شريط عائم تحت الشريط العلوي بألوان شريط الإدراج: الكلمة، «1 من 3»، السابق والتالي، والإغلاق
     val pill = RoundedCornerShape(24.dp)
-    Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp), contentAlignment = Alignment.Center) {
+    FloatingBarSlot(side = 16.dp) {
     Row(
         Modifier.widthIn(max = 600.dp).fillMaxWidth()
             .shadow(6.dp, pill, ambientColor = Palette.Ink, spotColor = Palette.Ink)

@@ -46,6 +46,9 @@ android {
             applicationIdSuffix = ".test"
             ndk { abiFilters += setting("TEST_ABI").ifEmpty { "arm64-v8a" } }
         }
+        // APK يُثبَّت يدويًا: مكتبات نوع معالج واحد بدل الأربعة. لا تُضبط لملف المتجر AAB (المتجر يقسمه لكل جهاز)
+        val apkAbi = setting("APK_ABI")
+        if (!testApp && apkAbi.isNotEmpty()) ndk { abiFilters += apkAbi }
         minSdk = 26
         // شرط Google Play للتطبيقات الجديدة والتحديثات منذ أغسطس 2026
         targetSdk = 36

@@ -235,6 +235,29 @@ class AreaImageDeviceTest {
         assertTrue(Exporter.exportSummary(DeviceFiles.target, "ملخص", s.id, blocks, Uri.fromFile(File(dir, "tidy.pdf"))) > 0)
     }
 
+    /** المصفوفات شبكة بين قوسين في الدرج وفي PDF، والعريضة لا تخرج عنهما. */
+    @Test
+    fun matricesShowAsGrids() {
+        val s = open("h_med_dense.pdf")
+        val v = RichText.VERBATIM
+        val text = "# Matrices\n\nThe rotation matrix is\n\n${v}R = [cos θ, −sin θ; sin θ, cos θ]\n\nThe augmented matrix becomes\n\n" +
+            "$v[1 2 3 | 10; 4 5 6 | 16; 7 8 9 | α] → [1, 2, 3 | 10; 0, −3, −6 | −24; 0, −6, −12 | α − 70]\n\n" +
+            "$v[1 0 2 4 5 6 7 8 9 10 11 12 13 14; 0 1 3 4 5 6 7 8 9 10 11 12 13 14]\n\n${v}المصفوفة A = [1 0; 0 1]"
+        rule.runOnUiThread {
+            s.beginEdit()
+            s.addImageMark(TextMark("m0", 0, listOf(MarkRect(0.1f, 0.2f, 0.9f, 0.6f)), Color(0xFFFFEB3B), text, 1L))
+            s.endEdit()
+            if (!c.summaryTidy) c.toggleSummaryTidy()
+            s.summaryOpen = true
+        }
+        SystemClock.sleep(5000)
+        rule.onNodeWithText("−sin θ", useUnmergedTree = true).assertExists()
+        both("matrix")
+        val blocks = rule.runOnUiThread { Summary.view(s.allMarks(), true, s.summaryEdits) }
+        assertTrue("[1 2 3 | 10; 4 5 6 | 16; 7 8 9 | α]" in Summary.plainText("", blocks))
+        assertTrue(Exporter.exportSummary(DeviceFiles.target, "ملخص", s.id, blocks, Uri.fromFile(File(dir, "matrix.pdf"))) > 0)
+    }
+
     /** الخط المنقّط تحت الرقم المشكوك فيه: ضغطة تزيله، والتراجع يعيده، ويبقى زواله بعد الحفظ. */
     @Test
     fun oneTapClearsTheDoubtLine() {

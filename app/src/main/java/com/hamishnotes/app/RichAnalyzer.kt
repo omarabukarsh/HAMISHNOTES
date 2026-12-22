@@ -135,12 +135,26 @@ internal class RichAnalyzer(private val nets: RichNets) {
                 tables.removeAll(same)
                 tables.add(g.box to t)
             }
+            // المرسوم مربع داخلي من جدول أكبر (جدول 2×2 في الإحصاء الطبي): يُعتمد الأكبر إن وُجدت فيه خلايا أكثر
+            if (tables.isNotEmpty()) for (b in lineWork(ink, h)) {
+                val has = tables.filter { it.first.inter(b) > 0.9f * it.first.area }
+                val sum = has.sumOf { it.first.area.toDouble() }
+                // لا إطار الصفحة نفسها
+                if (has.isEmpty() || sum > 0.6 * b.area || sum < 0.12 * b.area || b.area > 0.45f * w * input.rows()) continue
+                val t = plainTable(clean, b, lines, h) ?: continue
+                if (cells(t) < 1.8f * has.sumOf { cells(it.second) }) continue
+                tables.removeAll(has)
+                tables.add(b to t)
+            }
             for (r in regions.filter { it.label == "table" && it.score >= 0.45f }) {
-                if (tables.any { it.first.inter(r.box) > 0.3f * min(r.box.area, it.first.area) }) continue
+                val has = tables.filter { it.first.inter(r.box) > 0.3f * min(r.box.area, it.first.area) }
+                if (has.isNotEmpty()) continue
                 if (lines.any { l -> l.words.any { it.formula && r.box.has(it.cx, it.cy) } }) continue
                 plainTable(clean, r.box, lines, h)?.let { tables.add(r.box to it) }
             }
+            tables += numericTables(lines, tables.map { it.first }, h)
         }
+        rules = longRules(ink, w, h, tables.map { it.first })
         for ((bx, _) in tables) {
             val g = bx.grow(2f)
             lines.replaceEach { ln -> if (g.has(ln.box.cx, ln.box.cy)) null else ln }
@@ -795,6 +809,129 @@ internal class RichAnalyzer(private val nets: RichNets) {
         return finishTable(out)
     }
 
+    /** حدود كل مجموعة خطوط متصلة (أفقية ورأسية). */
+    private fun lineWork(ink: Mat, h: Float): List<Bx> {
+        val a = Mat()
+        val b = Mat()
+        val lab = Mat()
+        val st = Mat()
+        val ce = Mat()
+        Imgproc.morphologyEx(ink, a, Imgproc.MORPH_OPEN, Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size((4 * h).toDouble(), 1.0)))
+        Imgproc.morphologyEx(ink, b, Imgproc.MORPH_OPEN, Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(1.0, (1.6f * h).toDouble())))
+        Core.bitwise_or(a, b, a)
+        Imgproc.dilate(a, a, Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(5.0, 5.0)))
+        val n = Imgproc.connectedComponentsWithStats(a, lab, st, ce, 8, org.opencv.core.CvType.CV_32S)
+        val out = (1 until n).map { i ->
+            fun v(k: Int) = st.get(i, k)[0].toFloat()
+            Bx(v(Imgproc.CC_STAT_LEFT), v(Imgproc.CC_STAT_TOP), v(Imgproc.CC_STAT_LEFT) + v(Imgproc.CC_STAT_WIDTH), v(Imgproc.CC_STAT_TOP) + v(Imgproc.CC_STAT_HEIGHT))
+        }.filter { it.w > 12 * h && it.h > 4 * h }
+        listOf(a, b, lab, st, ce).forEach { it.release() }
+        return out
+    }
+
+    private fun isNumber(s: String) = s.any { it.isDigit() } && NUMERIC.matches(s) || s in setOf("-", "–", "—")
+
+    /** جدول بلا خطوط ولم يُكشف: أسماء مصطفة، وأمام كل اسم رقم أو أكثر في أعمدة مصطفة. */
+    private fun numericTables(lines: List<RLine>, taken: List<Bx>, h: Float): List<Pair<Bx, List<RichWord>>> {
+        val free = lines.filter { l -> taken.none { it.has(l.box.cx, l.box.cy) } }
+        val nums = free.filter { l -> l.words.size <= 2 && l.words.all { isNumber(it.text) } }
+        val left = nums.filter { l -> l.words.any { it.text.any(Char::isDigit) } }.sortedBy { it.box.cy }.toMutableList()
+        /** صفوف الجدول: الاسم وما أمامه. */
+        class Col(val rows: List<Pair<RLine, RLine>>)
+        val cols = ArrayList<Col>()
+        while (left.isNotEmpty()) {
+            val c = arrayListOf(left.removeAt(0))
+            for (n in nums.sortedBy { it.box.cy }) {
+                val p = c.last()
+                if (n !== p && (abs(n.box.r - p.box.r) < 0.4f * h || abs(n.box.cx - p.box.cx) < 0.3f * h) && n.box.cy - p.box.cy in 0.8f * h..5f * h) c.add(n)
+            }
+            left.removeAll(c.toSet())
+            if (c.size < 4) continue
+            val rows = c.mapNotNull { n ->
+                free.filter { l -> abs(l.box.cy - n.box.cy) < 0.5f * h && l.words.any { q -> q.text.count { it.isLetter() } >= 2 } && (if (l.rtl) l.box.l > n.box.r else l.box.r < n.box.l) }
+                    .minByOrNull { l -> max(n.box.l - l.box.r, l.box.l - n.box.r) }?.let { it to n }
+            }
+            if (rows.size < 0.8f * c.size || rows.size < 4 || rows.any { it.first.words.size > 9 }) continue
+            val edges = rows.map { if (it.first.rtl) -it.first.box.r else it.first.box.l }
+            if (edges.maxOf { e -> edges.count { abs(it - e) < 0.6f * h } } < 0.6f * rows.size) continue
+            // فهرس المحتويات: أرقام صفحات تتزايد
+            val v = rows.map { (_, n) -> n.words[0].text.toIntOrNull() }
+            if (v.all { it != null } && v.zipWithNext().all { (p, q) -> q!! >= p!! }) continue
+            cols.add(Col(rows))
+        }
+        val out = ArrayList<Pair<Bx, List<RichWord>>>()
+        while (cols.isNotEmpty()) {
+            val names = cols[0].rows.map { it.first }.toSet()
+            val same = cols.filter { c -> c.rows.count { it.first in names } >= 0.5f * c.rows.size }
+            cols.removeAll(same.toSet())
+            var box = Bx.of(same.flatMap { c -> c.rows.flatMap { listOf(it.first.box, it.second.box) } })
+            // عناوين الأعمدة فوقه
+            val pitch = pitchOf(same.maxByOrNull { it.rows.size }!!.rows.map { it.second.box.cy })
+            for (k in 0 until 2) {
+                val head = free.filter { l -> l.box.b <= box.t + 0.3f * h && box.t - l.box.b < max(1.8f * h, pitch) && l.box.l > box.l - 0.6f * h && l.box.r < box.r + 0.8f * h && l.words.size <= 6 }
+                val aligned = head.filter { l -> same.any { c -> c.rows[0].second.box.let { abs(it.r - l.box.r) < 0.6f * h || abs(it.cx - l.box.cx) < 0.6f * h } } }
+                if (aligned.isEmpty()) break
+                val t = aligned.minOf { it.box.t }
+                box = Bx(min(box.l, head.minOf { it.box.l }), t, max(box.r, aligned.maxOf { it.box.r }), box.b)
+            }
+            if (taken.any { it.inter(box) > 0f } || out.any { it.first.inter(box) > 0f }) continue
+            val inside = free.withIndex().filter { box.grow(1f).has(it.value.box.cx, it.value.box.cy) }
+            // سطر يخرج عن حدوده: فقرة لا جدول
+            if (inside.any { (_, l) -> l.words.size > 12 || l.box.l < box.l - h || l.box.r > box.r + h } ||
+                free.any { l -> !box.has(l.box.cx, l.box.cy) && l.box.inter(box) > 0.3f * l.box.area }) continue
+            val ws = inside.flatMap { (i, l) -> l.words.map { it.copy(line = i) } }
+            if (ws.any { it.formula }) continue
+            val t = byPosition(ws, h) ?: continue
+            val nr = t.maxOf { it.row } + 1
+            val nc = t.maxOf { it.col } + 1
+            if (nc > same.size + 3 || t.map { it.row to it.col }.distinct().size < 0.6f * nr * nc) continue
+            lastTable += " num ${nr}x$nc"
+            out.add(box to t)
+        }
+        return out
+    }
+
+    /** المسافة المعتادة بين صفين. */
+    private fun pitchOf(cy: List<Float>): Float = cy.sorted().zipWithNext { a, b -> b - a }.sorted().let { if (it.isEmpty()) 0f else it[it.size / 2] }
+
+    /** أرقام محور في رسم بياني: متساوية التباعد ومتساوية الزيادة، تُكتب معًا في جزء واحد بعيدًا عن النص. */
+    private fun axes(body: List<Item>, h: Float, frameOf: HashMap<Int, Bx>): List<List<Item>> {
+        val nums = body.filter { i -> i.line != null && i.line.words.size == 1 && i.line.id !in frameOf && NUMERIC.matches(i.line.text) }
+        fun value(i: Item) = i.line!!.text.replace('−', '-').filter { it.isDigit() || it == '.' || it == '-' }.toFloatOrNull()
+        val used = HashSet<Item>()
+        val out = ArrayList<List<Item>>()
+        for (flat in listOf(true, false)) for (seed in nums.sortedBy { if (flat) it.box.cx else it.box.cy }) {
+            if (seed in used) continue
+            val line = nums.filter { it !in used && if (flat) abs(it.box.cy - seed.box.cy) < 0.3f * h else abs(it.box.r - seed.box.r) < 0.3f * h || abs(it.box.cx - seed.box.cx) < 0.3f * h }
+                .sortedBy { if (flat) it.box.cx else it.box.cy }
+            fun at(i: Item) = if (flat) i.box.cx else i.box.cy
+            var run = ArrayList<Item>()
+            fun steady(l: List<Item>): Boolean {
+                val gap = at(l[1]) - at(l[0])
+                val step = (value(l[1]) ?: return false) - (value(l[0]) ?: return false)
+                return step != 0f && gap > 0.8f * h && l.zipWithNext().all { (p, q) ->
+                    abs(at(q) - at(p) - gap) < 0.12f * gap + 0.3f * h && abs((value(q) ?: return false) - value(p)!! - step) < 0.02f * abs(step) + 1e-4f
+                }
+            }
+            fun close() {
+                if (run.size >= 4) {
+                    out.add(run)
+                    used += run
+                    val box = Bx.of(run.map { it.box })
+                    run.forEach { frameOf[it.line!!.id] = box }
+                }
+            }
+            for (i in line) {
+                if (run.size < 1 || steady(run + i)) run.add(i) else {
+                    close()
+                    run = arrayListOf(run.last(), i).let { l -> if (l[0] !in used && steady(l)) l else arrayListOf(i) }
+                }
+            }
+            close()
+        }
+        return out
+    }
+
     /** يرتب الأعمدة باتجاه القراءة، ويحذف الصفوف والأعمدة الفارغة. null = ليس جدولًا فعلًا. */
     private fun finishTable(ws: List<RichWord>): List<RichWord>? {
         if (ws.isEmpty()) return null
@@ -833,7 +970,10 @@ internal class RichAnalyzer(private val nets: RichNets) {
         val gc = geo?.maxOf { it.col } ?: 0
         val nc = net?.maxOf { it.col } ?: 0
         lastTable = "geo ${geo?.maxOf { it.row }?.plus(1)}x${gc + 1} net ${net?.maxOf { it.row }?.plus(1)}x${nc + 1}"
-        val out = (if (net != null && nc == gc) net else geo ?: net) ?: return null
+        fun cells(l: List<RichWord>) = l.map { it.row to it.col }.distinct().size
+        // اتفقا في الشكل وضمّ النموذج خانتين في واحدة: المواضع أدق
+        val finer = geo != null && net != null && geo.maxOf { it.row } == net.maxOf { it.row } && cells(geo) > cells(net)
+        val out = (if (net != null && nc == gc && !finer) net else geo ?: net) ?: return null
         // سطران متفرقا الكلمات ليسا جدولًا
         val rows = out.maxOf { it.row } + 1
         val full = out.map { it.row to it.col }.distinct().size
@@ -850,6 +990,7 @@ internal class RichAnalyzer(private val nets: RichNets) {
         val MARK = Regex("[$DOTS$KEPT·-]|–|\\(?([A-Za-z]|[0-9]{1,2}|[٠-٩]{1,2}|[أ-ي])[).]")
         /** رقم بند عربي انعكست علامته في نص الملف: «.4» و«-2» و«3(». */
         val MIRROR = Regex("[.)(-]\\p{Nd}{1,2}|\\p{Nd}{1,2}[(-]")
+        val NUMERIC = Regex("[(\\-−–+±<>≤≥~€$£]{0,2}\\d[\\d.,]*(?:[-–−/]\\d[\\d.,]*)?\\s?[%‰]?[)*†]?")
         val OPTION_LOW = Regex("^\\(?[a-z][).]")
         val OPTION = Regex("^\\(?[a-eA-E][).]")
     }
@@ -1098,6 +1239,24 @@ internal class RichAnalyzer(private val nets: RichNets) {
 
     private class Item(val box: Bx, val line: RLine? = null, val table: Int = -1, val formula: RichWord? = null)
 
+    /** الخطوط الأفقية الطويلة المرسومة في الصفحة خارج الجداول. */
+    private var rules: List<Bx> = emptyList()
+
+    private fun longRules(ink: Mat, w: Float, h: Float, tables: List<Bx>): List<Bx> {
+        val m = Mat()
+        val lab = Mat()
+        val st = Mat()
+        val ce = Mat()
+        Imgproc.morphologyEx(ink, m, Imgproc.MORPH_OPEN, Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size((0.45f * w).toDouble(), 1.0)))
+        val n = Imgproc.connectedComponentsWithStats(m, lab, st, ce, 8, org.opencv.core.CvType.CV_32S)
+        val out = (1 until n).map { i ->
+            fun v(k: Int) = st.get(i, k)[0].toFloat()
+            Bx(v(Imgproc.CC_STAT_LEFT), v(Imgproc.CC_STAT_TOP), v(Imgproc.CC_STAT_LEFT) + v(Imgproc.CC_STAT_WIDTH), v(Imgproc.CC_STAT_TOP) + v(Imgproc.CC_STAT_HEIGHT))
+        }.filter { q -> q.h < 0.6f * h && tables.none { it.grow(0.5f * h).has(q.cx, q.cy) } }
+        listOf(m, lab, st, ce).forEach { it.release() }
+        return out
+    }
+
     private fun assemble(
         lines: List<RLine>, tables: List<Pair<Bx, List<RichWord>>>, alone: List<RichWord>, regions: List<Region>,
         links: List<RichLink>, drawn: List<List<Bx>>, h: Float, w: Float, tall: Float, version: Int
@@ -1110,7 +1269,10 @@ internal class RichAnalyzer(private val nets: RichNets) {
         val (top, body, foot) = margins(items, h, tall)
         fun row(l: List<Item>) = l.sortedWith(compareBy<Item> { (it.box.cy / h).toInt() }.thenBy { if (rtl) -it.box.r else it.box.l })
         val frameOf = HashMap<Int, Bx>()
-        val charts = drawn.mapNotNull { chart(it, body, rtl, h, w, frameOf) }
+        val charts = drawn.mapNotNull { chart(it, body, rtl, h, w, frameOf) }.let { it + axes(body, h, frameOf) }
+        // محور أفقي: سطر واحد
+        val axisLine = HashMap<Int, Int>()
+        for (c in charts) if (c.size >= 4 && c.all { i -> i.line?.let { NUMERIC.matches(it.text) } == true } && c.maxOf { it.box.cy } - c.minOf { it.box.cy } < 0.6f * h) c.forEach { axisLine[it.line!!.id] = c[0].line!!.id }
         // المخطط يدخل في ترتيب الصفحة كأنه عنصر واحد، ثم تُكتب كلماته بترتيبها داخله
         val ordered = if (charts.isEmpty()) row(top) + order(body, rtl, h, w, 0) + row(foot) else {
             val inside = charts.flatten().toSet()
@@ -1172,7 +1334,7 @@ internal class RichAnalyzer(private val nets: RichNets) {
                     // مربع في مخطط: كلامه كله جزء واحد، إلا بنود قائمة فيه
                     frame === frameOf[p.id] && kind == RichKind.P && (kinds.last() == RichKind.P || kinds.last() == RichKind.L)
                 } else when (kinds.last()) {
-                    RichKind.H -> kind == RichKind.H && !(firstWord(ln)?.let { numbered.matches(it.text) || glued.matches(it.text) } ?: false) && abs(p.box.h - ln.box.h) < 0.2f * p.box.h && ln.box.t - p.box.b < 0.8f * h
+                    RichKind.H -> kind == RichKind.H && !(firstWord(ln)?.let { numbered.matches(it.text) || glued.matches(it.text) } ?: false) && abs(p.box.h - ln.box.h) < 0.2f * p.box.h && ln.box.t - p.box.b < 0.8f * h && ln.box.t - p.box.b > -0.6f * p.box.h
                     RichKind.T, RichKind.F -> false
                     else -> kind == RichKind.P && !newParagraph(p, fo, ln, kinds.last(), leading, h)
                 }
@@ -1181,7 +1343,7 @@ internal class RichAnalyzer(private val nets: RichNets) {
                     firstOfBlock = ln
                 }
                 val clean = if (!join && kind == RichKind.L) bulleted(ln) else ln.words
-                for (q in clean) words.add(q.copy(block = kinds.lastIndex, line = ln.id))
+                for (q in clean) words.add(q.copy(block = kinds.lastIndex, line = axisLine[ln.id] ?: ln.id))
             }
             prev = it
         }
@@ -1324,12 +1486,23 @@ internal class RichAnalyzer(private val nets: RichNets) {
             var end = i
             for (j in strips.size - 1 downTo i) {
                 val c = split(strips.subList(i, j + 1).flatten(), h, w) ?: continue
+                // خط مرسوم بعرض العمودين يفصل ما فوقه عما تحته
+                val u = Bx.of((c.first + c.second).map { it.box })
+                val a = c.first.maxOf { it.box.r }
+                val b = c.second.minOf { it.box.l }
+                if (rules.any { q -> q.cy > u.t + 0.5f * h && q.cy < u.b - 0.5f * h && q.l < a - 2 * h && q.r > b + 2 * h }) continue
                 best = c
                 end = j
                 break
             }
             if (best == null) {
-                out += strips[i].sortedWith(if (rtl) compareByDescending { it.box.r } else compareBy { it.box.l })
+                // «الاسم = كسر» أو كلام بجانب جدول: جهة فيها عنصر واحد، فتُقرأ كل جهة من أعلاها
+                val s = strips[i].sortedBy { it.box.l }
+                val cut = if (s.size < 3) null else (1 until s.size).map { k -> k to s[k].box.l - s.subList(0, k).maxOf { it.box.r } }.maxByOrNull { it.second }
+                if (cut != null && cut.second > 0.5f * h) {
+                    val (a, b) = s.subList(0, cut.first) to s.subList(cut.first, s.size)
+                    for (g in if (rtl) listOf(b, a) else listOf(a, b)) out += if (g.size == 1) g else order(g, rtl, h, w, depth + 1)
+                } else out += if (rtl) s.sortedByDescending { it.box.r } else s
                 i++
             } else {
                 val (a, b) = best

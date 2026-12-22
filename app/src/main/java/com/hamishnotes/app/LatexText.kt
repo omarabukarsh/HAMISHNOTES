@@ -151,8 +151,8 @@ object LatexText {
             return x.map { to[from.indexOf(it)] }.joinToString("")
         }
 
-        private fun sup(s: String): String = mapAll(s, SUP_FROM, SUP_TO) ?: if (simple(s) && s.trim().length == 1) "^" + s.trim() else "^(${s.trim()})"
-        private fun sub(s: String): String = if (s.isNotBlank() && s.trim().all { it in SUB_TO }) s.trim() else mapAll(s, SUB_FROM, SUB_TO) ?: if (simple(s)) "_" + s.trim() else "_(${s.trim()})"
+        private fun sup(s: String): String = if (s.isBlank()) "" else mapAll(s, SUP_FROM, SUP_TO) ?: if (simple(s) && s.trim().length == 1) "^" + s.trim() else "^(${s.trim()})"
+        private fun sub(s: String): String = if (s.isBlank()) "" else if (s.isNotBlank() && s.trim().all { it in SUB_TO }) s.trim() else mapAll(s, SUB_FROM, SUB_TO) ?: if (simple(s)) "_" + s.trim() else "_(${s.trim()})"
 
         /** حدود ∫ و Σ و lim: (من→إلى). */
         private fun limits(op: String): String {

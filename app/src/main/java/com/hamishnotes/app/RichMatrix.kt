@@ -190,7 +190,8 @@ internal object RichMatrix {
         }
         if (rows.size < 2 || rows.size > 14) return null
         val all = rows.flatten()
-        if (all.any { q -> q.text.count { it.isLetter() } > 9 }) return null
+        // كلام بين قوسين مرسومين (في مخطط مثلًا) ليس مصفوفة
+        if (all.any { MatrixText.wordy(it.text) }) return null
         // أعمدة: فراغ رأسي لا تقطعه كلمة في أي صف
         val spans = all.map { it.l to it.r }.sortedBy { it.first }
         val cuts = ArrayList<Float>()
@@ -287,10 +288,15 @@ internal object MatrixText {
         }
     }
 
+    private val word = Regex("(?!(?:sinh|cosh|tanh|sqrt)\\b)\\b\\p{L}{4,}|[\\u0600-\\u06FF]{2,}")
+
+    /** كلام لا خانة مصفوفة. */
+    fun wordy(s: String): Boolean = word.containsMatchIn(s)
+
     private val block = Regex("\\[[^\\[\\];]*(?:;[^\\[\\];]*)+]")
 
     fun read(s: String): Matrix? {
-        if (!block.matches(s)) return null
+        if (!block.matches(s) || wordy(s)) return null
         var split = -1
         val sep = if (", " in s || Regex(",\\s*[;|\\]]").containsMatchIn(s)) "," else " "
         val rows = s.substring(1, s.length - 1).split(';').map { r ->
@@ -303,7 +309,7 @@ internal object MatrixText {
             parts.flatten()
         }
         val n = rows[0].size
-        if (rows.size < 2 || n == 0 || rows.any { it.size != n } || rows.all { r -> r.all { it.isEmpty() } }) return null
+        if (rows.size < 2 || n == 0 || rows.any { it.size != n } || rows.all { r -> r.all { it.isEmpty() } } || n == 1 && rows.all { r -> r[0].length > 1 && r[0].all { it.isLetter() } }) return null
         return Matrix(rows, split)
     }
 

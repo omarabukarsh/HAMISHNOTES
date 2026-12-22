@@ -1,0 +1,59 @@
+package com.hamishnotes.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MatrixTextTest {
+    @Test
+    fun writesAndReadsBack() {
+        val a = listOf(listOf("1", "2", "10"), listOf("4", "5", "16"))
+        assertEquals("[1 2 | 10; 4 5 | 16]", MatrixText.write(a, 2))
+        val m = MatrixText.read("[1 2 | 10; 4 5 | 16]")!!
+        assertEquals(a, m.rows)
+        assertEquals(2, m.split)
+        val b = listOf(listOf("3 − λ", "−4"), listOf("", "x + 1"))
+        assertEquals(b, MatrixText.read(MatrixText.write(b, null))!!.rows)
+    }
+
+    @Test
+    fun splitsAnEquation() {
+        val p = MatrixText.pieces("A = [1 2; 3 4] → [1 0; 0 1] .")!!
+        assertEquals(listOf("A =", "→", "."), p.filterIsInstance<String>())
+        assertEquals(2, p.count { it is MatrixText.Matrix })
+    }
+
+    @Test
+    fun summaryKeepsTheMatrixWhole() {
+        val v = RichText.VERBATIM
+        val m = TextMark("a", 0, listOf(MarkRect(0f, 0f, 1f, 1f)), androidx.compose.ui.graphics.Color.Yellow, "The matrix is\n\n$v[1 2 | 3; 4 5 | 6] → [1, 0 | x + 1; 0, 1 | 2]", 1L)
+        for (tidy in listOf(true, false)) assertTrue(Summary.build(listOf(m), tidy).any { it is SPara && MatrixText.pieces(it.text)?.size == 3 })
+    }
+
+    @Test
+    fun ordinaryBracketsStay() {
+        for (s in listOf("see [1]; and [2]", "[1, 2, 3]", "(a; b)", "[a b; c]", "[see above; below]")) assertNull(s, MatrixText.pieces(s))
+    }
+
+    private fun w(t: String, l: Float, r: Float, line: Int = 0) = OcrWord(t, l, 0.1f, r, 0.12f, line)
+
+    @Test
+    fun arabicCutWordsJoinAndMirroredPhrasesReturn() {
+        // من اليمين: «الم» ملاصقة لـ«رجع» ثم فراغ حقيقي بين البقية
+        val ws = listOf(w("كتاب", 0.10f, 0.15f), w("هذا", 0.16f, 0.20f), w("في", 0.21f, 0.24f), w("مهم", 0.25f, 0.29f), w("رجع", 0.30f, 0.34f), w("الم", 0.34f, 0.37f))
+        assertEquals(listOf("كتاب", "هذا", "في", "مهم", "المرجع"), ArabicLayer.repair(ws).map { it.text })
+        assertEquals("بسم الله", ArabicLayer.fix("بسم هللا"))
+        assertEquals("محمد صلى الله عليه وسلم", ArabicLayer.fix("محمد ملسو هيلع هللا ىلص"))
+    }
+
+    @Test
+    fun healthyPageIsNotSuspicious() {
+        val good = "ذهب الطالب إلى المدرسة في الصباح ثم عاد من المدرسة إلى البيت وكان معه كتاب عن تاريخ العلوم الذي كتبه أستاذ في الجامعة قبل عام".split(' ')
+        val bad = "ذﻫب اﻟطﺎﻟب إؼؽ اؼدرﺳﺔ ؾؼ اؼﺻﺑﺎح ﺛؾ ﻋﺎد ؿؾ اؼؿدرﺳﺔ إؼؽ اؼﺑﻴت وؽﺎن ؿﻌﻪ ؽﺗﺎب".split(' ')
+        fun ws(l: List<String>) = l.mapIndexed { i, t -> w(t, 0.9f - i * 0.03f, 0.92f - i * 0.03f) }
+        assertFalse(ArabicLayer.suspicious(ws(good)))
+        assertTrue(ArabicLayer.damaged(ws(bad)))
+    }
+}

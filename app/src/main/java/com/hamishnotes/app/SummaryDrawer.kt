@@ -67,7 +67,19 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.unit.sp
 
 /**
@@ -581,6 +593,8 @@ private fun BlockView(
     val userTable = b.key.startsWith("g:")
     val overridden = userTable || edits.kinds.containsKey(b.key) || b.key in edits.order
     val pos = shownKeys.indexOf(b.key)
+    // أثناء اختيار النصوص تبقى الضغطة للاختيار
+    val onDoubt: ((Doubt) -> Unit)? = if (selecting) null else s::clearDoubt
     Box {
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
@@ -602,13 +616,13 @@ private fun BlockView(
                 Text(L("الجدول الذي تضم إليه", "Table you are adding to"), fontSize = 11.sp, color = Palette.GoldDeep)
             }
             when (b) {
-                is SHeading -> Text(
-                    b.text, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
+                is SHeading -> DoubtText(
+                    AnnotatedString(b.text), b.doubts, onDoubt, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
                     fontSize = if (b.level > 1) 17.sp else 20.sp, lineHeight = if (b.level > 1) 26.sp else 30.sp, color = Palette.NavyText,
                     modifier = Modifier.padding(top = if (b.level > 1) 4.dp else 10.dp)
                 )
-                is SPara -> ParaView(b)
-                is STable -> TableView(b.rows, b.header, b.tidy)
+                is SPara -> ParaView(b, onDoubt)
+                is STable -> TableView(b.rows, b.header, b.tidy, b.doubts, onDoubt)
                 is SImage -> ImageView(s, b, rtl)
             }
         }
@@ -674,9 +688,58 @@ private fun MenuRow(label: String, icon: Int, color: Color = Palette.TextPrimary
     )
 }
 
+/** نص تحت أرقامه المشكوك فيها خط منقّط؛ ضغطة على الرقم تزيله. shift = بداية هذا النص من النص الذي حُسبت فيه المواضع. */
+@Composable
+private fun DoubtText(
+    text: AnnotatedString, doubts: List<Doubt>, onDoubt: ((Doubt) -> Unit)?, shift: Int = 0, modifier: Modifier = Modifier,
+    fontSize: TextUnit, lineHeight: TextUnit, color: Color, fontWeight: FontWeight? = null, fontFamily: FontFamily? = null
+) {
+    if (doubts.isEmpty()) {
+        Text(text, modifier, color = color, fontSize = fontSize, lineHeight = lineHeight, fontWeight = fontWeight, fontFamily = fontFamily)
+        return
+    }
+    var lay by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
+    fun boxOf(d: Doubt): Rect? {
+        val r = lay ?: return null
+        val a = d.at - shift
+        val z = (a + d.len).coerceAtMost(r.layoutInput.text.length) - 1
+        if (a < 0 || z < a) return null
+        val p = r.getBoundingBox(a)
+        val q = r.getBoundingBox(z)
+        return Rect(minOf(p.left, q.left), p.top, maxOf(p.right, q.right), r.getLineBaseline(r.getLineForOffset(a)))
+    }
+    val tone = Palette.Doubt
+    Text(
+        text,
+        modifier.drawBehind {
+            val w = 2.dp.toPx()
+            for (d in doubts) boxOf(d)?.let { b ->
+                val y = b.bottom + 4.dp.toPx()
+                drawLine(tone, Offset(b.left + w / 2, y), Offset(b.right, y), w, StrokeCap.Round, PathEffect.dashPathEffect(floatArrayOf(0.01f, 2f * w)))
+            }
+        }.then(
+            if (onDoubt == null) Modifier else Modifier.pointerInput(doubts, text) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val pad = 8.dp.toPx()
+                    val hit = doubts.firstOrNull { d -> boxOf(d)?.let { Rect(it.left - pad, it.top - pad / 2, it.right + pad, it.bottom + pad).contains(down.position) } == true }
+                        ?: return@awaitEachGesture
+                    // الضغطة للرقم وحده، فلا تفتح قائمة الجزء
+                    down.consume()
+                    waitForUpOrCancellation()?.let {
+                        it.consume()
+                        onDoubt(hit)
+                    }
+                }
+            }
+        ),
+        color = color, fontSize = fontSize, lineHeight = lineHeight, fontWeight = fontWeight, fontFamily = fontFamily, onTextLayout = { lay = it }
+    )
+}
+
 /** فقرة أو بند بعلامته ومستواه أو عنوان صغير أو شارة؛ الاتجاه من النص نفسه. */
 @Composable
-private fun ParaView(b: SPara) = ByText(b.text) {
+private fun ParaView(b: SPara, onDoubt: ((Doubt) -> Unit)?) = ByText(b.text) {
     when (b.style) {
         SStyle.TAG -> Badge(b.text)
         SStyle.ITEM -> Row(Modifier.padding(start = (22 * b.level).dp)) {
@@ -685,10 +748,10 @@ private fun ParaView(b: SPara) = ByText(b.text) {
                 fontSize = 15.sp, lineHeight = 25.sp, color = Palette.Gold, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(end = 8.dp).widthIn(min = 14.dp)
             )
-            Text(emphasized(b.text, b.emphasis), fontSize = 15.sp, lineHeight = 25.sp, color = Palette.TextPrimary)
+            DoubtText(emphasized(b.text, b.emphasis), b.doubts, onDoubt, fontSize = 15.sp, lineHeight = 25.sp, color = Palette.TextPrimary)
         }
-        else -> Text(
-            emphasized(b.text, b.emphasis), fontSize = 15.sp, lineHeight = 25.sp, color = Palette.TextPrimary,
+        else -> DoubtText(
+            emphasized(b.text, b.emphasis), b.doubts, onDoubt, fontSize = 15.sp, lineHeight = 25.sp, color = Palette.TextPrimary,
             fontWeight = if (b.style == SStyle.LABEL) FontWeight.Bold else FontWeight.Normal
         )
     }
@@ -730,7 +793,9 @@ private fun Badge(text: String) = Text(
 )
 
 @Composable
-private fun TableView(rows: List<List<String>>, header: Boolean = true, tidy: Boolean = false) {
+private fun TableView(
+    rows: List<List<String>>, header: Boolean = true, tidy: Boolean = false, doubts: List<Doubt> = emptyList(), onDoubt: ((Doubt) -> Unit)? = null
+) {
     val cols = rows.maxOfOrNull { it.size } ?: 1
     val line = Palette.Divider
     Column(
@@ -750,17 +815,22 @@ private fun TableView(rows: List<List<String>>, header: Boolean = true, tidy: Bo
                     ) {
                         val cell = row.getOrNull(ci) ?: ""
                         val weight = if (header && (ri == 0 || tidy && ci == 0)) FontWeight.Bold else FontWeight.Normal
+                        val mine = doubts.filter { it.row == ri && it.col == ci }
                         val lines = if (tidy) Summary.cellLines(cell) else emptyList()
                         if (lines.size < 2 && lines.none { it.tag || it.marker.isNotEmpty() }) {
-                            Text(cell, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = weight, color = Palette.TextPrimary)
+                            DoubtText(AnnotatedString(cell), mine, onDoubt, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = weight, color = Palette.TextPrimary)
                         } else ByText(cell) {
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                for (q in lines) if (q.tag) Badge(q.text) else Row {
+                                // أسطر الخلية مقاطع متتابعة من نصها
+                                var from = 0
+                                val starts = lines.map { q -> cell.indexOf(q.text, from).also { if (it >= 0) from = it + q.text.length } }
+                                for ((k, q) in lines.withIndex()) if (q.tag) Badge(q.text) else Row {
                                     if (q.marker.isNotEmpty()) Text(
                                         q.marker, fontSize = 12.sp, lineHeight = 17.sp, color = Palette.Gold, fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(end = 5.dp)
                                     )
-                                    Text(q.text, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = weight, color = Palette.TextPrimary)
+                                    val here = mine.filter { starts[k] >= 0 && it.at in starts[k] until starts[k] + q.text.length }
+                                    DoubtText(AnnotatedString(q.text), here, onDoubt, shift = starts[k], fontSize = 12.sp, lineHeight = 17.sp, fontWeight = weight, color = Palette.TextPrimary)
                                 }
                             }
                         }

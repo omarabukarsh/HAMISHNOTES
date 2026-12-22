@@ -10,6 +10,17 @@ object RichText {
      */
     const val VERBATIM = '\u2063'
 
+    /** علامة غير مرئية قبل كلمة تُرك قبلها كلام غير مظلل من الفقرة نفسها. */
+    const val HOLE = '\u2064'
+
+    /** علامة غير مرئية قبل رقم لم تتفق عليه القراءات. */
+    const val DOUBT = '\u2062'
+
+    private val hidden = Regex("[$VERBATIM$HOLE$DOUBT]")
+
+    /** النص بلا علاماتنا الخفية، كما يُنسخ أو يُبحث فيه. */
+    fun bare(s: String): String = s.replace(hidden, "")
+
     private val units = setOf(
         "mg", "g", "kg", "mcg", "ml", "l", "dl", "mm", "cm", "m", "km", "mmol", "mol", "iu", "hz", "khz", "mhz",
         "kpa", "mpa", "pa", "kn", "n", "v", "mv", "a", "ma", "w", "kw", "s", "ms", "h", "min", "°c", "bpm", "mg/dl", "mg/kg", "mmhg"
@@ -151,12 +162,39 @@ object RichText {
         ).toIntArray()
     }
 
-    fun build(page: RichPage, base: List<OcrWord>, idx: Collection<Int>): String = build(page, select(page, base, idx))
+    /** ترتيب القراءة كلمة كلمة: عمودًا بعد عمود، والسطر العربي من يمينه. به يُعرف هل تمييزان متلاصقان في الكلام. */
+    fun readingOrder(page: RichPage, base: List<OcrWord>): IntArray {
+        val seq = columnOrder(page, base)?.toList() ?: TextLayout.visualRows(base, base.indices.toList()).flatten()
+        val out = ArrayList<Int>(seq.size)
+        var i = 0
+        while (i < seq.size) {
+            var j = i
+            while (j < seq.size && base[seq[j]].line == base[seq[i]].line) j++
+            val run = seq.subList(i, j)
+            val ws = run.map { k -> base[k].let { RichWord(it.text, it.l, it.t, it.r, it.b, k, 0) } }
+            if (isRtl(ws)) lineOrder(ws, true).forEach { out.add(it.line) } else out.addAll(run)
+            i = j
+        }
+        return out.toIntArray()
+    }
 
-    fun buildAll(page: RichPage): String = build(page, page.words.indices.toSet())
+    fun build(page: RichPage, base: List<OcrWord>, idx: Collection<Int>): String = join(pieces(page, select(page, base, idx)))
 
-    private fun build(page: RichPage, sel: Set<Int>): String {
-        if (sel.isEmpty()) return ""
+    /** النص ومعه موضع كل فقرة منه في الصفحة. */
+    fun buildWithSource(page: RichPage, base: List<OcrWord>, idx: Collection<Int>): Pair<String, MarkSource> {
+        val ps = pieces(page, select(page, base, idx))
+        return join(ps) to MarkSource(page.print, ps.map { it.second })
+    }
+
+    fun buildAll(page: RichPage): String = join(pieces(page, page.words.indices.toSet()))
+
+    private fun join(ps: List<Pair<String, MarkPart>>): String = ps.joinToString("\n\n") { it.first }.trim()
+
+    /** الكلمة في النص؛ الرقم المشكوك فيه تسبقه علامته. */
+    private fun word(w: RichWord) = if (w.doubt) DOUBT + w.text else w.text
+
+    private fun pieces(page: RichPage, sel: Set<Int>): List<Pair<String, MarkPart>> {
+        if (sel.isEmpty()) return emptyList()
         val byBlock = sel.groupBy { page.words[it].block }.toSortedMap()
         val lineBlock = HashMap<Int, Int>()
         for (i in sel) lineBlock[page.words[i].line] = page.words[i].block
@@ -167,7 +205,7 @@ object RichText {
         val nodeLines = links.flatMap { it.from + it.to }.toHashSet()
         fun nodeText(lines: List<Int>): String {
             val ws = lines.filter { it in byLine }.map { ln -> byLine.getValue(ln).map { page.words[it] } }
-            return ws.sortedBy { l -> l.minOf { it.t } }.joinToString(" ") { lineText(it, isRtl(it)) }.trim()
+            return ws.sortedBy { l -> l.minOf { it.t } }.joinToString(" ") { lineText(it, isRtl(it)) }.trim().removePrefix("• ")
         }
         // أرقام بلا حروف («70 - 100») تتبع اتجاه الصفحة
         val pageRtl = isRtl(page.words)
@@ -184,9 +222,17 @@ object RichText {
             .mapValues { (_, l) -> size(l.map { page.words[it] }) }
         val title = big.values.maxOrNull() ?: 0f
 
-        val out = ArrayList<String>()
+        val all = page.words.indices.groupBy { page.words[it].block }
+        val edges = edges(page)
+        val out = ArrayList<Pair<String, MarkPart>>()
         for ((bi, ids) in byBlock) {
             val kind = page.blocks[bi]
+            val block = all.getValue(bi).map { page.words[it] }
+            // أرقام بلا حروف تتبع اتجاه الصفحة؛ واتجاه الجزء كله لا المظلل منه وحده
+            val rtl = if (block.none { w -> w.text.any { it.isLetter() } }) pageRtl else isRtl(block)
+            fun put(text: String, from: Int, to: Int, size: Int, k: Char = kind.name[0]) {
+                if (text.isNotBlank()) out.add(text to MarkPart(bi, from, to, size, k, bi in edges))
+            }
             if (kind != RichKind.T && ids.all { page.words[it].line in nodeLines }) {
                 val here = ids.map { page.words[it].line }.toSet()
                 val now = waiting.filter { f -> f.nodes.any { n -> n.any { it in here } } }
@@ -198,29 +244,62 @@ object RichText {
                         val rtl = texts.all { t -> t.any { isArabic(it) } }
                         // في النص العربي السهم «←» هو الذي يشير بصريًا إلى الكلمة التالية
                         val arrow = if (f.both) " ↔ " else if (rtl) " ← " else " → "
-                        out.add(VERBATIM + texts.joinToString(arrow))
+                        put(VERBATIM + texts.joinToString(arrow), 0, 0, 1, 'A')
                     }
                 }
                 continue
             }
             val ws = ids.map { page.words[it] }
             when (kind) {
-                RichKind.T -> out.add(tableText(ws, pageRtl))
-                RichKind.F -> out.add(VERBATIM + ws.sortedBy { it.l }.joinToString(" ") { it.text })
+                RichKind.T -> {
+                    val rows = block.map { it.row }.distinct().sorted()
+                    val mine = ws.map { it.row }.distinct().sorted()
+                    if (ws.map { it.col }.distinct().size > 1) put(tableText(ws, pageRtl), rows.indexOf(mine.first()), rows.indexOf(mine.last()), rows.size)
+                    else for (r in mine) put(VERBATIM + tableText(ws.filter { it.row == r }, pageRtl), rows.indexOf(r), rows.indexOf(r), rows.size)
+                }
+                RichKind.F -> put(VERBATIM + ws.sortedBy { it.l }.joinToString(" ") { it.text }, 0, 0, 1)
                 else -> {
-                    val rtl = if (ws.none { w -> w.text.any { it.isLetter() } }) pageRtl else isRtl(ws)
-                    val rows = ws.groupBy { it.line }.values.sortedBy { l -> l.map { it.cy }.average() }
-                    val lines = rows.map { lineText(it, rtl) }
+                    val order = block.groupBy { it.line }.values.sortedBy { l -> l.map { it.cy }.average() }.map { lineOrder(it, rtl) }
+                    val pos = java.util.IdentityHashMap<RichWord, Int>()
+                    order.forEach { l -> l.forEach { pos[it] = pos.size } }
+                    val picked = java.util.IdentityHashMap<RichWord, Boolean>().apply { ws.forEach { put(it, true) } }
+                    val rows = order.map { l -> l.filter { it in picked } }.filter { it.isNotEmpty() }
+                    var last = -1
+                    val lines = rows.map { l ->
+                        l.joinToString(" ") { w ->
+                            val p = pos.getValue(w)
+                            val hole = last >= 0 && p > last + 1
+                            last = p
+                            // رقم البند نفسه ليس معلومة تُراجع
+                            val t = if (p == 0 && kind == RichKind.L) w.text else word(w)
+                            if (hole) HOLE + t else t
+                        }
+                    }
+                    val from = pos.getValue(rows[0][0])
                     when (kind) {
-                        RichKind.H -> out.add((if (big.getValue(bi) < 0.87f * title) "## " else "# ") + lines.joinToString(" "))
-                        RichKind.L -> out.add(VERBATIM + "  ".repeat(levels[bi] ?: 0) + joinLines(lines))
+                        RichKind.H -> put((if (big.getValue(bi) < 0.87f * title) "## " else "# ") + lines.joinToString(" "), from, last, block.size)
+                        RichKind.L -> put(VERBATIM + "  ".repeat(levels[bi] ?: 0) + joinLines(lines), from, last, block.size)
                         // فقرة فيها معادلة داخل السطر: لا تُغيَّر رموزها
-                        else -> out.add(if (ws.any { it.formula }) VERBATIM + joinLines(lines) else withBreaks(rows, lines, rtl))
+                        else -> put(if (ws.any { it.formula }) VERBATIM + joinLines(lines) else withBreaks(rows, lines, block), from, last, block.size)
                     }
                 }
             }
         }
-        return out.filter { it.isNotBlank() }.joinToString("\n\n").trim()
+        return out
+    }
+
+    /** الأجزاء التي في رأس الصفحة أو تذييلها: سطر واحد في طرفها لا يجاوره نص. */
+    private fun edges(page: RichPage): Set<Int> {
+        if (page.blocks.size < 3) return emptySet()
+        class B(val i: Int, val t: Float, val b: Float, val lines: Int, val n: Int)
+        val bs = page.words.groupBy { it.block }.map { (i, l) -> B(i, l.minOf { it.t }, l.maxOf { it.b }, l.distinctBy { it.line }.size, l.size) }
+        val h = size(page.words)
+        val y0 = bs.minOf { it.t }
+        val y1 = bs.maxOf { it.b }
+        fun small(b: B) = b.lines == 1 && b.n <= 16 && page.blocks[b.i] != RichKind.T
+        val top = bs.filter { it.t < y0 + h }
+        val foot = bs.filter { it.b > y1 - 2.2f * h && it.t > y0 + 0.5f * (y1 - y0) }
+        return ((if (top.all(::small)) top else emptyList()) + foot.filter(::small)).map { it.i }.toSet()
     }
 
     private fun size(ws: List<RichWord>): Float = ws.map { it.b - it.t }.sorted().let { it[it.size / 2] }
@@ -255,15 +334,16 @@ object RichText {
     /**
      * أسطر الفقرة؛ السطر الذي كان يتسع لأول كلمة بعده انتهى عمدًا (عنوان مربع فوق شرحه)، فيبدأ التالي بالعلامة الخفية.
      */
-    private fun withBreaks(rows: List<List<RichWord>>, lines: List<String>, rtl: Boolean): String {
-        val width = rows.maxOf { l -> l.maxOf { it.r } - l.minOf { it.l } }
+    private fun withBreaks(rows: List<List<RichWord>>, lines: List<String>, block: List<RichWord>): String {
+        val width = block.groupBy { it.line }.values.maxOf { l -> l.maxOf { it.r } - l.minOf { it.l } }
         val sb = StringBuilder(lines[0])
         for (i in 1 until rows.size) {
-            val a = rows[i - 1]
-            val next = lineOrder(rows[i], rtl).first()
+            val line = rows[i - 1][0].line
+            val a = block.filter { it.line == line }
+            val next = rows[i].first()
             val need = a.maxOf { it.r } - a.minOf { it.l } + 0.3f * size(a) + (next.r - next.l)
             sb.append('\n')
-            if (need < 0.98f * width) sb.append(VERBATIM)
+            if (need < 0.98f * width && lines[i][0] != HOLE) sb.append(VERBATIM)
             sb.append(lines[i])
         }
         return sb.toString()
@@ -283,9 +363,9 @@ object RichText {
             val w = ws.filter { it.row == r && it.col == c }
             if (w.isEmpty()) return ""
             return w.groupBy { it.line }.values.sortedBy { l -> l.map { it.cy }.average() }
-                .joinToString(" ") { lineText(it, dir(it)) }.replace("|", "/")
+                .joinToString(" ") { l -> lineOrder(l, dir(l)).joinToString(" ") { word(it) } }.replace("|", "/")
         }
-        if (cols.size == 1) return rows.joinToString("\n\n") { VERBATIM + cell(it, cols[0]) }
+        if (cols.size == 1) return rows.joinToString(" ") { cell(it, cols[0]) }
         return rows.joinToString("\n") { r -> cols.joinToString(" | ") { cell(r, it) } }
     }
 

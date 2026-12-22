@@ -891,6 +891,7 @@ class DocSession(entry: DocEntry) {
             m.copy(
                 rects = rects,
                 text = summaryText(page, words, remaining).trim(),
+                source = summaryOf(page, words, remaining).second,
                 strongRects = m.strongRects.filter { s -> TextLayout.overlap(listOf(s), rects) > 0f }
             )
         }
@@ -1400,17 +1401,19 @@ class DocSession(entry: DocEntry) {
     }
 
     /** نص الملخص لكلمات مختارة: من القراءة المحسّنة إن كانت جاهزة، وإلا بالطريقة العادية. */
-    private fun summaryText(page: Int, words: List<OcrWord>, idx: Collection<Int>): String {
+    private fun summaryText(page: Int, words: List<OcrWord>, idx: Collection<Int>): String = summaryOf(page, words, idx).first
+
+    private fun summaryOf(page: Int, words: List<OcrWord>, idx: Collection<Int>): Pair<String, MarkSource?> {
         val plain = TextLayout.buildText(words, idx)
-        val r = richPage(page) ?: return plain
+        val r = richPage(page) ?: return plain to null
         val better = try {
-            RichText.build(r, words, idx)
+            RichText.buildWithSource(r, words, idx)
         } catch (t: Throwable) {
-            ""
+            "" to null
         }
         // لا يضيع نص: إن خرج أقصر بكثير من العادي يبقى العادي
         val n = { s: String -> s.count { it.isLetterOrDigit() } }
-        return if (n(better) > 0 && n(better) >= 0.5f * n(plain)) better else plain
+        return if (n(better.first) > 0 && n(better.first) >= 0.5f * n(plain)) better else plain to null
     }
 
     /** تمييزات أُضيفت قبل أن تُقرأ صفحتها قراءة محسّنة: المعرّف ← النص الذي وُضع مؤقتًا. */
@@ -1423,16 +1426,17 @@ class DocSession(entry: DocEntry) {
         for (m in marks[page] ?: emptyList()) {
             val old = waiting.remove(m.id) ?: continue
             if (m.text != old) continue
-            val text = summaryText(page, words, TextLayout.wordsInside(words, m.rects)).trim()
-            if (text.isEmpty() || text == old) continue
+            val (raw, source) = summaryOf(page, words, TextLayout.wordsInside(words, m.rects))
+            val text = raw.trim()
+            if (text.isEmpty() || text == old && source == null) continue
             val emphasis = if (m.level >= 2 || m.emphasis.isEmpty()) m.emphasis else m.strongRects.map { r ->
                 MarkMerge.flat(summaryText(page, words, TextLayout.wordsInside(words, listOf(r))).trim())
             }.filter { it.isNotEmpty() }.distinct()
-            new[m.id] = m.copy(text = text, emphasis = emphasis)
+            new[m.id] = m.copy(text = text, emphasis = emphasis, source = source)
         }
         if (new.isEmpty()) return
         fun fix(all: Map<Int, List<TextMark>>): Map<Int, List<TextMark>> = all.mapValues { (_, l) ->
-            l.map { m -> new[m.id]?.takeIf { m.text != it.text && m.rects == it.rects }?.let { m.copy(text = it.text, emphasis = if (m.emphasis.isEmpty()) m.emphasis else it.emphasis) } ?: m }
+            l.map { m -> new[m.id]?.takeIf { (m.text != it.text || m.source != it.source) && m.rects == it.rects }?.let { m.copy(text = it.text, source = it.source, emphasis = if (m.emphasis.isEmpty()) m.emphasis else it.emphasis) } ?: m }
         }
         val before = marks
         val after = fix(before)
@@ -1629,7 +1633,9 @@ class DocSession(entry: DocEntry) {
         val res = MarkMerge.add(
             marks[page] ?: emptyList(), page, words, idx, color, System.currentTimeMillis(),
             inSummary = AppController.highlightToSummary && UiPrefs.summariesOn,
-            build = { summaryText(page, words, it) }
+            build = { summaryText(page, words, it) },
+            source = { summaryOf(page, words, it).second },
+            reading = richPage(page)?.let { r -> runCatching { RichText.readingOrder(r, words) }.getOrNull() }
         ) { UUID.randomUUID().toString() } ?: return
         // قد يكتمل هذا بعد قراءة الصفحة في الخلفية أثناء حركة أخرى للمستخدم؛ لا نكسر لقطتها
         val nested = snapshot != null
@@ -1714,6 +1720,14 @@ class DocSession(entry: DocEntry) {
         beginEdit()
         marks = marks + (page to (marks[page] ?: emptyList()).map { if (it.id == markId) it.copy(text = text) else it })
         endEdit()
+    }
+
+    /** راجع المستخدم رقمًا مشكوكًا فيه: يزول الخط من تحته ولا يعود (والتراجع يعيده). */
+    fun clearDoubt(d: Doubt) {
+        val text = marks.values.flatten().firstOrNull { it.id == d.mark }?.text ?: return
+        var n = 0
+        val at = text.indices.firstOrNull { text[it] == RichText.DOUBT && n++ == d.n } ?: return
+        updateMarkText(d.mark, text.removeRange(at, at + 1))
     }
 
     fun addImageMark(m: TextMark) {

@@ -231,4 +231,65 @@ class AreaImageDeviceTest {
         assertEquals(listOf("Heart Failure", "Classification", "فشل القلب"), blocks.filterIsInstance<SHeading>().map { it.text })
         assertTrue(Exporter.exportSummary(DeviceFiles.target, "ملخص", s.id, blocks, Uri.fromFile(File(dir, "tidy.pdf"))) > 0)
     }
+
+    /** الخط المنقّط تحت الرقم المشكوك فيه: ضغطة تزيله، والتراجع يعيده، ويبقى زواله بعد الحفظ. */
+    @Test
+    fun oneTapClearsTheDoubtLine() {
+        val s = open("h_med_dense.pdf")
+        val d = RichText.DOUBT
+        rule.runOnUiThread {
+            s.beginEdit()
+            s.addImageMark(TextMark("d0", 0, listOf(MarkRect(0.1f, 0.2f, 0.9f, 0.5f)), Color(0xFFFFEB3B), "# القيم الطبيعية\n\nالتحليل | المدى الطبيعي | القراءة\nالبوتاسيوم | 3.5 - 5.1 | ${d}4.1\nالصوديوم | 135 - 145 | 139", 1L))
+            s.addImageMark(TextMark("d1", 0, listOf(MarkRect(0.1f, 0.6f, 0.9f, 0.7f)), Color(0xFFFFEB3B), "الجرعة ${d}81 ملغ يوميًا", 2L))
+            s.endEdit()
+            if (!c.summaryTidy) c.toggleSummaryTidy()
+            s.summaryOpen = true
+        }
+        SystemClock.sleep(5000)
+        both("doubt")
+        fun left() = rule.runOnUiThread { s.allMarks().sumOf { m -> m.text.count { it == d } } }
+        assertEquals(2, left())
+        rule.onNodeWithText("4.1").performClick()
+        rule.waitForIdle()
+        assertEquals(1, left())
+        both("doubt-cleared")
+        rule.runOnUiThread { s.undo() }
+        assertEquals(2, left())
+        rule.onNodeWithText("4.1").performClick()
+        rule.waitForIdle()
+        SystemClock.sleep(2500)
+        assertEquals(1, c.repo.loadDocData(s.id).marks.values.flatten().sumOf { m -> m.text.count { it == d } })
+        val blocks = rule.runOnUiThread { Summary.view(s.allMarks(), true, s.summaryEdits) }
+        assertTrue(d !in Summary.plainText("", blocks))
+        assertTrue(Exporter.exportSummary(DeviceFiles.target, "ملخص", s.id, blocks, Uri.fromFile(File(dir, "doubt.pdf"))) > 0)
+    }
+
+    /** هايلايتر على أول الخيار ثم على آخره: سطر واحد في «مرتّب» وبينهما «…»، ولا شيء مما لم يُظلل. */
+    @Test
+    fun twoPartsOfOneLineGather() {
+        val s = open("h_mcq.pdf")
+        rule.waitUntil(120_000) { !s.richRunning && s.selected(TextSelection(0, 0, 1)).isNotEmpty() }
+        val words = s.ocr[0]!!.words
+        val at = words.indexOfFirst { it.text == "comparison" }
+        val row = words.filter { it.line == words[at].line && kotlin.math.abs(it.l - words[at].l) < 0.35f }.sortedBy { it.l }
+        val first = row.first { it.text == "Presence" }
+        val last = row.first { it.text.startsWith("group") }
+        fun mark(w: OcrWord) {
+            val y = (w.t + w.b) / 2f
+            rule.runOnUiThread { s.snapHighlight(0, listOf(Pt(w.l + 0.002f, y, 1f), Pt(w.r - 0.002f, y, 1f)), Color(0xFFFFEB3B), 0.02f) }
+            rule.waitForIdle()
+        }
+        mark(last)
+        mark(first)
+        fun text(tidy: Boolean) = rule.runOnUiThread { Summary.view(s.allMarks(), tidy, s.summaryEdits).joinToString("\n") { b -> when (b) { is SPara -> b.text; is SHeading -> b.text; else -> "?" } } }
+        rule.waitUntil(60_000) { rule.runOnUiThread { s.allMarks().size == 2 && s.allMarks().all { it.source != null } } }
+        assertEquals("Presence … group", text(true).trimEnd('.'))
+        assertTrue("…" !in text(false))
+        rule.runOnUiThread {
+            if (!c.summaryTidy) c.toggleSummaryTidy()
+            s.summaryOpen = true
+        }
+        SystemClock.sleep(3000)
+        both("partial")
+    }
 }

@@ -17,7 +17,9 @@ data class RichWord(
     val row: Int = -1,
     val col: Int = -1,
     /** معادلة كاملة ككلمة واحدة. */
-    val formula: Boolean = false
+    val formula: Boolean = false,
+    /** رقم لم تتفق عليه القراءات: يحتاج نظرة من المستخدم. */
+    val doubt: Boolean = false
 ) {
     val cx: Float get() = (l + r) / 2f
     val cy: Float get() = (t + b) / 2f
@@ -35,11 +37,14 @@ data class RichPage(
     val links: List<RichLink>,
     val version: Int
 ) {
+    /** بصمة القراءة: تتغير إن تغيّر تقسيم الصفحة. */
+    val print: Int get() = words.size * 31 + blocks.joinToString("") { it.name }.hashCode()
+
     fun toJson(): String {
         val ws = JSONArray()
         for (w in words) ws.put(
             JSONArray().put(w.text).put(w.l.toDouble()).put(w.t.toDouble()).put(w.r.toDouble()).put(w.b.toDouble())
-                .put(w.line).put(w.block).put(w.row).put(w.col).put(if (w.formula) 1 else 0)
+                .put(w.line).put(w.block).put(w.row).put(w.col).put((if (w.formula) 1 else 0) + (if (w.doubt) 2 else 0))
         )
         val ls = JSONArray()
         for (k in links) ls.put(JSONArray().put(JSONArray(k.from)).put(JSONArray(k.to)).put(if (k.both) 1 else 0))
@@ -48,7 +53,7 @@ data class RichPage(
 
     companion object {
         /** يتغير عند تحسين القارئ نفسه، فتُعاد قراءة ما حُفظ بنسخة أقدم. */
-        const val READER = 3
+        const val READER = 4
 
         fun fromJson(s: String): RichPage {
             val o = JSONObject(s)
@@ -57,7 +62,8 @@ data class RichPage(
                 val a = ws.getJSONArray(i)
                 RichWord(
                     a.getString(0), a.getDouble(1).toFloat(), a.getDouble(2).toFloat(), a.getDouble(3).toFloat(),
-                    a.getDouble(4).toFloat(), a.getInt(5), a.getInt(6), a.getInt(7), a.getInt(8), a.getInt(9) == 1
+                    a.getDouble(4).toFloat(), a.getInt(5), a.getInt(6), a.getInt(7), a.getInt(8),
+                    a.getInt(9) and 1 == 1, a.getInt(9) and 2 == 2
                 )
             }
             fun ints(a: JSONArray) = List(a.length()) { a.getInt(it) }

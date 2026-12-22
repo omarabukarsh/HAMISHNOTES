@@ -567,6 +567,7 @@ class LibraryRepository(context: Context) {
                                 emphasis = if (em == null) emptyList() else (0 until em.length()).map { em.getString(it) },
                                 strongRects = strong,
                                 inSummary = o.optBoolean("sum", true),
+                                source = o.optJSONArray("src")?.let { a -> MarkSource.of(List(a.length()) { a.getInt(it) }) },
                                 image = o.optJSONObject("img")?.let { g ->
                                     val b = g.getJSONArray("b")
                                     MarkImage(
@@ -745,6 +746,7 @@ class LibraryRepository(context: Context) {
                                 }
                             })
                             .apply {
+                                m.source?.let { put("src", JSONArray(it.toInts())) }
                                 m.image?.let { g ->
                                     put("img", JSONObject().put("f", g.file).put("a", g.aspect.toDouble()).put("free", g.free).put("b", JSONArray().apply {
                                         put(g.box.l.toDouble()); put(g.box.t.toDouble()); put(g.box.r.toDouble()); put(g.box.b.toDouble())

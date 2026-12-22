@@ -87,4 +87,17 @@ class SummaryRulesTest {
         }
         assertEquals(2, MindMap.items(list).size)
     }
+
+    @Test
+    fun choicesSitUnderTheirQuestion() {
+        val b = paras(Summary.build(listOf(mark("a", "${v}1. Which organ pumps blood?\n\n${v}A) Liver B) Heart C) Lung D) Skin\n\n${v}2. Pick one\n\n${v}□ Yes\n\n${v}□ No")), tidy = true))
+        assertEquals(listOf("1. Which organ pumps blood?", "A) Liver", "B) Heart", "C) Lung", "D) Skin", "2. Pick one", "□ Yes", "□ No"), b.map { it.full.trim() })
+        assertEquals(listOf(0, 1, 1, 1, 1, 0, 1, 1), b.map { it.level })
+    }
+
+    @Test
+    fun lettersInsideASentenceAreNotChoices() {
+        val t = "Vitamin A. and vitamin B. are stored in the liver"
+        assertEquals(t, paras(Summary.build(listOf(mark("a", t)), tidy = true)).joinToString(" ") { it.full })
+    }
 }

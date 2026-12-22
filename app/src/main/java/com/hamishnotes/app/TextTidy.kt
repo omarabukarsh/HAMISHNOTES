@@ -25,7 +25,7 @@ object TextTidy {
             .replace('\r', '\n')
             .replace('\t', ' ')
             .replace(' ', ' ')
-            .replace(Regex("[\\u200B-\\u200D\\uFEFF\\u2063]"), "")
+            .replace(Regex("[\\u200B-\\u200D\\uFEFF\\u2062-\\u2064]"), "")
         // كلمة مقسومة بشرطة في نهاية السطر: "exam-\nple" ← "example"
         s = s.replace(Regex("(\\p{L})[-‐‑]\\s*\\n\\s*(\\p{Ll})"), "$1$2")
         // دمج الأسطر

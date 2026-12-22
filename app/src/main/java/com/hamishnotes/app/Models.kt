@@ -137,11 +137,34 @@ data class TextMark(
     /** false = تمييز على الصفحة فقط، لا يظهر في الملخصات. */
     val inSummary: Boolean = true,
     /** صورة مقصوصة من الصفحة بدل النص (rects فارغة: لا يُرسم شيء على الصفحة). */
-    val image: MarkImage? = null
+    val image: MarkImage? = null,
+    /** من أين جاءت فقرات النص في القراءة المحسّنة (null = غير معروف). */
+    val source: MarkSource? = null
 ) {
     /** موضع البداية على الصفحة (لترتيب الملخص والانتقال إليه). */
     val top: Float get() = image?.box?.t ?: rects.minOfOrNull { it.t } ?: 0f
     val left: Float get() = image?.box?.l ?: rects.minOfOrNull { it.l } ?: 0f
+}
+
+/**
+ * موضع فقرة من نص التمييز في صفحتها: جزؤها (block)، وأول كلمة وآخر كلمة مظللة منه (في الجدول: الصفوف)، وعدد كلماته كلها.
+ * kind نوع الجزء (RichKind، أو A لأسهم المخطط)، و edge = في رأس الصفحة أو تذييلها.
+ */
+data class MarkPart(val block: Int, val from: Int, val to: Int, val size: Int, val kind: Char, val edge: Boolean) {
+    /** بدأ التظليل بعد بداية الجزء. */
+    val cut: Boolean get() = from > 0
+    val ended: Boolean get() = to >= size - 1
+}
+
+/** parts فقرة بفقرة كما في النص؛ page بصمة القراءة التي أُخذت منها (لا تُقارن مواضع من قراءتين مختلفتين). */
+data class MarkSource(val page: Int, val parts: List<MarkPart>) {
+    fun toInts(): List<Int> = listOf(page) + parts.flatMap { listOf(it.block, it.from, it.to, it.size, it.kind.code, if (it.edge) 1 else 0) }
+
+    companion object {
+        fun of(v: List<Int>): MarkSource? = if (v.isEmpty() || v.size % 6 != 1) null else MarkSource(
+            v[0], v.drop(1).chunked(6).map { MarkPart(it[0], it[1], it[2], it[3], it[4].toChar(), it[5] == 1) }
+        )
+    }
 }
 
 /**

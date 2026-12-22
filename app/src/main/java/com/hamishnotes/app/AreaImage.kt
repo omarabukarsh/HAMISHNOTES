@@ -187,7 +187,7 @@ internal fun DocSession.areaToSummary() {
                 image = MarkImage(name, cut.box, cut.bitmap.width.toFloat() / cut.bitmap.height, area.free)
             )
         )
-        lassoArea = null
+        lassoSel = null
         AppController.say(MsgKind.DONE, L("أُضيفت الصورة إلى الملخصات", "Image added to summaries"))
     }
 }
@@ -203,7 +203,7 @@ internal fun DocSession.areaCopy(context: Context) {
             id, emptyList(),
             listOf(ImageItem(UUID.randomUUID().toString(), name, page, b.l, b.t, b.r - b.l, cut.bitmap.width.toFloat() / cut.bitmap.height)), emptyList()
         )
-        lassoArea = null
+        lassoSel = null
         AppController.say(MsgKind.DONE, L("نُسخت الصورة — الصقها هنا أو في أي برنامج", "Image copied — paste it here or in any app"))
     }
 }
@@ -229,7 +229,7 @@ internal fun DocSession.copySummaryImage(context: Context, im: SImage) {
 internal fun rememberAreaSaver(s: DocSession): () -> Unit {
     val app = LocalContext.current.applicationContext
     fun saved() {
-        s.lassoArea = null
+        s.lassoSel = null
         AppController.say(MsgKind.DONE, L("حُفظت الصورة في الجهاز", "Image saved to the device"))
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri: Uri? ->

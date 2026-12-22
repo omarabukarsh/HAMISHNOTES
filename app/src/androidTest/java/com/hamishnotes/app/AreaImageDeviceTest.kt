@@ -174,6 +174,7 @@ class AreaImageDeviceTest {
         rule.runOnUiThread { ThemeState.theme = AppTheme.LIGHT }
         click("إلى الملخصات")
         rule.waitUntil(20_000) { s.allMarks().any { it.image != null } }
+        assertEquals("ينتهي التحديد بعد الإضافة", null, s.lassoSel)
         val b = BitmapFactory.decodeFile(c.repo.imageFile(s.id, s.allMarks().first().image!!.file).path)
         val px = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
         assertTrue("خط اليد داخل الصورة", px.count { android.graphics.Color.red(it) > 170 && android.graphics.Color.green(it) < 70 } > 300)
@@ -202,5 +203,32 @@ class AreaImageDeviceTest {
         File(dir, "log-60.txt").writeText("pages=$pages ms=$took pdf=${pdf.length() / 1024}KB before=${base shr 20}MB after=${after shr 20}MB\n")
         assertEquals(61, blocks.count { it is SImage })
         assertTrue(pages > 10)
+    }
+
+    /** شكل «مرتّب» و«كما التُقط» في الدرج وفي PDF: عناوين ونقاط بمستويات وجدول وشارة. */
+    @Test
+    fun tidyLooksOrganised() {
+        val s = open("h_med_dense.pdf")
+        val v = RichText.VERBATIM
+        val en = "# Heart Failure\n\n## Classification\n\nHeart failure is a clinical syndrome in which the heart\ncannot pump enough blood to meet the needs of the body.\n\n" +
+            "Divided into two types:\n\n${v}1) Reduced ejection fraction\n\n$v  • Dilated ventricle\n\n$v  • Weak contraction\n\n${v}2) Preserved ejection fraction\n\n$v  • Stiff ventricle\n\n" +
+            "Drug | Use\nDiuretics | • Relieve congestion • Daily weight\nBeta blockers | • Reduce mortality\n\nHY"
+        val ar = "# فشل القلب\n\nالأعراض:\n\n$v• ضيق التنفس عند الجهد\n\n$v• تورم الكاحلين\n\n$v• التعب العام"
+        rule.runOnUiThread {
+            s.beginEdit()
+            for ((k, t) in listOf(en, ar).withIndex())
+                s.addImageMark(TextMark("tidy$k", 0, listOf(MarkRect(0.1f, 0.2f + k * 0.5f, 0.9f, 0.6f + k * 0.5f)), Color(0xFFFFEB3B), t, 1L + k))
+            s.endEdit()
+            if (!c.summaryTidy) c.toggleSummaryTidy()
+            s.summaryOpen = true
+        }
+        SystemClock.sleep(5000) // تختفي رسالة الاستيراد
+        both("tidy")
+        rule.runOnUiThread { c.toggleSummaryTidy() }
+        both("raw")
+        rule.runOnUiThread { c.toggleSummaryTidy() }
+        val blocks = rule.runOnUiThread { Summary.view(s.allMarks(), true, s.summaryEdits) }
+        assertEquals(listOf("Heart Failure", "Classification", "فشل القلب"), blocks.filterIsInstance<SHeading>().map { it.text })
+        assertTrue(Exporter.exportSummary(DeviceFiles.target, "ملخص", s.id, blocks, Uri.fromFile(File(dir, "tidy.pdf"))) > 0)
     }
 }

@@ -1187,7 +1187,7 @@ class DocSession(entry: DocEntry) {
     // ---------- القراءة الضوئية ----------
 
     /** إصدار قراءة الصفحة: يتغيّر مع كتابة المستخدم ولغة خط اليد ومصدر القراءة. */
-    private fun ocrVersion(strokes: List<Ink>): Int = (OcrEngine.versionOf(strokes) * 31 + 6) * 4 + PenPrefs.hwLang
+    private fun ocrVersion(strokes: List<Ink>): Int = (OcrEngine.versionOf(strokes) * 31 + 7) * 4 + PenPrefs.hwLang
 
     /** إصدار القراءة الاحتياطية (خط اليد داخل الصورة) حين لا تكون حزمة اللغة جاهزة. */
     private fun fallbackVersion(ver: Int): Int = ver xor 0x20000000
@@ -1230,7 +1230,7 @@ class DocSession(entry: DocEntry) {
                 }
                 // 2) خط اليد: يُقرأ من خطوط القلم نفسها بالعربية والإنجليزية (null = حزمة اللغة غير جاهزة)
                 val hand: List<OcrWord>? = try {
-                    HandwritingReader.read(strokes, lang, 0)
+                    HandwritingReader.read(strokes, lang, 0)?.let(HandwritingLayout::evenHeights)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (t: Throwable) {

@@ -34,6 +34,8 @@ import com.google.mlkit.vision.digitalink.recognition.DigitalInkRecognitionModel
 import com.google.mlkit.vision.digitalink.recognition.DigitalInkRecognitionModelIdentifier
 import com.google.mlkit.vision.digitalink.recognition.DigitalInkRecognizerOptions
 import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.hypot
 import com.google.mlkit.vision.digitalink.recognition.Ink as MlInk
 
 /**
@@ -41,18 +43,6 @@ import com.google.mlkit.vision.digitalink.recognition.Ink as MlInk
  * يحتاج تنزيل حزمة اللغة مرة واحدة (نحو 20 ميغابايت)، ثم يعمل دون إنترنت.
  */
 object InkToText {
-    private class St(val s: Ink) {
-        val l = s.pts.minOf { it.x }
-        val r = s.pts.maxOf { it.x }
-        val t = s.pts.minOf { it.y }
-        val b = s.pts.maxOf { it.y }
-        val h get() = b - t
-        val size get() = maxOf(b - t, r - l)
-        /** مركز الثقل: ذيل حرف طويل لا يزيحه كما يزيح منتصف المستطيل. */
-        val cy = (s.pts.sumOf { it.y.toDouble() } / s.pts.size).toFloat()
-        val cx get() = (l + r) / 2f
-    }
-
     private fun part(v: List<Float>, p: Float): Float = v.sorted().let { it[((it.size - 1) * p).toInt()] }
 
     /** ارتفاع الكتابة المعتاد في هذه الخطوط (الحروف لا النقاط). */
@@ -66,19 +56,19 @@ object InkToText {
     /** شطب أو شخبطة: القلم يذهب ويعود مرات كثيرة في مكان واحد، وليس حروفًا. */
     internal fun scratch(s: Ink, height: Float): Boolean {
         if (s.pts.size < 12) return false
-        val b = St(s)
-        if (b.h < 1.3f * height) return false
+        val h = s.pts.maxOf { it.y } - s.pts.minOf { it.y }
+        if (h < 1.3f * height) return false
         var turns = 0
         var from = s.pts[0].y
         var dir = 0
         for (p in s.pts) {
             val d = p.y - from
             if (dir == 0 || d * dir > 0) {
-                if (kotlin.math.abs(d) > 0.45f * b.h || dir != 0) {
+                if (abs(d) > 0.45f * h || dir != 0) {
                     if (dir == 0) dir = if (d > 0) 1 else -1
                     from = p.y
                 }
-            } else if (kotlin.math.abs(d) > 0.45f * b.h) {
+            } else if (abs(d) > 0.45f * h) {
                 turns++
                 dir = -dir
                 from = p.y
@@ -87,105 +77,117 @@ object InkToText {
         return turns >= 6
     }
 
+    /** خط قلم مع حدوده ومتوسط ارتفاع نقاطه (cy): لا يسحبه ذيل حرف نازل مثل y بقدر ما يسحبه منتصف الحدود. */
+    private class Mark(val ink: Ink, val order: Int) {
+        val l = ink.pts.minOf { it.x }
+        val r = ink.pts.maxOf { it.x }
+        val t = ink.pts.minOf { it.y }
+        val b = ink.pts.maxOf { it.y }
+        val h = b - t
+        val cy = (ink.pts.sumOf { it.y.toDouble() } / ink.pts.size).toFloat()
+
+        /** الفراغ بين حدود الخطين (صفر إن تداخلا). */
+        fun gapX(o: Mark) = maxOf(0f, l - o.r, o.l - r)
+        fun distance(o: Mark) = hypot(gapX(o), maxOf(0f, t - o.b, o.t - b))
+    }
+
+    /** الارتفاع المعتاد للحروف: وسيط الخطوط دون النقاط والتشكيل، فلا يضخّمه خط طويل أو شخبطة. */
+    private fun typicalHeight(heights: List<Float>): Float {
+        val hs = heights.sorted()
+        val main = hs.filter { it >= hs[hs.size * 3 / 4] * 0.35f }
+        return main[main.size / 2].coerceAtLeast(1e-4f)
+    }
+
     /**
-     * يقسم الخطوط إلى أسطر. كل سطر يُتبع من طرفه إلى طرفه بمركز حروفه الأخيرة، فلا يبتلع ما تحته بسبب
-     * ذيل «y» أو خط طويل يعبر عدة أسطر؛ والخطوط الأطول من الكتابة بكثير تُجمع وحدها.
+     * يقسم الخطوط إلى أسطر (من الأعلى للأسفل، وخطوط كل سطر بترتيب كتابتها).
+     * كل سطر يُتتبَّع بمتوسط ارتفاع آخر حروفه لا بحدوده، فلا يكبر بسبب حرف نازل أو خط مائل حتى يبتلع
+     * السطر الذي تحته، ويبقى السطر المكتوب بميل سطرًا واحدًا.
      */
     fun lines(strokes: List<Ink>): List<List<Ink>> {
-        val all = strokes.filter { it.pts.isNotEmpty() && !it.fill }.map(::St)
-        if (all.isEmpty()) return emptyList()
-        val lh = writingHeight(all.map { it.s })
-        val tall = all.filter { it.h > 2.4f * lh }
-        // العناوين الكبيرة والشخبطة: أسطرها مستقلة عن الكتابة العادية
-        if (tall.isNotEmpty() && tall.size < all.size) {
-            val rest = lines(all.filter { it.h <= 2.4f * lh }.map { it.s })
-            val high = lines(tall.map { it.s })
-            return join(rest + high, lh).sortedBy { g -> part(g.map { St(it).cy }, 0.5f) }.map { inOrder(it, strokes) }
-        }
-        val small = all.filter { it.size < 0.35f * lh }
-        val main = all.filter { it.size >= 0.35f * lh }.sortedBy { it.cx }
-        if (main.isEmpty()) return listOf(all.map { it.s })
-
-        class Row(val items: MutableList<St>) {
-            fun end() = part(items.takeLast(6).map { it.cy }, 0.5f)
-            fun start() = part(items.take(6).map { it.cy }, 0.5f)
-            val l get() = items.minOf { it.l }
-            val r get() = items.maxOf { it.r }
-        }
-        val rows = ArrayList<Row>()
-        for (s in main) {
-            val best = rows.minByOrNull { kotlin.math.abs(it.end() - s.cy) }
-            if (best != null && kotlin.math.abs(best.end() - s.cy) <= 0.6f * lh) best.items.add(s) else rows.add(Row(mutableListOf(s)))
-        }
-        // قطعة بدأت سطرًا وحدها (حرف له ذيل طويل، شرطة، همزة) تعود إلى السطر الذي تقع بين حروفه
-        var again = true
-        while (again && rows.size > 1) {
-            again = false
-            for (a in rows.sortedBy { it.items.size }) {
-                val b = rows.filter { it !== a && it.items.size >= a.items.size }.minByOrNull { o -> gap(a.items, o.items) } ?: continue
-                val near = b.items.sortedBy { o -> a.items.minOf { maxOf(0f, maxOf(it.l, o.l) - minOf(it.r, o.r)) } }.take(6)
-                val away = kotlin.math.abs(part(a.items.map { it.cy }, 0.5f) - part(near.map { it.cy }, 0.5f))
-                if (away <= (if (a.items.size <= 2) 0.85f else 0.5f) * lh) {
-                    b.items.addAll(a.items)
-                    b.items.sortBy { it.cx }
-                    rows.removeAll { it === a }
-                    again = true
-                    break
-                }
-            }
-        }
-        // النقاط والهمزات والتشكيل: إلى أقرب حرف
-        val far = ArrayList<Ink>()
-        for (d in small) {
-            val row = rows.minByOrNull { r ->
-                r.items.minOf { o ->
-                    val dx = maxOf(0f, maxOf(d.l, o.l) - minOf(d.r, o.r))
-                    val dy = maxOf(0f, maxOf(d.t, o.t) - minOf(d.b, o.b))
-                    dx + dy + 0.15f * kotlin.math.abs(d.cy - o.cy)
-                }
-            }!!
-            // بعيدة عن كل الأسطر: كتابة مستقلة
-            val dy = row.items.minOf { o -> maxOf(0f, maxOf(d.t, o.t) - minOf(d.b, o.b)) }
-            val dx = row.items.minOf { o -> maxOf(0f, maxOf(d.l, o.l) - minOf(d.r, o.r)) }
-            if (dy > 1.2f * lh || dx > 6f * lh) far.add(d.s) else row.items.add(d)
-        }
-        return join(rows.map { r -> r.items.map { it.s } } + lines(far), lh).sortedBy { g -> part(g.map { St(it).cy }, 0.5f) }.map { inOrder(it, strokes) }
+        val marks = strokes.filter { it.pts.isNotEmpty() && !it.fill }.mapIndexed { i, s -> Mark(s, i) }
+        return group(marks)
+            .sortedBy { g -> g.sumOf { it.cy.toDouble() } / g.size }
+            .map { g -> g.sortedBy { it.order }.map { it.ink } }
     }
 
-    /** خطوط السطر بترتيب كتابتها. */
-    private fun inOrder(g: List<Ink>, strokes: List<Ink>): List<Ink> {
-        val set = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Ink, Boolean>()).apply { addAll(g) }
-        return strokes.filter { it in set }
+    private fun group(marks: List<Mark>): List<List<Mark>> {
+        if (marks.isEmpty()) return emptyList()
+        val typ = typicalHeight(marks.map { it.h })
+        val small = marks.filter { it.h < typ * 0.35f }
+        val big = marks.filter { it.h > typ * 2.5f }
+        val letters = marks.filter { it.h >= typ * 0.35f && it.h <= typ * 2.5f }
+        // نقاط أو شرطات بلا أي حرف
+        if (letters.isEmpty()) return track(marks, typ)
+        val lines = track(letters, typ)
+
+        // خط أطول من الحروف (قوس، حرف كبير): من السطر الذي يتوسطه، وإلا فهو كتابة كبيرة أو شخبطة تُقسَّم وحدها
+        val apart = ArrayList<Mark>()
+        for (m in big) {
+            val line = if (m.h > typ * 3.5f) null else nearestLine(m, lines, typ * 0.5f, typ * 6f)
+            if (line != null) line.add(m) else apart.add(m)
+        }
+        // النقاط والتشكيل والشرطات: إلى سطر أقرب حرف إليها، وإلا إلى السطر الذي تقع على امتداده
+        val loose = ArrayList<Mark>()
+        val anchors = lines.flatMap { line -> line.map { it to line } }
+        for (m in small) {
+            val near = anchors.minByOrNull { (a, _) -> m.distance(a) }
+            val line = if (near != null && m.distance(near.first) <= typ * 1.5f) near.second
+            else nearestLine(m, lines, typ * 0.8f, typ * 6f)
+            if (line != null) line.add(m) else loose.add(m)
+        }
+        val rest = ArrayList<List<Mark>>()
+        // كل نداء يستبعد خطوط الارتفاع المعتاد، فالعدد ينقص دائمًا
+        if (apart.isNotEmpty()) rest.addAll(group(apart))
+        if (loose.isNotEmpty()) rest.addAll(group(loose))
+        return lines + rest
     }
 
-    private fun gap(a: List<St>, b: List<St>): Float =
-        kotlin.math.abs(part(a.map { it.cy }, 0.5f) - part(b.map { it.cy }, 0.5f)) +
-            0.2f * maxOf(0f, maxOf(a.minOf { it.l }, b.minOf { it.l }) - minOf(a.maxOf { it.r }, b.maxOf { it.r }))
+    /** ارتفاع السطر عند موضع [m]: متوسط أقرب خطوطه أفقيًا. */
+    private fun levelAt(line: List<Mark>, m: Mark): Float =
+        line.sortedBy { it.gapX(m) }.take(3).map { it.cy }.average().toFloat()
 
-    /**
-     * مجموعة أغلب خطوطها ملاصقة لحروف سطر آخر وتتقاطع معها في الارتفاع («y» و«g» بذيل طويل، قوس، حرف كُتب وحده)
-     * جزء من ذلك السطر. ما يعبر عدة أسطر لا يجمعها.
-     */
-    private fun join(groups: List<List<Ink>>, lh: Float): List<List<Ink>> {
-        val out = groups.map { g -> g.map(::St).toMutableList() }.toMutableList()
-        fun touches(a: St, b: List<St>) = a.h < 3.6f * lh && (a.h <= 2.4f * lh || a.r - a.l < 1.6f * lh) && b.any { o ->
-            maxOf(a.l, o.l) - minOf(a.r, o.r) < 0.7f * lh && minOf(a.b, o.b) - maxOf(a.t, o.t) >= 0.4f * minOf(a.h, o.h).coerceAtLeast(0.2f * lh) && o.h < 3.6f * lh
+    /** كم يتقاطع الخط رأسيًا مع جاراته في السطر (نسبةً إلى الأقصر منهما). */
+    private fun shared(line: List<Mark>, m: Mark): Float {
+        val near = line.sortedBy { it.gapX(m) }.take(3)
+        val t = near.map { it.t }.sorted()[near.size / 2]
+        val b = near.map { it.b }.sorted()[near.size / 2]
+        return ((minOf(b, m.b) - maxOf(t, m.t)) / minOf(b - t, m.h).coerceAtLeast(1e-6f)).coerceIn(0f, 1f)
+    }
+
+    private fun nearestLine(m: Mark, lines: List<MutableList<Mark>>, maxDy: Float, maxDx: Float): MutableList<Mark>? =
+        lines.filter { line -> line.minOf { it.gapX(m) } <= maxDx }
+            .map { it to abs(levelAt(it, m) - m.cy) }
+            .filter { it.second <= maxDy }
+            .minByOrNull { it.second }?.first
+
+    private fun track(letters: List<Mark>, typ: Float): List<MutableList<Mark>> {
+        val lines = ArrayList<MutableList<Mark>>()
+        fun level(line: List<Mark>) = line.takeLast(4).map { it.cy }.average().toFloat()
+        for (m in letters.sortedBy { it.l }) {
+            val line = lines.minByOrNull { abs(level(it) - m.cy) }
+            if (line != null && abs(level(line) - m.cy) <= typ * 0.8f) line.add(m) else lines.add(mutableListOf(m))
         }
-        var again = true
-        while (again && out.size > 1) {
-            again = false
-            for (a in out.sortedBy { it.size }) {
-                val main = a.filter { it.size >= 0.35f * lh }.ifEmpty { a }
-                val b = out.filter { it !== a && it.size >= a.size }.maxByOrNull { o -> main.count { touches(it, o) } } ?: continue
-                if (main.count { touches(it, b) } >= 0.6f * main.size) {
+        // سطر بدأ بحرف مرتفع أو منخفض فانقسم: جزآن على نفس الارتفاع عند موضع التقائهما سطر واحد
+        var merged = true
+        while (merged) {
+            merged = false
+            search@ for (a in lines.sortedBy { it.size }) for (b in lines) {
+                if (a === b || a.size > b.size) continue
+                // سطر بعيد رأسيًا: لا حاجة لمقارنة حروفه
+                val mid = a.map { it.cy }.average()
+                if (mid < b.minOf { it.cy } - typ * 1.1f || mid > b.maxOf { it.cy } + typ * 1.1f) continue
+                val apart = a.map { abs(levelAt(b, it) - it.cy) }.average()
+                // حروف نازلة أو مرتفعة (y، g) متوسطها أبعد، لكنها تتقاطع مع ارتفاع جاراتها
+                if (apart <= typ * 0.55f || (apart <= typ * 1.1f && a.map { shared(b, it) }.average() >= 0.5f)) {
                     b.addAll(a)
-                    out.removeAll { it === a }
-                    again = true
-                    break
+                    b.sortBy { it.l }
+                    lines.removeAll { it === a }
+                    merged = true
+                    break@search
                 }
             }
         }
-        return out.map { g -> g.map { it.s } }
+        return lines
     }
 }
 

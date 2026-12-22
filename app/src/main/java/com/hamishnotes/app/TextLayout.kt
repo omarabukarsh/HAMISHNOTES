@@ -27,6 +27,9 @@ object TextLayout {
         return hs[hs.size / 2]
     }
 
+    /** فراغ أفقي أكبر من هذا (نسبةً للارتفاع) يفصل خليتين. كلمات خط اليد متباعدة أكثر من المطبوعة. */
+    private fun cellGap(a: OcrWord, b: OcrWord) = if (a.hand && b.hand) 2.6f else 1.4f
+
     private fun median(v: List<Float>): Float = v.sorted()[v.size / 2]
 
     /**
@@ -87,12 +90,15 @@ object TextLayout {
         }
         val half = band / 2f
         val hit = HashSet<Int>()
-        for (i in words.indices) {
-            val w = words[i]
-            val slack = minOf(half, h(w) * 0.6f)
-            if (samples.any { p -> p.x >= w.l && p.x <= w.r && p.y >= w.t - slack && p.y <= w.b + slack }) {
-                hit.add(i)
+        for (p in samples) {
+            val under = words.indices.filter { i ->
+                val w = words[i]
+                val slack = minOf(half, h(w) * 0.6f)
+                p.x >= w.l && p.x <= w.r && p.y >= w.t - slack && p.y <= w.b + slack
             }
+            // بين سطرين متقاربين: السطر الذي مرّ القلم أقرب إلى وسطه فقط
+            val best = under.minByOrNull { abs(p.y - cy(words[it])) / h(words[it]).coerceAtLeast(1e-6f) } ?: continue
+            under.filterTo(hit) { words[it].line == words[best].line }
         }
         if (hit.isEmpty()) return emptyList()
         val out = HashSet<Int>()
@@ -115,14 +121,18 @@ object TextLayout {
             val segs = ArrayList<MutableList<OcrWord>>()
             for (w in ws) {
                 val last = segs.lastOrNull()
-                if (last != null && w.l - last.last().r <= 1.4f * h) last.add(w) else segs.add(mutableListOf(w))
+                if (last != null && w.l - last.last().r <= cellGap(last.last(), w) * h) last.add(w) else segs.add(mutableListOf(w))
             }
             segs.map { seg ->
                 val l = seg.minOf { it.l }
                 val r = seg.maxOf { it.r }
-                // كلمة واحدة بحرف طويل لا تمدّ تظليل السطر كله
-                val t = max(seg.minOf { it.t }, median(seg.map { it.t }) - 0.6f * h)
-                val b = min(seg.maxOf { it.b }, median(seg.map { it.b }) + 0.6f * h)
+                var t = seg.minOf { it.t }
+                var b = seg.maxOf { it.b }
+                if (seg.all { it.hand }) {
+                    // خط اليد: بين الارتفاع المعتاد وأطول حرف، فلا يكبر التظليل بحرف واحد
+                    t = (t + median(seg.map { it.t })) / 2f
+                    b = (b + median(seg.map { it.b })) / 2f
+                }
                 val padY = (b - t) * 0.12f
                 val padX = (b - t) * 0.10f
                 MarkRect(l - padX, t - padY, r + padX, b + padY)
@@ -177,7 +187,7 @@ object TextLayout {
                     val prev = words[k - 1]
                     val gap = if (rtl) prev.l - w.r else w.l - prev.r
                     val lineChanged = w.line != prev.line
-                    if (gap > 1.4f * height || (lineChanged && gap > 1.0f * height)) flush()
+                    if (gap > cellGap(prev, w) * height || (lineChanged && gap > 1.0f * height)) flush()
                 }
                 group.add(w)
             }

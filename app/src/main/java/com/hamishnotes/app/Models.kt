@@ -238,7 +238,9 @@ data class OcrWord(
     val t: Float,
     val r: Float,
     val b: Float,
-    val line: Int
+    val line: Int,
+    /** من خط اليد: الفراغات بين كلماته أوسع من المطبوع. */
+    val hand: Boolean = false
 )
 
 data class OcrPage(val words: List<OcrWord>, val version: Int)

@@ -107,8 +107,10 @@ object HandwritingLayout {
     internal fun words(lineStrokes: List<Ink>, order: Map<Ink, Int>): List<Word> {
         val boxes = lineStrokes.map(::box).sortedBy { it.l }
         if (boxes.isEmpty()) return emptyList()
-        // حرف واحد بذيل طويل لا يوسّع الفراغ المطلوب بين الكلمات
-        val lineH = min(boxes.maxOf { it.b } - boxes.minOf { it.t }, 1.7f * InkToText.writingHeight(lineStrokes)).coerceAtLeast(0.004f)
+        // ارتفاع السطر، دون أن يضخّمه ميل الكتابة أو خط واحد طويل فتلتصق الكلمات
+        val hs = boxes.map { it.b - it.t }.sorted()
+        val main = hs.filter { it >= hs.last() * 0.2f }
+        val lineH = minOf(boxes.maxOf { it.b } - boxes.minOf { it.t }, main[main.size / 2] * 3.5f).coerceAtLeast(0.004f)
         // فراغ أكبر من نحو ثلث ارتفاع السطر يفصل كلمتين
         val gap = lineH * 0.3f
         val groups = ArrayList<MutableList<Box>>()
@@ -201,7 +203,23 @@ object HandwritingLayout {
         return ws.zip(tokens)
     }
 
-    fun toWord(w: Word, text: String, line: Int) = OcrWord(text, w.l, w.t, w.r, w.b, line)
+    fun toWord(w: Word, text: String, line: Int) = OcrWord(text, w.l, w.t, w.r, w.b, line, hand = true)
+
+    /**
+     * كلمات السطر الواحد بارتفاع متقارب مثل النص المطبوع: كل كلمة تغطي ارتفاع جاراتها المعتاد،
+     * ولا يزيد عليه حرف نازل أو مرتفع إلا قليلًا. فيظهر التظليل بارتفاع السطر لا بأطول حرف فيه.
+     */
+    fun evenHeights(words: List<OcrWord>): List<OcrWord> {
+        val byLine = words.groupBy { it.line }
+        return words.map { w ->
+            val near = byLine.getValue(w.line).sortedBy { max(0f, max(it.l - w.r, w.l - it.r)) }.take(5)
+            val t = near.map { it.t }.sorted()[near.size / 2]
+            val b = near.map { it.b }.sorted()[near.size / 2]
+            val extra = (b - t) * 0.35f
+            if (extra <= 0f) w
+            else w.copy(t = w.t.coerceIn(t - extra, t), b = w.b.coerceIn(b, b + extra))
+        }
+    }
 
     /** نص بحروف لاتينية فقط (لا عربية): قراءة لكتابة إنجليزية. */
     fun latinOnly(text: String?): Boolean {

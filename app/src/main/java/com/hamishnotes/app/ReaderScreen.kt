@@ -2674,35 +2674,6 @@ private class LaserState {
 }
 
 
-/**
- * أسطر التحديد المتصلة: كلمات كل سطر في مستطيل واحد (l, t, r, b بنسبة عرض الصفحة)،
- * والأسطر المتتالية تتلاصق فيظهر التحديد كتلة واحدة.
- */
-private fun selectionLines(words: List<OcrWord>, picked: List<Int>): List<FloatArray> {
-    val out = ArrayList<FloatArray>()
-    var curLine = Int.MIN_VALUE
-    for (i in picked) {
-        val wd = words.getOrNull(i) ?: continue
-        val last = out.lastOrNull()
-        if (last != null && wd.line == curLine && wd.l >= last[0] - (wd.b - wd.t)) {
-            last[0] = minOf(last[0], wd.l); last[1] = minOf(last[1], wd.t)
-            last[2] = maxOf(last[2], wd.r); last[3] = maxOf(last[3], wd.b)
-        } else {
-            out.add(floatArrayOf(wd.l, wd.t, wd.r, wd.b))
-            curLine = wd.line
-        }
-    }
-    for (i in 0 until out.size - 1) {
-        val c = out[i]; val n = out[i + 1]
-        val gap = n[1] - c[3]
-        if (gap > 0f && gap < (c[3] - c[1]) * 0.9f) {
-            val mid = (c[3] + n[1]) / 2f
-            c[3] = mid; n[1] = mid
-        }
-    }
-    return out
-}
-
 private fun nearestWord(words: List<OcrWord>, x: Float, y: Float, maxDist: Float): Int {
     var best = -1
     var bestD = Float.MAX_VALUE
@@ -3025,29 +2996,26 @@ private fun PageView(
                 }
                 if (sel != null) {
                     // تحديد متصل بحواف مستديرة، ومقبضان عند البداية والنهاية
-                    val lines = selectionLines(words, session.selected(sel))
+                    val lines = TextSelect.lines(words, session.selected(sel))
                     val pad = 1.5.dp.toPx()
                     val rad = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx())
                     for (ln in lines) {
                         drawRoundRect(
-                            Color(0x553D7BF5), Offset(ln[0] * w - pad, ln[1] * w),
-                            Size((ln[2] - ln[0]) * w + 2 * pad, (ln[3] - ln[1]) * w), rad
+                            Color(0x553D7BF5), Offset(ln.l * w - pad, ln.t * w),
+                            Size((ln.r - ln.l) * w + 2 * pad, (ln.b - ln.t) * w), rad
                         )
                     }
-                    if (lines.isNotEmpty()) {
+                    TextSelect.knobs(lines)?.let { (from, to) ->
                         val hc = Color(0xFF1265DB)
                         val hr = SEL_KNOB.toPx()
-                        val f = lines.first(); val l = lines.last()
-                        val sx = f[0] * w - pad; val ex = l[2] * w + pad
-                        drawLine(hc, Offset(sx, f[1] * w), Offset(sx, f[3] * w), 2.dp.toPx())
-                        drawLine(hc, Offset(ex, l[1] * w), Offset(ex, l[3] * w), 2.dp.toPx())
-                        // قطرة: دائرة بزاوية حادة نحو الخط
-                        val sc = Offset(sx - hr, f[3] * w + hr)
-                        drawCircle(hc, hr, sc)
-                        drawRect(hc, Offset(sc.x, sc.y - hr), Size(hr, hr))
-                        val ec = Offset(ex + hr, l[3] * w + hr)
-                        drawCircle(hc, hr, ec)
-                        drawRect(hc, Offset(ec.x - hr, ec.y - hr), Size(hr, hr))
+                        for (k in listOf(from, to)) {
+                            val x = k.x * w + if (k.left) -pad else pad
+                            drawLine(hc, Offset(x, k.t * w), Offset(x, k.b * w), 2.dp.toPx())
+                            // قطرة: دائرة بزاوية حادة نحو الخط
+                            val c = Offset(if (k.left) x - hr else x + hr, k.b * w + hr)
+                            drawCircle(hc, hr, c)
+                            drawRect(hc, Offset(if (k.left) c.x else c.x - hr, c.y - hr), Size(hr, hr))
+                        }
                     }
                 }
             }
@@ -3761,12 +3729,12 @@ private fun PageView(
                             val picked = session.selected(selNow)
                             val a = picked.firstOrNull() ?: selNow.start
                             val e = picked.lastOrNull() ?: selNow.end
-                            val ls = selectionLines(selWords, picked)
-                            if (ls.isNotEmpty()) {
+                            TextSelect.knobs(TextSelect.lines(selWords, picked))?.let { (from, to) ->
                                 val hr = SEL_KNOB.toPx()
                                 val pad = 1.5.dp.toPx()
-                                val sc = Offset(ls.first()[0] * w - pad - hr, ls.first()[3] * w + hr)
-                                val ec = Offset(ls.last()[2] * w + pad + hr, ls.last()[3] * w + hr)
+                                fun center(k: TextSelect.Knob) = Offset(k.x * w + if (k.left) -pad - hr else pad + hr, k.b * w + hr)
+                                val sc = center(from)
+                                val ec = center(to)
                                 val reach = 26.dp.toPx()
                                 val ds = (down.position - sc).getDistance()
                                 val de = (down.position - ec).getDistance()

@@ -1,0 +1,102 @@
+package com.hamishnotes.app
+
+import java.text.Normalizer
+
+/**
+ * نص الملف العربي قد يكون تالفًا من أصله وإن بدت الصفحة سليمة: كلمة مقطوعة («الم ارجع»)، أو حروف حلّت محل غيرها
+ * («الخبٌر» و«عمى» بدل «على»)، أو رموز بلا معنى. هنا يُكشف ذلك، وتُوصل الكلمات المقطوعة؛ والباقي يُقرأ من صورة الصفحة.
+ */
+internal object ArabicLayer {
+    private fun letter(c: Char) = c in '\u0620'..'\u064A' && c != '\u0640'
+    fun letters(s: String): Int = s.count(::letter)
+
+    /** حروف نادرة أو في غير موضعها: علامة على جدول حروف خاطئ في خط الملف. */
+    private val odd = Regex("[\uFFFD\uE000-\uF8FF\u063B-\u063F]|[\u064C\u064D](?=[\u0621-\u064A]{2})|[\u063A-\u064A]\u0640*[ؽؾؿ]|^يف$")
+
+    private val common = ("من في على إلى الى أن ان عن التي الذي هذا هذه ما لا كان كانت أو او مع بين هو هي ثم كما كل قد لم بعد قبل ذلك تلك حيث إن " +
+        "غير منها منه فيه فيها عند خلال أي هناك أكثر و").split(' ').toSet()
+
+    /** جمل تُخزّن رمزًا واحدًا (ﷺ ﷲ) فيعكس مستخرج النص حروفها. */
+    private val mirrored = listOf("ملسو هيلع هللا ىلص" to "صلى الله عليه وسلم", "هللا" to "الله", "هلل" to "لله")
+
+    fun fix(s: String): String {
+        if ("هلل" !in s) return s
+        var t = s.replace(mirrored[0].first, mirrored[0].second)
+        for ((a, b) in mirrored.drop(1)) t = t.split(' ').joinToString(" ") { if (it == a) b else if (it == "و$a") "و$b" else it }
+        return t
+    }
+
+    /** جزآن من كلمة واحدة: لا فراغ مرئيًا بينهما في السطر نفسه. */
+    fun glued(right: OcrWord, left: OcrWord): Boolean {
+        val gap = right.l - left.r
+        val h = minOf(right.b - right.t, left.b - left.t)
+        return right.line == left.line && gap < 0.04f * h && gap > -0.35f * h && letters(right.text) > 0 && letters(left.text) > 0 &&
+            right.text.last().let { letter(it) || it in '\u064B'..'\u0652' } && left.text.first().let { letter(it) || it in '\u064B'..'\u0652' }
+    }
+
+    /** خط تتلاصق فيه الكلمات كلها (نستعليق): الفراغ لا يدل على شيء. */
+    fun spaced(words: List<OcrWord>): Boolean {
+        val gaps = words.filter { letters(it.text) > 0 }.groupBy { it.line }.values.flatMap { l ->
+            l.sortedBy { it.l }.zipWithNext { p, q -> (q.l - p.r) / (q.b - q.t).coerceAtLeast(1e-6f) }
+        }.sorted()
+        return gaps.isNotEmpty() && gaps[gaps.size / 2] > 0.12f
+    }
+
+    /** يصل الكلمات المقطوعة، ويعيد الجمل المعكوسة. الصفحة السليمة تعود كما هي. */
+    fun repair(words: List<OcrWord>): List<OcrWord> {
+        if (words.none { letters(it.text) > 0 }) return words
+        val join = spaced(words)
+        return words.groupBy { it.line }.values.flatMap { l ->
+            val fixed = l.map { w -> fix(w.text).let { if (it == w.text) w else w.copy(text = it) } }
+            if (!join) return@flatMap fixed
+            val out = ArrayList<OcrWord>()
+            for (w in fixed.sortedByDescending { it.r }) {
+                val p = out.lastOrNull()
+                if (p != null && glued(p, w)) out[out.lastIndex] = p.copy(text = p.text + w.text, l = minOf(p.l, w.l), t = minOf(p.t, w.t), b = maxOf(p.b, w.b)) else out.add(w)
+            }
+            if (out.size == fixed.size) fixed else out.sortedBy { it.l }
+        }
+    }
+
+    /** حروف مستحيلة في كلمات كثيرة: تالف بلا حاجة إلى مقارنة بالصورة. */
+    fun damaged(words: List<OcrWord>): Boolean {
+        val ar = words.filter { letters(it.text) > 0 }
+        return ar.size >= 12 && ar.count { odd.containsMatchIn(it.text) } > 0.05f * ar.size
+    }
+
+    /** هل يستحق نص الصفحة العربي مقارنته بصورتها؟ (كلمات موصولة مسبقًا) */
+    fun suspicious(words: List<OcrWord>): Boolean {
+        val ar = words.filter { letters(it.text) > 0 }
+        val n = ar.size
+        if (n < 12) return false
+        val strange = ar.count { odd.containsMatchIn(it.text) }
+        val single = ar.count { w -> w.text.length == 1 && w.text != "و" }
+        val known = ar.count { w -> w.text.filter(::letter) in common }
+        return strange > 0.03f * n || single > 0.1f * n || n >= 40 && known < 0.07f * n
+    }
+
+    private fun plain(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFKC).mapNotNull { c ->
+        when (c) {
+            'أ', 'إ', 'آ', 'ٱ' -> 'ا'
+            'ى', 'ی' -> 'ي'
+            'ة' -> 'ه'
+            'ک' -> 'ك'
+            else -> c.takeIf(::letter)
+        }
+    }.joinToString("")
+
+    /** تشابه حروف سطرين من 0 إلى 1، بلا مسافات ولا تشكيل. */
+    fun similar(a: String, b: String): Float {
+        val x = plain(a)
+        val y = plain(b)
+        if (x.isEmpty() || y.isEmpty()) return 0f
+        var p = IntArray(y.length + 1) { it }
+        for (i in 1..x.length) {
+            val c = IntArray(y.length + 1)
+            c[0] = i
+            for (j in 1..y.length) c[j] = minOf(c[j - 1] + 1, p[j] + 1, p[j - 1] + if (x[i - 1] == y[j - 1]) 0 else 1)
+            p = c
+        }
+        return 1f - p[y.length] / maxOf(x.length, y.length).toFloat()
+    }
+}

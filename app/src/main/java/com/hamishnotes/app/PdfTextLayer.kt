@@ -120,6 +120,11 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
             }
             if (cur.isNotEmpty()) groups.add(cur)
             if (groups.isEmpty()) return
+            if (scattered(groups)) {
+                for (g in groups) for (run in runs(g)) emit(normalize(run.joinToString("") { it.unicode ?: "" }).trim(), run)
+                lineHasWords = true
+                return
+            }
             val parts = normalize(text).trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
             val rtl = parts.any { w -> w.any { it in '\u0600'..'\u06FF' } }
             // المواضع بترتيب بصري؛ في العربية الكلمات المنطقية بالعكس
@@ -130,6 +135,38 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
                 emit(parts.joinToString(" "), textPositions.filter { !(it.unicode ?: "").isBlank() })
             }
             lineHasWords = true
+        }
+
+        private fun size(p: TextPosition) = kotlin.math.abs(p.textMatrix.scalingFactorY).takeIf { it > 0f } ?: p.fontSizeInPt
+
+        private fun piece(p: TextPosition) = (p.unicode ?: "").let { u -> u.isNotEmpty() && u.all(::bracketPiece) }
+
+        /** المصفوفات: قطع القوس الكبير وأرقام من صفوف مختلفة تأتي ملتصقة في كلمة واحدة. */
+        private fun scattered(groups: List<List<TextPosition>>): Boolean =
+            groups.any { g -> g.any(::piece) || g.zipWithNext().any { (p, q) -> apart(p, q) } } &&
+                groups.none { g -> g.any { p -> normalize(p.unicode ?: "").any { it in '\u0590'..'\u08FF' } } }
+
+        private fun apart(p: TextPosition, q: TextPosition) = kotlin.math.abs(p.yDirAdj - q.yDirAdj) > 0.6f * maxOf(size(p), size(q)) ||
+            // بسط فوق الجذر لا عدد تحته: «1/√2»
+            p.unicode == "√" && q.xDirAdj < p.xDirAdj + 0.8f * p.widthDirAdj
+
+        private fun runs(g: List<TextPosition>): List<List<TextPosition>> {
+            val out = ArrayList<List<TextPosition>>()
+            var cur = ArrayList<TextPosition>()
+            fun end() {
+                if (cur.isNotEmpty()) out.add(cur)
+                cur = ArrayList()
+            }
+            for (p in g) {
+                if (piece(p)) {
+                    end()
+                    continue
+                }
+                if (cur.isNotEmpty() && apart(cur.last(), p)) end()
+                cur.add(p)
+            }
+            end()
+            return out
         }
 
         /**
@@ -171,6 +208,9 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
     }
 
     companion object {
+        /** قطع الأقواس الكبيرة كما تخزّنها خطوط الرياضيات: رسم لا نص. */
+        internal fun bracketPiece(c: Char) = c in '\u239B'..'\u23AE' || c in '\uF8E6'..'\uF8FE'
+
         private fun normalize(s: String): String =
             // أشكال الحروف العربية المتصلة (Presentation Forms) تُعاد لحروفها الأصلية
             Normalizer.normalize(s, Normalizer.Form.NFKC).replace(' ', ' ')

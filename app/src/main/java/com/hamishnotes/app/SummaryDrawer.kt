@@ -740,7 +740,14 @@ private fun DoubtText(
 /** فقرة أو بند بعلامته ومستواه أو عنوان صغير أو شارة؛ الاتجاه من النص نفسه. */
 @Composable
 private fun ParaView(b: SPara, onDoubt: ((Doubt) -> Unit)?) = ByText(b.text) {
-    when (b.style) {
+    val grids = remember(b.text) { MatrixText.pieces(b.text) }
+    if (grids != null && b.doubts.isEmpty() && b.style != SStyle.TAG) Row(Modifier.padding(start = (22 * b.level).dp)) {
+        if (b.style == SStyle.ITEM) Text(
+            b.marker, Modifier.align(Alignment.CenterVertically).padding(end = 8.dp).widthIn(min = 14.dp),
+            fontSize = 15.sp, lineHeight = 25.sp, color = Palette.Gold, fontWeight = FontWeight.Bold
+        )
+        MatrixView(grids, b.emphasis)
+    } else when (b.style) {
         SStyle.TAG -> Badge(b.text)
         SStyle.ITEM -> Row(Modifier.padding(start = (22 * b.level).dp)) {
             Text(
@@ -754,6 +761,57 @@ private fun ParaView(b: SPara, onDoubt: ((Doubt) -> Unit)?) = ByText(b.text) {
             emphasized(b.text, b.emphasis), b.doubts, onDoubt, fontSize = 15.sp, lineHeight = 25.sp, color = Palette.TextPrimary,
             fontWeight = if (b.style == SStyle.LABEL) FontWeight.Bold else FontWeight.Normal
         )
+    }
+}
+
+/** معادلة فيها مصفوفات: كل مصفوفة شبكة بين قوسين مربعين، وما بينها في وسط ارتفاعها. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun MatrixView(pieces: List<Any>, emphasis: List<String>) {
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(9.dp), verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        for (p in pieces) if (p is MatrixText.Matrix) MatrixGrid(p, Modifier.align(Alignment.CenterVertically)) else {
+            val t = p as String
+            val arrow = t.all { it in "→←↔⇒⇔⟶ " }
+            Text(
+                emphasized(t, emphasis), Modifier.align(Alignment.CenterVertically),
+                fontSize = 15.sp, lineHeight = 25.sp, color = if (arrow) Palette.Gold else Palette.TextPrimary
+            )
+        }
+    }
+}
+
+@Composable
+private fun MatrixGrid(m: MatrixText.Matrix, modifier: Modifier) = CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+    val ink = Palette.TextPrimary
+    val thin = Palette.TextSecondary
+    // المصفوفة الأعرض من الدرج تُسحب أفقيًا
+    Box(modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
+        Row(
+            Modifier.drawBehind {
+                val w = 1.4.dp.toPx()
+                val tick = 6.dp.toPx()
+                for ((x, d) in listOf(w / 2 to tick, size.width - w / 2 to -tick)) {
+                    drawLine(ink, Offset(x, 0f), Offset(x, size.height), w)
+                    drawLine(ink, Offset(x, w / 2), Offset(x + d, w / 2), w)
+                    drawLine(ink, Offset(x, size.height - w / 2), Offset(x + d, size.height - w / 2), w)
+                }
+            }.padding(horizontal = 9.dp, vertical = 4.dp)
+        ) {
+            for (c in m.rows[0].indices) {
+                val bar = m.split > 0 && c == m.split
+                Column(
+                    Modifier.then(
+                        if (bar) Modifier.padding(start = 9.dp).drawBehind { drawLine(thin, Offset(0f, 2.dp.toPx()), Offset(0f, size.height - 2.dp.toPx()), 1.dp.toPx()) }.padding(start = 10.dp)
+                        else if (c > 0) Modifier.padding(start = 14.dp) else Modifier
+                    ),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    for (row in m.rows) Text(row[c], fontSize = 15.sp, lineHeight = 25.sp, color = ink, maxLines = 1, softWrap = false)
+                }
+            }
+        }
     }
 }
 

@@ -720,7 +720,64 @@ object Exporter {
             for (b in blocks) {
                 when (b) {
                     is SHeading -> if (b.level > 1) put(layoutOf(b.text, subPaint, contentW, 1.25f), 6f, 3f) else put(layoutOf(b.text, headPaint, contentW, 1.25f), 10f, 4f)
-                    is SPara -> if (b.style == SStyle.ITEM) {
+                    is SPara -> if (b.style != SStyle.TAG && MatrixText.pieces(b.text) != null) {
+                        val from = margin + 16f * b.level
+                        val end = margin + contentW
+                        val gap = 7f
+                        val rowH = 17f
+                        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bodyPaint.color; strokeWidth = 1f; style = Paint.Style.STROKE }
+                        val thin = Paint(stroke).apply { strokeWidth = 0.7f; alpha = 150 }
+                        class Part(val w: Float, val h: Float, val draw: (Canvas, Float, Float) -> Unit)
+                        val parts = (if (b.marker.isEmpty()) emptyList() else listOf<Any>(b.marker + " ")).plus(MatrixText.pieces(b.text)!!).map { p ->
+                            if (p is MatrixText.Matrix) {
+                                fun widths(paint: TextPaint) = p.rows[0].indices.map { c -> p.rows.maxOf { paint.measureText(it[c]) } }
+                                fun wide(w: List<Float>, k: Float) = w.sum() + k * (12f * (w.size - 1) + 14f + if (p.split > 0) 4f else 0f)
+                                // الأعرض من الصفحة يُصغّر ليسعها
+                                val k = minOf(1f, (end - from) / wide(widths(bodyPaint), 1f))
+                                val paint = TextPaint(bodyPaint).apply { textSize = bodyPaint.textSize * k }
+                                val ws = widths(paint)
+                                val total = wide(ws, k)
+                                val high = p.rows.size * rowH * k + 5f
+                                Part(total, high) { c, x, top ->
+                                    for ((edge, d) in listOf(x to 4f, x + total to -4f)) c.drawPath(android.graphics.Path().apply {
+                                        moveTo(edge + d, top); lineTo(edge, top); lineTo(edge, top + high); lineTo(edge + d, top + high)
+                                    }, stroke)
+                                    var at = x + 7f * k
+                                    for ((ci, w) in ws.withIndex()) {
+                                        if (p.split > 0 && ci == p.split) {
+                                            c.drawLine(at - 4f * k, top + 2f, at - 4f * k, top + high - 2f, thin)
+                                            at += 4f * k
+                                        }
+                                        p.rows.forEachIndexed { ri, r -> c.drawText(r[ci], at + (w - paint.measureText(r[ci])) / 2, top + 2.5f + ri * rowH * k + 12.5f * k, paint) }
+                                        at += w + 12f * k
+                                    }
+                                }
+                            } else {
+                                val t = p as String
+                                val paint = if (p === b.marker || t.all { it in "→←↔⇒⇔⟶ " }) markPaint else bodyPaint
+                                val l = layoutOf(spanned(t, b.emphasis), paint, minOf(paint.measureText(t) + 4f, end - from).toInt() + 1, 1.45f)
+                                Part(l.width.toFloat(), l.height.toFloat()) { c, x, top -> c.save(); c.translate(x, top); l.draw(c); c.restore() }
+                            }
+                        }
+                        // أسطر المعادلة: ما لا يسعه السطر ينتقل إلى الذي بعده
+                        val rows = ArrayList<ArrayList<Part>>()
+                        for (p in parts) {
+                            val row = rows.lastOrNull()
+                            if (row != null && row.sumOf { (it.w + gap).toDouble() } + p.w <= end - from) row.add(p) else rows.add(arrayListOf(p))
+                        }
+                        y += 2f
+                        for (row in rows) {
+                            val high = row.maxOf { it.h }
+                            ensure(high + 6f)
+                            var x = from
+                            for (p in row) {
+                                p.draw(page!!.canvas, x, y + (high - p.h) / 2)
+                                x += p.w + gap
+                            }
+                            y += high + 6f
+                        }
+                        y += 2f
+                    } else if (b.style == SStyle.ITEM) {
                         // العلامة في الهامش والنص بجانبها، من جهة بداية النص
                         val rtl = Summary.rtl(b.text)
                         val sign = if (b.level > 0 && b.marker == "•") "–" else if (b.marker == "→" && rtl) "←" else b.marker

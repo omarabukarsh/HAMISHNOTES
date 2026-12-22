@@ -1579,51 +1579,44 @@ class DocSession(entry: DocEntry) {
 
     // ---------- التحديد والنسخ ----------
 
-    private val columnOrders = HashMap<Int, Pair<OcrPage, IntArray?>>()
+    private class ReadOrder(val ocr: OcrPage, val rich: Boolean, val order: IntArray)
 
-    /** ترتيب كلمات الصفحة عمودًا بعد عمود، أو null لصفحة بلا أعمدة (أو لم تُقرأ قراءة محسّنة بعد). */
-    private fun columnOrder(page: Int): IntArray? {
-        val o = ocr[page] ?: return null
-        columnOrders[page]?.let { if (it.first === o) return it.second }
-        val r = richPage(page) ?: return null
+    private val readOrders = HashMap<Int, ReadOrder>()
+
+    /** ترتيب كلمات الصفحة كما تُقرأ: عمودًا بعد عمود (بعد القراءة المحسّنة)، والسطر العربي من يمينه. */
+    private fun readOrder(page: Int): IntArray {
+        val o = ocr[page] ?: return IntArray(0)
+        readOrders[page]?.let { if (it.ocr === o && it.rich) return it.order }
+        val r = richPage(page)
+        readOrders[page]?.let { if (it.ocr === o && r == null) return it.order }
         val order = try {
-            RichText.columnOrder(r, o.words)
+            TextSelect.order(r, o.words)
         } catch (t: Throwable) {
-            null
+            IntArray(o.words.size) { it }
         }
-        columnOrders[page] = o to order
+        readOrders[page] = ReadOrder(o, r != null, order)
         return order
     }
 
     /** الكلمات المحددة بترتيب القراءة: من البداية إلى النهاية داخل العمود، لا عبر العمودين. */
-    fun selected(sel: TextSelection): List<Int> {
-        val order = columnOrder(sel.page) ?: return (minOf(sel.start, sel.end)..maxOf(sel.start, sel.end)).toList()
-        val a = order.indexOf(sel.start)
-        val b = order.indexOf(sel.end)
-        if (a < 0 || b < 0) return emptyList()
-        return order.slice(minOf(a, b)..maxOf(a, b))
-    }
+    fun selected(sel: TextSelection): List<Int> = TextSelect.between(readOrder(sel.page), sel.start, sel.end)
 
     /** تحديد كل كلمات الصفحة. */
     fun selectPage(page: Int) {
-        val n = ocr[page]?.words?.size ?: 0
-        if (n == 0) return
-        val order = columnOrder(page)
-        selection = TextSelection(page, order?.first() ?: 0, order?.last() ?: (n - 1))
+        val order = readOrder(page)
+        if (order.isNotEmpty()) selection = TextSelection(page, order.first(), order.last())
     }
 
     fun selectionText(): String {
         val sel = selection ?: return ""
         val words = ocr[sel.page]?.words ?: return ""
-        val sb = StringBuilder()
-        var lastLine = -1
-        for (i in selected(sel)) {
-            val w = words.getOrNull(i) ?: continue
-            if (lastLine != -1) sb.append(if (w.line == lastLine) " " else "\n")
-            sb.append(w.text)
-            lastLine = w.line
+        val idx = selected(sel)
+        // نص الملف نفسه تالف وقُرئت الصفحة من صورتها: يُنسخ ما قُرئ
+        if (ArabicLayer.suspicious(idx.mapNotNull { words.getOrNull(it) })) richPage(sel.page)?.let { r ->
+            val t = runCatching { RichText.bare(RichText.build(r, words, idx)) }.getOrNull()
+            if (!t.isNullOrBlank()) return t
         }
-        return sb.toString()
+        return TextSelect.text(words, idx)
     }
 
     // ---------- التمييز الملتقط والملخصات ----------

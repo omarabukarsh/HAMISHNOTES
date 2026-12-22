@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -92,6 +93,30 @@ class AreaImageDeviceTest {
         rule.waitUntil(10_000) { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
         SystemClock.sleep(500)
         rule.onNodeWithText(text).performClick()
+    }
+
+    /** الصفحة مكبّرة: سحب سريع للأعلى، ثم سحب لليسار قبل أن تقف. */
+    @Test
+    fun leftDragWorksRightAfterAFastFlick() {
+        val s = open("h_eng_en.pdf")
+        rule.runOnUiThread { s.zoomHook!!.invoke(3f) }
+        rule.waitForIdle()
+        rule.runOnUiThread { s.panX = 0f }
+        var gliding = false
+        rule.onRoot().performTouchInput {
+            down(Offset(width * 0.6f, height * 0.75f))
+            repeat(5) { moveBy(Offset(0f, -height * 0.05f), 10) }
+            up()
+            advanceEventTime(40)
+            gliding = s.listState.isScrollInProgress
+            down(Offset(width * 0.7f, height * 0.5f))
+            repeat(10) { moveBy(Offset(-width * 0.04f, 0f), 16) }
+            up()
+        }
+        rule.waitForIdle()
+        File(dir, "pan.txt").writeText("gliding=$gliding panX=${s.panX}")
+        assertTrue("gliding", gliding)
+        assertTrue("panX=${s.panX}", s.panX > 100f)
     }
 
     @Test

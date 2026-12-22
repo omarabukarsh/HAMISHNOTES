@@ -2174,21 +2174,44 @@ private fun Modifier.multiFingerTap(onTwo: () -> Unit, onThree: () -> Unit): Mod
     }
 }
 
-private fun Modifier.zoomAndPan(
+/**
+ * هل أمسكت الصفحة الإصبع الحالي (سحب صورة أو نص أو كتابة)؟ يُسأل عنه قبل أن تستهلك القائمة الحركة، لأن
+ * الاستهلاك وحده لا يفرّق بينهما حين تكون القائمة نفسها هي التي أخذت اللمسة لتوقف انزلاقها.
+ */
+internal class PageTouch {
+    var taken = false
+}
+
+/** يوضع حول كل صفحة داخل القائمة: يرى الحركة بعد الصفحة وقبل القائمة. */
+internal fun Modifier.watchPageTouch(touch: PageTouch): Modifier = pointerInput(touch) {
+    awaitPointerEventScope {
+        while (true) {
+            val ev = awaitPointerEvent()
+            if (ev.changes.any { it.type == PointerType.Touch && it.pressed && it.previousPressed && it.isConsumed }) touch.taken = true
+        }
+    }
+}
+
+internal fun Modifier.zoomAndPan(
     zoomed: () -> Boolean,
     busy: () -> Boolean,
+    gliding: () -> Boolean,
+    touch: PageTouch,
     onPinch: (Float, Offset, Offset) -> Unit,
     onPinchEnd: () -> Unit,
     onPanX: (Float) -> Unit
 ): Modifier = pointerInput(Unit) {
     awaitEachGesture {
         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        // لمسة أثناء انزلاق الصفحات بعد سحب سريع: القائمة تأخذها لتقف، فلا تمنع السحب الأفقي
+        val stopsGlide = gliding()
+        touch.taken = false
         // السحب بإصبع واحد والصفحة مكبّرة: التمرير الرأسي تقوم به القائمة، والأفقي هنا معه في الوقت نفسه
         // (حركة حرّة بكل الاتجاهات). لا تتحرك الصفحة إذا أخذت الصفحة اللمسة من بدايتها (كتابة بالإصبع،
         // سحب تحديد أو صورة أو مربع نص أو ملاحظة أو مقبض تحديد)، ولا أثناء تحديد النص.
         // (لا يُعتمد على استهلاك الحركات لاحقًا: القائمة نفسها تستهلكها حين تمرّر رأسيًا)
         val downFinal = awaitPointerEvent(PointerEventPass.Final)
-        var blocked = downFinal.changes.any { it.type == PointerType.Touch && it.isConsumed }
+        var blocked = !stopsGlide && downFinal.changes.any { it.type == PointerType.Touch && it.isConsumed }
         var prevDist = 0f
         var prevCentroid = Offset.Zero
         var pinched = false
@@ -2221,7 +2244,7 @@ private fun Modifier.zoomAndPan(
             val anyStylus = fin.changes.any { it.pressed && it.type != PointerType.Touch }
             if (!pinched && !blocked && !anyStylus && ft.size == 1 && zoomed()) {
                 val t = ft[0]
-                if (busy()) {
+                if (busy() || (stopsGlide && touch.taken)) {
                     blocked = true
                 } else {
                     val delta = t.position - t.previousPosition
@@ -2428,6 +2451,7 @@ private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
         val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 720
         // بلا تحريك: تغيّر العرض في كل إطار كان يعيد قياس صفحات المستند ورسمها طوال حركة الدرج (لاق)؛
         // الدرج نفسه ينزلق فوق المساحة، فتتغير الصفحات مرة واحدة فقط
+        val pageTouch = remember(s) { PageTouch() }
         val sidePad = if (s.drawerOpen && wide) (PAGES_PANEL_W + 24).dp else 0.dp
         Box(
             Modifier.fillMaxSize().padding(start = sidePad)
@@ -2442,6 +2466,8 @@ private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
             ).zoomAndPan(
                 zoomed = { s.scale > 1.01f },
                 busy = { s.selecting },
+                gliding = { s.listState.isScrollInProgress },
+                touch = pageTouch,
                 onPinch = { r, a, b -> zoomFn.value(r, a, b) },
                 onPinchEnd = { pinchEndFn.value() },
                 onPanX = { dx -> panFn.value(dx) }
@@ -2470,15 +2496,17 @@ private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 items(pdf.count, key = { it }, contentType = { "page" }) { i ->
-                    PageView(
-                        pdf = pdf,
-                        index = i,
-                        ref = pdf.pages.getOrNull(i),
-                        ratio = pdf.ratio(i),
-                        strokes = s.annotations[i] ?: emptyList(),
-                        pageImages = s.images[i] ?: emptyList(),
-                        session = s
-                    )
+                    Box(Modifier.watchPageTouch(pageTouch)) {
+                        PageView(
+                            pdf = pdf,
+                            index = i,
+                            ref = pdf.pages.getOrNull(i),
+                            ratio = pdf.ratio(i),
+                            strokes = s.annotations[i] ?: emptyList(),
+                            pageImages = s.images[i] ?: emptyList(),
+                            session = s
+                        )
+                    }
                 }
             }
         }

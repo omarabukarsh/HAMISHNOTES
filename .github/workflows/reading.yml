@@ -32,7 +32,8 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash .github/scripts/android-tests.sh
+          # مقاس هاتف حقيقي للقطات الشاشة
+          script: adb shell wm size 1080x2280 && adb shell wm density 420 && bash .github/scripts/android-tests.sh
       - run: cp -r app/build/reading app/build/device-reports/ || true
         if: always()
       - uses: actions/upload-artifact@v4

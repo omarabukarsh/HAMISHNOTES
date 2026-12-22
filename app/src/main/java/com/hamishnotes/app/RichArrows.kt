@@ -135,18 +135,22 @@ internal object RichArrows {
      */
     private fun solid(px: ByteArray, w: Int, h: Int, th: Float): ArrowSeg? {
         val outside = BooleanArray(px.size)
-        val q = ArrayDeque<Int>()
-        fun add(i: Int) { if (!outside[i] && px[i].toInt() == 0) { outside[i] = true; q.add(i) } }
+        val q = IntArray(px.size)
+        var from = 0
+        var to = 0
+        fun add(i: Int) { if (!outside[i] && px[i].toInt() == 0) { outside[i] = true; q[to++] = i } }
         for (x in 0 until w) { add(x); add((h - 1) * w + x) }
         for (y in 0 until h) { add(y * w); add(y * w + w - 1) }
-        while (q.isNotEmpty()) {
-            val i = q.removeFirst()
+        while (from < to) {
+            val i = q[from++]
             val x = i % w
             if (x > 0) add(i - 1)
             if (x < w - 1) add(i + 1)
             if (i >= w) add(i - w)
             if (i < px.size - w) add(i + w)
         }
+        // أكبر من أطول سهم بأعرض رأس (شبكة جدول مثلًا): لا داعي لفحصه نقطة نقطة
+        if (px.size - to > 1.6 * th * (hypot(w.toFloat(), h.toFloat()) + 2)) return null
         val pts = px.indices.filter { !outside[it] }
         val mx = pts.sumOf { it % w }.toDouble() / pts.size
         val my = pts.sumOf { it / w }.toDouble() / pts.size

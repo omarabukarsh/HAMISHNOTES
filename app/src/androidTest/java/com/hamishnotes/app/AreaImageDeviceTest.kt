@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -50,7 +51,23 @@ class AreaImageDeviceTest {
         rule.runOnUiThread { ThemeState.theme = AppTheme.LIGHT }
     }
 
+    private var opened: String? = null
+
+    /** لا يبقى المستند: تكفي الخطة المجانية لثلاثة، وقراءته في الخلفية تُبطئ قياس الاختبارات التالية. */
+    @After
+    fun remove() {
+        rule.runOnUiThread {
+            I18n.english = english
+            ThemeState.theme = theme
+            c.library.firstOrNull { it.id == opened }?.let { c.delete(it) }
+        }
+    }
+
+    private val english = I18n.english
+    private val theme = ThemeState.theme
+
     private fun open(n: String): DocSession {
+        rule.runOnUiThread { c.skipLogin() }
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
         assumeTrue(n in assets.list("reading").orEmpty())
         rule.waitUntil(20_000) { c.libraryLoaded }
@@ -59,6 +76,7 @@ class AreaImageDeviceTest {
         rule.runOnUiThread { I18n.english = false; c.importDocuments(listOf(Uri.fromFile(f))) }
         rule.waitUntil(30_000) { c.library.any { it.id !in before } }
         val id = rule.runOnUiThread { c.library.first { it.id !in before }.id }
+        opened = id
         rule.runOnUiThread { c.openDocument(id) }
         rule.waitUntil(30_000) { c.tabs.firstOrNull { it.id == id }?.status is SessionStatus.Ready }
         return rule.runOnUiThread { c.tabs.first { it.id == id } }.also { s -> rule.waitUntil(90_000) { s.ocr[0] != null } }

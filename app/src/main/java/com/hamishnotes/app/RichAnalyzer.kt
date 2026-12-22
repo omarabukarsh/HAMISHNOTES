@@ -1935,6 +1935,8 @@ internal class RichAnalyzer(private val nets: RichNets) {
         // «-Aspirin» و«-الأسبرين» في أول السطر، لا «-COOH» ولا «-ve»
         s.length > 3 && s[0] in "-–" && (s[1].isUpperCase() && s[2].isLowerCase() || RichText.isArabic(s[1]) && RichText.isArabic(s[2]))
 
+    /** «messAge fRom»: حروف كبيرة صغيرة الحجم يحفظها الملف مختلطة، وهي عنوان. */
+    private val CAPS = Regex("[a-z][A-Z]")
     private val SECTION = Regex("\\d{1,2}(\\.\\d{1,2}){1,3}\\.?")
 
     private fun kindOf(ln: RLine, regions: List<Region>, h: Float, w: Float): RichKind {
@@ -1956,11 +1958,11 @@ internal class RichAnalyzer(private val nets: RichNets) {
         val inked = ln.inkBox.h / inkH
         if (ln.strong && ratio >= 1.1f && inked >= 1f) return RichKind.H
         // جدول كبير بخط أصغر يخدع القياس: ما تكرّر بحجمه خمسة أسطر طويلة فأكثر كلام عادي
-        // والعنوان أكبر من كلام الصفحة ولو قليلًا («4.3.2 تمويل رأس المال»)
+        // إلا العنوان المرقّم («4.3.2 تمويل رأس المال»)
         val section = f != null && SECTION.matches(f.text) && ln.words.size > 2
-        if (!hinted && !ln.strong && !section && long.count { it > 0.985f * ln.box.h && it < 1.05f * ln.box.h } >= 5) return RichKind.P
+        if (!hinted && !ln.strong && !section && long.count { abs(it - ln.box.h) < 0.05f * ln.box.h } >= 5) return RichKind.P
         // «has no solution, and the»: بقية جملة قطعتها معادلة عالية، في صفحة كلامها أسطر طويلة
-        if (!hinted && !ln.strong && long.size >= 5 && (ln.words.size >= 4 && txt[0] in 'a'..'z' || txt.count { it.isLetter() } < 2)) return RichKind.P
+        if (!hinted && !ln.strong && long.size >= 5 && (ln.words.size >= 4 && txt[0] in 'a'..'z' && !CAPS.containsMatchIn(txt) || txt.count { it.isLetter() } < 2)) return RichKind.P
         return if (ln.box.w < 0.62f * w && (min(ratio, inked) >= 1.25f || max(ratio, inked) >= 1.35f && min(ratio, inked) >= 1.15f) || hinted && max(ratio, inked) >= 0.92f) RichKind.H else RichKind.P
     }
 

@@ -58,75 +58,6 @@ import java.io.File
  * ترتيب الملخص بالذكاء الاصطناعي. النتيجة تُحفظ منفصلة لكل مستند، والملخص الأصلي لا يتغير أبدًا.
  */
 object AiOrganizer {
-    private const val SYSTEM = """You organize study notes for a student (any subject).
-Reorganize the notes you receive into a clear, well-structured study summary.
-Strict rules:
-- Use ONLY information found in the notes. Never add facts, numbers or explanations that are not in the notes.
-- Do not drop any information from the notes.
-- Keep every note in its original language (Arabic stays Arabic, English stays English). Keep names and terms exactly as written.
-- Group related points under short headings. Merge repeated points.
-- When several items share the same attributes (for example type, cause, effect, date, use), present them as a table.
-You may also receive SOURCE: the text of the document pages the notes come from. Use the source only as a reference:
-- to understand each note in its context and put it under the right heading of the document,
-- to complete a note whose words or sentence were cut, and to fix broken words,
-- to rebuild a table when the notes contain parts of it.
-The summary stays about the notes: do not copy other parts of the source that the notes do not mention.
-Output format (plain text only, no other markdown, no introduction, no closing remarks):
-# Heading
-## Subheading
-- bullet point
-Tables: one row per line, cells separated by " | ", first row is the header."""
-
-    /** نص صفحة كمصدر: القراءة المنظمة بالذكاء الاصطناعي إن وُجدت، وإلا نص الصفحة المقروء. */
-    private fun pageSource(s: DocSession, page: Int): String =
-        (AiPageReader.result(s, page)?.trim('\u200B') ?: "").ifBlank { s.richOf(page)?.let { AiRich.pageText(it) } ?: "" }.ifBlank { s.ocr[page]?.words?.let { AiPageReader.plainText(it) } ?: "" }
-
-    private fun tokens(t: String): Set<String> =
-        t.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 }.toSet()
-
-    /** يختار من صفحات المستند ما يناسب هذا الجزء من الملخص (حسب الكلمات المشتركة) ضمن حدّ الطول. */
-    private fun sourceFor(part: String, pages: Map<Int, String>, budget: Int): String {
-        val want = tokens(part)
-        if (want.isEmpty() || pages.isEmpty()) return ""
-        val ranked = pages.mapNotNull { (p, txt) ->
-            val score = tokens(txt).count { it in want }
-            if (score >= 2) Triple(p, txt, score) else null
-        }.sortedByDescending { it.third }.take(3)
-        if (ranked.isEmpty()) return ""
-        val each = budget / ranked.size
-        return ranked.sortedBy { it.first }.joinToString("\n\n") { (p, txt, _) ->
-            "[Page ${p + 1}]\n" + bestWindow(txt, want, each)
-        }
-    }
-
-    /** إن كانت الصفحة أطول من الحد: الجزء الذي فيه أكثر الكلمات المشتركة. */
-    private fun bestWindow(txt: String, want: Set<String>, max: Int): String {
-        if (txt.length <= max) return txt
-        val lines = txt.lines()
-        var best = 0
-        var bestScore = -1
-        for (i in lines.indices) {
-            var len = 0
-            var sc = 0
-            var j = i
-            while (j < lines.size && len + lines[j].length <= max) {
-                sc += tokens(lines[j]).count { it in want }
-                len += lines[j].length + 1
-                j++
-            }
-            if (sc > bestScore) {
-                bestScore = sc
-                best = i
-            }
-        }
-        val sb = StringBuilder()
-        for (j in best until lines.size) {
-            if (sb.length + lines[j].length > max) break
-            sb.append(lines[j]).append('\n')
-        }
-        return sb.toString().ifBlank { txt.take(max) }
-    }
-
     /** حالة الترتيب الجاري (واحد فقط في كل مرة). */
     var runningDoc by mutableStateOf<String?>(null)
         private set
@@ -136,10 +67,6 @@ Tables: one row per line, cells separated by " | ", first row is the header."""
         private set
     var stepFraction by mutableStateOf(0f)
         private set
-    /** كيف قُرئت صفحات التظليل في آخر ترتيب صريح (للتقرير الصادق في الرسالة الختامية). */
-    private var visualPages = 0
-    private var visualFailed = false
-
     fun cancelRunning() { job?.cancel() }
     private var job: Job? = null
 
@@ -206,33 +133,6 @@ Tables: one row per line, cells separated by " | ", first row is the header."""
             }
             i++
         }
-        return out
-    }
-
-    /** يقسّم النص إلى أجزاء تناسب ذاكرة النموذج (عند حدود الفقرات). */
-    fun chunks(text: String, maxChars: Int): List<String> {
-        val paras = text.split(Regex("\n\\s*\n")).map { it.trim() }.filter { it.isNotEmpty() }
-        val out = ArrayList<String>()
-        val cur = StringBuilder()
-        for (p in paras) {
-            if (cur.isNotEmpty() && cur.length + p.length + 2 > maxChars) {
-                out.add(cur.toString())
-                cur.clear()
-            }
-            if (p.length > maxChars) {
-                // فقرة طويلة جدًا: تُقسم عند الأسطر
-                p.lines().forEach { line ->
-                    if (cur.isNotEmpty() && cur.length + line.length + 1 > maxChars) {
-                        out.add(cur.toString())
-                        cur.clear()
-                    }
-                    cur.append(line).append('\n')
-                }
-            } else {
-                cur.append(p).append("\n\n")
-            }
-        }
-        if (cur.isNotBlank()) out.add(cur.toString())
         return out
     }
 
@@ -332,23 +232,13 @@ Tables: one row per line, cells separated by " | ", first row is the header."""
         private set
     fun toggleAutoContinue(on: Boolean) { autoContinue = on; prefs().edit().putBoolean("auto_continue", on).apply() }
 
-    /** قراءة صفحات التظليل بالذكاء تلقائيًا قبل الترتيب (عناوين أدق، أبطأ في أول مرة). */
-    var autoReadPages by mutableStateOf(prefs().getBoolean("auto_read_pages", false))
-        private set
-    fun toggleAutoReadPages(on: Boolean) { autoReadPages = on; prefs().edit().putBoolean("auto_read_pages", on).apply() }
-
-    /** مراجعة ذاتية: بعد كتابة كل جزء يراجعه النموذج مقابل التظليل ويصححه (يُقبل التصحيح فقط إن اجتاز الفحوص). */
-    var selfReview by mutableStateOf(prefs().getBoolean("self_review", true))
-        private set
-    fun toggleSelfReview(on: Boolean) { selfReview = on; prefs().edit().putBoolean("self_review", on).apply() }
-
     /** بطاقات مراجعة تلقائية بالذكاء الاصطناعي من النصوص المظللة. */
-    var autoCards by mutableStateOf(prefs().getBoolean("auto_cards", false))
+    var autoCards by mutableStateOf(prefs().getBoolean("auto_cards", true))
         private set
     fun toggleAutoCards(on: Boolean) { autoCards = on; prefs().edit().putBoolean("auto_cards", on).apply() }
 
     /** خريطة ذهنية تلقائية: تُبنى وتُحفظ بعد كل ترتيب أو إكمال للملخص (الأقسام الجديدة فقط). */
-    var autoMindMap by mutableStateOf(prefs().getBoolean("auto_mindmap", false))
+    var autoMindMap by mutableStateOf(prefs().getBoolean("auto_mindmap", true))
         private set
     fun toggleAutoMindMap(on: Boolean) { autoMindMap = on; prefs().edit().putBoolean("auto_mindmap", on).apply() }
 
@@ -367,59 +257,6 @@ Tables: one row per line, cells separated by " | ", first row is the header."""
         AiStructure.hash(line.replace("**", "").lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim())
 
     private fun prefs() = AppController.appContext.getSharedPreferences("mynotes_ai", Context.MODE_PRIVATE)
-
-    const val CARDS_SYSTEM = """You write exam flashcards from part of a student's study summary (any subject).
-Rules:
-- Use ONLY the summary. Every answer is copied from it: a short phrase or one short sentence (at most 12 words). Never add facts, numbers or names.
-- Ask what an exam would ask: definitions, causes and effects, mechanisms, steps, differences, numbers and dates, uses, exceptions, what is NOT done and why.
-- One fact per card. No yes/no questions. Do not put the answer inside the question. Never two cards about the same fact.
-- Write each card in the language of its point. Keep names and terms exactly as written.
-- Points between ** ** are important: cover them first. At most one card per two points, and at most 6 cards.
-Output format (plain text only, nothing else):
-Q: question
-A: answer
-(blank line between cards)
-
-Example
-SUMMARY:
-## Light
-- Light travels in straight lines in a uniform medium.
-## الضوء
-- لا ينتقل الضوء في الفراغ ببطء، بل بسرعة ثابتة.
-OUTPUT:
-Q: How does light travel in a uniform medium?
-A: In straight lines
-
-Q: كيف ينتقل الضوء في الفراغ؟
-A: بسرعة ثابتة"""
-
-    /** يقرأ البطاقات من مخرجات النموذج (Q:/A: أو س:/ج:). */
-    fun parseCards(raw: String): List<Pair<String, String>> {
-        val out = ArrayList<Pair<String, String>>()
-        var q: String? = null
-        val a = StringBuilder()
-        fun flush() {
-            val qq = q?.trim()
-            val aa = a.toString().trim()
-            if (!qq.isNullOrEmpty() && aa.isNotEmpty()) out.add(qq to aa)
-            q = null
-            a.clear()
-        }
-        val qRe = Regex("^(?:\\d+[.)]\\s*)?(?:Q|Question|س|سؤال)\\s*[:：]\\s*(.*)$", RegexOption.IGNORE_CASE)
-        val aRe = Regex("^(?:A|Answer|ج|جواب|الإجابة)\\s*[:：]\\s*(.*)$", RegexOption.IGNORE_CASE)
-        for (raw0 in latex(raw).replace("**", "").lines()) {
-            val l = raw0.trim()
-            val qm = qRe.find(l)
-            val am = aRe.find(l)
-            when {
-                qm != null -> { flush(); q = qm.groupValues[1] }
-                am != null && q != null -> a.append(am.groupValues[1])
-                l.isNotEmpty() && q != null && a.isNotEmpty() -> a.append(' ').append(l)
-            }
-        }
-        flush()
-        return out
-    }
 
     private fun normHead(h: String) = h.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 
@@ -542,20 +379,16 @@ A: بسرعة ثابتة"""
     private fun organize(s: DocSession, notes: String, append: Boolean, asked: List<TextMark>, quiet: Boolean = false) {
         // الصور المقصوصة تبقى في «مرتّب»؛ النموذج يرتب النص فقط
         var marks = asked.filter { it.image == null }
-        if (job?.isActive == true || AiPageReader.runningKey != null) return
+        if (job?.isActive == true) return
         if (!Ai.ready || marks.isEmpty() || notes.isBlank()) return
         val docId = s.id
-        // ذاكرة النموذج على الجهاز صغيرة: طلبات صغيرة لكل عنوان
-        val arabic = notes.count { it in '؀'..'ۿ' } > notes.length / 4
-        val budget = if (arabic) 1300 else 2400
+        val budget = if (notes.count { it in '؀'..'ۿ' } > notes.length / 4) 1300 else 2400
         val explicit = !quiet
         // ما رُتّب: نص كل تمييز كما هو الآن (للتمييز الذي أضيف إليه نص: نصه الكامل)
         fun textsNow() = s.allMarks().filter { m -> marks.any { it.id == m.id } }.associate { it.id to it.text }
         var snapshot = textsNow()
         val before = if (append) result(docId) ?: "" else ""
         runningDoc = docId
-        visualPages = 0
-        visualFailed = false
         partial = ""
         stepFraction = 0f
         job = AppController.scope.launch {
@@ -565,13 +398,11 @@ A: بسرعة ثابتة"""
             val memo = withContext(Dispatchers.IO) { loadMemo(docId) }
             // نقاط سبق أن صُنعت لها بطاقات (إكمال الملخص لا يعيد صنعها)؛ الترتيب الكامل من جديد يبدأ بذاكرة فارغة
             val carded = withContext(Dispatchers.IO) { if (append) loadCarded(docId) else HashSet() }
-            val webFixes = ArrayList<WebFix.Fix>()
             if (!append) {
                 // ما يُحفظ أثناء الكتابة ملخص ناقص إن أُغلق التطبيق: لا إكمال عليه، بل يُعاد الترتيب (والذاكرة تجعله سريعًا)
                 setProcessed(docId, emptyMap())
-                WebFix.clear(docId)
             }
-            val model = (if (selfReview) "r|" else "") + Ai.selected.id
+            val gen = StudyGen { p, n -> Ai.ask(p, n) }
             fun shown(extra: Triple<String?, String?, String>? = null): String {
                 val cur = AiStructure.assemble(if (extra == null) done else done + extra)
                 return if (append) merge(before, cur) else cur
@@ -593,55 +424,6 @@ A: بسرعة ثابتة"""
                 snapshot = textsNow()
                 marks = marks.map { s.forAi(it) }
                 if (marks.isEmpty()) return@launch
-                // «قراءة الصفحة بالذكاء» تلقائيًا لكل صفحة فيها تظليل ولم تُقرأ بعد: عناوينها تُستعمل في الهيكل.
-                // من النص المقروء فقط (أسرع)؛ الصورة فقط للصفحات التي لا نص فيها. كل صفحة تُقرأ مرة واحدة وتُحفظ.
-                // في الضغط الصريح مع قارئ الصور تُقرأ صفحات التظليل بصريًا (أدناه) فلا حاجة لهذه القراءة النصية.
-                val visualMode = explicit && Ai.visionOk
-                if (autoReadPages && !visualMode && Ai.installed(Ai.selected)) {
-                    val todo = marks.map { it.page }.distinct().sorted().filter { AiPageReader.result(s, it) == null }
-                    todo.forEachIndexed { k, pg ->
-                        stepFraction = k / (todo.size + 1f)
-                        try {
-                            AiPageReader.read(s, pg, useImage = false, onStep = {
-                                stepText = L("قراءة صفحات التظليل قبل الكتابة (${k + 1} من ${todo.size})", "Reading highlighted pages first (${k + 1} of ${todo.size})")
-                            })
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (t: Throwable) {
-                            // صفحة تعذرت قراءتها: يكمل الترتيب بعناوين شكل الأسطر
-                        }
-                    }
-                }
-                // القراءة البصرية: صفحة التظليل كاملة بصورتها مع إطار مرقّم حول كل تظليل (الضغط الصريح فقط).
-                // تُقبل قراءة النموذج لتظليل فقط إن كانت كاملة ومعقولة الطول؛ وإلا يبقى نص القراءة الضوئية لذلك التظليل.
-                var readMarks = marks
-                if (visualMode) {
-                    // صفحة قُرئت قراءة محسّنة كلماتها من الملف نفسه: لا حاجة لقراءتها بصريًا بالنموذج (أبطأ وأقل ضمانًا)
-                    val byPage = marks.filter { s.richOf(it.page) == null }.groupBy { it.page }.toSortedMap()
-                    val visual = HashMap<String, String>()
-                    var failed = false
-                    var k = 0
-                    for ((pg, pm) in byPage) {
-                        stepFraction = k / (byPage.size + 1f) * 0.6f
-                        k++
-                        try {
-                            visual.putAll(AiPageReader.readVisual(s, pg, pm) { stepText = it })
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (t: Throwable) {
-                            failed = true
-                            break
-                        }
-                    }
-                    visualFailed = failed
-                    readMarks = marks.map { m ->
-                        val v = visual[m.id] ?: return@map m
-                        val txt = Regex("(?is)text:\\s*(.*?)(?:\\ncontext:|$)").find(v)?.groupValues?.get(1)?.trim() ?: ""
-                        val ok = txt.isNotBlank() && !txt.contains("[unreadable]") &&
-                            txt.length >= m.text.length * 0.5 && txt.length <= m.text.length * 2.2 + 20
-                        if (ok) { visualPages++; m.copy(text = AiOrganizer.clean(txt)) } else m
-                    }
-                }
                 // بنية الموضوع من الإنترنت (اختياري، الضغط الصريح فقط): لمعرفة العناوين الرئيسية والفرعية
                 val web = if (explicit && WebOutline.enabled) {
                     stepText = L("جارٍ البحث عن بنية الموضوع في الإنترنت…", "Looking up the topic outline online…")
@@ -654,122 +436,36 @@ A: بسرعة ثابتة"""
                         emptyMap()
                     }
                 } else emptyMap()
-                val parts = AiStructure.parts(s, readMarks, budget, web)
-                // سياق من الصفحات غير المظللة (نصها المحفوظ): للفهم فقط، قصير ليبقى الطلب سريعًا على الجهاز
-                run {
-                    val hl = marks.map { it.page }.toSet()
-                    val others = HashMap<Int, String>()
-                    for (pg in 0 until (s.pdf?.count ?: 0)) {
-                        if (pg in hl) continue
-                        val t = pageSource(s, pg)
-                        if (t.isNotBlank()) others[pg] = t
-                    }
-                    if (others.isNotEmpty()) parts.forEach { p ->
-                        if (p.table == null && !AiStructure.trivial(p)) p.context = sourceFor(p.notes, others, if (arabic) 500 else 900)
-                    }
-                }
-                // بطاقات المراجعة من الملخص نفسه (ما اجتاز الفحوص): النقاط تُرسل للنموذج دفعات لكل عنوان رئيسي،
-                // والجداول بطاقات بالكود لكل صف. كل بطاقة تُفحص (جواب من الملخص، بلا أرقام جديدة) ويُحذف المكرر بالمعنى.
-                val cardBuf = StringBuilder()
-                val cardTables = ArrayList<Pair<String, String>>()
-                suspend fun flushCards(force: Boolean) {
-                    if (!autoCards) return
-                    // أقل من نقطتين للنموذج: لا طلب (لا يستحق وقته على الجهاز)
-                    if (cardBuf.isNotBlank() && cardBuf.lines().count { it.startsWith("- ") } < 2 && force) cardBuf.clear()
-                    if (cardBuf.isNotBlank() && (force || cardBuf.length >= budget / 2)) {
-                        // ذاكرة البطاقات: نفس النقاط = نفس البطاقات (إعادة الترتيب بعد حذف تظليل لا تعيد كتابتها)
-                        val src = cardBuf.toString()
-                        val ck = "cards3:" + AiStructure.hash("$model|$src")
-                        val cached = memo[ck]
-                        try {
-                            if (cached != null) {
-                                cards.addAll(cached.lines().mapNotNull { l -> l.split('\t').takeIf { it.size == 2 }?.let { it[0] to it[1] } })
-                            } else {
-                                stepText = L("جارٍ إعداد بطاقات المراجعة…", "Making review cards…")
-                                val made = AiStructure.dedupeCards(
-                                    parseCards(Ai.generate(CARDS_SYSTEM, AiStructure.cardsPrompt(src)))
-                                        .map { (q, a) -> AiStructure.arabicQuestion(q, a) to a }
-                                        .filter { (q, a) -> AiStructure.cardOk(q, a, src) }
-                                )
-                                memo[ck] = made.joinToString("\n") { (q, a) -> q.replace('\t', ' ').replace('\n', ' ') + "\t" + a.replace('\t', ' ').replace('\n', ' ') }
-                                cards.addAll(made)
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (t: Throwable) {
-                        }
-                        cardBuf.clear()
-                    }
-                    if (force || cardBuf.isEmpty()) {
-                        cards.addAll(cardTables)
-                        cardTables.clear()
-                    }
-                }
+                val parts = AiStructure.parts(s, marks, budget, web)
                 parts.forEachIndexed { i, p ->
                     stepFraction = i / parts.size.toFloat()
                     stepText = when {
                         append -> L("جارٍ إكمال الملخص بالتظليل الجديد…", "Adding new highlights to the summary…")
                         else -> L("جارٍ الترتيب: ${p.sub ?: p.title ?: "…"} (${i + 1} من ${parts.size})", "Organizing: ${p.sub ?: p.title ?: "…"} (${i + 1} of ${parts.size})")
                     }
-                    val key = AiStructure.cacheKey(p, model)
-                    val body0 = AiStructure.emphasize(
-                        p.table ?: memo[key] ?: if (AiStructure.trivial(p)) AiStructure.fallback(p.notes) else {
-                            val draft = AiStructure.body(
-                                p,
-                                Ai.generate(AiStructure.SYSTEM, AiStructure.prompt(p)) { x -> partial = shown(Triple(p.title, p.sub, clean(x))) }
-                            )
-                            // مراجعة ذاتية: فقط إن بقي في المسودة ما يحتاجها (تنسيق أو نقطة طويلة)؛ التصحيح يُقبل فقط إن اجتاز الفحوص
-                            val fin = if (selfReview && draft != AiStructure.fallback(p.notes) && AiStructure.needsReview(draft)) {
-                                stepText = L("مراجعة ما كُتب: ${p.sub ?: p.title ?: "…"}", "Reviewing: ${p.sub ?: p.title ?: "…"}")
-                                try {
-                                    AiStructure.reviewed(p, Ai.generate(AiStructure.REVIEW_SYSTEM, AiStructure.reviewPrompt(p, draft))) ?: draft
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (t: Throwable) {
-                                    draft
-                                }
-                            } else draft
-                            fin.also { memo[key] = it }
-                        },
-                        p.emphasis
-                    )
-                    // تصحيح بالإنترنت بلا زيادة: كلمات أو أسماء أو أرقام خاطئة فقط، وبمصدر يراجعه المستخدم
-                    val body = if (explicit && WebSearch.enabled) {
-                        stepText = L("تدقيق بالإنترنت: ${p.sub ?: p.title ?: "…"}", "Checking online: ${p.sub ?: p.title ?: "…"}")
-                        val (fixed, applied) = WebFix.correct(docId, WebOutline.topicFrom(s.title), p.sub ?: p.title, body0, memo)
-                        webFixes.addAll(applied)
-                        fixed
-                    } else body0
-                    done.add(Triple(p.title, p.sub, body))
+                    // كل نقطة ظُلّلت تبقى بكلماتها: الترتيب بالعناوين والجداول، والنموذج يكتب عنوانًا لما لا عنوان له
+                    val body = AiStructure.emphasize(p.table ?: AiStructure.fallback(p.notes), p.emphasis)
+                    val title = p.title ?: if (p.sub != null || p.table != null || AiStructure.trivial(p)) null else {
+                        val key = "title:" + AiStructure.hash(Ai.version + "|" + p.notes)
+                        memo[key]?.ifEmpty { null } ?: if (key in memo) null else gen.title(p.notes).also { memo[key] = it ?: "" }
+                    }
+                    done.add(Triple(title, p.sub, body))
                     partial = shown()
                     // حفظ تدريجي: ما كتبه الذكاء يبقى إن أُغلق التطبيق في منتصف العمل
                     save(docId, partial)
                     withContext(Dispatchers.IO) { saveMemo(docId, memo) }
-                    // البطاقات لكل عنوان رئيسي (حدود ثابتة فتنفع ذاكرة البطاقات بعد أي تعديل)
-                    if (i > 0 && parts[i - 1].title != p.title) flushCards(true)
-                    val topic = p.sub ?: p.title
-                    if (p.table != null) {
-                        val tc = AiStructure.tableCards(p.table, p.headed, topic).filter { (q, a) -> pointKey("$q|$a") !in carded }
-                        carded.addAll(tc.map { (q, a) -> pointKey("$q|$a") })
-                        cardTables.addAll(tc)
-                    } else {
-                        val all = body.lines().filter { it.isNotBlank() && pointKey(it) !in carded }
-                        carded.addAll(all.map { pointKey(it) })
-                        // نقاط «بند: تفصيل» بطاقات بالكود، والباقي للنموذج
-                        val pts = ArrayList<String>()
-                        for (l in all) {
-                            val c = AiStructure.keyedCards(listOf(l), topic)
-                            if (c.isEmpty()) pts.add(l) else cardTables.addAll(c)
-                        }
-                        if (pts.isNotEmpty()) {
-                            if (cardBuf.isNotEmpty()) cardBuf.append("\n\n")
-                            if (topic != null) cardBuf.append("## ").append(topic).append('\n')
-                            cardBuf.append(pts.joinToString("\n"))
+                    if (autoCards) {
+                        // ما صُنعت له بطاقات من قبل لا يُعاد عند الإكمال
+                        val fresh = body.lines().filter { it.isNotBlank() && pointKey(it) !in carded }
+                        carded.addAll(fresh.map { pointKey(it) })
+                        if (fresh.isNotEmpty()) {
+                            stepText = L("جارٍ إعداد بطاقات المراجعة…", "Making review cards…")
+                            val h = listOfNotNull(title?.let { "# $it" }, p.sub?.let { "## $it" })
+                            // جدول أُضيفت إليه صفوف: يُعاد كاملًا برأسه، والمكرر يُحذف
+                            cards.addAll(cardsFrom((h + if (p.table != null) body.lines() else fresh).joinToString("\n"), memo) { q, n -> Ai.ask(q, n) })
                         }
                     }
-                    flushCards(false)
                 }
-                flushCards(true)
                 if (autoCards) withContext(Dispatchers.IO) { saveCarded(docId, carded) }
                 val finalCards = AiStructure.dedupeCards(cards)
                 cards.clear()
@@ -779,30 +475,20 @@ A: بسرعة ثابتة"""
                 setProcessed(docId, if (append) processed(docId) + snapshot else snapshot)
                 if (autoCards) s.putAiCards(cards, replace = !append)
                 refreshPending(s)
-                WebFix.add(docId, webFixes)
                 // خريطة ذهنية تلقائية: تُبنى وتُحفظ الآن (الأقسام التي تغيرت فقط)، فتفتح فورًا
                 if (autoMindMap) {
                     stepText = L("جارٍ بناء الخريطة الذهنية…", "Building the mind map…")
                     try {
-                        MindMapAi.build(docId, s.title, result(docId) ?: "", onlyCached = false)
-                        AppController.say(MsgKind.DONE, L("الخريطة الذهنية جاهزة", "Mind map is ready"))
+                        val n = putMap(s, result(docId) ?: "", replace = !append)
+                        if (n > 0) AppController.say(MsgKind.DONE, L("أُضيفت $n نقطة إلى الخريطة الذهنية", "$n points added to the mind map"))
                     } catch (e: CancellationException) {
                         throw e
                     } catch (t: Throwable) {
                     }
                 }
-                if (webFixes.isNotEmpty()) AppController.say(MsgKind.DONE,
-                    L("صُحّح ${webFixes.size} موضع من مصادر الإنترنت؛ راجعها في «تصحيحات الإنترنت»", "${webFixes.size} spots corrected from online sources; review them in “Online corrections”")
-                )
                 if (explicit && WebOutline.enabled) AppController.say(MsgKind.DONE,
                     if (web.isNotEmpty()) L("استُعملت بنية الموضوع «${WebOutline.lastTopic ?: ""}» من ويكيبيديا لترتيب العناوين", "Used the outline of “${WebOutline.lastTopic ?: ""}” from Wikipedia to order headings")
                     else L("لم تُوجد بنية للموضوع في الإنترنت (أو لا اتصال)؛ رُتّب من الملف وحده", "No online outline found (or no connection); organized from the file only")
-                )
-                if (explicit && visualPages > 0) AppController.say(MsgKind.DONE,
-                    L("قُرئ $visualPages تظليل من صورة الصفحة نفسها، والباقي من نص القراءة الضوئية", "$visualPages highlights were read from the page image; the rest from the OCR text")
-                )
-                if (explicit && Ai.visionOk && visualFailed) AppController.say(MsgKind.ERROR,
-                    L("تعذرت القراءة البصرية للصفحات؛ رُتّب الملخص من نص القراءة الضوئية", "Visual reading failed; the summary used the OCR text")
                 )
                 AppController.say(MsgKind.DONE,
                     when {
@@ -821,8 +507,7 @@ A: بسرعة ثابتة"""
                 }
             } catch (t: Throwable) {
                 if (!quiet) AppController.say(MsgKind.ERROR,
-                    Ai.errorText(t, L("تعذر تشغيل النموذج. جرّب نموذجًا آخر من الإعدادات، أو أغلق تطبيقات أخرى لتحرير الذاكرة.",
-                        "Could not run the model. Try another model in Settings, or close other apps to free memory."))
+                    L("تعذر تشغيل النموذج. أغلق تطبيقات أخرى لتحرير الذاكرة ثم أعد المحاولة.", "Could not run the model. Close other apps to free memory and try again.")
                 )
             } finally {
                 runningDoc = null
@@ -833,225 +518,140 @@ A: بسرعة ثابتة"""
     }
 
     /**
-     * بطاقات من ملخص جاهز: صفوف الجداول ونقاط «بند: تفصيل» بالكود، والباقي للنموذج دفعات صغيرة لكل عنوان رئيسي.
-     * كل بطاقة تُفحص (الجواب من الملخص نفسه، بلا أرقام جديدة) ويُحذف المكرر.
+     * بطاقات من ملخص: صفوف الجداول ونقاط «بند: تفصيل» بالكود، ولكل نقطة أخرى سؤال من النموذج جوابه منسوخ منها.
+     * كل بطاقة تُفحص مقابل نصها ويُحذف المكرر. [memo] = أجوبة سابقة للنقاط نفسها.
      */
-    suspend fun cardsFrom(text: String, budget: Int, onStep: (Float) -> Unit = {}, gen: suspend (String) -> String): List<Pair<String, String>> {
+    suspend fun cardsFrom(
+        text: String, memo: MutableMap<String, String> = HashMap(), onStep: (Float) -> Unit = {}, ask: suspend (String, Int) -> String
+    ): List<Pair<String, String>> {
+        class Group(val head: String?, val lines: List<String>)
+        val gen = StudyGen(ask)
         val byCode = ArrayList<Pair<String, String>>()
-        val asks = ArrayList<String>()
-        val buf = StringBuilder()
+        val groups = ArrayList<Group>()
         var h1: String? = null
         var h2: String? = null
         val pts = ArrayList<String>()
         val table = ArrayList<String>()
-        fun closePoints() {
-            if (pts.isEmpty()) return
-            if (buf.isNotEmpty()) buf.append("\n\n")
-            (h2 ?: h1)?.let { buf.append("## ").append(it).append('\n') }
-            buf.append(pts.joinToString("\n"))
-            pts.clear()
-        }
-        fun closeTable() {
-            if (table.isEmpty()) return
-            byCode.addAll(AiStructure.tableCards(table.joinToString("\n"), table.size >= 2, h2 ?: h1))
+        fun close() {
+            if (table.isNotEmpty()) byCode.addAll(AiStructure.tableCards(table.joinToString("\n"), table.size >= 2, h2 ?: h1))
             table.clear()
-        }
-        fun ask() {
-            closePoints()
-            if (buf.isNotBlank()) asks.add(buf.toString())
-            buf.clear()
+            if (pts.isNotEmpty()) groups.add(Group(h2 ?: h1, pts.toList()))
+            pts.clear()
         }
         for (raw in text.lines()) {
             val l = raw.trim()
-            if (!l.contains(" | ")) closeTable()
+            if (table.isNotEmpty() && !l.contains(" | ")) close()
             when {
                 l.isEmpty() -> {}
-                l.startsWith("## ") -> { closePoints(); h2 = l.removePrefix("## ").trim(); if (buf.length >= budget / 2) ask() }
-                l.startsWith("# ") -> { ask(); h1 = l.removePrefix("# ").trim(); h2 = null }
+                l.startsWith("## ") -> { close(); h2 = l.removePrefix("## ").trim() }
+                l.startsWith("# ") -> { close(); h1 = l.removePrefix("# ").trim(); h2 = null }
                 l.contains(" | ") -> table.add(l)
                 else -> {
-                    val p = "- " + l.removePrefix("- ").removePrefix("• ").trim()
-                    val c = AiStructure.keyedCards(listOf(p), h2 ?: h1)
-                    if (c.isNotEmpty()) byCode.addAll(c) else pts.add(p)
-                    if (pts.sumOf { it.length } >= budget / 2) ask()
+                    val c = AiStructure.keyedCards(listOf("- " + l.removePrefix("- ").removePrefix("• ").trim()), h2 ?: h1)
+                    if (c.isNotEmpty()) byCode.addAll(c) else pts.add(l.removePrefix("- ").removePrefix("• ").replace("**", "").trim())
                 }
             }
         }
-        closeTable()
-        ask()
+        close()
         val made = ArrayList<Pair<String, String>>()
-        asks.forEachIndexed { i, src ->
-            onStep(i / asks.size.toFloat())
-            made.addAll(
-                parseCards(gen(AiStructure.cardsPrompt(src)))
-                    .map { (q, a) -> AiStructure.arabicQuestion(q, a) to a }
-                    .filter { (q, a) -> AiStructure.cardOk(q, a, src) }
-            )
+        val total = groups.sumOf { it.lines.size }.coerceAtLeast(1)
+        var n = 0
+        for (g in groups) {
+            val src = (listOfNotNull(g.head?.let { "## $it" }) + g.lines.map { "- $it" }).joinToString("\n")
+            g.lines.forEachIndexed { i, line ->
+                onStep(n++ / total.toFloat())
+                if (StudyGen.words(line) < 4) return@forEachIndexed
+                val key = "card:" + AiStructure.hash(Ai.version + "|" + g.lines.subList((i - 2).coerceAtLeast(0), (i + 2).coerceAtMost(g.lines.size)).joinToString("\n") + "|" + line)
+                val old = memo[key]
+                val c = if (old != null) old.split('\t').takeIf { it.size == 2 }?.let { it[0] to it[1] } else gen.card(g.lines, i)
+                    ?.let { (q, a) -> AiStructure.arabicQuestion(q, a) to a }?.takeIf { (q, a) -> AiStructure.cardOk(q, a, src) }
+                if (old == null) memo[key] = c?.let { (q, a) -> q.replace('\t', ' ') + "\t" + a.replace('\t', ' ') } ?: ""
+                if (c != null) made.add(c)
+            }
         }
         return AiStructure.dedupeCards(made + byCode)
     }
 
-    /** زر «✦ فلاش كارد»: بطاقات من الملخص المرتّب (أو من الملخص الأصلي إن لم يُرتَّب بعد). [onReady] عند نجاحها. */
-    fun makeCards(s: DocSession, notes: String, onReady: () -> Unit) {
-        if (job?.isActive == true || AiPageReader.runningKey != null || !Ai.ready) return
-        val docId = s.id
-        val text = result(docId) ?: notes
-        if (text.isBlank()) return
+    /** ما تصنعه الآن شاشة البطاقات أو الخريطة: "cards" أو "map"، وإلا null. */
+    var making by mutableStateOf<String?>(null)
+        private set
+
+    /** يمكن صنع البطاقات والخريطة الآن: نموذج جاهز، وتظليل في الملف، ولا عمل آخر جارٍ. */
+    fun canMake(s: DocSession): Boolean =
+        Ai.ready && runningDoc == null && s.allMarks().any { it.image == null && it.text.isNotBlank() }
+
+    /**
+     * النص الذي تُصنع منه البطاقات والخريطة: الملخص المرتّب ومعه التظليل الجديد بعده،
+     * أو (قبل أي ترتيب) التظليل نفسه تحت عناوين المستند، بلا نموذج.
+     */
+    private suspend fun source(s: DocSession): String {
+        val ready = result(s.id)
+        val marks = (if (ready == null) s.allMarks() else if (canContinue(s.id)) pendingMarks(s) else emptyList()).filter { it.image == null && it.text.isNotBlank() }
+        if (marks.isEmpty()) return ready ?: ""
+        marks.map { it.page }.distinct().forEach { p -> if (s.ocr[p] == null) s.ocrPage(p) }
+        val text = marks.joinToString(" ") { it.text }
         val budget = if (text.count { it in '؀'..'ۿ' } > text.length / 4) 1300 else 2400
-        runningDoc = docId
+        val raw = AiStructure.assemble(AiStructure.parts(s, marks.map { s.forAi(it) }, budget).map { p -> Triple(p.title, p.sub, p.table ?: AiStructure.fallback(p.notes)) })
+        return if (ready == null) raw else merge(ready, raw)
+    }
+
+    /** يبني خريطة الذكاء ويضعها في خريطة المستند. يعيد عدد النقاط المضافة. */
+    private suspend fun putMap(s: DocSession, text: String, replace: Boolean): Int {
+        if (text.isBlank()) return 0
+        val root = MindMapAi.build(s.id, s.title, text)
+        val keys = MindMap.aiKeys(root).map { it.first }.toSet()
+        if (keys.isEmpty()) return 0
+        val n = s.mapPutAi(root, replace, MindMapAi.seen(s.id))
+        withContext(Dispatchers.IO) { MindMapAi.remember(s.id, keys) }
+        return n
+    }
+
+    private fun make(s: DocSession, what: String, first: String, work: suspend () -> Unit) {
+        if (job?.isActive == true || !canMake(s)) return
+        runningDoc = s.id
+        making = what
         partial = ""
         stepFraction = 0f
-        stepText = L("جارٍ إعداد الفلاش كارد…", "Making flashcards…")
+        stepText = first
         job = AppController.scope.launch {
             try {
-                val cards = cardsFrom(text, budget, { stepFraction = it }) { p -> Ai.generate(CARDS_SYSTEM, p) }
-                if (cards.isEmpty()) {
-                    AppController.say(MsgKind.ERROR, L("لم تخرج بطاقات دقيقة من هذا الملخص، فلم يُضف شيء", "No accurate cards came out of this summary, so nothing was added"))
-                    return@launch
-                }
-                s.putAiCards(cards, replace = true)
-                // إكمال الملخص لاحقًا يصنع بطاقات للنقاط الجديدة وحدها
-                withContext(Dispatchers.IO) { saveCarded(docId, text.lines().filter { it.isNotBlank() }.map { pointKey(it) }.toSet()) }
-                AppController.say(MsgKind.DONE, L("${cards.size} بطاقة جاهزة. راجعها قبل الاعتماد عليها", "${cards.size} cards ready. Review them before relying on them"))
-                onReady()
+                work()
             } catch (e: CancellationException) {
             } catch (t: Throwable) {
-                AppController.say(MsgKind.ERROR, Ai.errorText(t, L("تعذر تشغيل النموذج", "Could not run the model")))
+                AppController.say(MsgKind.ERROR, L("تعذر تشغيل النموذج. أغلق تطبيقات أخرى ثم أعد المحاولة", "Could not run the model. Close other apps and try again"))
             } finally {
                 runningDoc = null
+                making = null
                 stepText = ""
                 partial = ""
             }
         }
     }
 
-    private const val TABLE_SYSTEM = """You turn the points of ONE section of a study summary (any subject) into ONE comparison table.
-Rules:
-- Choose 2 to 5 columns from the attributes the points share (for example: Item | Type | Use | Note).
-- One row per item. Use ONLY the words, numbers and names in the points. Keep every number, every name and every negation (not, no, لا).
-- Keep the language of the points. Empty cell: "—".
-- Output only the table: one row per line, cells separated by " | ", first row is the header. No introduction.
-
-Example
-POINTS:
-Pen G: destroyed by gastric acid, given IV or IM
-Pen V: acid-stable, given orally, only for mild infections
-OUTPUT:
-Drug | Acid stability | Route | Note
-Pen G | Destroyed by gastric acid | IV or IM | —
-Pen V | Acid-stable | Oral | Only for mild infections"""
-
-    /** أقسام الملخص المرتّب التي فيها نقطتان أو أكثر (تصلح لجدول): سطر العنوان كما هو. */
-    fun tableSections(text: String): List<String> {
-        val lines = text.lines()
-        val out = ArrayList<String>()
-        lines.forEachIndexed { i, l ->
-            val h = l.trim()
-            if (!h.startsWith("# ") && !h.startsWith("## ")) return@forEachIndexed
-            var n = 0
-            var j = i + 1
-            while (j < lines.size && !lines[j].trim().startsWith("#")) {
-                val x = lines[j].trim()
-                if (x.isNotEmpty() && !x.contains(" | ")) n++
-                j++
-            }
-            if (n >= 2) out.add(h)
-        }
-        return out
-    }
-
-    /** يحوّل نقاط قسم إلى جدول مقارنة بالذكاء؛ يُستبدل فقط إن لم يُسقط رقمًا أو دواءً أو نفيًا. */
-    fun tableFromSection(s: DocSession, heading: String) {
-        if (job?.isActive == true || AiPageReader.runningKey != null || !Ai.ready) return
-        val docId = s.id
-        val text = result(docId) ?: return
-        runningDoc = docId
-        partial = ""
-        stepFraction = 0f
-        stepText = L("جارٍ إعداد جدول: ${heading.trimStart('#', ' ')}", "Making a table: ${heading.trimStart('#', ' ')}")
-        job = AppController.scope.launch {
-            try {
-                val lines = text.lines().toMutableList()
-                val i = lines.indexOfFirst { it.trim() == heading.trim() }
-                if (i < 0) return@launch
-                var j = i + 1
-                while (j < lines.size && !lines[j].trim().startsWith("#")) j++
-                val block = lines.subList(i + 1, j).toList()
-                val points = block.map { it.trim() }.filter { it.isNotEmpty() && !it.contains(" | ") }
-                    .map { it.removePrefix("- ").replace("**", "").trim() }
-                if (points.size < 2) return@launch
-                val notes = points.joinToString("\n")
-                val res = clean(Ai.generate(TABLE_SYSTEM, "SECTION: ${heading.trimStart('#', ' ')}\nPOINTS:\n$notes") { partial = clean(it) })
-                val table = res.lines().map { it.trim() }.filter { it.contains(" | ") }
-                val tableText = table.joinToString("\n")
-                // جدول مقارنة: صفّان على الأقل، أو صف واحد مع 3 أعمدة أو أكثر (جدول خصائص لدواء واحد)
-                val enough = table.size >= 3 || (table.size == 2 && table[0].split(" | ").size >= 3)
-                val ok = enough && !AiStructure.suspicious(tableText, notes + " " + heading) && !AiStructure.dropped(tableText, notes)
-                if (!ok) {
-                    AppController.say(MsgKind.ERROR,
-                        L("لم يكن الجدول دقيقًا (أسقط أو أضاف معلومة)، فبقي القسم كما هو. جرّب قسمًا آخر أو «AI أقوى».",
-                            "The table wasn’t accurate (it dropped or added information), so the section was kept. Try another section or “Stronger AI”.")
-                    )
-                    return@launch
-                }
-                // النقاط تُستبدل بالجدول، والجداول الموجودة في القسم تبقى بعده
-                val keep = block.filter { it.trim().contains(" | ") }
-                val newBlock = listOf("") + table + (if (keep.isNotEmpty()) listOf("") + keep else emptyList()) + listOf("")
-                val updated = lines.subList(0, i + 1) + newBlock + lines.subList(j, lines.size)
-                save(docId, updated.joinToString("\n").replace(Regex("\n{3,}"), "\n\n").trim())
-                AppController.say(MsgKind.DONE, L("صار القسم جدولًا. راجعه قبل الاعتماد عليه", "The section is now a table. Review it before relying on it"))
-            } catch (e: CancellationException) {
-            } catch (t: Throwable) {
-                AppController.say(MsgKind.ERROR, Ai.errorText(t, L("تعذر تشغيل النموذج", "Could not run the model")))
-            } finally {
-                runningDoc = null
-                stepText = ""
-                partial = ""
-            }
+    /** «✦ اصنعها بالذكاء» في الخريطة: النقاط المهمة عقدًا في الخريطة نفسها، تُنقل وتُعدّل كأي عقدة. */
+    fun makeMap(s: DocSession) = make(s, "map", L("جارٍ رسم الخريطة…", "Drawing the map…")) {
+        val had = s.summaryEdits.map
+        putMap(s, source(s), replace = true)
+        val total = s.summaryEdits.map.free.keys.count { it.startsWith(MindMap.AI_PREFIX) }
+        when {
+            total == 0 -> AppController.say(MsgKind.ERROR, L("لم تُوجد نقاط واضحة في هذا الملخص للخريطة", "No clear points for a map in this summary"))
+            had == s.summaryEdits.map -> AppController.say(MsgKind.DONE, L("الخريطة محدّثة، لا جديد", "The map is up to date"))
+            else -> AppController.say(MsgKind.DONE, L("الخريطة جاهزة. راجعها قبل الاعتماد عليها", "The map is ready. Review it before relying on it"))
         }
     }
 
-    private const val EDIT_SYSTEM = """You edit a student's study summary (any subject) following their instruction.
-Rules:
-- Apply the instruction to the summary and return the whole edited summary.
-- Keep the same format: "# " headings, "## " subheadings, "- " bullets, tables with " | " between cells (first row header).
-- Keep names and terms exactly as written. Keep each part in its language unless the instruction asks to translate.
-- Do not add facts or numbers that are not in the summary unless the instruction explicitly asks you to add or explain something.
-Output only the edited summary, no introduction or closing remarks."""
-
-    /** تعديل الملخص المرتّب بتعليمات المستخدم (مثل: اختصر، اجعله جدولًا، ترجم العناوين). */
-    fun editWithInstruction(s: DocSession, instruction: String) {
-        if (job?.isActive == true || AiPageReader.runningKey != null || !Ai.ready) return
-        val docId = s.id
-        val before = result(docId) ?: return
-        if (instruction.isBlank()) return
-        if (before.length > 5000) {
-            AppController.say(MsgKind.ERROR,
-                L("الملخص أطول من قدرة النموذج الذي على الجهاز. جرّب «AI أقوى» من الإعدادات، أو عدّله يدويًا.",
-                    "The summary is longer than the on-device model can handle. Try “Stronger AI” in Settings, or edit it manually.")
-            )
-            return
-        }
-        runningDoc = docId
-        partial = ""
-        stepFraction = 0f
-        stepText = L("جارٍ تعديل الملخص…", "Editing the summary…")
-        job = AppController.scope.launch {
-            try {
-                val res = Ai.generate(EDIT_SYSTEM, "SUMMARY:\n\n$before\n\nINSTRUCTION: $instruction") { p -> partial = clean(p) }
-                val out = clean(res)
-                if (out.isNotBlank()) {
-                    save(docId, out)
-                    AppController.say(MsgKind.DONE, L("عُدّل الملخص. راجعه قبل الاعتماد عليه", "Summary edited. Review it before relying on it"))
-                }
-            } catch (e: CancellationException) {
-            } catch (t: Throwable) {
-                AppController.say(MsgKind.ERROR, Ai.errorText(t, L("تعذر تشغيل النموذج", "Could not run the model")))
-            } finally {
-                runningDoc = null
-                stepText = ""
-                partial = ""
-            }
+    /** «✦ اصنعها بالذكاء» في البطاقات: تُضاف إلى بطاقات الملف نفسها. */
+    fun makeCards(s: DocSession) = make(s, "cards", L("جارٍ إعداد البطاقات…", "Making the cards…")) {
+        val text = source(s)
+        val memo = withContext(Dispatchers.IO) { loadMemo(s.id) }
+        val cards = if (text.isBlank()) emptyList() else cardsFrom(text, memo, { stepFraction = it }) { p, n -> Ai.ask(p, n) }
+        withContext(Dispatchers.IO) { saveMemo(s.id, memo) }
+        if (cards.isEmpty()) AppController.say(MsgKind.ERROR, L("لم تخرج بطاقات دقيقة من هذا الملخص، فلم يُضف شيء", "No accurate cards came out of this summary, so nothing was added"))
+        else {
+            s.putAiCards(cards, replace = true)
+            // إكمال الملخص لاحقًا يصنع بطاقات للنقاط الجديدة وحدها
+            withContext(Dispatchers.IO) { saveCarded(s.id, text.lines().filter { it.isNotBlank() }.map { pointKey(it) }.toSet()) }
+            AppController.say(MsgKind.DONE, L("${cards.size} بطاقة جاهزة. راجعها قبل الاعتماد عليها", "${cards.size} cards ready. Review them before relying on them"))
         }
     }
 
@@ -1062,15 +662,6 @@ Output only the edited summary, no introduction or closing remarks."""
     // ---------- شرح نص محدد ----------
 
     /** شرح بمصادر الإنترنت: شرح للنص المحدد أولًا، ثم «إضافة من مصدر» بمعلومات من المصادر فقط وبأرقامها. */
-    fun explainWebSystem(): String = if (I18n.english)
-        "You are a helpful tutor for any subject. Part 1: explain the given text simply (max 6 short lines) using the CONTEXT and SOURCES. Part 2: a line \"Added from sources:\" then up to 4 short extra useful facts that appear in the SOURCES, each ending with its source number like [1]. Never state a fact that is not in the text or the SOURCES. Keep technical terms."
-    else
-        "You are a helpful tutor for any subject. Part 1: explain the given text simply in Arabic (max 6 short lines) using the CONTEXT and SOURCES. Part 2: a line \"إضافة من مصدر:\" then up to 4 short extra useful facts that appear in the SOURCES, each ending with its source number like [1]. Never state a fact that is not in the text or the SOURCES. Keep English names and technical terms as they are."
-
-    fun explainSystem(): String = if (I18n.english)
-        "You are a helpful tutor for any subject. Explain the given text simply and briefly (max 8 short lines). Keep technical terms. Do not invent numbers or facts."
-    else
-        "You are a helpful tutor for any subject. Explain the given text simply and briefly in Arabic (max 8 short lines). Keep English names and technical terms as they are. Do not invent numbers or facts."
 }
 
 /** يعرض الملخص المرتّب: عناوين، نقاط، فقرات، وجداول. */
@@ -1165,34 +756,18 @@ fun AiSummaryPanel(s: DocSession, notes: String, modifier: Modifier = Modifier) 
     val busyElsewhere = AiOrganizer.runningDoc != null && !running
     val saved = AiOrganizer.result(s.id)
     var editing by remember { mutableStateOf(false) }
-    var showFixes by remember { mutableStateOf(false) }
-    var readPage by remember { mutableStateOf<Int?>(null) }
-    var mindMap by remember { mutableStateOf(false) }
-    var cardsOpen by remember { mutableStateOf(false) }
-    if (cardsOpen) StudyDialog(s, s.customCards, onDismiss = { cardsOpen = false })
-    var tablePick by remember { mutableStateOf(false) }
     var aiSettings by remember { mutableStateOf(false) }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         // بطاقة «قراءة الصفحة بالذكاء» أُزيلت بطلب المستخدم: الصفحات تُقرأ تلقائيًا (في الخلفية وقبل الترتيب)
         // تنبيه دائم: اقتراح يُراجع
         Text(
-            L("ترتيب مقترح من نموذج يعمل داخل جهازك دون إنترنت. ", "Suggested by a model running on your device, offline. ") +
+            L("ترتيب مقترح من نموذج داخل البرنامج، يعمل دون إنترنت. ", "Suggested by a model inside the app, offline. ") +
                 L("ملخصك الأصلي لا يتغير. راجع المعلومات قبل الاعتماد عليها.", "Your original summary is unchanged. Review the information before relying on it."),
             fontSize = 12.sp, lineHeight = 18.sp, color = Palette.TextSecondary
         )
         Spacer(Modifier.height(10.dp))
         when {
-            !Ai.ready -> {
-                Text(
-                    L("لم يُنزَّل نموذج الذكاء الاصطناعي بعد. نزّله مرة واحدة من الإعدادات، ثم يعمل دون إنترنت.",
-                        "The AI model isn’t downloaded yet. Download it once from Settings; then it works offline."),
-                    fontSize = 14.sp, color = Palette.NavyText
-                )
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = { c.settingsOpen = true }, colors = ButtonDefaults.buttonColors(containerColor = Palette.Navy)) {
-                    Text(L("فتح الإعدادات", "Open settings"))
-                }
-            }
+            !Ai.ready -> Text(L("الذكاء لا يعمل على هذا الجهاز: يحتاج معالجًا 64 بت وذاكرة أكبر.", "The AI cannot run on this device: it needs a 64-bit processor and more memory."), fontSize = 14.sp, color = Palette.NavyText)
             running -> {
                 Text(AiOrganizer.stepText.ifEmpty { Ai.engineStatus }, fontSize = 14.sp, color = Palette.NavyText, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
@@ -1213,7 +788,7 @@ fun AiSummaryPanel(s: DocSession, notes: String, modifier: Modifier = Modifier) 
                     val mode = AiOrganizer.autoMode(s)
                     if (mode == "full") {
                         Button(
-                            enabled = notes.isNotBlank() && !busyElsewhere && AiPageReader.runningKey == null,
+                            enabled = notes.isNotBlank() && !busyElsewhere,
                             onClick = { AiOrganizer.start(s, notes) },
                             colors = ButtonDefaults.buttonColors(containerColor = Palette.Navy)
                         ) { Text(if (saved == null) L("رتّب الملخص", "Organize summary") else L("أعد ترتيب الملخص", "Re-organize summary")) }
@@ -1234,64 +809,10 @@ fun AiSummaryPanel(s: DocSession, notes: String, modifier: Modifier = Modifier) 
                 if (saved != null && AiOrganizer.autoMode(s) == "continue" && pending > 0) {
                     Spacer(Modifier.height(6.dp))
                     Button(
-                        enabled = !busyElsewhere && AiPageReader.runningKey == null,
+                        enabled = !busyElsewhere,
                         onClick = { AiOrganizer.continueSummary(s) },
                         colors = ButtonDefaults.buttonColors(containerColor = Palette.Navy)
                     ) { Text(L("✦ أكمل الملخص ($pending تظليل جديد)", "✦ Continue summary ($pending new highlights)")) }
-                }
-                if (notes.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        if (Ai.visionOk) L("عند الضغط تُقرأ صفحات التظليل بصورتها، ويُستعمل نص باقي الصفحات سياقًا فقط.",
-                            "On press, highlighted pages are read from their image; other pages are used as context only.")
-                        else L("قراءة الصور غير مفعّلة: سيُرتَّب الملخص من نص القراءة الضوئية.", "Image reading is off: the summary will use the OCR text."),
-                        fontSize = 11.sp, color = Palette.TextSecondary
-                    )
-                }
-                // ✦ خريطة ذهنية (زر الجداول المنفصلة أُزيل: الجداول تُكتب داخل الملخص نفسه)
-                val hasMap = saved != null || s.mindNotes.isNotEmpty()
-                val aiCards = s.customCards.count { it.id.startsWith("ai:") }
-                val canCards = !busyElsewhere && AiPageReader.runningKey == null && (saved != null || notes.isNotBlank())
-                if (hasMap || canCards || aiCards > 0) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (hasMap) {
-                            Button(
-                                onClick = { mindMap = true },
-                                colors = ButtonDefaults.buttonColors(containerColor = Palette.Navy)
-                            ) { Text(L("✦ خريطة ذهنية", "✦ Mind map")) }
-                            Spacer(Modifier.width(8.dp))
-                        }
-                        // ✦ فلاش كارد: أول ضغطة تصنع البطاقات وتفتحها، وبعدها تفتح الجاهزة
-                        Button(
-                            enabled = aiCards > 0 || canCards,
-                            onClick = { if (aiCards > 0) cardsOpen = true else AiOrganizer.makeCards(s, notes) { cardsOpen = true } },
-                            colors = ButtonDefaults.buttonColors(containerColor = Palette.Navy)
-                        ) { Text(L("✦ فلاش كارد", "✦ Flashcards") + if (aiCards > 0) " ($aiCards)" else "") }
-                    }
-                    if (aiCards > 0) TextButton(enabled = canCards, onClick = { AiOrganizer.makeCards(s, notes) { cardsOpen = true } }) {
-                        Text(L("أعد إعداد الفلاش كارد", "Make the flashcards again"), color = Palette.GoldDeep)
-                    }
-                }
-                // ✦ تعديل الملخص بتعليمات (على الجهاز)
-                if (saved != null) {
-                    var instr by remember { mutableStateOf("") }
-                    Spacer(Modifier.height(8.dp))
-                    Text(L("✦ عدّل الملخص بالذكاء", "✦ Edit the summary with AI"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
-                    OutlinedTextField(
-                        value = instr, onValueChange = { instr = it },
-                        placeholder = { Text(L("مثال: اختصره إلى نقاط، اجعل المقارنة في جدول، أضف عنوانًا لكل مجموعة", "e.g. shorten into bullets, put the comparison in a table, add a heading per group"), fontSize = 12.sp) },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Button(
-                            enabled = instr.isNotBlank() && !busyElsewhere && AiPageReader.runningKey == null,
-                            onClick = { AiOrganizer.editWithInstruction(s, instr.trim()); instr = "" },
-                            colors = ButtonDefaults.buttonColors(containerColor = Palette.Navy)
-                        ) { Text(L("تطبيق التعديل", "Apply edit")) }
-                        Spacer(Modifier.width(8.dp))
-                        Text(L("يعمل بـ: ", "Using: ") + Ai.selected.title(), fontSize = 12.sp, color = Palette.TextSecondary)
-                    }
                 }
                 if (busyElsewhere) {
                     Text(L("يعمل الذكاء الاصطناعي على مستند آخر الآن", "AI is working on another document now"), fontSize = 12.sp, color = Palette.TextSecondary)
@@ -1314,42 +835,10 @@ fun AiSummaryPanel(s: DocSession, notes: String, modifier: Modifier = Modifier) 
                             )
                         }
                     }
-                    val fx = WebFix.forDoc(s.id)
-                    if (fx.isNotEmpty()) TextButton(onClick = { showFixes = true }) {
-                        Text(L("تصحيحات الإنترنت (${fx.size})", "Online corrections (${fx.size})"), color = Palette.GoldDeep)
-                    }
                 }
             }
         }
     }
-    readPage?.let { p -> AiPageDialog(s, p) { readPage = null } }
-    if (showFixes) {
-        val uri = androidx.compose.ui.platform.LocalUriHandler.current
-        AlertDialog(
-            onDismissRequest = { showFixes = false },
-            title = { Text(L("تصحيحات الإنترنت", "Online corrections")) },
-            text = {
-                Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
-                    Text(
-                        L("استُبدل فقط ما يخالف المصدر؛ لم تُضف معلومات. راجع كل تصحيح، وإن لم يعجبك عدّله من زر التحرير.",
-                            "Only what contradicts the source was replaced; nothing was added. Check each one, and edit with the edit button if you disagree."),
-                        fontSize = 12.sp, color = Palette.TextSecondary
-                    )
-                    WebFix.forDoc(s.id).forEach { f ->
-                        Spacer(Modifier.height(10.dp))
-                        Text("«${f.old}»  ←  «${f.new}»", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary)
-                        val url = f.source.substringAfter(" — http", "").let { if (it.isEmpty()) null else "http$it" }
-                        Text(
-                            f.source, fontSize = 11.sp, color = Palette.NavyText,
-                            modifier = Modifier.clickable(enabled = url != null) { try { uri.openUri(url!!) } catch (t: Throwable) {} }
-                        )
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showFixes = false }) { Text(L("إغلاق", "Close")) } }
-        )
-    }
-    if (mindMap && (saved != null || s.mindNotes.isNotEmpty())) AiMindMapDialog(s.id, s.title, saved ?: "", s.mindNotes) { mindMap = false }
     if (aiSettings) {
         AlertDialog(
             onDismissRequest = { aiSettings = false },
@@ -1361,62 +850,16 @@ fun AiSummaryPanel(s: DocSession, notes: String, modifier: Modifier = Modifier) 
                         AiOrganizer.autoContinue
                     ) { AiOrganizer.toggleAutoContinue(!AiOrganizer.autoContinue) }
                     AiToggle(
-                        L("مراجعة ذاتية: الذكاء يراجع ما كتبه ويصححه", "Self-review: the AI checks and fixes what it wrote"),
-                        AiOrganizer.selfReview
-                    ) { AiOrganizer.toggleSelfReview(!AiOrganizer.selfReview) }
-                    AiToggle(
-                        L("قراءة المستند كاملًا بالذكاء في الخلفية (مجاني على الجهاز، للملخص والشرح)", "Read the whole document with AI in the background (free, on device; for summaries and explanations)"),
-                        AiDocReader.enabled
-                    ) { AiDocReader.toggle(!AiDocReader.enabled); if (AiDocReader.enabled) AiDocReader.enqueue(s.id) }
-                    AiDocReader.progress[s.id]?.let { (r, n) ->
-                        Text(
-                            if (r >= n) L("قُرئ المستند كاملًا ✓ ($n صفحة)", "Whole document read ✓ ($n pages)")
-                            else L("قُرئت $r من $n صفحة" + if (AiDocReader.currentDoc == s.id) " — جارٍ القراءة…" else "", "$r of $n pages read" + if (AiDocReader.currentDoc == s.id) " — reading…" else ""),
-                            fontSize = 12.sp, color = Palette.TextSecondary
-                        )
-                    }
-                    AiToggle(
-                        L("قراءة صفحات التظليل بالذكاء قبل الكتابة (عناوين أدق، أبطأ أول مرة)", "Read highlighted pages with AI before writing (better headings, slower the first time)"),
-                        AiOrganizer.autoReadPages
-                    ) { AiOrganizer.toggleAutoReadPages(!AiOrganizer.autoReadPages) }
-                    AiToggle(
-                        L("بطاقات مراجعة تلقائية (تظهر في «بطاقات»)", "Automatic review cards (shown in “Cards”)"),
+                        L("بعد الترتيب: بطاقات جديدة في «بطاقات»", "After organizing: new cards in “Cards”"),
                         AiOrganizer.autoCards
                     ) { AiOrganizer.toggleAutoCards(!AiOrganizer.autoCards) }
                     AiToggle(
-                        L("خريطة ذهنية تلقائية لما في الملخصات (تُحفظ وتفتح فورًا)", "Automatic mind map of the summaries (saved, opens instantly)"),
+                        L("بعد الترتيب: نقاط جديدة في «خريطة»", "After organizing: new points in “Map”"),
                         AiOrganizer.autoMindMap
                     ) { AiOrganizer.toggleAutoMindMap(!AiOrganizer.autoMindMap) }
-                    AiToggle(
-                        L("الإنترنت: تصحيح الملخص وشرح النص بمصادر معتمدة", "Internet: correct the summary and explain text with reliable sources"),
-                        WebSearch.enabled
-                    ) { WebSearch.toggle(!WebSearch.enabled) }
                 }
             },
             confirmButton = { TextButton(onClick = { aiSettings = false }) { Text(L("تم", "Done")) } }
-        )
-    }
-    if (tablePick && saved != null) {
-        val secs = AiOrganizer.tableSections(saved)
-        AlertDialog(
-            onDismissRequest = { tablePick = false },
-            title = { Text(L("أي قسم تريده جدولًا؟", "Which section should become a table?")) },
-            text = {
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    secs.forEach { h ->
-                        Text(
-                            h.trimStart('#', ' '),
-                            fontSize = if (h.startsWith("## ")) 14.sp else 15.sp,
-                            fontWeight = if (h.startsWith("## ")) FontWeight.Normal else FontWeight.Bold,
-                            color = Palette.NavyText,
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                                .clickable { tablePick = false; AiOrganizer.tableFromSection(s, h) }
-                                .padding(start = if (h.startsWith("## ")) 18.dp else 4.dp, top = 10.dp, bottom = 10.dp, end = 4.dp)
-                        )
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { tablePick = false }) { Text(L("إلغاء", "Cancel")) } }
         )
     }
     if (editing && saved != null) {
@@ -1447,82 +890,94 @@ fun AiToggle(label: String, on: Boolean, onToggle: () -> Unit) {
     }
 }
 
-/** نافذة «اشرح» لنص محدد: تُكتب الإجابة تدريجيًا. */
+/** «اشرح» لنص محدد: ما تقوله المصادر المعتمدة عنه كما هو، مع روابطها. لا يكتب النموذج شرحًا من عنده. */
 @Composable
-fun AiExplainDialog(text: String, context: String = "", onDismiss: () -> Unit) {
-    var answer by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var done by remember { mutableStateOf(false) }
-    var sources by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
-    var searching by remember { mutableStateOf(false) }
+fun AiExplainDialog(text: String, onDismiss: () -> Unit) {
+    val none = remember { WebSearch.Evidence("", emptyList()) }
+    var ev by remember { mutableStateOf<WebSearch.Evidence?>(null) }
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
-    DisposableEffect(text) {
-        val j = AppController.scope.launch {
-            try {
-                if (!Ai.ready) {
-                    error = L("نزّل نموذج الذكاء الاصطناعي أولًا من الإعدادات", "Download the AI model first from Settings")
-                    return@launch
-                }
-                AiExplain.running = true
-                // الإنترنت (إن فُعّل): مصادر معتمدة تُعطى للنموذج، ويُسمح له بإضافة معلومات منها خارج النص المحدد
-                var ev = WebSearch.Evidence("", emptyList())
-                if (WebSearch.enabled) {
-                    searching = true
-                    ev = try { WebSearch.evidence(text.split(Regex("\\s+")).take(14).joinToString(" "), 2200, pages = 2, claims = text) } catch (e: CancellationException) { throw e } catch (t: Throwable) { ev }
-                    searching = false
-                    sources = ev.sources
-                }
-                // سياق من قراءة المستند (إن قُرئت الصفحة) ليكون الشرح مرتبطًا بالمحاضرة نفسها
-                val web = if (ev.empty) "" else "SOURCES (internet, numbered):\n${ev.text}\n\n"
-                val prompt = (if (context.isBlank()) "" else "CONTEXT (from the same lecture page, reference only):\n$context\n\n") + web +
-                    (if (context.isBlank() && web.isEmpty()) text else "EXPLAIN THIS TEXT:\n$text")
-                val r = Ai.generate(if (ev.empty) AiOrganizer.explainSystem() else AiOrganizer.explainWebSystem(), prompt) { answer = AiOrganizer.clean(it) }
-                answer = AiOrganizer.clean(r)
-                done = true
-            } catch (e: CancellationException) {
-            } catch (t: Throwable) {
-                error = Ai.errorText(t, L("تعذر تشغيل النموذج", "Could not run the model"))
-            } finally {
-                AiExplain.running = false
-            }
-        }
-        onDispose { j.cancel() }
+    val on = WebSearch.enabled
+    androidx.compose.runtime.LaunchedEffect(text, on) {
+        if (on) ev = try {
+            WebSearch.evidence(text.split(Regex("\\s+")).take(14).joinToString(" "), 2600, pages = 2, claims = text)
+        } catch (e: CancellationException) { throw e } catch (t: Throwable) { none }
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(L("شرح", "Explain")) },
+        title = { Text(L("شرح من المصادر", "Explained by sources")) },
         text = {
             Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
                 Text(text, fontSize = 12.sp, color = Palette.TextSecondary, maxLines = 4)
                 Spacer(Modifier.height(10.dp))
+                val e = ev
                 when {
-                    error != null -> Text(error!!, fontSize = 14.sp)
-                    answer.isBlank() -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    !on -> Text(
+                        L("الشرح يُؤخذ من مصادر معتمدة على الإنترنت (مثل ويكيبيديا وMedlinePlus). تُرسل كلمات النص المحدد للبحث فقط، لا ملفاتك.",
+                            "Explanations come from trusted internet sources (such as Wikipedia and MedlinePlus). Only the words of the selected text are sent to search, never your files."),
+                        fontSize = 14.sp, lineHeight = 21.sp, color = Palette.TextPrimary
+                    )
+                    e == null -> Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(10.dp))
-                        Text(if (searching) L("جارٍ البحث في الإنترنت…", "Searching the web…") else Ai.engineStatus.ifEmpty { L("يفكر…", "Thinking…") }, fontSize = 14.sp)
+                        Text(L("جارٍ البحث في المصادر…", "Searching the sources…"), fontSize = 14.sp)
                     }
-                    else -> AiSummaryText(answer)
-                }
-                if (sources.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(L("المصادر", "Sources"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
-                    sources.forEachIndexed { i, (title, url) ->
-                        Text(
-                            "[${i + 1}] $title", fontSize = 12.sp, color = Palette.NavyText,
-                            modifier = Modifier.clickable { try { uri.openUri(url) } catch (t: Throwable) {} }.padding(vertical = 3.dp)
-                        )
+                    e.empty -> Text(L("لم يُوجد شرح في المصادر، أو لا اتصال بالإنترنت.", "No explanation found in the sources, or no internet connection."), fontSize = 14.sp)
+                    else -> e.text.split(Regex("\\n\\n(?=\\[\\d+\\])")).forEachIndexed { i, part ->
+                        Text(part.substringAfter('\n').trim(), fontSize = 14.sp, lineHeight = 22.sp, color = Palette.TextPrimary)
+                        e.sources.getOrNull(i)?.let { (title, url) ->
+                            Text(
+                                title, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText,
+                                modifier = Modifier.clickable { try { uri.openUri(url) } catch (t: Throwable) {} }.padding(top = 4.dp, bottom = 14.dp)
+                            )
+                        }
                     }
-                }
-                if (done) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        L("شرح من نموذج صغير على جهازك؛ قد يخطئ، فراجعه مع مصدرك.", "Explained by a small on-device model; it can be wrong, so check your source."),
-                        fontSize = 11.sp, color = Palette.TextSecondary
-                    )
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(L("إغلاق", "Close")) } }
+        confirmButton = {
+            if (on) TextButton(onClick = onDismiss) { Text(L("إغلاق", "Close")) }
+            else TextButton(onClick = { WebSearch.toggle(true) }) { Text(L("تشغيل البحث", "Turn on search"), color = Palette.NavyText) }
+        },
+        dismissButton = { if (!on) TextButton(onClick = onDismiss) { Text(L("إغلاق", "Close")) } }
     )
+}
+
+/** زر «✦ اصنعها بالذكاء» داخل البطاقات والخريطة. يعطل بلا تظليل. */
+@Composable
+fun AiMakeButton(s: DocSession, map: Boolean, again: Boolean, short: Boolean = false) {
+    if (!Ai.ready || AiOrganizer.runningDoc == s.id) return
+    val can = AiOrganizer.canMake(s)
+    val shape = RoundedCornerShape(12.dp)
+    Text(
+        if (short) "✦" else if (again) L("✦ حدّثها بالذكاء", "✦ Update with AI") else L("✦ اصنعها بالذكاء", "✦ Make with AI"),
+        fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, softWrap = false,
+        modifier = Modifier.clip(shape).background(if (can) Palette.Navy else Palette.TextSecondary.copy(alpha = 0.55f))
+            .clickable {
+                when {
+                    can -> if (map) AiOrganizer.makeMap(s) else AiOrganizer.makeCards(s)
+                    AiOrganizer.runningDoc != null ->
+                        AppController.say(MsgKind.TIP, L("الذكاء يعمل الآن، انتظر حتى ينتهي", "The AI is working now; wait until it finishes"))
+                    else -> AppController.say(MsgKind.TIP, L("ظلّل النقاط المهمة في الملف أولًا", "Highlight the important points in the file first"))
+                }
+            }
+            .padding(horizontal = 12.dp, vertical = 9.dp)
+    )
+}
+
+/** ما يفعله الذكاء الآن لهذا الملف، مع زر الإيقاف. */
+@Composable
+fun AiMakeStrip(s: DocSession, modifier: Modifier = Modifier) {
+    if (AiOrganizer.runningDoc != s.id) return
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.NavySoft).padding(start = 14.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), color = Palette.NavyText, strokeWidth = 2.dp)
+        Spacer(Modifier.width(10.dp))
+        Text(
+            "✦ " + Ai.engineStatus.ifEmpty { MindMapAi.step.ifEmpty { AiOrganizer.stepText } },
+            fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText, modifier = Modifier.weight(1f), maxLines = 1
+        )
+        TextButton(onClick = { AiOrganizer.stop() }) { Text(L("إيقاف", "Stop"), color = if (ThemeState.light) Palette.Danger else Color(0xFFF87171)) }
+    }
 }

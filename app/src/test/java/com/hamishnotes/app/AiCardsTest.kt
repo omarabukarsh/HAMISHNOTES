@@ -10,7 +10,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** زر «✦ فلاش كارد»: ما يُطلب من النموذج، وما يُرفض من جوابه. */
+/** البطاقات والعناوين والنقاط: ما يُطلب من النموذج، وما يُرفض من جوابه. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = android.app.Application::class)
 class AiCardsTest {
@@ -20,22 +20,51 @@ class AiCardsTest {
     private val text = "# Penicillins\n## Penicillin V\n- It is stable in gastric acid and is given orally.\n- It treats mild infections only.\n\n" +
         "Drug | Dose\nAmoxicillin | 500 mg\nAmpicillin | 250 mg\n# Notes\n- The course lasts ten days in most patients."
 
+    /** جواب النموذج المصطنع: من نص الجملة المطلوبة بعد «>> ». */
+    private fun fake(vararg answers: Pair<String, String>, asked: MutableList<String> = ArrayList()): suspend (String, Int) -> String = { p, _ ->
+        asked.add(p)
+        answers.firstOrNull { p.substringAfter(">> ").contains(it.first) }?.second ?: ""
+    }
+
     @Test
-    fun tableRowsBecomeCardsAndEachChapterIsAskedAlone() = runBlocking {
+    fun tableRowsBecomeCardsAndEveryPointIsAskedWithItsOwnChapter() = runBlocking {
         val asked = ArrayList<String>()
-        val cards = AiOrganizer.cardsFrom(text, 2400) { asked.add(it); "" }
-        assertEquals(2, asked.size)
-        assertTrue(asked[0].contains("gastric acid") && !asked[0].contains("ten days"))
+        val cards = AiOrganizer.cardsFrom(text, ask = fake(asked = asked))
+        assertEquals(3, asked.size)
+        assertTrue(asked[0].startsWith("card\n") && asked[0].contains("mild infections") && !asked[0].contains("ten days"))
         assertTrue(cards.any { it.first.startsWith("Amoxicillin") && it.second.contains("500 mg") })
     }
 
     @Test
-    fun inventedNumbersAndYesNoCardsAreRejected() = runBlocking {
-        val cards = AiOrganizer.cardsFrom("- The course lasts ten days in most patients.\n- It treats mild infections only.", 2400) {
-            "Q: How long is the course in most patients?\nA: 14 days\n\nQ: Is it given for mild infections?\nA: mild infections only\n\n" +
-                "Q: How long does the course last?\nA: ten days"
-        }
-        assertEquals(listOf("How long does the course last?" to "ten days"), cards)
+    fun answerMustBeCopiedFromItsPoint() = runBlocking {
+        val points = "- The course lasts ten days in most patients.\n- It treats mild infections only in young children."
+        suspend fun made(a: String) = AiOrganizer.cardsFrom(points, ask = fake("ten days" to a))
+        assertEquals(listOf("How long does the course last?" to "ten days"), made("How long does the course last?\nten days"))
+        assertTrue(made("How long does the course last?\n14 days").isEmpty())
+        assertTrue(made("How long does the course last?\nmild infections").isEmpty())
+        assertTrue(made("Does the course last ten days?\nten days").isEmpty())
+        assertTrue(made("Who discovered insulin in Canada?\nten days").isEmpty())
+        assertTrue(made("ten days").isEmpty())
+    }
+
+    @Test
+    fun samePointsAreNotAskedTwice() = runBlocking {
+        val memo = HashMap<String, String>()
+        val asked = ArrayList<String>()
+        val ask = fake("ten days" to "How long does the course last?\nten days", asked = asked)
+        val first = AiOrganizer.cardsFrom("- The course lasts ten days in most patients.", memo, ask = ask)
+        assertEquals(first, AiOrganizer.cardsFrom("- The course lasts ten days in most patients.", memo, ask = ask))
+        assertEquals(1, asked.size)
+    }
+
+    @Test
+    fun titleAndKeyPointsComeFromTheText() = runBlocking {
+        val lines = listOf("تأسست مدينة بغداد عام 762 على ضفاف نهر دجلة", "قصدها العلماء من كل البلاد", "كانت الأسواق مزدحمة في الصباح")
+        val g = StudyGen { p, _ -> if (p.startsWith("title")) "مدينة بغداد" else "- قصدها العلماء من البلاد\n- الثورة الفرنسية في باريس" }
+        assertEquals("مدينة بغداد", g.title(lines.joinToString(". ")))
+        assertEquals(listOf(1), g.important(lines, 5))
+        assertEquals(null, StudyGen { _, _ -> "الثورة الفرنسية" }.title(lines.joinToString(". ")))
+        assertEquals(null, StudyGen { _, _ -> "بغداد عام 862" }.title(lines.joinToString(". ")))
     }
 
     private val twoKinds = "- The acute form grows quickly and needs treatment at once.\n- The chronic form progresses slowly over many years.\n" +
@@ -68,15 +97,5 @@ class AiCardsTest {
         val notes = "الدورة الكبرى تحمل الدم إلى الجسم، وهذا بعكس الدورة الصغرى."
         assertTrue(AiStructure.dropped("- الدورة الكبرى تحمل الدم إلى الجسم.\n- الدورة الصغرى.", notes))
         assertTrue(!AiStructure.dropped("- الدورة الكبرى تحمل الدم إلى الجسم.\n- هذا بعكس الدورة الصغرى.", notes))
-    }
-
-    @Test
-    fun modelFileIsPinnedToTheOneTheEngineOpens() {
-        for (m in Ai.models) {
-            assertTrue(m.rev.length == 40 && m.sha.length == 64 && m.bytes > 0)
-            assertTrue(m.url!!.contains("/resolve/${m.rev}/"))
-        }
-        val f = java.io.File.createTempFile("model", ".part").also { it.writeText("abc") }
-        assertTrue(!Ai.intact(f, Ai.models[0]))
     }
 }

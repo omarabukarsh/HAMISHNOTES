@@ -1539,8 +1539,6 @@ object AppController {
                 s.applyPending()
                 // قراءة النص تبدأ تلقائيًا دون انتظار المستخدم
                 s.startOcr()
-                // قراءة المستند كاملًا بالذكاء الذي على الجهاز في الخلفية (إن فعّلها المستخدم)
-                AiDocReader.enqueue(entry.id)
                 s.startRich()
             }
         }
@@ -1807,7 +1805,6 @@ object AppController {
                         // القراءة المحسّنة؛ تتوقف إن فتح المستخدم المستند، فيكملها هو من حيث وصلت
                         s.startRich { tabs.any { it.id == e.id } || library.none { it.id == e.id } }?.join()
                     }
-                    AiDocReader.enqueue(e.id)
                 } finally {
                     s.dispose()
                 }

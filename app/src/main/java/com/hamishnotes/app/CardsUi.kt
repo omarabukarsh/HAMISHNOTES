@@ -374,6 +374,7 @@ fun CardsScreen(initial: CardPlace, onDismiss: () -> Unit) {
                     // الرأس: العنوان والموضوع، ثم الأزرار
                     val buttons: @Composable () -> Unit = {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (live != null && !live.isMap) AiMakeButton(live, map = false, again = live.customCards.any { it.id.startsWith("ai:") })
                             TopChip(R.drawable.ph_plus, L("بطاقة جديدة", "New card")) { adding = true }
                             if (place.kind != CardPlace.HARD) {
                                 val hardN = (loaded ?: emptyList()).count { it.starred }
@@ -436,6 +437,7 @@ fun CardsScreen(initial: CardPlace, onDismiss: () -> Unit) {
                         Spacer(Modifier.height(10.dp))
                         Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) { buttons() }
                     }
+                    if (live != null) AiMakeStrip(live, Modifier.padding(top = 12.dp))
                     // شريط التقدّم
                     Row(Modifier.padding(top = 14.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -456,6 +458,7 @@ fun CardsScreen(initial: CardPlace, onDismiss: () -> Unit) {
                         deck.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                             Text(
                                 if (hardOnly || place.kind == CardPlace.HARD) L("لا توجد بطاقات مميزة بنجمة هنا. اضغط «صعبة» على أي بطاقة لتظهر هنا.", "No hard cards here. Tap “Mark hard” on any card to see it here.")
+                                else if (live != null && !live.isMap) L("لا توجد بطاقات هنا بعد. اضغط «✦ اصنعها بالذكاء» لتُكتب من تظليلك، أو «بطاقة جديدة» لتكتبها بنفسك.", "No cards here yet. Tap “✦ Make with AI” to write them from your highlights, or “New card” to write your own.")
                                 else L("لا توجد بطاقات هنا بعد. اضغط «بطاقة جديدة»، أو حدد نصًا في المستند أو الملخص واختر «اجعله بطاقة».", "No cards here yet. Tap “New card”, or select text in a document or summary and choose “Make it a card”."),
                                 fontSize = 15.sp, lineHeight = 24.sp, color = Lib.muted, textAlign = TextAlign.Center,
                                 modifier = Modifier.widthIn(max = 460.dp)

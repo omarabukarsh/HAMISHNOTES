@@ -16,3 +16,5 @@ supabase/.branches/
 *.keystore
 signing.properties
 /app/src/androidTest/assets/reading/
+# نموذج الدراسة (كبير): يوضع محليًا قبل البناء، ولا يدخل المستودع
+/app/src/main/assets/study/

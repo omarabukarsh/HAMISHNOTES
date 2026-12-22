@@ -54,6 +54,92 @@ object MindMap {
 
     const val FREE_PREFIX = "f:"
 
+    /** عقد كتبها الذكاء: نصوص حرة مفتاحها من مكانها في الشجرة، فإعادة صنع الخريطة تعرف القديم من الجديد. */
+    const val AI_PREFIX = "f:ai:"
+
+    /** نصوص أضافها المستخدم بتحديد نص في الصفحة ← «إلى الخريطة الذهنية». */
+    const val NOTE_PREFIX = "f:n:"
+
+    private fun same(a: String, b: String) = AiStructure.words(a) == AiStructure.words(b) && a.isNotBlank()
+
+    /** كل عقد شجرة الذكاء بمفاتيحها: (المفتاح، النص، مفتاح الأب). */
+    fun aiKeys(root: AiMap.Node): List<Triple<String, String, String?>> {
+        val out = LinkedHashMap<String, Triple<String, String, String?>>()
+        fun walk(n: AiMap.Node, path: String, parent: String?) {
+            for (c in n.children) {
+                val p = path + "\n" + c.level + ":" + c.label
+                val k = AI_PREFIX + AiStructure.hash(p)
+                if (k !in out) out[k] = Triple(k, c.label, parent)
+                walk(c, p, k)
+            }
+        }
+        walk(root, "", null)
+        return out.values.toList()
+    }
+
+    /**
+     * يضع خريطة الذكاء في الخريطة نفسها. ما وضعه المستخدم أو كتبه لا يتغير، وما نقله أو عدّل نصه من عقد الذكاء يبقى كما تركه.
+     * replace = خريطة كاملة من جديد: تُحذف عقد الذكاء التي لم تعد في الملخص (إلا ما عدّله المستخدم أو وضع تحته شيئًا).
+     * [seen] = عقد وُضعت من قبل: عند الإضافة لا تعود إن حذفها المستخدم.
+     */
+    fun putAi(edits: MapEdits, marks: List<TextMark>, root: AiMap.Node, replace: Boolean, seen: Set<String> = emptySet()): MapEdits {
+        val fresh = aiKeys(root)
+        if (fresh.isEmpty()) return edits
+        val keys = fresh.map { it.first }.toSet()
+        var e = edits
+        if (replace) {
+            val placed = resolve(e, allItems(marks, e))
+            fun keep(k: String): Boolean =
+                !k.startsWith(AI_PREFIX) || k in keys || k in e.texts || placed.any { it.value.first == k && keep(it.key) }
+            val gone = e.free.keys.filter { !keep(it) }.toSet()
+            e = e.copy(nodes = e.nodes - gone, free = e.free - gone, collapsed = e.collapsed - gone, texts = e.texts - gone)
+        }
+        val byKey = fresh.associateBy { it.first }
+        // فرع كتبه المستخدم بالاسم نفسه: نقاط الذكاء تدخل تحته بدل فرع مكرر
+        val start = build("", marks, e)
+        val mine = HashMap<String, String>()
+        for ((k, label, parent) in fresh) if (parent == null && k !in e.free)
+            start.branches.firstOrNull { !it.key.startsWith(AI_PREFIX) && same(it.text, label) }?.let { mine[k] = it.key }
+        val add = LinkedHashMap<String, MutableList<String>>()
+        val free = LinkedHashMap(e.free)
+        fun need(k: String): String {
+            mine[k]?.let { return it }
+            if (k in free) return k
+            val t = byKey.getValue(k)
+            val p = t.third?.let { need(it) }
+            free[k] = t.second
+            add.getOrPut(p ?: "") { ArrayList() }.add(k)
+            return k
+        }
+        for ((k, _, _) in fresh) if (replace || k !in seen) need(k)
+        e = e.copy(free = free)
+        for ((p, ks) in add) e = place(e, allItems(marks, e), ks, MapTarget(p.ifEmpty { null }, null))
+        return e
+    }
+
+    /** ما أضافه المستخدم من الصفحة يظهر في الخريطة تحت عنوانه (مرة واحدة). */
+    fun withNotes(edits: MapEdits, marks: List<TextMark>, notes: List<MindNote>): MapEdits {
+        var e = edits
+        for (n in notes) {
+            val key = NOTE_PREFIX + n.id
+            if (key in e.free) continue
+            var parent: String? = null
+            for (h in listOfNotNull(n.title, n.sub)) {
+                val m = build("", marks, e)
+                val sibs = if (parent == null) m.branches else find(m, parent)?.children.orEmpty()
+                val hit = sibs.firstOrNull { same(it.text, h) }
+                if (hit != null) parent = hit.key
+                else {
+                    val (next, k) = addFree(e, marks, h, MapTarget(parent, null), "h:" + AiStructure.hash((parent ?: "") + "|" + h))
+                    e = next
+                    parent = k
+                }
+            }
+            e = addFree(e, marks, n.text, MapTarget(parent, null), key.removePrefix(FREE_PREFIX)).first
+        }
+        return e
+    }
+
     fun isFree(key: String) = key.startsWith(FREE_PREFIX)
 
     /** نصوص التمييز ثم النصوص الحرة: كل ما يمكن أن يظهر في الخريطة. */
@@ -235,7 +321,8 @@ object MindMap {
 
     /** يعدّل نص العقدة في الخريطة فقط. نص فارغ أو مطابق للأصل = يعود كما التُقط. */
     fun setText(edits: MapEdits, items: List<Item>, key: String, text: String): MapEdits {
-        if (isFree(key)) {
+        // عقدة الذكاء: التعديل يُحفظ فوق نصها (فيمكن استعادته، ولا تحذفه إعادة الصنع)
+        if (isFree(key) && !key.startsWith(AI_PREFIX)) {
             val v = text.trim()
             return if (v.isEmpty() || key !in edits.free) edits else edits.copy(free = edits.free + (key to v))
         }

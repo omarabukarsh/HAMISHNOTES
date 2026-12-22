@@ -277,7 +277,7 @@ private fun ReaderContent(s: DocSession) {
         if (!AiOrganizer.autoContinue || !Ai.ready || s.allMarks().isEmpty()) return@LaunchedEffect
         val mode = AiOrganizer.autoMode(s) ?: return@LaunchedEffect
         delay(20_000)
-        while (System.currentTimeMillis() - c.lastInkAt < 5_000 || AiOrganizer.runningDoc != null || AiPageReader.runningKey != null) {
+        while (System.currentTimeMillis() - c.lastInkAt < 5_000 || AiOrganizer.runningDoc != null) {
             delay(3_000)
         }
         if (mode == "full") AiOrganizer.startAuto(s) else AiOrganizer.continueSummary(s, quiet = true)
@@ -2443,8 +2443,7 @@ private fun SelectionBar(s: DocSession) {
     var translateText by remember { mutableStateOf<String?>(null) }
     translateText?.let { t -> TranslateDialog(t) { translateText = null } }
     var explainText by remember { mutableStateOf<String?>(null) }
-    var explainCtx by remember { mutableStateOf("") }
-    explainText?.let { t -> AiExplainDialog(t, explainCtx) { explainText = null } }
+    explainText?.let { t -> AiExplainDialog(t) { explainText = null } }
     cardBack?.let { back ->
         AddCardDialog(
             initialFront = AiStructure.headingFor(s, sel.page, selectionTop(s, sel)).let { it.second ?: it.first ?: "" },
@@ -2478,7 +2477,6 @@ private fun SelectionBar(s: DocSession) {
         CtxBtn(L("✦ اشرح", "✦ Explain")) {
             val text = s.selectionText()
             if (text.isNotEmpty()) {
-                explainCtx = AiDocReader.context(s, sel.page, 1800)
                 explainText = ArabicFix.text(TextTidy.clean(text))
             }
         }

@@ -56,7 +56,7 @@ object RichReader {
      */
     suspend fun read(c: Context, page: Bitmap?, height: Int, printed: List<OcrWord>, typed: Boolean, hand: List<OcrWord>, ink: Bitmap?): RichPage? {
         while (!unavailable) {
-            // Gemma يعمل الآن: ننتظره. ثم تُفرَّغ ذاكرته قبل فتح نماذج القراءة (8GB لا تتسع للاثنين براحة)
+            // نموذج الدراسة يعمل الآن: ننتظره. ثم تُفرَّغ ذاكرته قبل فتح نماذج القراءة (8GB لا تتسع للاثنين براحة)
             while (Ai.busy) delay(300)
             lock.withLock {
                 if (!Ai.busy) {
@@ -68,7 +68,7 @@ object RichReader {
         return null
     }
 
-    /** يغلق نماذج القراءة (بعد انتهاء الصفحة الجارية) قبل تحميل Gemma. */
+    /** يغلق نماذج القراءة (بعد انتهاء الصفحة الجارية) قبل تحميل نموذج الدراسة. */
     suspend fun release() {
         lock.withLock {
             closing?.cancel()

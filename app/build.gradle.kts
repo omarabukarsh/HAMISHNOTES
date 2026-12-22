@@ -151,7 +151,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     // النماذج تُقرأ من ملف التطبيق مباشرة دون نسخها إلى الذاكرة، فلا تُضغط
-    androidResources { noCompress += "onnx" }
+    androidResources { noCompress += listOf("onnx", "litertlm") }
     // المكتبتان تحملان نسخة من مكتبة C++ نفسها. مكتبتا القراءة المحسّنة لأجهزة arm64 فقط حتى لا يكبر الملف؛
     // باقي التطبيق لكل المعالجات، وعلى غير arm64 تبقى القراءة العادية (RichReader.unavailable).
     packaging {

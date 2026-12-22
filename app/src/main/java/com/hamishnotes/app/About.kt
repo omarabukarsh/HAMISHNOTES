@@ -58,7 +58,7 @@ private val ossItems = listOf(
     OssItem("OpenCV", "OpenCV team and contributors", "Apache License 2.0", "apache-2.0.txt"),
     OssItem("ONNX Runtime", "Microsoft Corporation", "MIT License", "mit-onnxruntime.txt"),
     OssItem("LiteRT-LM", "Google LLC", "Apache License 2.0", "apache-2.0.txt"),
-    OssItem("Gemma 4", "Google LLC", "Apache License 2.0", "apache-2.0.txt"),
+    OssItem("Gemma 3 270M, modified (study model), and its training data", "Google LLC; modified by Hamish Studio", "Gemma Terms of Use (not open source; free to use); data: Apache 2.0, MIT, CC BY 4.0", "gemma-terms.txt"),
     OssItem("Pix2Text MFR 1.5 (formula model)", "Breezedeus", "MIT License", "mit-pix2text.txt")
 )
 
@@ -113,18 +113,24 @@ fun LicensesDialog(onDismiss: () -> Unit) {
     }
 }
 
+/** شروط Gemma تُلزم من يوزّع نموذجًا مبنيًا عليه أن ينقل قيود استخدامه (PRO وحدها فيها النموذج). */
+private fun gemmaNote(): String = if (!BuildConfig.PRO) "" else L(
+    " يعمل الذكاء بنموذج Gemma معدَّل داخل التطبيق. Gemma is provided under and subject to the Gemma Terms of Use found at gemma.ai/resources/terms. لا يجوز استخدامه في أي استخدام تمنعه سياسة الاستخدام المحظور لـ Gemma (gemma.ai/resources/prohibited-use) ولا بما يخالف القوانين؛ وهذه القيود جزء ملزم من هذه الشروط.",
+    " The AI runs a modified Gemma model inside the app. Gemma is provided under and subject to the Gemma Terms of Use found at gemma.ai/resources/terms. You must not use it for any use restricted by the Gemma Prohibited Use Policy (gemma.ai/resources/prohibited-use) or in violation of applicable laws; these restrictions are a binding part of these terms."
+)
+
 /** ما يخص نسخة PRO وحدها، قبل نص السياسة العام. */
 private fun proPrivacy(): String = L(
     """HAMISH PRO
 • لا حساب ولا اشتراك في هذه النسخة، فلا تُرسل بيانات حساب أو شراء.
-• الذكاء الاصطناعي يعمل على جهازك. يُنزَّل النموذج مرة واحدة من Hugging Face، ولا تُرسل ملفاتك ولا ملخصاتك إلى أي نموذج على الإنترنت.
-• إن فعّلت «الإنترنت للتصحيح والشرح» أو «لترتيب العناوين» (مطفأ افتراضيًا): تُرسل كلمات البحث فقط (اسم الموضوع وعنوان القسم وبعض كلماته، أو كلمات النص الذي تشرحه) إلى MedlinePlus وopenFDA وEurope PMC وويكيبيديا، وإلى DuckDuckGo أو Brave إن وضعت مفتاحه، وقد تُفتح صفحات من نتائجهما. يصل هذه المواقع عنوان IP كأي طلب.
+• الذكاء الاصطناعي نموذج موجود داخل التطبيق ويعمل على جهازك، ولا تُرسل ملفاتك ولا ملخصاتك إلى أي نموذج على الإنترنت.
+• إن فعّلت «شرح النص من الإنترنت» أو «لترتيب العناوين» (مطفأ افتراضيًا): تُرسل كلمات البحث فقط (اسم الموضوع وعنوان القسم وبعض كلماته، أو كلمات النص الذي تشرحه) إلى MedlinePlus وopenFDA وEurope PMC وويكيبيديا، وإلى DuckDuckGo أو Brave إن وضعت مفتاحه، وقد تُفتح صفحات من نتائجهما. يصل هذه المواقع عنوان IP كأي طلب.
 
 """,
     """HAMISH PRO
 • This version has no account and no subscription, so no account or purchase data is sent.
-• The AI runs on your device. The model is downloaded once from Hugging Face; your files and summaries are never sent to an online model.
-• If you turn on “Internet for corrections and explanations” or “to order headings” (off by default): only search words (topic name, section title and some of its words, or words of the text you explain) are sent to MedlinePlus, openFDA, Europe PMC and Wikipedia, and to DuckDuckGo, or Brave if you add its key; pages from their results may be opened. These sites receive your IP address, as with any request.
+• The AI is a model built into the app and runs on your device; your files and summaries are never sent to an online model.
+• If you turn on “Explain text from the internet” or “to order headings” (off by default): only search words (topic name, section title and some of its words, or words of the text you explain) are sent to MedlinePlus, openFDA, Europe PMC and Wikipedia, and to DuckDuckGo, or Brave if you add its key; pages from their results may be opened. These sites receive your IP address, as with any request.
 
 """
 )
@@ -326,7 +332,7 @@ fun termsText(): String = L(
 يمكنك حذف حسابك في أي وقت من الإعدادات ← الحساب ← حذف حسابي. حذف الحساب يلغي تجديد اشتراكك أيضًا.
 
 11. مكوّنات الأطراف الأخرى
-يستخدم التطبيق مكوّنات مفتوحة المصدر وخدمات Google ML Kit وفق تراخيصها وشروطها (انظر «تراخيص المكتبات المفتوحة» في التطبيق). وتسري شروط Google Play على المشتريات.
+يستخدم التطبيق مكوّنات مفتوحة المصدر وخدمات Google ML Kit وفق تراخيصها وشروطها (انظر «تراخيص المكتبات المفتوحة» في التطبيق). وتسري شروط Google Play على المشتريات.${gemmaNote()}
 
 12. المسؤولية
 في حدود ما يسمح به القانون، لا يتحمل المطوّر مسؤولية الخسائر غير المباشرة أو فقدان البيانات الناتج عن استخدام التطبيق. ولا يستثني هذا أي مسؤولية لا يجوز استثناؤها قانونًا.
@@ -381,7 +387,7 @@ The app, its name, logo and design belong to the developer. What you write and a
 You can delete your account anytime in Settings → Account → Delete my account. Deleting your account also cancels your subscription renewal.
 
 11. Third-party components
-The app uses open-source components and Google ML Kit under their licenses and terms (see "Open-source licenses" in the app). Google Play's terms apply to purchases.
+The app uses open-source components and Google ML Kit under their licenses and terms (see "Open-source licenses" in the app). Google Play's terms apply to purchases.${gemmaNote()}
 
 12. Liability
 To the extent permitted by law, the developer is not liable for indirect loss or data loss resulting from use of the app. This does not exclude any liability that cannot be excluded by law.

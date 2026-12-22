@@ -284,6 +284,7 @@ fun MindMapDialog(
     val scope = rememberCoroutineScope()
     val all = s.allMarks()
     val mapEdits = s.summaryEdits.map
+    LaunchedEffect(s.id, s.mindNotes) { s.syncMindNotes() }
     val items = remember(all, mapEdits) { MindMap.allItems(all, mapEdits) }
     val fromSummary = placing != null
     var placingKeys by remember { mutableStateOf(placing?.filter { k -> items.any { it.key == k } }) }
@@ -337,6 +338,11 @@ fun MindMapDialog(
         }
     }
     val layer = rememberGraphicsLayer()
+    // خريطة الذكاء وصلت: تُعرض كاملة
+    val aiCount = mapEdits.free.keys.count { it.startsWith(MindMap.AI_PREFIX) }
+    val aiHere = !standalone && placing == null
+    var aiShown by remember { mutableStateOf(aiCount) }
+    LaunchedEffect(aiCount) { if (aiCount > aiShown) fitted = false; aiShown = aiCount }
 
     fun startMoveMany(ks: List<String>) {
         selectedKey = null
@@ -381,6 +387,7 @@ fun MindMapDialog(
                         onExportMenu = { exportMenu = it },
                         onBack = onDismiss,
                         onAddText = { selectedKey = null; multi = null; addingFree = true; fitted = false },
+                        ai = if (!aiHere) null else { short -> AiMakeButton(s, map = true, again = aiCount > 0, short = short) },
                         onFit = { fit() },
                         onCollapseAll = { open ->
                             val bk = model.branches.map { it.key }.toSet()
@@ -410,6 +417,8 @@ fun MindMapDialog(
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(if (keys != null || addingFree) Palette.Gold else Palette.Divider))
 
+                if (aiHere) AiMakeStrip(s, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+
                 // ---------- مساحة الخريطة
                 Box(
                     Modifier.fillMaxSize()
@@ -436,7 +445,7 @@ fun MindMapDialog(
                         }
                 ) {
                     if (keys == null && !addingFree && model.branches.isEmpty()) {
-                        EmptyMap(standalone) { addingFree = true; fitted = false }
+                        if (!(aiHere && AiOrganizer.making == "map" && AiOrganizer.runningDoc == s.id)) EmptyMap(standalone) { addingFree = true; fitted = false }
                     } else {
                         Box(
                             Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)
@@ -686,7 +695,9 @@ private fun MapTopBar(
     onFit: () -> Unit,
     onCollapseAll: (Boolean) -> Unit,
     onExport: (Int) -> Unit,
-    onAddText: () -> Unit = {}
+    onAddText: () -> Unit = {},
+    /** زر الذكاء؛ true = مختصر للشاشة الضيقة. */
+    ai: (@Composable (Boolean) -> Unit)? = null
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth().background(Palette.Surface)) {
         val compact = maxWidth < 600.dp
@@ -699,6 +710,10 @@ private fun MapTopBar(
             Column(Modifier.weight(1f)) {
                 Text(L("الخريطة الذهنية", "Mind map"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Palette.NavyText, maxLines = 1)
                 Text(title, fontSize = 12.sp, color = Palette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (ai != null) {
+                ai(compact)
+                Spacer(Modifier.width(6.dp))
             }
             Row(
                 Modifier.clip(RoundedCornerShape(12.dp)).background(FreeInk).clickable(onClick = onAddText)
@@ -787,8 +802,8 @@ private fun EmptyMap(standalone: Boolean = false, onAdd: () -> Unit = {}) {
         Text(L("خريطتك فارغة", "Your map is empty"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = if (ThemeState.light) Palette.NavyText else Palette.TextPrimary)
         Text(
             if (standalone) L("اكتب أول فرع في خريطتك.", "Write the first branch of your map.")
-            else L("من الملخصات ← «كما التُقط»: اضغط نصًا واختر «ضعه في الخريطة»، أو اكتب نصًا حرًا هنا.",
-                "In Summaries → “As captured”: tap a text and choose “Place on the map”, or write a free text here."),
+            else L("اضغط «✦ اصنعها بالذكاء» فوق لترسم من تظليلك، أو ضع نصًا من الملخصات ← «كما التُقط»، أو اكتب نصًا حرًا هنا.",
+                "Tap “✦ Make with AI” above to draw it from your highlights, place a text from Summaries → “As captured”, or write a free text here."),
             fontSize = 14.sp, color = Palette.TextSecondary, modifier = Modifier.padding(top = 6.dp), textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(14.dp))

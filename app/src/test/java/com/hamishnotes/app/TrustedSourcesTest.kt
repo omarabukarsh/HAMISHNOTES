@@ -45,16 +45,4 @@ class TrustedSourcesTest {
         assertTrue("762" in s.passages("بغداد", "أسس المنصور مدينة بغداد عام 862").single().text)
         assertTrue(seen.all { it.startsWith("https://ar.wikipedia.org/") })
     }
-
-    @Test fun numberFixNeedsASentenceOnTheSameThing() {
-        val body = "- The normal adult dose of drugex is 800 mg every 6 hours\n- Store at room temperature"
-        val ev = "[1] Asthma (medlineplus.gov)\nAsthma is a chronic lung disease. The normal adult dose of drugex is 400 mg every 6 hours."
-        assertTrue(WebFix.acceptable("800 mg", "400 mg", body, ev))
-        // الرقم موجود في المصدر لكن عن شيء آخر
-        assertFalse(WebFix.acceptable("800 mg", "350 mg", body, "$ev About 350 mg of calcium is found in a glass of milk."))
-        // رقم جزء من رقم أطول ليس دليلًا
-        assertFalse(WebFix.acceptable("800 mg", "40 mg", body, ev))
-        // لا تُضاف كلمة لا تؤيدها المصادر
-        assertFalse(WebFix.acceptable("drugex", "otherdrug", body, ev))
-    }
 }

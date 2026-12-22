@@ -270,11 +270,13 @@ class DocSession(entry: DocEntry) {
         val t = text.trim()
         if (t.isEmpty()) return
         if (mindNotes.any { it.page == page && it.text == t }) {
+            syncMindNotes()
             AppController.say(MsgKind.DONE, L("النص موجود في الخريطة الذهنية", "Already in the mind map"))
             return
         }
         val (title, sub) = AiStructure.headingFor(this, page, top)
         mindNotes = mindNotes + MindNote("m:" + UUID.randomUUID().toString(), page, t, title, sub)
+        syncMindNotes()
         persist()
         AppController.say(MsgKind.DONE, L("أُضيف إلى الخريطة الذهنية", "Added to the mind map"))
     }
@@ -291,8 +293,22 @@ class DocSession(entry: DocEntry) {
         endEdit()
     }
 
-    fun deleteMindNote(id: String) {
-        mindNotes = mindNotes.filter { it.id != id }
+    /** ما أُضيف من الصفحة إلى الخريطة يوضع في الخريطة نفسها. */
+    fun syncMindNotes() {
+        if (mindNotes.isNotEmpty()) changeMapQuiet { MindMap.withNotes(it, allMarks(), mindNotes) }
+    }
+
+    /** خريطة الذكاء داخل الخريطة نفسها (خطوة تراجع واحدة). يعيد عدد العقد التي أُضيفت. */
+    fun mapPutAi(root: AiMap.Node, replace: Boolean, seen: Set<String>): Int {
+        val before = summaryEdits.map.free.keys
+        changeMap { MindMap.putAi(it, allMarks(), root, replace, seen) }
+        return (summaryEdits.map.free.keys - before).size
+    }
+
+    private fun forgetNotes(before: Set<String>) {
+        val gone = before - summaryEdits.map.free.keys
+        if (gone.none { it.startsWith(MindMap.NOTE_PREFIX) }) return
+        mindNotes = mindNotes.filter { MindMap.NOTE_PREFIX + it.id !in gone }
         persist()
     }
 
@@ -301,7 +317,8 @@ class DocSession(entry: DocEntry) {
         // البطاقة التي بقي سؤالها كما هو (أو قريبًا جدًا منه) تحتفظ بمعرّفها، فلا يضيع تقدّم مراجعتها عند إعادة الترتيب
         val oldAi = customCards.filter { it.id.startsWith("ai:") }
         val oldByFront = oldAi.associateBy { it.front.trim().lowercase() }
-        val keep = if (replace) customCards.filter { !it.id.startsWith("ai:") } else customCards
+        // ما ميّزه المستخدم بنجمة يبقى ولو لم يعد في الملخص
+        val keep = if (replace) customCards.filter { !it.id.startsWith("ai:") || it.id in starred } else customCards
         val taken = HashSet<String>()
         val added = ArrayList<Card>()
         for ((f, b) in cards) {
@@ -327,7 +344,10 @@ class DocSession(entry: DocEntry) {
         val f = front.trim()
         val b = back.trim()
         if (f.isEmpty() || b.isEmpty()) return
-        customCards = customCards.map { if (it.id == cardId) it.copy(front = f, back = b) else it }
+        // بطاقة ذكاء عدّلها المستخدم صارت بطاقته: لا تستبدلها إعادة الصنع
+        val id = if (cardId.startsWith("ai:")) "u:$cardId" else cardId
+        customCards = customCards.map { if (it.id == cardId) it.copy(id = id, front = f, back = b) else it }
+        if (id != cardId && cardId in starred) starred = starred - cardId + id
         persist()
         Widgets.refresh(AppController.appContext, Widgets.Group.CARDS)
     }
@@ -2028,16 +2048,20 @@ class DocSession(entry: DocEntry) {
     /** يزيل عدة نصوص وما تحتها في خطوة تراجع واحدة؛ يعيد عدد ما أُزيل. */
     fun mapRemoveMany(keys: List<String>): Int {
         var n = 0
+        val before = summaryEdits.map.free.keys
         changeMap { e0 ->
             keys.fold(e0) { e, k -> MindMap.remove(e, MindMap.allItems(allMarks(), e), k).also { n += it.second }.first }
         }
+        forgetNotes(before)
         return n
     }
 
     /** يزيل النص وما تحته من الخريطة؛ يعيد عدد ما أُزيل. */
     fun mapRemove(key: String): Int {
         var n = 0
+        val before = summaryEdits.map.free.keys
         changeMap { e -> MindMap.remove(e, mapItems(), key).also { n = it.second }.first }
+        forgetNotes(before)
         return n
     }
 

@@ -290,7 +290,14 @@ object CardDeck {
             return
         }
         openSession(id)?.let { it.updateCustomCard(dc.card.id, f, b); version++; return }
-        editDoc(id) { d -> d.with(cards = d.cards.map { if (it.id == dc.card.id) it.copy(front = f, back = b) else it }) }
+        // بطاقة ذكاء عدّلها المستخدم صارت بطاقته (لا تستبدلها إعادة الصنع)
+        val nid = if (dc.card.id.startsWith("ai:")) "u:" + dc.card.id else dc.card.id
+        editDoc(id) { d ->
+            d.with(
+                cards = d.cards.map { if (it.id == dc.card.id) it.copy(id = nid, front = f, back = b) else it },
+                starred = if (dc.card.id in d.starred) d.starred - dc.card.id + nid else d.starred
+            )
+        }
         version++
     }
 

@@ -226,19 +226,7 @@ OUTPUT:
     /** عناوين الصفحة: أسطر خطها أكبر بوضوح من نص الصفحة، وأسطر قصيرة كلها بخط عريض (عناوين فرعية). */
     private fun pageHeadings(s: DocSession, page: Int, web: Map<String, Int> = emptyMap()): List<Heading> {
         val ls = lines(s.ocr[page]?.words ?: emptyList())
-        // عناوين من «قراءة الصفحة بالذكاء» (إن قُرئت): «# » عنوان و«## » عنوان فرعي
-        val aiHeads = (AiPageReader.result(s, page) ?: "").lines().mapNotNull { l ->
-            val x = l.trim()
-            when {
-                x.startsWith("## ") -> Pair(x.removePrefix("## ").trim(), 2)
-                x.startsWith("# ") -> Pair(x.removePrefix("# ").trim(), 1)
-                else -> null
-            }
-        }.filter { norm(it.first).length >= 3 }
-        if (ls.isEmpty()) {
-            // صفحة بلا نص مقروء (ممسوحة): أول عنوان من قراءة الذكاء في أعلى الصفحة
-            return aiHeads.firstOrNull()?.let { listOf(Heading(page, 0f, it.first, it.second)) } ?: emptyList()
-        }
+        if (ls.isEmpty()) return emptyList()
         val rich = s.richOf(page)
         fun blockOf(l: List<OcrWord>): Int? = rich?.let { r -> AiRich.blockAt(r, l.minOf { it.l }, l.minOf { it.t }, l.maxOf { it.r }, l.maxOf { it.b }) }
         val found = ocrHeadings(page, ls, rich, ::blockOf).toMutableList()
@@ -247,17 +235,6 @@ OUTPUT:
             val nh = norm(h.text)
             if (nh.length < 3 || found.any { val n = norm(it.text); n == nh || n.length >= 4 && (nh.contains(n) || n.contains(nh)) && kotlin.math.abs(it.pos - h.top) < 0.08f }) continue
             found.add(Heading(page, h.top, h.text, h.level, h.block))
-        }
-        // عنوان الذكاء يُقبل فقط إن وُجد نصه فعلًا في سطر من الصفحة (فلا عناوين مخترعة)، ويأخذ موضع ذلك السطر
-        for ((h, lvl) in aiHeads) {
-            val nh = norm(h)
-            if (found.any { norm(it.text) == nh }) continue
-            val line = ls.firstOrNull { l ->
-                val nt = norm(lineText(l, cells = false))
-                nt == nh || (nh.length >= 8 && nt.length >= 8 && (nt.contains(nh) || nh.contains(nt)))
-            } ?: continue
-            if (lineText(line).contains(" | ")) continue
-            found.add(Heading(page, line.minOf { it.t }, lineText(line, cells = false).trim().trimEnd(':').trim(), lvl, blockOf(line) ?: -1))
         }
         if (web.isNotEmpty()) applyWeb(page, ls, found, web)
         return if (found.all { it.block >= 0 }) found.sortedWith(compareBy({ it.block }, { it.pos })) else found.sortedBy { it.pos }

@@ -2112,94 +2112,35 @@ private fun PomodoroOptions() {
     }
 }
 
-/** الذكاء على الجهاز: النموذج، والمحفزات التلقائية، والإنترنت الاختياري، واختبار قراءة الصور. */
+/** الذكاء داخل التطبيق: العمل التلقائي، والإنترنت الاختياري. */
 @Composable
 private fun AiSettings() {
     val danger = if (ThemeState.light) Palette.Danger else Color(0xFFF87171)
-    val scope = rememberCoroutineScope()
-    var testing by remember { mutableStateOf(false) }
-    var testResult by remember { mutableStateOf<String?>(null) }
     val shape = RoundedCornerShape(14.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape).background(Palette.Surface).border(1.dp, Palette.Divider, shape).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            L("ذكاء اصطناعي مجاني يعمل داخل الجهاز دون إنترنت: يرتّب الملخصات ويشرح النصوص. نزّله مرة واحدة (الإنترنت للتنزيل فقط). لا يعمل إلا عند طلبك، إلا ما فعّلته أدناه.",
-                "A free AI running inside the device, offline: organizes summaries and explains text. Download it once (internet only for the download). It runs only when you ask, except what you turn on below."),
+            L("نموذج مدرَّب على صنع البطاقات والعناوين والنقاط، موجود داخل البرنامج: لا تنزيل ولا إنترنت، ولا يخرج نصك من الجهاز. ظلّل المهم ثم اضغط «✦ اصنعها بالذكاء» في «بطاقات» أو «خريطة».",
+                "A model trained to make cards, headings and key points, built into the app: no download, no internet, and your text never leaves the device. Highlight what matters, then tap “✦ Make with AI” in “Cards” or “Map”."),
             fontSize = 12.sp, lineHeight = 18.sp, color = Palette.TextSecondary
         )
-        Ai.models.forEach { m ->
-            val sel = Ai.selectedId == m.id
-            val installed = Ai.installed(m)
-            val prog = Ai.progress[m.id]
-            val rowShape = RoundedCornerShape(12.dp)
-            Column(
-                Modifier.fillMaxWidth().clip(rowShape)
-                    .border(if (sel) 2.dp else 1.dp, if (sel) Palette.Gold else Palette.Divider, rowShape)
-                    .clickable(enabled = installed) { Ai.select(m.id) }
-                    .padding(12.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier.size(16.dp).clip(CircleShape)
-                            .border(2.dp, if (sel) Palette.Gold else Palette.Divider, CircleShape)
-                            .background(if (sel && installed) Palette.Gold else Color.Transparent)
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(m.title(), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary)
-                        Text(
-                            m.desc() + if (m.sizeMb > 0) L(" · نحو ${m.sizeMb} ميغابايت", " · about ${m.sizeMb} MB") else "",
-                            fontSize = 12.sp, lineHeight = 17.sp, color = Palette.TextSecondary
-                        )
-                    }
-                    when {
-                        prog != null -> androidx.compose.material3.TextButton(onClick = { Ai.cancelDownload(m) }) {
-                            Text(L("إيقاف", "Pause"), color = danger)
-                        }
-                        installed -> androidx.compose.material3.TextButton(onClick = { Ai.delete(m) }) {
-                            Text(L("حذف", "Delete"), color = danger)
-                        }
-                        else -> androidx.compose.material3.TextButton(onClick = {
-                            Ai.select(m.id)
-                            Ai.download(m)
-                        }) { Text(L("تنزيل", "Download"), color = Palette.NavyText, fontWeight = FontWeight.Bold) }
-                    }
-                }
-                if (prog != null) {
-                    Spacer(Modifier.height(6.dp))
-                    androidx.compose.material3.LinearProgressIndicator(
-                        progress = { prog }, modifier = Modifier.fillMaxWidth(), color = Palette.Gold
-                    )
-                    Text("${(prog * 100).toInt()}%", fontSize = 11.sp, color = Palette.TextSecondary)
-                }
-            }
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Divider))
-        Text(L("المحفزات التلقائية (مطفأة افتراضيًا)", "Automatic triggers (off by default)"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
+        if (!Ai.ready) Text(L("هذا الجهاز لا يستطيع تشغيله: يحتاج معالجًا 64 بت وذاكرة أكبر.", "This device cannot run it: it needs a 64-bit processor and more memory."), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = danger)
+        Text(L("العمل التلقائي", "Automatic work"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
         Text(
-            L("الذكاء لا يعمل وحده إلا إن فعّلت هذه الخيارات. الطلب الصريح من درج الملخصات (تبويب AI) يعمل دائمًا.",
-                "The AI does not run by itself unless you turn these on. The explicit request in the summaries drawer (AI tab) always works."),
+            L("بعد ترتيب الملخص تُصنع البطاقات والخريطة في مكانهما. وزر «✦ اصنعها بالذكاء» داخل كل منهما يعمل دائمًا.",
+                "After the summary is organized, the cards and the map are made in their own places. The “✦ Make with AI” button inside each one always works."),
             fontSize = 12.sp, lineHeight = 17.sp, color = Palette.TextSecondary
         )
         AiToggle(L("إكمال الملخص تلقائيًا بعد التظليل", "Continue the summary automatically after highlighting"), AiOrganizer.autoContinue) {
             AiOrganizer.toggleAutoContinue(!AiOrganizer.autoContinue)
         }
-        AiToggle(L("قراءة صفحات التظليل قبل الترتيب (عناوين أدق)", "Read highlighted pages before organizing (better headings)"), AiOrganizer.autoReadPages) {
-            AiOrganizer.toggleAutoReadPages(!AiOrganizer.autoReadPages)
-        }
-        AiToggle(L("قراءة المستند كاملًا في الخلفية", "Read the whole document in the background"), AiDocReader.enabled) {
-            AiDocReader.toggle(!AiDocReader.enabled)
-        }
-        AiToggle(L("بطاقات مراجعة تلقائية", "Automatic review cards"), AiOrganizer.autoCards) {
+        AiToggle(L("بعد ترتيب الملخص: بطاقات جديدة في «بطاقات»", "After organizing: new cards in “Cards”"), AiOrganizer.autoCards) {
             AiOrganizer.toggleAutoCards(!AiOrganizer.autoCards)
         }
-        AiToggle(L("خريطة ذهنية تلقائية لما في الملخصات", "Automatic mind map of the summaries"), AiOrganizer.autoMindMap) {
+        AiToggle(L("بعد ترتيب الملخص: نقاط جديدة في «خريطة»", "After organizing: new points in “Map”"), AiOrganizer.autoMindMap) {
             AiOrganizer.toggleAutoMindMap(!AiOrganizer.autoMindMap)
-        }
-        AiToggle(L("مراجعة ذاتية لما يكتبه الذكاء", "Self-review of what the AI writes"), AiOrganizer.selfReview) {
-            AiOrganizer.toggleSelfReview(!AiOrganizer.selfReview)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Divider))
         Text(L("الإنترنت لترتيب العناوين (اختياري)", "Internet for heading order (optional)"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
@@ -2212,13 +2153,13 @@ private fun AiSettings() {
             WebOutline.toggle(!WebOutline.enabled)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Divider))
-        Text(L("الإنترنت لتصحيح الملخص وشرح النص (اختياري)", "Internet to correct the summary and explain text (optional)"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
+        Text(L("الإنترنت لشرح النص (اختياري)", "Internet to explain text (optional)"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
         Text(
-            L("في «رتّب الملخص»: يُدقَّق كل قسم بمصادر معتمدة (MedlinePlus ونشرات الأدوية الرسمية وأبحاث Europe PMC وويكيبيديا، ثم مواقع علمية وجامعية وحكومية)، فتُصحَّح الكلمات والأسماء والأرقام الخاطئة فقط دون إضافة معلومات، وتُعرض التصحيحات بمصادرها. في «اشرح»: يضيف الذكاء معلومات من المصادر خارج نصك تحت عنوان «إضافة من مصدر» مع روابطها. الخريطة الذهنية والبطاقات تُبنى من الملخص بعد تصحيحه. يُرسل للإنترنت نص البحث فقط (اسم الموضوع وعنوان القسم وبعض كلماته، أو كلمات النص الذي تشرحه)، لا ملفاتك. إن فشل البحث يبقى الملخص كما هو.",
-                "In “Organize summary”, each section is checked against reliable sources (MedlinePlus, official drug labels, Europe PMC reviews and Wikipedia, then scientific, university and government sites): only wrong words, names and numbers are corrected, nothing is added, and corrections are listed with their sources. In “Explain”, the AI adds facts from the sources beyond your text under “Added from sources”, with links. The mind map and cards are built from the corrected summary. Only the search text is sent (topic name, section title and some of its words, or words of the text you explain), never your files. If search fails, the summary stays as is."),
+            L("«✦ اشرح» يعرض ما تقوله المصادر المعتمدة عن النص المحدد (MedlinePlus ونشرات الأدوية الرسمية وأبحاث Europe PMC وويكيبيديا، ثم مواقع علمية وجامعية وحكومية) مع روابطها. تُرسل كلمات البحث فقط، لا ملفاتك.",
+                "“✦ Explain” shows what trusted sources say about the selected text (MedlinePlus, official drug labels, Europe PMC reviews and Wikipedia, then scientific, university and government sites), with links. Only the search words are sent, never your files."),
             fontSize = 12.sp, lineHeight = 17.sp, color = Palette.TextSecondary
         )
-        AiToggle(L("الإنترنت للتصحيح والشرح", "Internet for corrections and explanations"), WebSearch.enabled) {
+        AiToggle(L("شرح النص من الإنترنت", "Explain text from the internet"), WebSearch.enabled) {
             WebSearch.toggle(!WebSearch.enabled)
         }
         var braveText by remember { mutableStateOf(WebSearch.braveKey) }
@@ -2231,28 +2172,6 @@ private fun AiSettings() {
             singleLine = true, modifier = Modifier.fillMaxWidth(),
             placeholder = { Text("BSA…") }
         )
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Divider))
-        Text(L("اختبار قراءة الصور", "Image reading test"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
-        Text(
-            L("قراءة صفحة التظليل بصورتها لم تُجرَّب على كل الأجهزة. هذا الاختبار يعطيها صورة صغيرة ويعرض ما قرأه النموذج، فتعرف هل يعمل على جهازك. إن فشل يُرتَّب الملخص من نص القراءة الضوئية.",
-                "Reading a highlighted page from its image is not proven on every device. This test gives it a small image and shows what it read, so you know whether it works on your device. If it fails, the summary uses the OCR text."),
-            fontSize = 12.sp, lineHeight = 17.sp, color = Palette.TextSecondary
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.material3.Button(
-                enabled = !testing && Ai.ready,
-                onClick = {
-                    testing = true
-                    testResult = null
-                    scope.launch {
-                        testResult = try { Ai.visionTest() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (t: Throwable) { Ai.errorText(t, L("فشل الاختبار", "Test failed")) }
-                        testing = false
-                    }
-                },
-                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Palette.Navy)
-            ) { Text(if (testing) L("جارٍ الاختبار…", "Testing…") else L("اختبر قراءة الصور", "Test image reading")) }
-        }
-        testResult?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = Palette.TextPrimary) }
     }
 }
 

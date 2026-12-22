@@ -1068,7 +1068,7 @@ internal fun about(text: String, near: String): String {
 }
 
 /** سطر ليس من المادة: رابط أو بريد أو حقوق نشر أو رقم صفحة. */
-private val notContent = Regex("(?i)https?://|www\\.|\\S+@\\S+\\.\\S+|\\b[\\w-]+\\.(?:com|org|net|edu)\\b|privacy.?policy|copyright|all rights reserved|©|(?:جميع )?الحقوق محفوظ|^[\\d\\s./-]+$")
+private val notContent = Regex("(?i)https?://|www\\.|\\S+@\\S+\\.\\S+|\\b[\\w-]+\\.(?:com|org|net|edu)\\b|privacy.?policy|copyright|all rights reserved|©|(?:جميع )?الحقوق محفوظ|^[\\d\\s./-]+$|^(?:learn|read|find out|discover|see|shop|buy|get|click|skip|reviewed|sign up|subscribe|watch)\\b(?!ing)[^.]*(?:\\b(?:how|more|about|info|here|now|online|our|what)\\b)")
 internal fun isContent(line: String) = !notContent.containsMatchIn(line)
 
 internal class ExplainSource(val title: String, val url: String, val text: String)
@@ -1084,16 +1084,23 @@ internal fun explainSources(e: WebSearch.Evidence): List<ExplainSource> {
     }
 }
 
-/** نقاط الشرح بلا روابط ولا تكرار. إن لم يكتب النموذج شيئًا: أول جمل المصدر الأول، فلا يبقى الشرح فارغًا. */
-internal fun explainPoints(made: List<String>, sources: List<ExplainSource>): List<String> {
+/** نقاط الشرح بلا روابط ولا تكرار. إن لم يكتب النموذج ما يكفي: أول جمل المصدر الأول، فلا يبقى الشرح فارغًا. */
+internal fun explainPoints(term: String, made: List<String>, sources: List<ExplainSource>): List<String> {
     val out = ArrayList<String>()
     fun put(p: String) {
         val t = p.trim().trimStart('•', '-', ' ')
         val w = TrustedSources.terms(t).toSet()
-        if (w.size >= 2 && isContent(t) && out.none { TrustedSources.cover(w, it) > 0.8 }) out.add(t)
+        if (w.size >= 2 && isContent(t) && t.last() !in "?؟" && out.none { TrustedSources.cover(w, it) > 0.8 }) out.add(t)
     }
+    // التعريف أولًا: أول جملة في أول مصدر تذكر المصطلح، إن لم تكن بين نقاط النموذج
+    val want = TrustedSources.terms(term).toSet()
+    val lead = if (want.size !in 1..6) null else sources.firstOrNull()?.let { s ->
+        StudyGen.sentences(s.text).take(3).firstOrNull { TrustedSources.words(it) >= 5 && it.last() !in "?؟" && (TrustedSources.cover(want, it) >= 0.8 || TrustedSources.sameTopic(s.title.substringBefore(" — "), term)) }
+    }
+    val same = lead?.let { l -> val w = TrustedSources.terms(l).toSet(); made.firstOrNull { m -> TrustedSources.cover(TrustedSources.terms(m).toSet().ifEmpty { setOf("-") }, l) > 0.8 && TrustedSources.cover(w, m) > 0.4 } }
+    (same ?: lead)?.let(::put)
     made.forEach(::put)
-    if (out.isEmpty()) sources.firstOrNull()?.let { s -> StudyGen.sentences(s.text).take(3).forEach(::put) }
+    if (out.size < 2) sources.firstOrNull()?.let { s -> StudyGen.sentences(s.text).take(3).forEach(::put) }
     return out.take(6)
 }
 
@@ -1118,7 +1125,7 @@ fun AiExplainDialog(text: String, near: String = "", onDismiss: () -> Unit) {
             val page = about(text, near.lines().filter(::isContent).joinToString("\n"))
             gen.points(src.take(2).joinToString("\n") { it.text }, 4) + gen.points(page, 3)
         } catch (e: CancellationException) { throw e } catch (t: Throwable) { emptyList() }
-        said = explainPoints(made, src)
+        said = explainPoints(text, made, src)
     }
     AlertDialog(
         onDismissRequest = onDismiss,

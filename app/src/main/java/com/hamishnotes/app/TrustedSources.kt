@@ -84,6 +84,10 @@ class TrustedSources(private val fetch: (String) -> String?) {
         }
     }
 
+    /** بداية كل صفحة اسمها هو المصطلح نفسه: فيها تعريفه. */
+    fun intros(term: String): List<SourceDoc> = docs(terms(term).take(6)).filter { sameTopic(it.title.substringBefore(" — "), term) && it.rank < 2 }
+        .map { d -> SourceDoc(d.title, d.url, sentences(d.text.take(3000)).filter { words(it) >= 5 && it.last() !in "?؟" }.take(6).joinToString(" "), d.rank) }
+
     /** أقرب مقطع في كل مصدر إلى كل جملة من النص: لا يُقبل إلا مقطع عن الموضوع نفسه. */
     fun passages(topic: String, text: String, min: Double = 0.5): List<Passage> {
         val head = terms(topic).filter { w -> w.none { it.isDigit() } }.distinct()
@@ -123,10 +127,13 @@ class TrustedSources(private val fetch: (String) -> String?) {
             return t.isNotEmpty() && cover(t, q) == 1.0
         }
 
-        /** المصدر يتحدث عن النص المحدد: فيه نصف كلماته المهمة على الأقل. يستبعد نتيجة بحث لا علاقة لها به. */
+        /** المصدر يتحدث عن النص المحدد: كلمات المصطلح في جملة منه، أو نصف كلمات النص الطويل. يستبعد نتيجة بحث لا علاقة لها به. */
         fun onTopic(source: String, q: String): Boolean {
             val want = terms(q).filter { w -> w.length >= 3 && w.none { it.isDigit() } }.toSet()
-            return want.isEmpty() || cover(want, source) >= 0.5
+            if (want.isEmpty()) return true
+            // مصطلح قصير: كلماته كلها في جملة واحدة، فكلمة عامة مثل «case» وحدها لا تكفي
+            if (want.size <= 4) return sentences(source).any { cover(want, it) == 1.0 }
+            return cover(want, source) >= 0.5
         }
 
         fun words(s: String) = s.split(' ', '\n').count { it.isNotEmpty() }

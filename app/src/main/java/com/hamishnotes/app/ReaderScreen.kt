@@ -2443,7 +2443,7 @@ private fun SelectionBar(s: DocSession) {
     var translateText by remember { mutableStateOf<String?>(null) }
     translateText?.let { t -> TranslateDialog(t) { translateText = null } }
     var explainText by remember { mutableStateOf<String?>(null) }
-    explainText?.let { t -> AiExplainDialog(t) { explainText = null } }
+    explainText?.let { t -> AiExplainDialog(t, remember(t) { s.richOf(sel.page)?.let { AiRich.pageText(it) } ?: s.ocr[sel.page]?.words?.joinToString(" ") { it.text } ?: "" }) { explainText = null } }
     cardBack?.let { back ->
         AddCardDialog(
             initialFront = AiStructure.headingFor(s, sel.page, selectionTop(s, sel)).let { it.second ?: it.first ?: "" },

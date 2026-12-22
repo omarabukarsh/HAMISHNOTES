@@ -2153,13 +2153,13 @@ private fun AiSettings() {
             WebOutline.toggle(!WebOutline.enabled)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Divider))
-        Text(L("الإنترنت لشرح النص (اختياري)", "Internet to explain text (optional)"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
+        Text(L("الإنترنت للشرح والتصحيح (اختياري)", "Internet for explaining and checking (optional)"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
         Text(
-            L("«✦ اشرح» يعرض ما تقوله المصادر المعتمدة عن النص المحدد (MedlinePlus ونشرات الأدوية الرسمية وأبحاث Europe PMC وويكيبيديا، ثم مواقع علمية وجامعية وحكومية) مع روابطها. تُرسل كلمات البحث فقط، لا ملفاتك.",
-                "“✦ Explain” shows what trusted sources say about the selected text (MedlinePlus, official drug labels, Europe PMC reviews and Wikipedia, then scientific, university and government sites), with links. Only the search words are sent, never your files."),
+            L("«✦ اشرح» و«✦ صحّح من المصادر» يبحثان في المصادر المعتمدة (MedlinePlus ونشرات الأدوية الرسمية وأبحاث Europe PMC وويكيبيديا، وللشرح مواقع علمية وجامعية وحكومية أيضًا) ويعرضان روابطها. لا يُصحَّح شيء إلا بضغطك. تُرسل كلمات البحث فقط، لا ملفاتك.",
+                "“✦ Explain” and “✦ Check with sources” search trusted sources (MedlinePlus, official drug labels, Europe PMC reviews and Wikipedia, and for explaining also scientific, university and government sites) and show links. Nothing is corrected until you tap. Only the search words are sent, never your files."),
             fontSize = 12.sp, lineHeight = 17.sp, color = Palette.TextSecondary
         )
-        AiToggle(L("شرح النص من الإنترنت", "Explain text from the internet"), WebSearch.enabled) {
+        AiToggle(L("الشرح والتصحيح من الإنترنت", "Explain and check from the internet"), WebSearch.enabled) {
             WebSearch.toggle(!WebSearch.enabled)
         }
         var braveText by remember { mutableStateOf(WebSearch.braveKey) }

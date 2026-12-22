@@ -443,8 +443,8 @@ object AiOrganizer {
                         append -> L("جارٍ إكمال الملخص بالتظليل الجديد…", "Adding new highlights to the summary…")
                         else -> L("جارٍ الترتيب: ${p.sub ?: p.title ?: "…"} (${i + 1} من ${parts.size})", "Organizing: ${p.sub ?: p.title ?: "…"} (${i + 1} of ${parts.size})")
                     }
-                    // كل نقطة ظُلّلت تبقى بكلماتها: الترتيب بالعناوين والجداول، والنموذج يكتب عنوانًا لما لا عنوان له
-                    val body = AiStructure.emphasize(p.table ?: AiStructure.fallback(p.notes), p.emphasis)
+                    // الترتيب بالعناوين والجداول، والنموذج يقسم النقاط الطويلة إلى نقاط أقصر ويكتب عنوانًا لما لا عنوان له، بلا فقد معلومة
+                    val body = AiStructure.emphasize(p.table ?: rephrase(AiStructure.fallback(p.notes), gen, memo), p.emphasis)
                     val title = p.title ?: if (p.sub != null || p.table != null || AiStructure.trivial(p)) null else {
                         val key = "title:" + AiStructure.hash(Ai.version + "|" + p.notes)
                         memo[key]?.ifEmpty { null } ?: if (key in memo) null else gen.title(p.notes).also { memo[key] = it ?: "" }
@@ -595,6 +595,104 @@ object AiOrganizer {
         return if (ready == null) raw else merge(ready, raw)
     }
 
+    /** النقاط الطويلة تُعاد صياغتها نقاطًا أقصر، وما لم يجتز الفحص يبقى بكلماته. */
+    private suspend fun rephrase(body: String, gen: StudyGen, memo: MutableMap<String, String>): String = body.lines().flatMap { l ->
+        if (l.contains(" | ") || !l.trim().startsWith("- ") || StudyGen.words(l) < 17) return@flatMap listOf(l)
+        val key = "split:" + AiStructure.hash(Ai.version + "|" + l)
+        val pad = l.takeWhile { it == ' ' }
+        (memo[key] ?: gen.split(l.trim().removePrefix("- ")).joinToString("\n").also { memo[key] = it }).lines().map { "$pad- $it" }
+    }.joinToString("\n")
+
+    // ---------- تعديل الملخص بتعليمات، وتصحيحه من المصادر ----------
+
+    /** الملخص قبل آخر تعديل أو تصحيح (للتراجع). */
+    private val undo = mutableStateMapOf<String, String>()
+    fun canUndo(docId: String) = undo[docId] != null
+    fun undoEdit(docId: String) { undo.remove(docId)?.let { save(docId, it) } }
+    private fun edited(docId: String, before: String, after: String) { undo[docId] = before; save(docId, after) }
+
+    private suspend fun translator(text: String): Pair<suspend (String) -> String, () -> Unit> {
+        val tr = Translate.client(text)
+        suspend fun <T> com.google.android.gms.tasks.Task<T>.get(): T = kotlinx.coroutines.suspendCancellableCoroutine { k ->
+            addOnSuccessListener { k.resumeWith(Result.success(it)) }.addOnFailureListener { k.resumeWith(Result.failure(it)) }
+        }
+        try { tr.downloadModelIfNeeded().get() } catch (t: Throwable) { tr.close(); throw t }
+        val f: suspend (String) -> String = { l -> if (l.none { it.isLetter() }) l else Translate.prepare(l).map { tr.translate(it).get() }.joinToString(" ") }
+        return f to { tr.close() }
+    }
+
+    /** ينفذ تعليمات المستخدم على الملخص المرتّب. */
+    fun editWithInstruction(s: DocSession, instruction: String) {
+        val before = result(s.id) ?: return
+        val orders = StudyEdit.parse(instruction)
+        if (orders.isEmpty()) {
+            AppController.say(MsgKind.TIP, L("لم أفهم الطلب. أقدر على: اختصر، قسّم النقاط، جدول، عناوين، ترجم، احذف …، استبدل … بـ …، ميّز …", "I didn’t understand. I can: shorten, split points, table, headings, translate, delete …, replace … with …, bold …"))
+            return
+        }
+        val docId = s.id
+        make(s, "edit", L("جارٍ تعديل الملخص…", "Editing the summary…")) {
+            var text = before
+            for (o in orders) {
+                val tr = if (o.op != StudyEdit.Op.TRANSLATE) null else try { translator(text) } catch (e: CancellationException) { throw e } catch (t: Throwable) {
+                    AppController.say(MsgKind.ERROR, L("تعذر تنزيل حزمة الترجمة. تحتاج الإنترنت أول مرة", "Could not download the translation pack. It needs internet the first time"))
+                    return@make
+                }
+                text = try { StudyEdit.apply(text, o, StudyGen { p, n -> Ai.ask(p, n) }, { stepFraction = it }, tr?.first ?: { it }) } finally { tr?.second?.invoke() }
+            }
+            if (text == before || text.isBlank()) AppController.say(MsgKind.TIP, L("لم يتغير شيء: لا يوجد في الملخص ما ينطبق عليه الطلب", "Nothing changed: the request matches nothing in the summary"))
+            else {
+                edited(docId, before, text)
+                AppController.say(MsgKind.DONE, L("عُدّل الملخص. راجعه، ويمكنك التراجع", "Summary edited. Review it; you can undo"))
+            }
+        }
+    }
+
+    private val fixes = mutableStateMapOf<String, List<StudyFix>>()
+    private fun fixFile(docId: String) = File(File(AppController.appContext.filesDir, "ai/web").also { it.mkdirs() }, "$docId.check.json")
+    fun fixesOf(docId: String): List<StudyFix> = fixes.getOrPut(docId) {
+        try { fixFile(docId).let { if (it.exists()) StudyCheck.fromJson(it.readText()) else emptyList() } } catch (t: Throwable) { emptyList() }
+    }
+    private fun setFixes(docId: String, l: List<StudyFix>) {
+        fixes[docId] = l
+        try { if (l.isEmpty()) fixFile(docId).delete() else fixFile(docId).writeText(StudyCheck.toJson(l)) } catch (t: Throwable) {}
+    }
+    fun dismissFix(docId: String, f: StudyFix) = setFixes(docId, fixesOf(docId) - f)
+    fun applyFix(docId: String, f: StudyFix) {
+        val before = result(docId) ?: return
+        val after = StudyCheck.apply(before, f)
+        if (after == before) AppController.say(MsgKind.TIP, L("تغيّرت النقطة بعد الفحص، فلم يُصحَّح شيء", "The point changed after the check, so nothing was corrected"))
+        else edited(docId, before, after)
+        dismissFix(docId, f)
+    }
+
+    /** يقارن نقاط الملخص بالمصادر المعتمدة ويعرض ما خالفها. تُرسل كلمات البحث وحدها. */
+    fun checkOnline(s: DocSession) {
+        val text = result(s.id) ?: return
+        if (!WebSearch.enabled) return
+        make(s, "check", L("جارٍ المقارنة بالمصادر…", "Comparing with the sources…")) {
+            var head = ""
+            val points = text.lines().mapNotNull { l ->
+                if (l.startsWith("#")) { head = l.trimStart('#', ' '); null }
+                else if (l.contains(" | ") || StudyGen.words(l) < 5) null else head to l.trim().removePrefix("- ")
+            }.take(60)
+            val ck = StudyCheck(TrustedSources.live, StudyGen { p, n -> Ai.ask(p, n) })
+            val doc = WebOutline.topicFrom(s.title)
+            val bad = ArrayList<StudyFix>()
+            points.forEachIndexed { i, (h, p) ->
+                stepFraction = i / points.size.toFloat()
+                stepText = L("جارٍ المقارنة بالمصادر (${i + 1} من ${points.size})", "Comparing with the sources (${i + 1} of ${points.size})")
+                val ps = withContext(Dispatchers.IO) { TrustedSources.live.passages(h.ifBlank { doc }, p, 0.6) }
+                ck.check(h, p) { _, _ -> ps }?.let { bad.add(it) }
+            }
+            setFixes(s.id, bad)
+            when {
+                ck.found == 0 -> AppController.say(MsgKind.TIP, L("لم توجد مصادر عن هذه النقاط، أو لا اتصال بالإنترنت", "No sources found for these points, or no internet connection"))
+                bad.isEmpty() -> AppController.say(MsgKind.DONE, L("لم يظهر خلاف مع المصادر. وافقت ${ck.agreed} نقطة من ${points.size}، والباقي لم يُحسم", "No conflict found. ${ck.agreed} of ${points.size} points agree; the rest are undecided"))
+                else -> AppController.say(MsgKind.DONE, L("${bad.size} نقطة قد تخالف المصادر. راجعها تحت الملخص", "${bad.size} points may conflict with the sources. Review them below the summary"))
+            }
+        }
+    }
+
     /** يبني خريطة الذكاء ويضعها في خريطة المستند. يعيد عدد النقاط المضافة. */
     private suspend fun putMap(s: DocSession, text: String, replace: Boolean): Int {
         if (text.isBlank()) return 0
@@ -607,7 +705,7 @@ object AiOrganizer {
     }
 
     private fun make(s: DocSession, what: String, first: String, work: suspend () -> Unit) {
-        if (job?.isActive == true || !canMake(s)) return
+        if (job?.isActive == true || runningDoc != null || !Ai.ready) return
         runningDoc = s.id
         making = what
         partial = ""
@@ -814,6 +912,7 @@ fun AiSummaryPanel(s: DocSession, notes: String, modifier: Modifier = Modifier) 
                         colors = ButtonDefaults.buttonColors(containerColor = Palette.Navy)
                     ) { Text(L("✦ أكمل الملخص ($pending تظليل جديد)", "✦ Continue summary ($pending new highlights)")) }
                 }
+                if (saved != null) AiEditBox(s, !busyElsewhere)
                 if (busyElsewhere) {
                     Text(L("يعمل الذكاء الاصطناعي على مستند آخر الآن", "AI is working on another document now"), fontSize = 12.sp, color = Palette.TextSecondary)
                 }
@@ -835,6 +934,7 @@ fun AiSummaryPanel(s: DocSession, notes: String, modifier: Modifier = Modifier) 
                             )
                         }
                     }
+                    AiFixes(s)
                 }
             }
         }
@@ -879,6 +979,72 @@ fun AiSummaryPanel(s: DocSession, notes: String, modifier: Modifier = Modifier) 
     }
 }
 
+/** «✦ عدّل الملخص»: تعليمات مكتوبة أو جاهزة، ومقارنة الملخص بالمصادر، والتراجع. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun AiEditBox(s: DocSession, enabled: Boolean) {
+    var instr by remember { mutableStateOf("") }
+    var ask by remember { mutableStateOf(false) }
+    Spacer(Modifier.height(10.dp))
+    Text(L("✦ عدّل الملخص", "✦ Edit the summary"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 6.dp)) {
+        listOf(L("اختصر", "Shorten"), L("قسّم النقاط", "Split points"), L("ضعه في جدول", "Put in a table"), L("ترجم", "Translate")).forEach { t ->
+            val shape = RoundedCornerShape(10.dp)
+            Text(
+                t, fontSize = 13.sp, color = Palette.NavyText, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(shape).background(Palette.NavySoft).clickable(enabled = enabled) { AiOrganizer.editWithInstruction(s, t) }.padding(horizontal = 12.dp, vertical = 8.dp)
+            )
+        }
+    }
+    OutlinedTextField(
+        value = instr, onValueChange = { instr = it },
+        placeholder = { Text(L("مثال: احذف النقاط التي فيها … · استبدل … بـ …", "e.g. delete points about … · replace … with …"), fontSize = 12.sp) },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Button(
+            enabled = instr.isNotBlank() && enabled, onClick = { AiOrganizer.editWithInstruction(s, instr.trim()); instr = "" },
+            colors = ButtonDefaults.buttonColors(containerColor = Palette.Navy)
+        ) { Text(L("نفّذ التعديل", "Apply edit")) }
+        if (AiOrganizer.canUndo(s.id)) TextButton(onClick = { AiOrganizer.undoEdit(s.id) }) { Text(L("تراجع", "Undo"), color = Palette.NavyText) }
+        Spacer(Modifier.weight(1f))
+        TextButton(enabled = enabled, onClick = { if (WebSearch.enabled) AiOrganizer.checkOnline(s) else ask = true }) {
+            Text(L("✦ صحّح من المصادر", "✦ Check with sources"), color = Palette.GoldDeep)
+        }
+    }
+    if (ask) AlertDialog(
+        onDismissRequest = { ask = false },
+        title = { Text(L("تشغيل البحث في المصادر؟", "Turn on source search?")) },
+        text = { Text(L("تُرسل كلمات البحث من نقاط ملخصك إلى مصادر معتمدة (ويكيبيديا وMedlinePlus وopenFDA وEurope PMC). لا تُرسل ملفاتك، ولا يُغيَّر الملخص إلا بضغطك.",
+            "Search words from your summary points are sent to trusted sources (Wikipedia, MedlinePlus, openFDA, Europe PMC). Your files are not sent, and the summary changes only when you tap."), fontSize = 14.sp, lineHeight = 21.sp) },
+        confirmButton = { TextButton(onClick = { ask = false; WebSearch.toggle(true); AiOrganizer.checkOnline(s) }) { Text(L("شغّل البحث", "Turn on"), color = Palette.NavyText) } },
+        dismissButton = { TextButton(onClick = { ask = false }) { Text(L("إلغاء", "Cancel")) } }
+    )
+}
+
+/** النقاط التي قد تخالف المصادر: النقطة، ونص المصدر ورابطه، وزر التصحيح إن كان واضحًا. */
+@Composable
+private fun AiFixes(s: DocSession) {
+    val list = AiOrganizer.fixesOf(s.id)
+    if (list.isEmpty()) return
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    Spacer(Modifier.height(14.dp))
+    Text(L("نقاط قد تخالف المصادر (${list.size})", "Points that may conflict with sources (${list.size})"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
+    Text(L("قد يخطئ النموذج في الحكم: اقرأ نص المصدر قبل التصحيح.", "The model may be wrong: read the source text before correcting."), fontSize = 12.sp, color = Palette.TextSecondary)
+    list.forEach { f ->
+        val shape = RoundedCornerShape(10.dp)
+        Column(Modifier.padding(top = 8.dp).fillMaxWidth().clip(shape).background(Palette.Surface).border(1.dp, Palette.Divider, shape).padding(12.dp)) {
+            Text(richText(f.point), fontSize = 14.sp, lineHeight = 21.sp, color = Palette.TextPrimary)
+            Text("«${f.quote}»", fontSize = 13.sp, lineHeight = 20.sp, color = Palette.TextSecondary, modifier = Modifier.padding(top = 6.dp))
+            Text(f.title, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText, modifier = Modifier.clickable { try { uri.openUri(f.url) } catch (t: Throwable) {} }.padding(vertical = 6.dp))
+            Row {
+                if (f.old.isNotEmpty()) TextButton(onClick = { AiOrganizer.applyFix(s.id, f) }) { Text(L("صحّح ${f.old} إلى ${f.new}", "Change ${f.old} to ${f.new}"), color = Palette.NavyText) }
+                TextButton(onClick = { AiOrganizer.dismissFix(s.id, f) }) { Text(L("تجاهل", "Dismiss"), color = Palette.TextSecondary) }
+            }
+        }
+    }
+}
+
 @Composable
 fun AiToggle(label: String, on: Boolean, onToggle: () -> Unit) {
     Row(
@@ -890,9 +1056,22 @@ fun AiToggle(label: String, on: Boolean, onToggle: () -> Unit) {
     }
 }
 
-/** «اشرح» لنص محدد: ما تقوله المصادر المعتمدة عنه كما هو، مع روابطها. لا يكتب النموذج شرحًا من عنده. */
+/** جمل النص [near] التي تتحدث عن [text] (وما بعد كل منها)، ليشرح النموذج منها. */
+internal fun about(text: String, near: String): String {
+    val want = TrustedSources.terms(text).toSet()
+    val ss = StudyGen.sentences(near)
+    if (want.isEmpty()) return ""
+    val hit = ss.indices.filter { i -> TrustedSources.terms(ss[i]).toSet().count { it in want } >= minOf(2, want.size) }
+    return hit.flatMap { listOf(it, it + 1) }.distinct().filter { it in ss.indices }.take(10).joinToString("\n") { ss[it] }
+}
+
+/**
+ * «اشرح» لنص محدد: شرح في نقاط يكتبه النموذج من الصفحة نفسها ومن المصادر المعتمدة، ثم نصوص المصادر مع روابطها.
+ * كل نقطة تُفحص مقابل النص الذي أُخذت منه، فلا يُكتب شيء من خارجه.
+ */
 @Composable
-fun AiExplainDialog(text: String, onDismiss: () -> Unit) {
+fun AiExplainDialog(text: String, near: String = "", onDismiss: () -> Unit) {
+    var said by remember { mutableStateOf<List<String>?>(null) }
     val none = remember { WebSearch.Evidence("", emptyList()) }
     var ev by remember { mutableStateOf<WebSearch.Evidence?>(null) }
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
@@ -901,19 +1080,36 @@ fun AiExplainDialog(text: String, onDismiss: () -> Unit) {
         if (on) ev = try {
             WebSearch.evidence(text.split(Regex("\\s+")).take(14).joinToString(" "), 2600, pages = 2, claims = text)
         } catch (e: CancellationException) { throw e } catch (t: Throwable) { none }
+        if (Ai.ready) said = try {
+            val gen = StudyGen { p, n -> Ai.ask(p, n) }
+            val web = ev?.text?.split(Regex("\\n\\n(?=\\[\\d+\\])"))?.take(2)?.joinToString("\n") { it.substringAfter('\n').trim() } ?: ""
+            (gen.points(web, 4) + gen.points(about(text, near), 3)).distinct()
+        } catch (e: CancellationException) { throw e } catch (t: Throwable) { emptyList() }
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(L("شرح من المصادر", "Explained by sources")) },
+        title = { Text(L("✦ شرح", "✦ Explain")) },
         text = {
             Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
                 Text(text, fontSize = 12.sp, color = Palette.TextSecondary, maxLines = 4)
                 Spacer(Modifier.height(10.dp))
                 val e = ev
+                if (Ai.ready && (said == null || said!!.isNotEmpty())) {
+                    if (said == null) Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(18.dp), color = Palette.NavyText, strokeWidth = 2.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(L("جارٍ كتابة الشرح…", "Writing the explanation…"), fontSize = 14.sp, color = Palette.TextPrimary)
+                    } else {
+                        said!!.forEach { p -> Text("•  $p", fontSize = 15.sp, lineHeight = 23.sp, color = Palette.TextPrimary, modifier = Modifier.padding(bottom = 6.dp)) }
+                        Text(L("كتبه النموذج من الصفحة والمصادر. راجعه قبل الاعتماد عليه.", "Written by the model from the page and sources. Review it before relying on it."), fontSize = 12.sp, color = Palette.TextSecondary)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    if (on && e != null && !e.empty) Text(L("من المصادر", "From the sources"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText, modifier = Modifier.padding(bottom = 4.dp))
+                }
                 when {
                     !on -> Text(
-                        L("الشرح يُؤخذ من مصادر معتمدة على الإنترنت (مثل ويكيبيديا وMedlinePlus). تُرسل كلمات النص المحدد للبحث فقط، لا ملفاتك.",
-                            "Explanations come from trusted internet sources (such as Wikipedia and MedlinePlus). Only the words of the selected text are sent to search, never your files."),
+                        L("لشرح أوسع: مصادر معتمدة على الإنترنت (مثل ويكيبيديا وMedlinePlus). تُرسل كلمات النص المحدد للبحث فقط، لا ملفاتك.",
+                            "For more: trusted internet sources (such as Wikipedia and MedlinePlus). Only the words of the selected text are sent to search, never your files."),
                         fontSize = 14.sp, lineHeight = 21.sp, color = Palette.TextPrimary
                     )
                     e == null -> Row(verticalAlignment = Alignment.CenterVertically) {

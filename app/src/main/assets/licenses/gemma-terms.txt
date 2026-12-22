@@ -3,8 +3,8 @@ NOTICE
 Gemma is provided under and subject to the Gemma Terms of Use found at gemma.ai/resources/terms
 
 HAMISH PRO includes a Model Derivative of Gemma 3 270M. MODIFIED: the model files in this app were changed by
-Hamish Studio (vocabulary reduced to Arabic and English, fine-tuned for study points, flashcards, and
-headings, then quantized and converted to the LiteRT-LM format).
+Hamish Studio (vocabulary reduced to Arabic and English, fine-tuned for study points, flashcards,
+headings, sentence splitting, and source comparison, then quantized and converted to the LiteRT-LM format).
 The use restrictions in Section 3.2 of the agreement below apply to you when you use the AI features of this app.
 
 Data used for the fine-tuning (each modified: shortened, filtered and reformatted):
@@ -12,7 +12,11 @@ Data used for the fine-tuning (each modified: shortened, filtered and reformatte
 - ARCD, Hussein Mozannar et al. MIT License. Copyright (c) 2020 Hussein Mozannar. https://github.com/husseinmozannar/SOQAL
 - MedQuAD, Asma Ben Abacha and Dina Demner-Fushman. CC BY 4.0. https://github.com/abachaa/MedQuAD
 - EASC, Mo El-Haj, Udo Kruschwitz, Chris Fox. CC BY 4.0. https://huggingface.co/datasets/drelhaj/EASC
+- VitaminC, Tal Schuster, Adam Fisch, Regina Barzilay, with text from Wikipedia. CC BY-SA 3.0 (code: MIT). https://github.com/TalSchuster/VitaminC
+- WikiSplit, Jan A. Botha et al., Google Research, with text from Wikipedia. CC BY-SA 4.0. https://github.com/google-research-datasets/wiki-split
 CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+CC BY-SA 3.0: https://creativecommons.org/licenses/by-sa/3.0/
+CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/
 
 ========================================================================
 GEMMA TERMS OF USE

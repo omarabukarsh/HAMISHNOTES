@@ -124,13 +124,13 @@ private fun proPrivacy(): String = L(
     """HAMISH PRO
 • لا حساب ولا اشتراك في هذه النسخة، فلا تُرسل بيانات حساب أو شراء.
 • الذكاء الاصطناعي نموذج موجود داخل التطبيق ويعمل على جهازك، ولا تُرسل ملفاتك ولا ملخصاتك إلى أي نموذج على الإنترنت.
-• إن فعّلت «شرح النص من الإنترنت» أو «لترتيب العناوين» (مطفأ افتراضيًا): تُرسل كلمات البحث فقط (اسم الموضوع وعنوان القسم وبعض كلماته، أو كلمات النص الذي تشرحه) إلى MedlinePlus وopenFDA وEurope PMC وويكيبيديا، وإلى DuckDuckGo أو Brave إن وضعت مفتاحه، وقد تُفتح صفحات من نتائجهما. يصل هذه المواقع عنوان IP كأي طلب.
+• إن فعّلت «الشرح والتصحيح من الإنترنت» أو «لترتيب العناوين» (مطفأ افتراضيًا): تُرسل كلمات البحث فقط (اسم الموضوع وعنوان القسم وبعض كلماته، أو كلمات النص الذي تشرحه أو نقاط الملخص التي تقارنها) إلى MedlinePlus وopenFDA وEurope PMC وويكيبيديا، وإلى DuckDuckGo أو Brave إن وضعت مفتاحه، وقد تُفتح صفحات من نتائجهما. يصل هذه المواقع عنوان IP كأي طلب.
 
 """,
     """HAMISH PRO
 • This version has no account and no subscription, so no account or purchase data is sent.
 • The AI is a model built into the app and runs on your device; your files and summaries are never sent to an online model.
-• If you turn on “Explain text from the internet” or “to order headings” (off by default): only search words (topic name, section title and some of its words, or words of the text you explain) are sent to MedlinePlus, openFDA, Europe PMC and Wikipedia, and to DuckDuckGo, or Brave if you add its key; pages from their results may be opened. These sites receive your IP address, as with any request.
+• If you turn on “Explain and check from the internet” or “to order headings” (off by default): only search words (topic name, section title and some of its words, or words of the text you explain or the summary points you check) are sent to MedlinePlus, openFDA, Europe PMC and Wikipedia, and to DuckDuckGo, or Brave if you add its key; pages from their results may be opened. These sites receive your IP address, as with any request.
 
 """
 )

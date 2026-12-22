@@ -41,6 +41,42 @@ class StudyGen(private val ask: suspend (prompt: String, maxChars: Int) -> Strin
         return if (ok) q to a else null
     }
 
+    /** يقسم نقطة طويلة إلى نقاط أقصر. لا تضيع كلمة مهمة ولا رقم ولا نفي، وإلا بقيت كما هي. */
+    suspend fun split(line: String): List<String> {
+        val src = line.trim().replace("**", "")
+        if (words(src) !in 16..70) return listOf(line.trim())
+        val parts = ask(prompt("split", src), src.length + 120).lines().map { tidy(it) }.filter { it.isNotEmpty() }
+        val all = parts.joinToString(" ")
+        val ok = parts.size in 2..5 && parts.all { words(it) >= 3 } && sameWords(all, src) && digits(all) == digits(src) &&
+            negative.findAll(all).count() == negative.findAll(src).count()
+        return if (ok) parts else listOf(line.trim())
+    }
+
+    /** نقاط قصيرة من نص المصدر أو الصفحة: كل نقطة كلماتها وأرقامها منه. */
+    suspend fun points(text: String, max: Int): List<String> {
+        val out = ArrayList<String>()
+        for (ch in chunks(sentences(text))) {
+            val src = ch.joinToString(" ")
+            for (l in ask(prompt("points", src), 900).lines()) {
+                val p = tidy(l)
+                if (words(p) < 3 || !numbersFrom(p, src) || ground(p, src) < 0.9) continue
+                // النفي كما في الجملة التي أُخذت منها النقطة
+                val from = ch.maxByOrNull { overlap(p, it) } ?: continue
+                if (negation(p) == negation(from) && out.none { overlap(p, it) > 0.8 }) out.add(p)
+            }
+            if (out.size >= max) break
+        }
+        return out.take(max)
+    }
+
+    /** هل يوافق المصدر النقطة؟ نعم، لا، أو null = لا يتحدث عنها. لا «نعم» إن كان في النقطة رقم لم يذكره المصدر. */
+    suspend fun verdict(point: String, source: String): Boolean? =
+        when (ask(prompt("check", source) + "\n>> " + point.replace("**", ""), 20).trim().lowercase()) {
+            "yes" -> if (numbersFrom(point, source)) true else null
+            "no" -> false
+            else -> null
+        }
+
     companion object {
         private const val CHUNK = 110
 
@@ -86,6 +122,14 @@ class StudyGen(private val ask: suspend (prompt: String, maxChars: Int) -> Strin
             val b = content(src).toSet()
             val stems = b.filter { it.length >= 4 }.map { it.take(4) }.toSet()
             return a.count { it in b || it.length >= 5 && it.take(4) in stems }.toDouble() / a.size
+        }
+
+        /** الكلمات المهمة نفسها في النصين (تُقبل واو العطف التي تسقط عند التقسيم). */
+        private fun sameWords(a: String, b: String): Boolean {
+            fun all(s: String) = content(s).map { if (it.length > 3 && it[0] == 'و') it.substring(1).removePrefix("ال") else it }.toSet()
+            val x = all(a)
+            val y = all(b)
+            return y.all { it in x } && x.count { it !in y } <= (x.size / 8).coerceAtLeast(1)
         }
 
         private fun overlap(a: String, b: String): Double {

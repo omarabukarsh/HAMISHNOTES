@@ -13,6 +13,9 @@ Data used for the fine-tuning (each modified: shortened, filtered and reformatte
 - MedQuAD, Asma Ben Abacha and Dina Demner-Fushman. CC BY 4.0. https://github.com/abachaa/MedQuAD
 - EASC, Mo El-Haj, Udo Kruschwitz, Chris Fox. CC BY 4.0. https://huggingface.co/datasets/drelhaj/EASC
 - VitaminC, Tal Schuster, Adam Fisch, Regina Barzilay, with text from Wikipedia. CC BY-SA 3.0 (code: MIT). https://github.com/TalSchuster/VitaminC
+- SQuAD 2.0, Pranav Rajpurkar, Robin Jia, Percy Liang, with text from Wikipedia. CC BY-SA 4.0. https://rajpurkar.github.io/SQuAD-explorer/
+- XQuAD (Arabic), Mikel Artetxe, Sebastian Ruder, Dani Yogatama. CC BY-SA 4.0. https://github.com/google-deepmind/xquad
+- MLQA (Arabic), Patrick Lewis et al., with text from Wikipedia. CC BY-SA 3.0. https://github.com/facebookresearch/MLQA
 - WikiSplit, Jan A. Botha et al., Google Research, with text from Wikipedia. CC BY-SA 4.0. https://github.com/google-research-datasets/wiki-split
 CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
 CC BY-SA 3.0: https://creativecommons.org/licenses/by-sa/3.0/

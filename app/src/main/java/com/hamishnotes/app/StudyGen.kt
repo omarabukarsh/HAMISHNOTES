@@ -38,13 +38,24 @@ class StudyGen(private val ask: suspend (prompt: String, maxChars: Int) -> Strin
         val na = norm(a)
         val ok = q.last() in "?؟" && words(q) >= 3 && na.isNotEmpty() && " $na " in " ${norm(units[at])} " && na !in norm(q) &&
             asks(q, ctx) && numbersFrom(q, ctx) && words(q) <= 16 && !cut.containsMatchIn(a)
-        return if (ok) q to a else null
+        return if (ok && answers(ctx, q, a)) q to a else null
+    }
+
+    /** يجيب النموذج عن السؤال من النص دون أن يرى الجواب: إن اختلف الجوابان فالسؤال ليس عن هذا الجواب. */
+    private suspend fun answers(ctx: String, q: String, a: String): Boolean {
+        val r = ask(prompt("answer", ctx) + "\n>> " + q, 300).lineSequence().first().trim()
+        if (r.isEmpty() || r.lowercase() == "none") return false
+        val x = norm(r).split(' ').toSet()
+        val y = norm(a).split(' ').toSet()
+        val same = x.count { it in y }
+        return digits(r).let { it.isEmpty() || digits(a).isEmpty() || it.any { n -> n in digits(a) } } && same * 2 >= minOf(x.size, y.size) && same > 0 && same * 4 >= maxOf(x.size, y.size)
     }
 
     /** يقسم نقطة طويلة إلى نقاط أقصر. لا تضيع كلمة مهمة ولا رقم ولا نفي، وإلا بقيت كما هي. */
     suspend fun split(line: String): List<String> {
         val src = line.trim().replace("**", "")
-        if (words(src) !in 16..70) return listOf(line.trim())
+        // النص المشكول يبقى كما هو: النموذج يقرأه بلا تشكيل، فلا يُفقد تشكيله
+        if (words(src) !in 16..70 || marks.containsMatchIn(src)) return listOf(line.trim())
         val parts = ask(prompt("split", src), src.length + 120).lines().map { tidy(it) }.filter { it.isNotEmpty() }
         val all = parts.joinToString(" ")
         val ok = parts.size in 2..5 && parts.all { words(it) >= 3 } && sameWords(all, src) && parts.drop(1).all { stands(it) } && digits(all) == digits(src) &&
@@ -81,7 +92,7 @@ class StudyGen(private val ask: suspend (prompt: String, maxChars: Int) -> Strin
         private const val CHUNK = 110
 
         /** الصيغة نفسها التي دُرّب عليها النموذج: لا تُغيَّر وحدها. */
-        fun prompt(task: String, text: String) = "$task\n$text"
+        fun prompt(task: String, text: String) = "$task\n" + marks.replace(text, "")
 
         fun words(s: String) = s.split(' ', '\n').count { it.isNotEmpty() }
 

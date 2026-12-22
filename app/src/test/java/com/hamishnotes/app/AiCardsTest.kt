@@ -20,10 +20,12 @@ class AiCardsTest {
     private val text = "# Penicillins\n## Penicillin V\n- It is stable in gastric acid and is given orally.\n- It treats mild infections only.\n\n" +
         "Drug | Dose\nAmoxicillin | 500 mg\nAmpicillin | 250 mg\n# Notes\n- The course lasts ten days in most patients."
 
-    /** جواب النموذج المصطنع: من نص الجملة المطلوبة بعد «>> ». */
+    /** جواب النموذج المصطنع: من نص الجملة المطلوبة بعد «>> »، وعند سؤاله عن سؤاله يعيد الجواب نفسه. */
     private fun fake(vararg answers: Pair<String, String>, asked: MutableList<String> = ArrayList()): suspend (String, Int) -> String = { p, _ ->
-        asked.add(p)
-        answers.firstOrNull { p.substringAfter(">> ").contains(it.first) }?.second ?: ""
+        if (p.startsWith("answer\n")) answers.firstOrNull()?.second?.substringAfter('\n') ?: "" else {
+            asked.add(p)
+            answers.firstOrNull { p.substringAfter(">> ").contains(it.first) }?.second ?: ""
+        }
     }
 
     @Test

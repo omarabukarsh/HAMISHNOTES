@@ -69,11 +69,21 @@ class StudyEditTest {
 
     @Test
     fun cutAnswersAndWrongWordsAreDropped() = runBlocking {
+        fun gen(a: String) = StudyGen { q, _ -> if (q.startsWith("answer")) a.substringAfter('\n') else a }
         val u = listOf("المزارع يزرع مساحة صغيرة وينتج غذاء يكفيه هو وعائلته فقط")
         assertNull(gen("من يكفيه غذاء المزارع؟\nوعائلته فقط").card(u, 0))
         assertEquals("ماذا يزرع المزارع؟" to "مساحة صغيرة", gen("ماذا يزرع المزارع؟\nمساحة صغيرة،").card(u, 0))
         assertNull(gen("المزارعة").title(u[0]))
         assertEquals("غذاء المزارع", gen("غذاء المزارع").title(u[0]))
+    }
+
+    @Test
+    fun aCardTheModelCannotAnswerIsDropped() = runBlocking {
+        val u = listOf("The ferry was first run by David Martin in 1739.", "The old wooden bridge opened in 1806 and a new structure was erected in 1895.")
+        fun g(reply: String) = StudyGen { q, _ -> if (q.startsWith("answer")) reply else "When was the old wooden bridge opened?\n1895" }
+        assertNull(g("1806").card(u, 1))
+        assertNull(g("none").card(u, 1))
+        assertEquals("1895", g("in 1895").card(u, 1)?.second)
     }
 
     @Test

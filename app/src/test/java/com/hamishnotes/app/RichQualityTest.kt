@@ -42,10 +42,11 @@ class RichQualityTest {
                 val img = Imgcodecs.imread(f.path)
                 a.lastTable = ""
                 a.lastCheck = ""
+                a.lastNumbers = ""
                 val t = System.nanoTime()
                 val page = a.read(img, words, typed, emptyList(), null, 1)
                 val ms = (System.nanoTime() - t) / 1_000_000
-                log.append("$name typed=$typed $ms ms ${a.times} ${a.lastTable} ${if (a.lastCheck != "") "check=" + a.lastCheck else ""} links=${page.links.size}\n")
+                log.append("$name typed=$typed $ms ms ${a.times} ${a.lastTable} ${if (a.lastCheck != "") "check=" + a.lastCheck else ""} ${if (a.lastNumbers != "") "numbers=" + a.lastNumbers else ""} links=${page.links.size}\n")
                 File(dir, "$name.${if (typed) "typed" else "image"}.new.txt").writeText(RichText.buildAll(page))
                 if (words.isNotEmpty()) File(dir, "$name.${if (typed) "typed" else "image"}.old.txt").writeText(TextLayout.buildText(words, words.indices.toList()))
                 RichText.columnOrder(page, words)?.let { o -> File(dir, "$name.order.txt").writeText(o.joinToString(" ") { words[it].text }) }

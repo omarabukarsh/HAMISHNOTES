@@ -17,6 +17,9 @@ internal object ArabicLayer {
     /** حرف سقط من خط الملف: تطويل كُتب ياءً («المشيييكلات»)، أو «ال» و«هذ» وحدهما. */
     private val hole = Regex("([\u0621-\u064A])\\1\\1|^ال$|^هذ$")
 
+    /** حروف لاتينية ورموز داخل الكلمة العربية («عA»، «اpqماية»)، أو «ى» في وسطها: خط بلا جدول حروف صحيح. */
+    private val mixed = Regex("[\u0621-\u064A][A-Za-z@$&%+^#=]|[A-Za-z@$&%+^#=][\u0621-\u064A]|ى[\u0640\u064B-\u0652]*[\u0621-\u064A]")
+
     private val common = ("من في على إلى الى أن ان عن التي الذي هذا هذه ما لا كان كانت أو او مع بين هو هي ثم كما كل قد لم بعد قبل ذلك تلك حيث إن " +
         "غير منها منه فيه فيها عند خلال أي هناك أكثر و").split(' ').toSet()
 
@@ -111,7 +114,7 @@ internal object ArabicLayer {
     fun damaged(words: List<OcrWord>): Boolean {
         val ar = words.filter { letters(it.text) > 0 }
         return ar.size >= 12 && ar.count { odd.containsMatchIn(it.text) } > 0.05f * ar.size ||
-            ar.size >= 40 && (ar.count { hole.containsMatchIn(it.text) } > 0.025f * ar.size ||
+            ar.size >= 40 && (ar.count { mixed.containsMatchIn(it.text) } > 0.06f * ar.size || ar.count { hole.containsMatchIn(it.text) } > 0.025f * ar.size ||
             // «في» كلها «ف»: الياء الأخيرة ساقطة من خط الملف
             ar.count { it.text == "ف" } >= 2 && ar.none { it.text == "في" })
     }

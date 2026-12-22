@@ -104,8 +104,9 @@ internal fun rememberRecordStarter(docId: String): () -> Unit {
 }
 
 @Composable
-internal fun RecordNoticeDialog(onStart: () -> Unit, onDismiss: () -> Unit) = UiDirection {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+internal fun RecordNoticeDialog(onStart: () -> Unit, onDismiss: () -> Unit) {
+    // الاتجاه داخل النافذة: Dialog يعيده إلى اتجاه لغة الجهاز
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) { UiDirection {
         val shape = RoundedCornerShape(26.dp)
         Column(
             Modifier.padding(20.dp).widthIn(max = 420.dp).fillMaxWidth()
@@ -140,7 +141,7 @@ internal fun RecordNoticeDialog(onStart: () -> Unit, onDismiss: () -> Unit) = Ui
                 ) { Text(L("بدء التسجيل", "Start recording"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
             }
         }
-    }
+    } }
 }
 
 /**

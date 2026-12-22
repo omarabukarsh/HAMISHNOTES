@@ -179,6 +179,7 @@ object AutoFont {
     private var timer: Job? = null
     private var penIsDown = false
     private var warned = false
+    private var waiting = false
 
     /** عدد خطوط الجملة التي لم تتحول بعد (لزر ✓ في الوضع اليدوي). */
     var pendingCount by mutableStateOf(0); private set
@@ -381,10 +382,25 @@ object AutoFont {
 
     private suspend fun convert(s: DocSession, pg: Int, batch: List<Ink>) {
         val altsList = ArrayList<List<String>>()
-        val words = try {
+        var words = try {
             HandwritingReader.read(batch, lang, 0, altsList)
         } catch (t: Throwable) {
             null
+        }
+        if (words == null && FontStore.online()) {
+            // التنزيل الأول جارٍ: تنتظر الكتابة اكتماله ثم تتحول
+            if (!waiting) {
+                waiting = true
+                AppController.say(MsgKind.TIP, L("تُنزَّل حزمة قراءة خط اليد لأول مرة؛ تتحول كتابتك حين تكتمل.", "Downloading the handwriting pack for the first time; your writing converts when it’s done."))
+            }
+            words = try {
+                if (HandwritingReader.awaitReady(lang, 8)) {
+                    altsList.clear()
+                    HandwritingReader.read(batch, lang, 0, altsList)
+                } else null
+            } catch (t: Throwable) {
+                null
+            }
         }
         if (words == null) {
             if (!warned) {

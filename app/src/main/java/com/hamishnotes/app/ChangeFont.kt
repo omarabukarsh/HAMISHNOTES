@@ -62,6 +62,7 @@ fun ChangeFontDialog(s: DocSession, onDismiss: () -> Unit) {
         }
         val words = try {
             HandwritingReader.read(strokes, PenPrefs.hwLang, 0)
+                ?: if (FontStore.online() && HandwritingReader.awaitReady(PenPrefs.hwLang, 3)) HandwritingReader.read(strokes, PenPrefs.hwLang, 0) else null
         } catch (t: Throwable) {
             null
         }

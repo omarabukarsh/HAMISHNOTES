@@ -1187,7 +1187,7 @@ class DocSession(entry: DocEntry) {
     // ---------- القراءة الضوئية ----------
 
     /** إصدار قراءة الصفحة: يتغيّر مع كتابة المستخدم ولغة خط اليد ومصدر القراءة. */
-    private fun ocrVersion(strokes: List<Ink>): Int = (OcrEngine.versionOf(strokes) * 31 + 5) * 4 + PenPrefs.hwLang
+    private fun ocrVersion(strokes: List<Ink>): Int = (OcrEngine.versionOf(strokes) * 31 + 6) * 4 + PenPrefs.hwLang
 
     /** إصدار القراءة الاحتياطية (خط اليد داخل الصورة) حين لا تكون حزمة اللغة جاهزة. */
     private fun fallbackVersion(ver: Int): Int = ver xor 0x20000000
@@ -1252,6 +1252,7 @@ class DocSession(entry: DocEntry) {
 
                 // 3) احتياطي: الطريقة القديمة (خط اليد داخل صورة الصفحة)
                 val handwriting = strokes.any { it.tool != Tool.HIGHLIGHTER }
+                if (handwriting) rereadWhenReady()
                 if (layerWords.size >= 3 && !handwriting) return@withContext OcrPage(layerWords, ver)
                 val base = doc.renderFresh(ref, 1800) ?: return@withContext null
                 try {
@@ -1303,6 +1304,15 @@ class DocSession(entry: DocEntry) {
     }
 
     private var inkReadJob: Job? = null
+    private var packJob: Job? = null
+
+    /** الحزمة تُنزَّل: حين تجهز تُعاد قراءة ما كُتب بالقلم بها بدل القراءة الاحتياطية. */
+    private fun rereadWhenReady() {
+        if (packJob?.isActive == true) return
+        packJob = AppController.scope.launch {
+            if (HandwritingReader.awaitReady(PenPrefs.hwLang) && !disposed) scheduleInkRead()
+        }
+    }
 
     /**
      * بعد ثانية ونصف من التوقف عن الكتابة: تُقرأ الصفحة الحالية، وكل صفحة مقروءة تغيّرت كتابتها،

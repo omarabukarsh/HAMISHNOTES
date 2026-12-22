@@ -41,63 +41,151 @@ import com.google.mlkit.vision.digitalink.recognition.Ink as MlInk
  * يحتاج تنزيل حزمة اللغة مرة واحدة (نحو 20 ميغابايت)، ثم يعمل دون إنترنت.
  */
 object InkToText {
-    /** يقسم الخطوط إلى أسطر حسب موضعها الرأسي. */
-    fun lines(strokes: List<Ink>): List<List<Ink>> {
-        val sorted = strokes.filter { it.pts.isNotEmpty() && !it.fill }.sortedBy { s -> s.pts.sumOf { it.y.toDouble() } / s.pts.size }
-        val out = ArrayList<MutableList<Ink>>()
-        var top = 0f
-        var bottom = 0f
-        for (s in sorted) {
-            val t = s.pts.minOf { it.y }
-            val b = s.pts.maxOf { it.y }
-            val cy = (t + b) / 2f
-            if (out.isEmpty() || cy > bottom + (bottom - top) * 0.15f) {
-                out.add(mutableListOf(s))
-                top = t
-                bottom = b
-            } else {
-                out.last().add(s)
-                if (t < top) top = t
-                if (b > bottom) bottom = b
+    private class St(val s: Ink) {
+        val l = s.pts.minOf { it.x }
+        val r = s.pts.maxOf { it.x }
+        val t = s.pts.minOf { it.y }
+        val b = s.pts.maxOf { it.y }
+        val h get() = b - t
+        val size get() = maxOf(b - t, r - l)
+        /** مركز الثقل: ذيل حرف طويل لا يزيحه كما يزيح منتصف المستطيل. */
+        val cy = (s.pts.sumOf { it.y.toDouble() } / s.pts.size).toFloat()
+        val cx get() = (l + r) / 2f
+    }
+
+    private fun part(v: List<Float>, p: Float): Float = v.sorted().let { it[((it.size - 1) * p).toInt()] }
+
+    /** ارتفاع الكتابة المعتاد في هذه الخطوط (الحروف لا النقاط). */
+    internal fun writingHeight(strokes: List<Ink>): Float {
+        val hs = strokes.filter { it.pts.isNotEmpty() }.map { s -> s.pts.maxOf { it.y } - s.pts.minOf { it.y } }
+        if (hs.isEmpty()) return 0.004f
+        val big = part(hs, 0.7f)
+        return part(hs.filter { it >= 0.3f * big }, 0.6f).coerceAtLeast(0.002f)
+    }
+
+    /** شطب أو شخبطة: القلم يذهب ويعود مرات كثيرة في مكان واحد، وليس حروفًا. */
+    internal fun scratch(s: Ink, height: Float): Boolean {
+        if (s.pts.size < 12) return false
+        val b = St(s)
+        if (b.h < 1.3f * height) return false
+        var turns = 0
+        var from = s.pts[0].y
+        var dir = 0
+        for (p in s.pts) {
+            val d = p.y - from
+            if (dir == 0 || d * dir > 0) {
+                if (kotlin.math.abs(d) > 0.45f * b.h || dir != 0) {
+                    if (dir == 0) dir = if (d > 0) 1 else -1
+                    from = p.y
+                }
+            } else if (kotlin.math.abs(d) > 0.45f * b.h) {
+                turns++
+                dir = -dir
+                from = p.y
             }
         }
-        return mergeSmall(out)
+        return turns >= 6
     }
 
     /**
-     * علامة صغيرة فوق السطر أو تحته (نقطة i، همزة، نقاط الحروف العربية، تشكيل) كُتبت قبل حروف سطرها
-     * تبدأ سطراً وحدها فتُقرأ حرفاً مستقلاً (مثل «r» فوق الكلمة): تُضم إلى أقرب سطر فوقه أو تحته.
+     * يقسم الخطوط إلى أسطر. كل سطر يُتبع من طرفه إلى طرفه بمركز حروفه الأخيرة، فلا يبتلع ما تحته بسبب
+     * ذيل «y» أو خط طويل يعبر عدة أسطر؛ والخطوط الأطول من الكتابة بكثير تُجمع وحدها.
      */
-    private fun mergeSmall(groups: MutableList<MutableList<Ink>>): List<List<Ink>> {
-        if (groups.size < 2) return groups
-        class Band(val strokes: MutableList<Ink>) {
-            val t get() = strokes.minOf { s -> s.pts.minOf { it.y } }
-            val b get() = strokes.maxOf { s -> s.pts.maxOf { it.y } }
-            val l get() = strokes.minOf { s -> s.pts.minOf { it.x } }
-            val r get() = strokes.maxOf { s -> s.pts.maxOf { it.x } }
-            val h get() = b - t
+    fun lines(strokes: List<Ink>): List<List<Ink>> {
+        val all = strokes.filter { it.pts.isNotEmpty() && !it.fill }.map(::St)
+        if (all.isEmpty()) return emptyList()
+        val lh = writingHeight(all.map { it.s })
+        val tall = all.filter { it.h > 2.4f * lh }
+        // العناوين الكبيرة والشخبطة: أسطرها مستقلة عن الكتابة العادية
+        if (tall.isNotEmpty() && tall.size < all.size) {
+            val rest = lines(all.filter { it.h <= 2.4f * lh }.map { it.s })
+            val high = lines(tall.map { it.s })
+            return join(rest + high, lh).sortedBy { g -> part(g.map { St(it).cy }, 0.5f) }.map { inOrder(it, strokes) }
         }
-        val bands = groups.map { Band(it) }.toMutableList()
-        var merged = true
-        while (merged && bands.size > 1) {
-            merged = false
-            val main = bands.maxOf { it.h }
-            for (small in bands.sortedBy { it.h }) {
-                if (small.h >= main * 0.45f) break
-                val target = bands.filter { it !== small && it.h > small.h }.minByOrNull { o ->
-                    maxOf(0f, maxOf(small.t, o.t) - minOf(small.b, o.b))
-                } ?: continue
-                val gap = maxOf(0f, maxOf(small.t, target.t) - minOf(small.b, target.b))
-                val overX = small.r >= target.l - target.h * 0.5f && small.l <= target.r + target.h * 0.5f
-                if (gap < target.h * 0.9f && overX) {
-                    target.strokes.addAll(small.strokes)
-                    bands.remove(small)
-                    merged = true
+        val small = all.filter { it.size < 0.35f * lh }
+        val main = all.filter { it.size >= 0.35f * lh }.sortedBy { it.cx }
+        if (main.isEmpty()) return listOf(all.map { it.s })
+
+        class Row(val items: MutableList<St>) {
+            fun end() = part(items.takeLast(6).map { it.cy }, 0.5f)
+            fun start() = part(items.take(6).map { it.cy }, 0.5f)
+            val l get() = items.minOf { it.l }
+            val r get() = items.maxOf { it.r }
+        }
+        val rows = ArrayList<Row>()
+        for (s in main) {
+            val best = rows.minByOrNull { kotlin.math.abs(it.end() - s.cy) }
+            if (best != null && kotlin.math.abs(best.end() - s.cy) <= 0.6f * lh) best.items.add(s) else rows.add(Row(mutableListOf(s)))
+        }
+        // قطعة بدأت سطرًا وحدها (حرف له ذيل طويل، شرطة، همزة) تعود إلى السطر الذي تقع بين حروفه
+        var again = true
+        while (again && rows.size > 1) {
+            again = false
+            for (a in rows.sortedBy { it.items.size }) {
+                val b = rows.filter { it !== a && it.items.size >= a.items.size }.minByOrNull { o -> gap(a.items, o.items) } ?: continue
+                val near = b.items.sortedBy { o -> a.items.minOf { maxOf(0f, maxOf(it.l, o.l) - minOf(it.r, o.r)) } }.take(6)
+                val away = kotlin.math.abs(part(a.items.map { it.cy }, 0.5f) - part(near.map { it.cy }, 0.5f))
+                if (away <= (if (a.items.size <= 2) 0.85f else 0.5f) * lh) {
+                    b.items.addAll(a.items)
+                    b.items.sortBy { it.cx }
+                    rows.removeAll { it === a }
+                    again = true
                     break
                 }
             }
         }
-        return bands.sortedBy { it.t }.map { it.strokes }
+        // النقاط والهمزات والتشكيل: إلى أقرب حرف
+        val far = ArrayList<Ink>()
+        for (d in small) {
+            val row = rows.minByOrNull { r ->
+                r.items.minOf { o ->
+                    val dx = maxOf(0f, maxOf(d.l, o.l) - minOf(d.r, o.r))
+                    val dy = maxOf(0f, maxOf(d.t, o.t) - minOf(d.b, o.b))
+                    dx + dy + 0.15f * kotlin.math.abs(d.cy - o.cy)
+                }
+            }!!
+            // بعيدة عن كل الأسطر: كتابة مستقلة
+            val dy = row.items.minOf { o -> maxOf(0f, maxOf(d.t, o.t) - minOf(d.b, o.b)) }
+            val dx = row.items.minOf { o -> maxOf(0f, maxOf(d.l, o.l) - minOf(d.r, o.r)) }
+            if (dy > 1.2f * lh || dx > 6f * lh) far.add(d.s) else row.items.add(d)
+        }
+        return join(rows.map { r -> r.items.map { it.s } } + lines(far), lh).sortedBy { g -> part(g.map { St(it).cy }, 0.5f) }.map { inOrder(it, strokes) }
+    }
+
+    /** خطوط السطر بترتيب كتابتها. */
+    private fun inOrder(g: List<Ink>, strokes: List<Ink>): List<Ink> {
+        val set = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Ink, Boolean>()).apply { addAll(g) }
+        return strokes.filter { it in set }
+    }
+
+    private fun gap(a: List<St>, b: List<St>): Float =
+        kotlin.math.abs(part(a.map { it.cy }, 0.5f) - part(b.map { it.cy }, 0.5f)) +
+            0.2f * maxOf(0f, maxOf(a.minOf { it.l }, b.minOf { it.l }) - minOf(a.maxOf { it.r }, b.maxOf { it.r }))
+
+    /**
+     * مجموعة أغلب خطوطها ملاصقة لحروف سطر آخر وتتقاطع معها في الارتفاع («y» و«g» بذيل طويل، قوس، حرف كُتب وحده)
+     * جزء من ذلك السطر. ما يعبر عدة أسطر لا يجمعها.
+     */
+    private fun join(groups: List<List<Ink>>, lh: Float): List<List<Ink>> {
+        val out = groups.map { g -> g.map(::St).toMutableList() }.toMutableList()
+        fun touches(a: St, b: List<St>) = a.h < 3.6f * lh && (a.h <= 2.4f * lh || a.r - a.l < 1.6f * lh) && b.any { o ->
+            maxOf(a.l, o.l) - minOf(a.r, o.r) < 0.7f * lh && minOf(a.b, o.b) - maxOf(a.t, o.t) >= 0.4f * minOf(a.h, o.h).coerceAtLeast(0.2f * lh) && o.h < 3.6f * lh
+        }
+        var again = true
+        while (again && out.size > 1) {
+            again = false
+            for (a in out.sortedBy { it.size }) {
+                val main = a.filter { it.size >= 0.35f * lh }.ifEmpty { a }
+                val b = out.filter { it !== a && it.size >= a.size }.maxByOrNull { o -> main.count { touches(it, o) } } ?: continue
+                if (main.count { touches(it, b) } >= 0.6f * main.size) {
+                    b.addAll(a)
+                    out.removeAll { it === a }
+                    again = true
+                    break
+                }
+            }
+        }
+        return out.map { g -> g.map { it.s } }
     }
 }
 
@@ -118,11 +206,6 @@ fun InkToTextDialog(s: DocSession, onDismiss: () -> Unit) {
         // فحص مستقل داخل الخاصية نفسها، فلا يكفي تعديل بوّابة واحدة لفتحها
         if (!Premium.confirm()) {
             status = L("هذه الميزة من مزايا Premium", "This is a Premium feature")
-            busy = false
-            return@DisposableEffect onDispose { alive = false }
-        }
-        if (BuildConfig.TEST_APP) {
-            status = L("تحويل الخط غير متاح في نسخة TEST", "Handwriting conversion isn’t available in the TEST build")
             busy = false
             return@DisposableEffect onDispose { alive = false }
         }

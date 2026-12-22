@@ -77,6 +77,7 @@ object RichText {
         if ('(' in t || ')' in t) {
             t = shut.replace(after.replace(t, "$2$1"), "($1)")
             t = lone.replace(t, "($1)")
+            t = twin.replace(t, "($1)")
             val u = t
             t = turned.replace(u) { m -> (if (m.range.first > 0 && u[m.range.first - 1].isLetter()) " (" else "(") + m.groupValues[1] + ")" }
         }
@@ -89,6 +90,9 @@ object RichText {
 
     /** «الجدول 5) (»: القوسان بعد الرقم وهما حوله. */
     private val lone = Regex("(?<![(\\p{Nd}.])(\\p{Nd}{1,4})\\) \\((?=[\\s.،,؛:]|$)")
+
+    /** «المدمج Embedded Insurance) )»: قوس الفتح جاء بعد الإنجليزي مغلقًا. */
+    private val twin = Regex("(?<![(][^()\\n]{0,90})(?<!\\S)([A-Za-z][^()\\n\\u0600-\\u06FF]{1,80})\\) ?\\)(?=[\\s.،,؛:]|$)")
 
     /** «)164 معلمًا ومعلمة)»: لا قوس مفتوحًا قبله، فالأول هو الفاتح. */
     private val turned = Regex("(?<![(][^()\\n]{0,90})(?:(?<=\\p{L}{2})|(?<!\\S))\\)(?=[\\p{L}\\p{Nd}])([^()\\n]{1,90})(?<!\\s[\\p{L}\\p{Nd}])\\)")

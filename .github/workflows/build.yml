@@ -94,6 +94,7 @@ jobs:
         env:
           VERSION_CODE: ${{ github.run_number }}
           VERSION_NAME: "1.0-store-preview"
+          APK_ABI: arm64-v8a
           HAMISH_KEYSTORE_B64: ${{ secrets.HAMISH_KEYSTORE_B64 }}
           HAMISH_KEYSTORE_PASSWORD: ${{ secrets.HAMISH_KEYSTORE_PASSWORD }}
           HAMISH_KEY_ALIAS: ${{ secrets.HAMISH_KEY_ALIAS }}

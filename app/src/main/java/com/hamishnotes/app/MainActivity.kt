@@ -379,6 +379,8 @@ fun MyNotesApp() {
         AppMessageHost(
             Modifier.align(Alignment.BottomCenter),
             bottom = (if (c.activeId != null && isPhoneWidth() && !c.focusMode && !c.readOnly) PHONE_DOCK_SPACE else 16.dp) +
+                // فوق شريط الاستماع كي لا تغطي أزراره
+                (if (AudioNotes.playing?.let { it.docId == c.activeId || it.docId == c.splitId } == true) 64.dp else 0.dp) +
                 (if (UndoBar.current != null) 84.dp else 0.dp)
         )
         UndoBarHost(

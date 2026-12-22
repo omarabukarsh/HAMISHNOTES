@@ -115,6 +115,11 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
                     if (cur.isNotEmpty()) groups.add(cur)
                     cur = ArrayList()
                 } else {
+                    // «انطلاقاً من»: PDFBox يدمج التنوين في المسافة التي بعد الكلمة، فهو أول الكلمة التالية من اليسار
+                    if (u.any { it.isWhitespace() } && cur.isNotEmpty()) {
+                        groups.add(cur)
+                        cur = ArrayList()
+                    }
                     cur.add(p)
                 }
             }
@@ -130,10 +135,11 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
             // المواضع بترتيب بصري؛ في العربية الكلمات المنطقية بالعكس
             val ordered = if (rtl) parts.reversed() else parts
             if (ordered.size == groups.size) {
-                val own = if (rtl) match(ordered, groups.map { g -> g.joinToString("") { it.unicode ?: "" } }) else ordered.indices.toList()
+                val own = if (rtl) match(ordered, groups.map { g -> g.joinToString("", transform = ::shape) }) else ordered.indices.toList()
                 groups.forEachIndexed { k, g -> emit(if (rtl) ligatures(ordered[own[k]], g) else ordered[k], g) }
             } else {
-                emit(parts.joinToString(" "), textPositions.filter { !(it.unicode ?: "").isBlank() })
+                // عدد الكلمات في النص غير عددها على الصفحة: كل كلمة من أشكالها هي، لا السطر كله كلمة واحدة
+                for (g in groups) emit(if (rtl) rebuild(g.map { Triple(it.xDirAdj, it.widthDirAdj, shape(it)) }) else g.joinToString("", transform = ::shape), g)
             }
             lineHasWords = true
         }
@@ -175,7 +181,7 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
          * تُبنى الكلمة من أشكالها نفسها من اليمين إلى اليسار، ويبقى ترتيب الحروف داخل كل شكل.
          */
         private fun ligatures(word: String, ps: List<TextPosition>): String =
-            fixWord(word, ps.map { Triple(it.xDirAdj, it.widthDirAdj, it.unicode ?: "") })
+            fixWord(word, ps.map { Triple(it.xDirAdj, it.widthDirAdj, shape(it)) })
 
         private fun emit(word: String, ps: List<TextPosition>) {
             if (word.isBlank() || ps.isEmpty()) return
@@ -183,7 +189,9 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
             var r = -Float.MAX_VALUE
             var t = Float.MAX_VALUE
             var b = -Float.MAX_VALUE
-            for (p in ps) {
+            // التنوين المدموج في المسافة عرضه عرضها: لا يوسّع مربع الكلمة
+            val solid = ps.filter { p -> (p.unicode ?: "").none { it.isWhitespace() } }.ifEmpty { ps }
+            for (p in solid) {
                 // إحداثيات PDFBox نسبية لصندوق القص أصلًا
                 val x = p.xDirAdj
                 // بعض الخطوط المضمّنة (مثل ملفات العروض المحوّلة) تعطي ارتفاعًا مبالغًا فيه،
@@ -243,7 +251,14 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
          * «را» في خطوط مثل Simplified Arabic: ذيل الراء يمتد تحت الألف فتبدأ قبلها، فينقلب ترتيبهما («الدراسة» ← «الدارسة»).
          * @param glyphs بداية كل شكل وعرضه ونصه.
          */
-        internal fun fixWord(word: String, glyphs: List<Triple<Float, Float, String>>): String {
+        internal fun fixWord(word: String, glyphs: List<Triple<Float, Float, String>>): String = fixWord(word, glyphs, false)
+
+        /** كلمة من أشكالها المرسومة وحدها. */
+        internal fun rebuild(glyphs: List<Triple<Float, Float, String>>): String = fixWord(glyphs.joinToString("") { it.third }, glyphs, true)
+
+        internal fun shape(p: TextPosition): String = normalize(p.unicode ?: "").trim()
+
+        private fun fixWord(word: String, glyphs: List<Triple<Float, Float, String>>, always: Boolean): String {
             val s = glyphs.sortedBy { it.first }.toMutableList()
             var kerned = false
             for (i in 0 until s.size - 1) {
@@ -254,7 +269,7 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
                     kerned = true
                 }
             }
-            return brackets(fixLigatures(word, s.map { it.third }, kerned), s.map { it.third })
+            return brackets(fixLigatures(word, s.map { it.third }, kerned || always), s.map { it.third })
         }
 
         /**
@@ -284,8 +299,9 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
             val seen = g.map { if (it in "()") shape[k++] else it }.joinToString("")
             // الفاصلة على اليسار تأتي بعد الكلمة في السطر العربي
             // أما «.(Deep Learning)» فالنقطة لما بعد آخر الجملة الإنجليزية لا لكلمتها الأولى
-            if (shape == "(") return seen
             val tail = seen.takeWhile { it in ".،,:؛;" }
+            // ورقم وحده في السطر العربي يُغلق القوس عن يساره: «(كريم، 2014)،»
+            if (shape == "(") return if (seen.any { it.isLetter() }) seen else seen.drop(tail.length + 1) + ")" + tail.reversed()
             return seen.drop(tail.length) + tail.reversed()
         }
 
@@ -308,7 +324,8 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
                 }
                 // رقم أو كلمة لاتينية: من اليسار إلى اليمين
                 var j = i
-                while (j > 0 && ltr(gs[j - 1])) j--
+                // «1.5» و«2019/3» رقم واحد
+                while (j > 0 && (ltr(gs[j - 1]) || j > 1 && gs[j - 1].length == 1 && gs[j - 1][0] in ".,:/%@_-" && ltr(gs[j - 2]))) j--
                 for (k in j..i) out.append(gs[k])
                 i = j - 1
             }

@@ -322,7 +322,7 @@ internal class RichAnalyzer(private val nets: RichNets) {
         lines.forEachIndexed { i, l -> l.id = i }
         val links = link(arrows, lines, boxes.map { it.second }, h, w)
             .filterNot { k -> (k.from + k.to).any { id -> lines.any { it.id == id && it.entry } } }
-        val page = assemble(lines, tables, alone, regions, links, drawn, h, w, input.rows().toFloat(), version)
+        val page = assemble(lines, tables, alone, regions, links, drawn, boxes.map { it.second }, h, w, input.rows().toFloat(), version)
         listOf(gray, ink).forEach { it.release() }
         if (clean !== bgr) clean.release()
         val words = page.words.map { q ->
@@ -689,6 +689,13 @@ internal class RichAnalyzer(private val nets: RichNets) {
             val near = wide.count { x > it.l && x < it.r && abs(it.y - y) < 8f * hh && abs(it.y - y) > 0.5f * hh }
             return near >= 2 && base.none { x > it.l && x < it.r && abs(it.cy - y) < 4f * hh }
         }
+        // فراغ واسع وسط سطر، وكلمات السطرين المجاورين تعبر مكانه: سطر مشدود لا عمودان
+        fun crossed(l: Float, r: Float, y: Float, hh: Float): Boolean {
+            val x = (l + r) / 2f
+            if (r - l > 3.2f * hh || wide.any { x > it.l && x < it.r && abs(it.y - y) < 4f * hh && abs(it.y - y) > 0.5f * hh }) return false
+            val over = base.filter { x > it.l && x < it.r && abs(it.cy - y) < 3.4f * hh && abs(it.cy - y) > 0.5f * hh && it.text.any { c -> c.isLetter() } }
+            return over.map { it.line }.distinct().size >= 2 && (over.any { it.cy < y } && over.any { it.cy > y } || over.size >= 3)
+        }
         // العمودان المتقابلان أولًا، كي يُنظر إلى سطر كل عمود وحده
         val segs = rows.flatMap { s ->
             val parts = arrayListOf(arrayListOf(s[0]))
@@ -729,7 +736,7 @@ internal class RichAnalyzer(private val nets: RichNets) {
                 val p = cur.maxByOrNull { it.r }!!
                 val hh = min(q.b - q.t, p.b - p.t)
                 val gap = q.l - p.r
-                if (gap > 1.1f * hh) {
+                if (gap > 1.1f * hh && !crossed(p.r, q.l, q.cy, hh)) {
                     flush()
                     cur = arrayListOf()
                 }
@@ -1402,7 +1409,7 @@ internal class RichAnalyzer(private val nets: RichNets) {
 
     private fun assemble(
         lines: List<RLine>, tables: List<Pair<Bx, List<RichWord>>>, alone: List<RichWord>, regions: List<Region>,
-        links: List<RichLink>, drawn: List<List<Bx>>, h: Float, w: Float, tall: Float, version: Int
+        links: List<RichLink>, drawn: List<List<Bx>>, frames: List<Bx>, h: Float, w: Float, tall: Float, version: Int
     ): RichPage {
         val items = ArrayList<Item>()
         lines.forEach { items.add(Item(it.box, line = it)) }
@@ -1412,7 +1419,7 @@ internal class RichAnalyzer(private val nets: RichNets) {
         val (top, body, foot) = margins(items, h, tall)
         fun row(l: List<Item>) = l.sortedWith(compareBy<Item> { (it.box.cy / h).toInt() }.thenBy { if (rtl) -it.box.r else it.box.l })
         val frameOf = HashMap<Int, Bx>()
-        val charts = drawn.mapNotNull { chart(it, body, rtl, h, w, frameOf) }.let { it + axes(body, h, frameOf) }
+        val charts = drawn.mapNotNull { chart(it, body, rtl, h, w, frameOf) }.let { it + axes(body, h, frameOf) }.let { it + cards(frames, body - it.flatten().toSet(), rtl, h, w) }
         // محور أفقي: سطر واحد
         val axisLine = HashMap<Int, Int>()
         for (c in charts) if (c.size >= 4 && c.all { i -> i.line?.let { NUMERIC.matches(it.text) } == true } && c.maxOf { it.box.cy } - c.minOf { it.box.cy } < 0.6f * h) c.forEach { axisLine[it.line!!.id] = c[0].line!!.id }
@@ -1492,6 +1499,17 @@ internal class RichAnalyzer(private val nets: RichNets) {
             prev = it
         }
         return RichPage(words, kinds, links, version)
+    }
+
+    /** مربعات متجاورة في كل منها سطران فأكثر: يُقرأ كل مربع كاملًا قبل الذي يليه. */
+    private fun cards(frames: List<Bx>, body: List<Item>, rtl: Boolean, h: Float, w: Float): List<List<Item>> {
+        val full = frames.filter { it.w < 0.48f * w }.map { b ->
+            b to body.filter { b.has(it.box.cx, it.box.cy) && it.box.l > b.l - 0.3f * h && it.box.r < b.r + 0.3f * h }
+        }.filter { (b, l) -> l.size >= 2 && l.all { it.line != null } && l.sumOf { it.box.h.toDouble() } > 0.25 * b.h }
+        val inner = full.filter { (b, _) -> full.none { (o, _) -> o !== b && o.area < b.area && b.has(o.cx, o.cy) } }
+        return inner.filter { (b, _) ->
+            inner.any { (o, _) -> o !== b && min(b.b, o.b) - max(b.t, o.t) > 0.5f * min(b.h, o.h) && (o.l > b.r - 0.5f * h || o.r < b.l + 0.5f * h) }
+        }.map { order(it.second, rtl, h, w, 0) }
     }
 
     /**

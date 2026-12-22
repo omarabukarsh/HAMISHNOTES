@@ -76,6 +76,7 @@ class MatrixTextTest {
         assertEquals("(نص", PdfTextLayer.brackets(")نص", g("صن)")))
         assertEquals("(2001)،", PdfTextLayer.brackets(")2001(،", g("،)2001(")))
         assertEquals("جدول(1)", PdfTextLayer.brackets("جدول(1)", g("(1)لودج")))
+        assertEquals("2014)،", PdfTextLayer.brackets("(2014،", g("،(2014")))
         assertEquals(".(Deep", PdfTextLayer.brackets(".(Deep", g(".(Deep")))
     }
 
@@ -88,6 +89,9 @@ class MatrixTextTest {
         assertEquals(listOf(0, 1), PdfTextLayer.match(listOf("نص", "أول"), listOf("صن", "لوأ")))
         assertEquals("المدمج", PdfTextLayer.fixLigatures("املدمج", listOf("ج", "م", "د", "مل", "ا")))
         assertEquals("حامل", PdfTextLayer.fixLigatures("حامل", listOf("مل", "ا", "ح")))
+        fun g(vararg s: String) = s.mapIndexed { i, q -> Triple(i * 5f, 5f, q) }
+        assertEquals("انطلاقًا", PdfTextLayer.rebuild(g("ا", "\u064B", "ق", "ال", "ط", "ن", "ا")))
+        assertEquals("و1.5", PdfTextLayer.rebuild(g("1", ".", "5", "و")))
     }
 
     @Test
@@ -100,5 +104,12 @@ class MatrixTextTest {
         assertEquals("و330.4مم", ArabicLayer.unit("و330.4م", "ومم"))
         assertEquals("هذه", ArabicLayer.whole("هذ."))
         assertEquals("هذا", ArabicLayer.whole("هذا"))
+    }
+
+    @Test
+    fun markAfterEnglishBracketInArabicLine() {
+        fun w(t: String, l: Float) = RichWord(t, l, 0f, l + 0.1f, 0.02f, 0, 0)
+        val line = listOf(w(":(Digital", 0.3f), w("Transformation)", 0.42f), w("الرقمي", 0.6f), w("التحول", 0.75f))
+        assertEquals("التحول الرقمي (Digital Transformation):", RichText.lineText(line, true))
     }
 }

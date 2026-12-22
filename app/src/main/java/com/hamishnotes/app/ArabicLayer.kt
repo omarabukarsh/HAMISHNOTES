@@ -1,6 +1,7 @@
 package com.hamishnotes.app
 
 import java.text.Normalizer
+import kotlin.math.abs
 
 /**
  * نص الملف العربي قد يكون تالفًا من أصله وإن بدت الصفحة سليمة: كلمة مقطوعة («الم ارجع»)، أو حروف حلّت محل غيرها
@@ -22,7 +23,7 @@ internal object ArabicLayer {
     /** أردية بخط نستعليق: قراءة الصور العربية لا تعرفه، فيبقى نص الملف. */
     fun urdu(words: List<OcrWord>): Boolean {
         val ar = words.filter { letters(it.text) > 0 || it.text.any { c -> c in URDU } }
-        return ar.size >= 12 && ar.count { w -> w.text.any { it in URDU } } > 0.15f * ar.size
+        return ar.size >= 12 && ar.count { w -> w.text.any { it in URDU } } > 0.05f * ar.size
     }
 
     private const val URDU = "ٹڈڑںےہۓۂ"
@@ -83,7 +84,27 @@ internal object ArabicLayer {
                 if (p != null && glued(p, w)) out[out.lastIndex] = p.copy(text = (p.text + w.text).replace("\u0640", ""), l = minOf(p.l, w.l), t = minOf(p.t, w.t), b = maxOf(p.b, w.b)) else out.add(w)
             }
             if (out.size == fixed.size) fixed else out.sortedBy { it.l }
+        }.let { if (join) across(it) else it }
+    }
+
+    /** «با|لعلوم»: قطعتا كلمة وُزّعتا على سطرين لأن في العمود المجاور سطرًا أعلى قليلًا. */
+    private fun across(words: List<OcrWord>): List<OcrWord> {
+        val out = words.toMutableList()
+        var i = 0
+        while (i < out.size) {
+            val p = out[i]
+            val h = p.b - p.t
+            val k = if (letters(p.text) == 0) -1 else out.indexOfFirst { q ->
+                q.line != p.line && abs(q.t - p.t) < 0.08f * h && abs(q.b - p.b) < 0.08f * h && p.l - q.r < 0.03f * h && p.l - q.r > -0.1f * h && glued(p, q.copy(line = p.line))
+            }
+            if (k < 0) i++ else {
+                val q = out[k]
+                out[i] = p.copy(text = p.text + q.text, l = minOf(p.l, q.l))
+                out.removeAt(k)
+                if (k < i) i--
+            }
         }
+        return out
     }
 
     /** حروف مستحيلة في كلمات كثيرة: تالف بلا حاجة إلى مقارنة بالصورة. */

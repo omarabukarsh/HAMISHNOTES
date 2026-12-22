@@ -68,6 +68,10 @@ object RichText {
     }
 
     fun lineText(words: List<RichWord>, rtl: Boolean): String = lineOrder(words, rtl).joinToString(" ") { if (it.text == "|") BAR else it.text }
+        .let { if (rtl && '(' in it) after.replace(it, "$2$1") else it }
+
+    /** «:(Digital Transformation)»: العلامة المرسومة عن يسار القوس الإنجليزي هي بعده في السطر العربي. */
+    private val after = Regex("(?<![^\\s])([.،,:؛]+)(\\([^()\\n\\u0600-\\u06FF]*[A-Za-z][^()\\n\\u0600-\\u06FF]*\\))(?![^\\s])")
 
     /** «|» في كلام الصفحة ليس فاصل خانات: يُكتب بخط رأسي مماثل. */
     private const val BAR = "│"

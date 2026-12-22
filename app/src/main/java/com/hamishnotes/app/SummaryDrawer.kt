@@ -566,7 +566,7 @@ fun emphasized(text: String, emphasis: List<String>): AnnotatedString = buildAnn
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BlockView(
+internal fun BlockView(
     s: DocSession,
     b: SBlock,
     shownKeys: List<String>,

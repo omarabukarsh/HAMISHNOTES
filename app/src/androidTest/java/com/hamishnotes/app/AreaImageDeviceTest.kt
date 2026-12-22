@@ -7,11 +7,14 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.MediaStore
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
@@ -249,13 +252,20 @@ class AreaImageDeviceTest {
         both("doubt")
         fun left() = rule.runOnUiThread { s.allMarks().sumOf { m -> m.text.count { it == d } } }
         assertEquals(2, left())
-        rule.onNodeWithText("4.1").performClick()
+        // الضغط على بقية الفقرة (بعيدًا عن الرقم) يفتح قائمتها ولا يزيل الخط
+        rule.onNodeWithText("الجرعة 81 ملغ يوميًا", useUnmergedTree = true).performTouchInput { click(Offset(6f, centerY)) }
+        rule.waitForIdle()
+        assertEquals(2, left())
+        rule.onNodeWithText("تعديل النص").assertExists()
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        rule.waitForIdle()
+        rule.onNodeWithText("4.1", useUnmergedTree = true).performTouchInput { click(center) }
         rule.waitForIdle()
         assertEquals(1, left())
         both("doubt-cleared")
         rule.runOnUiThread { s.undo() }
         assertEquals(2, left())
-        rule.onNodeWithText("4.1").performClick()
+        rule.onNodeWithText("4.1", useUnmergedTree = true).performTouchInput { click(center) }
         rule.waitForIdle()
         SystemClock.sleep(2500)
         assertEquals(1, c.repo.loadDocData(s.id).marks.values.flatten().sumOf { m -> m.text.count { it == d } })

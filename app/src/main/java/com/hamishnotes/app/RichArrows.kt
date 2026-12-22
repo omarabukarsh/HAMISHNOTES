@@ -317,6 +317,28 @@ internal object RichArrows {
         }
     }
 
+    /** دائرة أو إطار مغلق: ما يحيط به فراغ كبير ليس سهمًا، وكل نقطة فيه يمر بها الخط من جهتين فتبدو رأسًا. */
+    private fun ring(px: ByteArray, w: Int, h: Int): Boolean {
+        val out = BooleanArray(px.size)
+        val todo = ArrayDeque<Int>()
+        fun add(i: Int) {
+            if (!out[i] && px[i].toInt() == 0) {
+                out[i] = true
+                todo.add(i)
+            }
+        }
+        for (x in 0 until w) { add(x); add((h - 1) * w + x) }
+        for (y in 0 until h) { add(y * w); add(y * w + w - 1) }
+        while (todo.isNotEmpty()) {
+            val i = todo.removeLast()
+            if (i % w > 0) add(i - 1)
+            if (i % w < w - 1) add(i + 1)
+            if (i >= w) add(i - w)
+            if (i < w * (h - 1)) add(i + w)
+        }
+        return px.indices.count { px[it].toInt() == 0 && !out[it] } > 0.4f * w * h
+    }
+
     private fun component(px: ByteArray, w: Int, h: Int, area: Int, th: Float): List<ArrowSeg>? {
         val first = px.indices.firstOrNull { px[it].toInt() != 0 } ?: return null
         solid(px, w, h, th)?.let { return listOf(it) }
@@ -392,7 +414,7 @@ internal object RichArrows {
                 else -> s
             }
         }
-        if (tips.size == 2) return decide(0, 1)?.let { listOf(it) }
+        if (tips.size == 2) return if (ring(px, w, h)) null else decide(0, 1)?.let { listOf(it) }
 
         // أكثر من طرفين: خطوط متقاطعة. يُقبل كل زوج يصل بينهما خط مستقيم من الحبر
         fun straight(i: Int, j: Int): Boolean {

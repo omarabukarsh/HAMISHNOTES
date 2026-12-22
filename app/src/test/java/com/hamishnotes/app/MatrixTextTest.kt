@@ -129,4 +129,14 @@ class MatrixTextTest {
         assertEquals("كما ورد (ص 5) في الكتاب (ط 2)", line("كما ورد (ص 5) في الكتاب (ط 2)"))
         assertEquals("أ) البند الأول ب) البند الثاني", line("أ) البند الأول ب) البند الثاني"))
     }
+
+    @Test
+    fun digitsInsideStretchedArabicWordsAreDropped() {
+        fun ws(l: List<String>) = l.mapIndexed { i, t -> w(t, 0.9f - i * 0.05f, 0.93f - i * 0.05f) }
+        val bad = ws(listOf("الثقافي77ة", "العق7ول", "المتفتح7ة", "معرفيا;", "عام", "2012م", "600"))
+        assertEquals(listOf("الثقافية", "العقول", "المتفتحة", "معرفيا", "عام", "2012م", "600"), ArabicLayer.repair(bad).map { it.text }.let { if (it.first() == "600") it.reversed() else it })
+        // صفحة سليمة فيها رمز واحد كهذا: لا تُمس
+        val good = listOf("المادة", "أ1ب", "في", "2012م", "صفحة;")
+        assertEquals(good.toSet(), ArabicLayer.repair(ws(good)).map { it.text }.toSet())
+    }
 }

@@ -74,9 +74,27 @@ internal object ArabicLayer {
         return gaps.isNotEmpty() && gaps[gaps.size * 3 / 4] > 0.15f
     }
 
+    private val inside = Regex("(?<=[\u0621-\u0652])([0-9])\\1*(?=[\u0621-\u0652])")
+    private val stray = Regex("(?<=[\u0621-\u0652])[0-9A-Za-z;](?![0-9A-Za-z;])|(?<![0-9A-Za-z;])[A-Za-z;](?=[\u0621-\u0652])")
+    private val before = Regex("^[0-9](?=[\u0621-\u0652])")
+
+    /** تطويل وحركات كُتبت أرقامًا ورموزًا («الثقافي77ة» و«معرفيا;») في ملفات وورد المحوّلة: لا رقم وسط كلمة عربية. */
+    private fun stretched(words: List<OcrWord>): List<OcrWord> {
+        val fill = words.flatMap { w -> inside.findAll(w.text).map { it.groupValues[1] } }.groupingBy { it }.eachCount()
+        if (fill.values.none { it >= 3 }) return words
+        return words.map { w ->
+            if (letters(w.text) == 0) return@map w
+            var t = stray.replace(inside.replace(w.text, ""), "")
+            // «تربوي|2ا»: قطعة ملاصقة لما قبلها، لا رقم مستقل
+            if (before.containsMatchIn(t) && words.any { p -> p !== w && glued(p, w.copy(text = t.drop(1))) }) t = t.drop(1)
+            if (t == w.text) w else w.copy(text = t)
+        }
+    }
+
     /** يصل الكلمات المقطوعة، ويعيد الجمل المعكوسة. الصفحة السليمة تعود كما هي. */
-    fun repair(words: List<OcrWord>): List<OcrWord> {
-        if (words.none { letters(it.text) > 0 }) return words
+    fun repair(layer: List<OcrWord>): List<OcrWord> {
+        if (layer.none { letters(it.text) > 0 }) return layer
+        val words = stretched(layer)
         val join = spaced(words)
         return words.groupBy { it.line }.values.flatMap { l ->
             val fixed = l.map { w -> fix(w.text).let { if (it == w.text) w else w.copy(text = it) } }

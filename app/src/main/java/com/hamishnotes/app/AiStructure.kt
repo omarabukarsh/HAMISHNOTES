@@ -598,6 +598,8 @@ OUTPUT:
 
     private val NEGATION = Regex("(?i)\\b(not|no|never|without|except|avoid|cannot|contraindicated)\\b|(?<![\\p{L}])[وف]?(لا|ليس|ليست|غير|لن|لم|بدون|دون|يُمنع|ممنوع)(?![\\p{L}])")
 
+    private val CONTRAST = Regex("(?i)\\b(unlike|contrary|opposite|in contrast to)\\b|(?<!\\p{L})(?:بعكس|عكس|بخلاف|خلاف[اً]*|النقيض)(?!\\p{L})")
+
     /** نسبة الكلمات المهمة في الملاحظات التي لم تظهر في الناتج. */
     fun missingRatio(out: String, notes: String): Float {
         val nw = content(notes).toSet()
@@ -614,6 +616,8 @@ OUTPUT:
         val outNums = numbers(out)
         if (NUM.findAll(notes).any { it.value !in outNums }) return true
         if (content(notes).toSet().size >= 6 && missingRatio(out, notes) > 0.2f) return true
+        // «هذا بعكس ما يحصل في…»: إسقاط المقابلة ينسب صفة الشيء إلى ضده
+        if (CONTRAST.findAll(out).count() < CONTRAST.findAll(notes).count()) return true
         return negations(out) < negations(notes)
     }
 
@@ -743,6 +747,13 @@ Otherwise answer only the corrected section in the same format: no title, no exp
             .map { l -> if (l.trimStart().startsWith("#")) "- " + l.trimStart('#', ' ') else l }
             .joinToString("\n").trim()
         var noTitle = if (tidyIt) tidy(noTitle0) else noTitle0
+        // شبه صف جدول («الشيء; يتصف بـ; الصفة») كرّر ما كُتب نقاطًا: يُحذف
+        val rows = noTitle.lines()
+        val semi = rows.filter { it.split(";", "؛").size >= 3 }
+        if (semi.isNotEmpty()) {
+            val said = rows.filter { it !in semi }.flatMap { content(it) }.toSet()
+            noTitle = rows.filter { it !in semi || !said.containsAll(content(it)) }.joinToString("\n").trim()
+        }
         if (noTitle.isBlank()) return null
         // سطر نقطة بلا أصل (مقدمة أضافها النموذج مثلًا) يُحذف وحده ويُعاد الفحص كله: إن بقيت كل المعلومات
         // تُقبل البقية المرتبة بدل رمي الجزء كله. سطر جدول بلا أصل = يُرفض الجزء.
@@ -805,10 +816,62 @@ Otherwise answer only the corrected section in the same format: no title, no exp
         if (qw.count { it !in src } > maxOf(1, qw.size / 3) || NUM.findAll(q).any { it.value !in nums }) return false
         val aw = content(a).toSet()
         if (aw.isNotEmpty() && qw.toSet().containsAll(aw)) return false
+        // جواب يعيد كلام السؤال («ما الذي يعيده الدم؟ يعيد الدم…») لا يُختبر به شيء
+        if (aw.size >= 3 && aw.count { it !in qw } <= 1) return false
+        // «ما سرعة…؟ 365 نانومتر»: كلمة قياس ليست في الملخص مع جواب رقمي = قياس آخر نُسب إلى غير اسمه
+        if (a.any { it.isDigit() } && qw.any { it in MEASURES && it !in src }) return false
+        if (!aboutSame(q, a, source)) return false
         if (negations(a) > 0 && negations(source) == 0) return false
         // ملاحظة عربية ← سؤال عربي (لا «What is الغلط?»)
         if (isArabic(a) && EN_QUESTION.containsMatchIn(q)) return false
         return !YESNO.containsMatchIn(q)
+    }
+
+    private val MEASURES by lazy {
+        "speed velocity rate dose dosage weight age temperature pressure percentage concentration duration frequency سرعة جرعة وزن عمر حرارة ضغط نسبة تركيز مدة تردد"
+            .split(" ").map { normWord(it) }.toSet()
+    }
+    private val LINE_END = Regex("(?<=[.!?؟؛])\\s+")
+    /** جملة موضوعها قبلها: ضمير أو إشارة، أو تبدأ بفعل مضارع بلا اسم. */
+    private val LEANS = Regex("(?i)\\b(it|its|they|their|them|this|these|those|such)\\b|(?<!\\p{L})[وف]?(?:هذا|هذه|ذلك|تلك|هؤلاء|هو|هي|هم|ها|فيه|فيها|منه|منها)(?!\\p{L})|^[وف]?(?:يُ|تُ|ي|ت)\\p{L}{2,}")
+
+    /**
+     * السؤال عن الشيء الذي تتكلم عنه جملة الجواب: كلمة في السؤال موجودة في الملخص لكن في جملة عن شيء آخر
+     * (سؤال عن «الحاد» وجوابه من جملة «المزمن») = بطاقة خاطئة وإن كانت كلماتها كلها من الملخص.
+     */
+    fun aboutSame(q: String, a: String, source: String): Boolean {
+        class Sen(val words: Set<String>, var around: Set<String>)
+        val list = ArrayList<Sen>()
+        var head = emptySet<String>()
+        var lead = emptySet<String>()
+        for (raw in source.replace("**", "").lines()) {
+            val l = raw.trim()
+            if (l.isEmpty()) continue
+            if (l.startsWith("#")) { head = content(l).toSet(); lead = emptySet(); continue }
+            for (x in l.removePrefix("- ").split(LINE_END)) {
+                val t = x.trim()
+                if (t.isEmpty()) continue
+                val cw = content(t).toSet()
+                val before = if (LEANS.containsMatchIn(TASHKEEL.replace(t, ""))) list.lastOrNull() else null
+                list.add(Sen(cw, head + lead + (before?.words ?: emptySet())))
+                // «Pneumonia. This is an infection…»: الجملة التالية تشرح هذه
+                if (before != null) before.around += cw
+                // ما بعد «يشمل:» عناصر لها
+                if (t.endsWith(":") || t.endsWith("：")) lead = content(t).toSet()
+            }
+        }
+        val aw = content(a).toSet()
+        val qw = content(q).toSet()
+        if (aw.isEmpty() || list.isEmpty()) return true
+        val all = list.flatMap { it.words }.toSet()
+        // الجواب قد يجمع جملتين، فتُجمع الجمل التي فيها أكثره
+        val top = list.maxOf { x -> aw.count { it in x.words } }
+        if (top == 0) return true
+        return list.filter { x -> aw.count { it in x.words } == top }.any { x ->
+            val rest = aw.filter { it !in x.words }
+            val more = if (rest.size * 3 > aw.size) list.filter { y -> rest.any { it in y.words } }.flatMap { it.words }.toSet() else emptySet()
+            qw.none { it in all && it !in x.words && it !in x.around && it !in more }
+        }
     }
 
     private val WHAT_IS = Regex("(?i)^what\\s+(is|are)\\s+(?:the\\s+)?(.+?)\\s*[?؟]?$")
@@ -817,12 +880,15 @@ Otherwise answer only the corrected section in the same format: no title, no exp
     fun arabicQuestion(q: String, a: String): String {
         if (!isArabic(a)) return q
         val m = WHAT_IS.find(q.trim()) ?: return q
+        // «What is result of…?» سؤال إنجليزي كامل لا يُترجم نصفه (فيُرفض)؛ المصطلح وحده يبقى كما هو
+        if (!isArabic(m.groupValues[2]) && m.groupValues[2].trim().contains(' ')) return q
         return (if (m.groupValues[1].lowercase() == "are") "ما هي " else "ما هو ") + m.groupValues[2].trim() + "؟"
     }
 
     /** طلب البطاقات: الملخص، ولغة الأسئلة صريحة للعربية (النموذج الصغير يميل إلى أسئلة إنجليزية). */
     fun cardsPrompt(src: String): String =
-        (if (isArabic(src)) "اكتب الأسئلة والأجوبة بالعربية لأن الملخص عربي (المصطلحات الإنجليزية تبقى كما هي).\n\n" else "") + "SUMMARY:\n\n" + src
+        (if (isArabic(src)) "اكتب الأسئلة والأجوبة بالعربية لأن الملخص عربي (المصطلحات الإنجليزية تبقى كما هي).\n\n" else "") + "SUMMARY:\n\n" + src +
+            (if (isArabic(src)) "\n\nاكتب كل سؤال وكل جواب بالعربية، وابدأ كل بطاقة بـ Q: ثم A:" else "")
 
     /**
      * بطاقات بالكود من نقاط «بند: تفصيل» في الملخص (دقيقة وفورية، بلا نموذج):
@@ -835,9 +901,12 @@ Otherwise answer only the corrected section in the same format: no title, no exp
             if (!l.trim().startsWith("- ")) return@mapNotNull null
             val (k, v) = keyed(l) ?: return@mapNotNull null
             val q = (if (topic != null) "$topic: " else "") + k.trimEnd(':', ' ') + (if (isArabic(l)) "؟" else "?")
-            q to v.trim().trimEnd('.')
+            q to v.trim().trimEnd('.').replace(LINK, "")
         }.filter { (q, a) -> cardOk(q, a, src) }
     }
+
+    /** رابط في أول الجواب بلا معنى وحده: «أو الموت…»، «ويدعى…». */
+    private val LINK = Regex("^(?:أو\\s+|و\\s?(?=(?:يُ?دعى|تُ?دعى|يُ?سمّ?ى|تُ?سمّ?ى|هو|هي)(?!\\p{L})))")
 
     /** تشابه نصين بالكلمات المهمة (0..1). */
     fun similar(a: String, b: String): Float {

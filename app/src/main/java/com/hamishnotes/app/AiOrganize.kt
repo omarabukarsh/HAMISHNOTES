@@ -679,7 +679,7 @@ A: بسرعة ثابتة"""
                     if (cardBuf.isNotBlank() && (force || cardBuf.length >= budget / 2)) {
                         // ذاكرة البطاقات: نفس النقاط = نفس البطاقات (إعادة الترتيب بعد حذف تظليل لا تعيد كتابتها)
                         val src = cardBuf.toString()
-                        val ck = "cards2:" + AiStructure.hash("$model|$src")
+                        val ck = "cards3:" + AiStructure.hash("$model|$src")
                         val cached = memo[ck]
                         try {
                             if (cached != null) {
@@ -824,6 +824,99 @@ A: بسرعة ثابتة"""
                     Ai.errorText(t, L("تعذر تشغيل النموذج. جرّب نموذجًا آخر من الإعدادات، أو أغلق تطبيقات أخرى لتحرير الذاكرة.",
                         "Could not run the model. Try another model in Settings, or close other apps to free memory."))
                 )
+            } finally {
+                runningDoc = null
+                stepText = ""
+                partial = ""
+            }
+        }
+    }
+
+    /**
+     * بطاقات من ملخص جاهز: صفوف الجداول ونقاط «بند: تفصيل» بالكود، والباقي للنموذج دفعات صغيرة لكل عنوان رئيسي.
+     * كل بطاقة تُفحص (الجواب من الملخص نفسه، بلا أرقام جديدة) ويُحذف المكرر.
+     */
+    suspend fun cardsFrom(text: String, budget: Int, onStep: (Float) -> Unit = {}, gen: suspend (String) -> String): List<Pair<String, String>> {
+        val byCode = ArrayList<Pair<String, String>>()
+        val asks = ArrayList<String>()
+        val buf = StringBuilder()
+        var h1: String? = null
+        var h2: String? = null
+        val pts = ArrayList<String>()
+        val table = ArrayList<String>()
+        fun closePoints() {
+            if (pts.isEmpty()) return
+            if (buf.isNotEmpty()) buf.append("\n\n")
+            (h2 ?: h1)?.let { buf.append("## ").append(it).append('\n') }
+            buf.append(pts.joinToString("\n"))
+            pts.clear()
+        }
+        fun closeTable() {
+            if (table.isEmpty()) return
+            byCode.addAll(AiStructure.tableCards(table.joinToString("\n"), table.size >= 2, h2 ?: h1))
+            table.clear()
+        }
+        fun ask() {
+            closePoints()
+            if (buf.isNotBlank()) asks.add(buf.toString())
+            buf.clear()
+        }
+        for (raw in text.lines()) {
+            val l = raw.trim()
+            if (!l.contains(" | ")) closeTable()
+            when {
+                l.isEmpty() -> {}
+                l.startsWith("## ") -> { closePoints(); h2 = l.removePrefix("## ").trim(); if (buf.length >= budget / 2) ask() }
+                l.startsWith("# ") -> { ask(); h1 = l.removePrefix("# ").trim(); h2 = null }
+                l.contains(" | ") -> table.add(l)
+                else -> {
+                    val p = "- " + l.removePrefix("- ").removePrefix("• ").trim()
+                    val c = AiStructure.keyedCards(listOf(p), h2 ?: h1)
+                    if (c.isNotEmpty()) byCode.addAll(c) else pts.add(p)
+                    if (pts.sumOf { it.length } >= budget / 2) ask()
+                }
+            }
+        }
+        closeTable()
+        ask()
+        val made = ArrayList<Pair<String, String>>()
+        asks.forEachIndexed { i, src ->
+            onStep(i / asks.size.toFloat())
+            made.addAll(
+                parseCards(gen(AiStructure.cardsPrompt(src)))
+                    .map { (q, a) -> AiStructure.arabicQuestion(q, a) to a }
+                    .filter { (q, a) -> AiStructure.cardOk(q, a, src) }
+            )
+        }
+        return AiStructure.dedupeCards(made + byCode)
+    }
+
+    /** زر «✦ فلاش كارد»: بطاقات من الملخص المرتّب (أو من الملخص الأصلي إن لم يُرتَّب بعد). [onReady] عند نجاحها. */
+    fun makeCards(s: DocSession, notes: String, onReady: () -> Unit) {
+        if (job?.isActive == true || AiPageReader.runningKey != null || !Ai.ready) return
+        val docId = s.id
+        val text = result(docId) ?: notes
+        if (text.isBlank()) return
+        val budget = if (text.count { it in '؀'..'ۿ' } > text.length / 4) 1300 else 2400
+        runningDoc = docId
+        partial = ""
+        stepFraction = 0f
+        stepText = L("جارٍ إعداد الفلاش كارد…", "Making flashcards…")
+        job = AppController.scope.launch {
+            try {
+                val cards = cardsFrom(text, budget, { stepFraction = it }) { p -> Ai.generate(CARDS_SYSTEM, p) }
+                if (cards.isEmpty()) {
+                    AppController.say(MsgKind.ERROR, L("لم تخرج بطاقات دقيقة من هذا الملخص، فلم يُضف شيء", "No accurate cards came out of this summary, so nothing was added"))
+                    return@launch
+                }
+                s.putAiCards(cards, replace = true)
+                // إكمال الملخص لاحقًا يصنع بطاقات للنقاط الجديدة وحدها
+                withContext(Dispatchers.IO) { saveCarded(docId, text.lines().filter { it.isNotBlank() }.map { pointKey(it) }.toSet()) }
+                AppController.say(MsgKind.DONE, L("${cards.size} بطاقة جاهزة. راجعها قبل الاعتماد عليها", "${cards.size} cards ready. Review them before relying on them"))
+                onReady()
+            } catch (e: CancellationException) {
+            } catch (t: Throwable) {
+                AppController.say(MsgKind.ERROR, Ai.errorText(t, L("تعذر تشغيل النموذج", "Could not run the model")))
             } finally {
                 runningDoc = null
                 stepText = ""
@@ -1075,6 +1168,8 @@ fun AiSummaryPanel(s: DocSession, notes: String, modifier: Modifier = Modifier) 
     var showFixes by remember { mutableStateOf(false) }
     var readPage by remember { mutableStateOf<Int?>(null) }
     var mindMap by remember { mutableStateOf(false) }
+    var cardsOpen by remember { mutableStateOf(false) }
+    if (cardsOpen) StudyDialog(s, s.customCards, onDismiss = { cardsOpen = false })
     var tablePick by remember { mutableStateOf(false) }
     var aiSettings by remember { mutableStateOf(false) }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
@@ -1154,12 +1249,29 @@ fun AiSummaryPanel(s: DocSession, notes: String, modifier: Modifier = Modifier) 
                     )
                 }
                 // ✦ خريطة ذهنية (زر الجداول المنفصلة أُزيل: الجداول تُكتب داخل الملخص نفسه)
-                if (saved != null || s.mindNotes.isNotEmpty()) {
+                val hasMap = saved != null || s.mindNotes.isNotEmpty()
+                val aiCards = s.customCards.count { it.id.startsWith("ai:") }
+                val canCards = !busyElsewhere && AiPageReader.runningKey == null && (saved != null || notes.isNotBlank())
+                if (hasMap || canCards || aiCards > 0) {
                     Spacer(Modifier.height(8.dp))
-                    Button(
-                        onClick = { mindMap = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = Palette.Navy)
-                    ) { Text(L("✦ خريطة ذهنية", "✦ Mind map")) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (hasMap) {
+                            Button(
+                                onClick = { mindMap = true },
+                                colors = ButtonDefaults.buttonColors(containerColor = Palette.Navy)
+                            ) { Text(L("✦ خريطة ذهنية", "✦ Mind map")) }
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        // ✦ فلاش كارد: أول ضغطة تصنع البطاقات وتفتحها، وبعدها تفتح الجاهزة
+                        Button(
+                            enabled = aiCards > 0 || canCards,
+                            onClick = { if (aiCards > 0) cardsOpen = true else AiOrganizer.makeCards(s, notes) { cardsOpen = true } },
+                            colors = ButtonDefaults.buttonColors(containerColor = Palette.Navy)
+                        ) { Text(L("✦ فلاش كارد", "✦ Flashcards") + if (aiCards > 0) " ($aiCards)" else "") }
+                    }
+                    if (aiCards > 0) TextButton(enabled = canCards, onClick = { AiOrganizer.makeCards(s, notes) { cardsOpen = true } }) {
+                        Text(L("أعد إعداد الفلاش كارد", "Make the flashcards again"), color = Palette.GoldDeep)
+                    }
                 }
                 // ✦ تعديل الملخص بتعليمات (على الجهاز)
                 if (saved != null) {

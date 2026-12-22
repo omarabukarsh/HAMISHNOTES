@@ -40,21 +40,29 @@ object Ai {
         val file: String,
         val sizeMb: Int,
         /** يقرأ الصور أيضًا (يُستعمل لقراءة صفحات المستند بالذكاء الاصطناعي). */
-        val vision: Boolean = false
+        val vision: Boolean = false,
+        /** إصدار الملف المثبّت: الأحدث على الموقع يحتاج محرّكًا أحدث من محرّك التطبيق فلا يفتح. */
+        val rev: String = "main",
+        val bytes: Long = 0,
+        val sha: String = ""
     ) {
-        val url: String? get() = repo?.let { "https://huggingface.co/$it/resolve/main/$file?download=true" }
+        val url: String? get() = repo?.let { "https://huggingface.co/$it/resolve/$rev/$file?download=true" }
     }
 
     val models = listOf(
         Model(
             "gemma4", { L("AI", "AI") },
             { L("الأسرع وذاكرته أقل، مناسب لجهازك", "Faster and lighter on memory; suits your device") },
-            "litert-community/gemma-4-E2B-it-litert-lm", "gemma-4-E2B-it.litertlm", 2583, vision = true
+            "litert-community/gemma-4-E2B-it-litert-lm", "gemma-4-E2B-it.litertlm", 2583, vision = true,
+            rev = "2e12bfd869b2962984f97a1f2a26807316d534cc", bytes = 2588147712L,
+            sha = "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c"
         ),
         Model(
             "gemma4plus", { L("AI أقوى", "Stronger AI") },
             { L("أدق وأبطأ ويحتاج ذاكرة أكبر بكثير، وقد لا يناسب جهازك", "More accurate but slower and needs much more memory; it may not suit your device") },
-            "litert-community/gemma-4-E4B-it-litert-lm", "gemma-4-E4B-it.litertlm", 3654, vision = true
+            "litert-community/gemma-4-E4B-it-litert-lm", "gemma-4-E4B-it.litertlm", 3659, vision = true,
+            rev = "f254b5ba6e36f7d89cc7892e268e9877bc20f0a0", bytes = 3659530240L,
+            sha = "0b2a8980ce155fd97673d8e820b4d29d9c7d99b8fa6806f425d969b145bd52e0"
         )
     )
 
@@ -108,9 +116,11 @@ object Ai {
 
     fun modelDir(): File = File(ctx.filesDir, "models").also { it.mkdirs() }
     fun fileOf(m: Model) = File(modelDir(), m.file)
+    /** أحجام ملفات ديسمبر 2026 التي لا يفتحها محرّك التطبيق: من نزّلها يُعرض عليه التنزيل من جديد. */
+    private val TOO_NEW = setOf(2481831936L, 3486040064L)
     fun installed(m: Model): Boolean {
         @Suppress("UNUSED_VARIABLE") val v = filesVersion
-        return fileOf(m).let { it.exists() && it.length() > 1_000_000L }
+        return fileOf(m).let { it.exists() && it.length() > 1_000_000L && it.length() !in TOO_NEW }
     }
 
     val selected: Model get() = models.firstOrNull { it.id == selectedId } ?: models[0]
@@ -157,6 +167,11 @@ object Ai {
                             delay(2000L * attempt)
                         }
                     }
+                    // الملف نفسه بالضبط: جزء قديم من إصدار آخر أو تنزيل ناقص لا يُستعمل
+                    if (!intact(part, m)) {
+                        part.delete()
+                        throw java.io.IOException("bad file")
+                    }
                     if (target.exists()) target.delete()
                     if (!part.renameTo(target)) throw java.io.IOException("rename failed")
                 }
@@ -178,6 +193,22 @@ object Ai {
         }
     }
 
+    /** حجم الملف وبصمته كما نُشرا. */
+    internal fun intact(f: File, m: Model): Boolean {
+        if (m.bytes > 0 && f.length() != m.bytes) return false
+        if (m.sha.isEmpty()) return true
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        f.inputStream().use { i ->
+            val buf = ByteArray(1 shl 20)
+            while (true) {
+                val n = i.read(buf)
+                if (n < 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(java.util.Locale.ROOT, it) } == m.sha
+    }
+
     private suspend fun fetch(url: String, part: File, m: Model) {
         val have = if (part.exists()) part.length() else 0L
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -190,6 +221,7 @@ object Ai {
         try {
             val code = conn.responseCode
             val append = code == 206
+            if (code == 416) part.delete()
             if (code != 200 && code != 206) throw java.io.IOException("HTTP $code")
             val total = if (append) have + conn.contentLengthLong else conn.contentLengthLong
             var done = if (append) have else 0L

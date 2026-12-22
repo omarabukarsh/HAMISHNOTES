@@ -37,6 +37,7 @@ internal class RichAnalyzer(private val nets: RichNets) {
     /** أزمنة آخر صفحة بالميلي ثانية (للقياس). */
     val times = LinkedHashMap<String, Long>()
     private var inkH = 1f
+    private var long = emptyList<Float>()
 
     private inline fun <T> timed(name: String, f: () -> T): T {
         val t = System.nanoTime()
@@ -113,7 +114,22 @@ internal class RichAnalyzer(private val nets: RichNets) {
     private fun numbers(input: Mat, words: List<OcrWord>): List<OcrWord> {
         if (words.count { ArabicLayer.letters(it.text) > 0 } < 12) return words
         val all = words.indices.filter { i -> runs(words[i].text).isNotEmpty() && words[i].text.length <= 24 }
-        val long = all.filter { i -> runs(words[i].text).any { it.length >= 3 } }
+        // أرقام الأسطر العربية بخطها هي؛ أرقام الجداول والإنجليزية بخط آخر سليم غالبًا
+        val prose = HashSet<Int>()
+        for (g in words.indices.groupBy { words[it].line }.values) {
+            var part = ArrayList<Int>()
+            fun close() {
+                if (part.count { ArabicLayer.letters(words[it].text) > 1 } >= 3) prose.addAll(part)
+                part = ArrayList()
+            }
+            for (i in g.sortedBy { words[it].l }) {
+                val p = part.lastOrNull()?.let { words[it] }
+                if (p != null && words[i].l - p.r > 1.3f * (p.b - p.t)) close()
+                part.add(i)
+            }
+            close()
+        }
+        val long = all.filter { i -> runs(words[i].text).sumOf { it.length } >= 3 }
         if (long.size < 2) return words
         val w = input.cols().toFloat()
         val gray = Mat()
@@ -132,19 +148,17 @@ internal class RichAnalyzer(private val nets: RichNets) {
             val a = runs(words[i].text)
             val b = seen(i) ?: return null
             if (a.map { it.length } != b.map { it.length }) return null
-            return a.zip(b).any { (p, q) -> p.indices.count { p[it] != q[it] } >= 2 }
+            return a.zip(b).sumOf { (p, q) -> p.indices.count { p[it] != q[it] } } >= 2
         }
-        // أرقام الأسطر العربية أولًا: الإنجليزية بخط آخر سليم غالبًا
-        val arabic = words.filter { ArabicLayer.letters(it.text) > 0 }.map { it.line }.toHashSet()
-        val pool = long.filter { words[it].line in arabic }.ifEmpty { long }
+        val pool = long.filter { it in prose }.ifEmpty { long }
         val some = (0 until min(8, pool.size)).map { pool[it * pool.size / min(8, pool.size)] }
         val first = some.mapNotNull { lies(it) }
         var out = words
         if (first.any { it }) {
-            val every = long.mapNotNull { lies(it) }
+            val every = pool.mapNotNull { lies(it) }
             val whole = every.count { it } >= 2 && every.count { it } > 0.4f * every.size
             out = words.mapIndexed { i, q ->
-                if (i !in all || !whole && (i !in long || lies(i) == false)) return@mapIndexed q
+                if (i !in all || !(whole && i in prose) && (i !in long || lies(i) != true)) return@mapIndexed q
                 val b = seen(i)
                 val a = runs(q.text)
                 if (b != null && a.map { it.length } == b.map { it.length }) {
@@ -233,6 +247,7 @@ internal class RichAnalyzer(private val nets: RichNets) {
         }
         val h = usual { it.box.h } ?: (w * 0.02f)
         inkH = usual { it.inkBox.h } ?: h
+        long = lines.filter { it.words.size >= 6 }.map { it.box.h }
         val regions = timed("layout") { nets.layout(clean) }
 
         // ---------- الجداول ----------
@@ -1714,6 +1729,8 @@ internal class RichAnalyzer(private val nets: RichNets) {
         val ratio = ln.box.h / h
         val inked = ln.inkBox.h / inkH
         if (ln.strong && ratio >= 1.1f && inked >= 1f) return RichKind.H
+        // جدول كبير بخط أصغر يخدع القياس: ما تكرّر بحجمه خمسة أسطر طويلة فأكثر كلام عادي
+        if (!hinted && !ln.strong && long.count { abs(it - ln.box.h) < 0.05f * ln.box.h } >= 5) return RichKind.P
         return if (ln.box.w < 0.62f * w && (min(ratio, inked) >= 1.25f || max(ratio, inked) >= 1.35f && min(ratio, inked) >= 1.15f) || hinted && max(ratio, inked) >= 0.92f) RichKind.H else RichKind.P
     }
 

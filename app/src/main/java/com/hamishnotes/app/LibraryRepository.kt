@@ -60,6 +60,8 @@ class LibraryRepository(context: Context) {
     private val thumbDir = File(root, "thumbs").apply { mkdirs() }
     private val imgRoot = File(root, "images").apply { mkdirs() }
     private val ocrRoot = File(root, "ocr").apply { mkdirs() }
+    /** القراءة المحسّنة للملخصات، منفصلة عن القراءة العادية. */
+    private val richRoot = File(root, "ocr2").apply { mkdirs() }
     private val partsRoot = File(root, "parts").apply { mkdirs() }
     /** مرفقات تطبيق الآيباد في النسخ القابلة للتعديل: تُحفظ كما هي ويُعاد إرفاقها عند التصدير. */
     private val extrasRoot = File(root, "extras").apply { mkdirs() }
@@ -361,6 +363,7 @@ class LibraryRepository(context: Context) {
         File(thumbDir, "${src.id}.jpg").takeIf { it.exists() }?.copyTo(File(thumbDir, "$id.jpg"))
         File(imgRoot, src.id).takeIf { it.exists() }?.copyRecursively(File(imgRoot, id))
         File(ocrRoot, src.id).takeIf { it.exists() }?.copyRecursively(File(ocrRoot, id))
+        File(richRoot, src.id).takeIf { it.exists() }?.copyRecursively(File(richRoot, id))
         File(pagesDir, "${src.id}.json").takeIf { it.exists() }?.copyTo(File(pagesDir, "$id.json"))
         File(partsRoot, src.id).takeIf { it.exists() }?.copyRecursively(File(partsRoot, id))
         File(extrasRoot, src.id).takeIf { it.exists() }?.copyRecursively(File(extrasRoot, id))
@@ -385,6 +388,7 @@ class LibraryRepository(context: Context) {
         File(thumbDir, "${entry.id}.jpg").delete()
         File(imgRoot, entry.id).deleteRecursively()
         File(ocrRoot, entry.id).deleteRecursively()
+        File(richRoot, entry.id).deleteRecursively()
         File(pagesDir, "${entry.id}.json").delete()
         File(partsRoot, entry.id).deleteRecursively()
         File(extrasRoot, entry.id).deleteRecursively()
@@ -562,7 +566,17 @@ class LibraryRepository(context: Context) {
                                 level = o.optInt("lv", 1),
                                 emphasis = if (em == null) emptyList() else (0 until em.length()).map { em.getString(it) },
                                 strongRects = strong,
-                                inSummary = o.optBoolean("sum", true)
+                                inSummary = o.optBoolean("sum", true),
+                                source = o.optJSONArray("src")?.let { a -> MarkSource.of(List(a.length()) { a.getInt(it) }) },
+                                image = o.optJSONObject("img")?.let { g ->
+                                    val b = g.getJSONArray("b")
+                                    MarkImage(
+                                        // اسم فقط: ملف مستورد لا يصل إلى خارج مجلد صور المستند
+                                        File(g.getString("f")).name,
+                                        MarkRect(b.getDouble(0).toFloat(), b.getDouble(1).toFloat(), b.getDouble(2).toFloat(), b.getDouble(3).toFloat()),
+                                        g.optDouble("a", 1.0).toFloat().takeIf { it > 0f } ?: 1f, g.optBoolean("free")
+                                    )
+                                }
                             )
                         )
                     } catch (e: Throwable) {
@@ -731,6 +745,14 @@ class LibraryRepository(context: Context) {
                                     put(it.l.toDouble()); put(it.t.toDouble()); put(it.r.toDouble()); put(it.b.toDouble())
                                 }
                             })
+                            .apply {
+                                m.source?.let { put("src", JSONArray(it.toInts())) }
+                                m.image?.let { g ->
+                                    put("img", JSONObject().put("f", g.file).put("a", g.aspect.toDouble()).put("free", g.free).put("b", JSONArray().apply {
+                                        put(g.box.l.toDouble()); put(g.box.t.toDouble()); put(g.box.r.toDouble()); put(g.box.b.toDouble())
+                                    }))
+                                }
+                            }
                     )
                 }
             }
@@ -1283,6 +1305,8 @@ class LibraryRepository(context: Context) {
     }
 
     // ---------- القراءة الضوئية ----------
+
+    fun richStore(id: String) = RichStore(File(richRoot, id))
 
     fun saveOcrPage(id: String, page: Int, data: OcrPage) {
         try {

@@ -114,7 +114,7 @@ object KeyShortcuts {
     }
 
     private fun hasSelection(s: DocSession) =
-        s.lassoSel != null || s.selectedImageId != null || s.selectedTextId != null || s.selectedNoteId != null || s.selection != null
+        s.lassoSel != null || s.lassoArea != null || s.selectedImageId != null || s.selectedTextId != null || s.selectedNoteId != null || s.selection != null
 
     private fun clearSelection(s: DocSession) {
         s.lassoSel = null

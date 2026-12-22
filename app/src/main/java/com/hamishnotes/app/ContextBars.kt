@@ -142,10 +142,10 @@ internal fun CtxBtn(
 
 /** «⋯»: بقية الأوامر في قائمة صغيرة. */
 @Composable
-internal fun CtxMore(content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
+internal fun CtxMore(label: String = "⋯", mark: Boolean = false, content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        CtxBtn("⋯") { open = true }
+        Box(if (mark && open) Modifier.clip(CtxBtnShape).background(Palette.NavySoft) else Modifier) { CtxBtn(label) { open = true } }
         DropdownMenu(
             expanded = open, onDismissRequest = { open = false },
             shape = RoundedCornerShape(14.dp), containerColor = Palette.Surface, shadowElevation = 12.dp
@@ -259,14 +259,15 @@ internal fun DocSession.lassoRect(): Rect? {
     return Rect(bb[0], bb[1], bb[2], bb[3])
 }
 
+internal fun LassoArea.rect() = Rect(l, t, r, b)
+
 /** حدود النص المحدد في صفحة PDF. */
 internal fun DocSession.selectionBounds(): Rect? {
     val sel = selection ?: return null
     val words = ocr[sel.page]?.words ?: return null
-    val a = minOf(sel.start, sel.end).coerceAtLeast(0)
-    val z = maxOf(sel.start, sel.end).coerceAtMost(words.lastIndex)
-    if (a > z) return null
+    val picked = selected(sel).filter { it in words.indices }
+    if (picked.isEmpty()) return null
     var l = Float.MAX_VALUE; var t = Float.MAX_VALUE; var r = -Float.MAX_VALUE; var b = -Float.MAX_VALUE
-    for (i in a..z) { val w = words[i]; l = minOf(l, w.l); t = minOf(t, w.t); r = maxOf(r, w.r); b = maxOf(b, w.b) }
+    for (i in picked) { val w = words[i]; l = minOf(l, w.l); t = minOf(t, w.t); r = maxOf(r, w.r); b = maxOf(b, w.b) }
     return Rect(l, t, r, b)
 }

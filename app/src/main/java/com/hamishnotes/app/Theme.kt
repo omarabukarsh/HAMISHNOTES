@@ -131,6 +131,8 @@ object Palette {
     val OnInkMuted: Color get() = if (ThemeState.light) ThemeState.scheme.onDeepMuted else Color(0xFF9A9A9A)
 
     val Danger = Color(0xFFB3261E)
+    /** خط منقّط تحت رقم يحتاج مراجعة. */
+    val Doubt: Color get() = if (D) Color(0xFFF5B041) else Color(0xFFB45309)
 
     // واجهة المحرر (التبويبات، بطاقة الأدوات، الأشرطة العائمة): فاتحة في المظهر الفاتح، وفحمية داكنة في الكحلي
     val ChromeBg: Color get() = ThemeState.scheme.deep

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,6 +45,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,11 +61,25 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.unit.sp
 
 /**
@@ -86,6 +104,8 @@ fun SummaryDrawer(
     val blocks = remember(all, tidy, edits, colorFilter, byColor) {
         Summary.display(all, tidy, edits, colorFilter, byColor) { c.labelOf(it) }
     }
+    // الصورة الضيقة تبدأ من جهة نص الملخص
+    val docRtl = remember(blocks) { blocks.firstOrNull { it is SPara || it is SHeading }?.let { Summary.rtl(if (it is SPara) it.text else (it as SHeading).text) } ?: false }
     // الألوان المستخدمة في هذا المستند (للتصفية)
     val usedColors = remember(all) {
         val m = LinkedHashMap<Int, Color>()
@@ -304,6 +324,7 @@ fun SummaryDrawer(
                                         is STable -> b.rows
                                         is SHeading -> listOf(listOf(b.text))
                                         is SPara -> listOf(b.text.split('|').map { it.trim() })
+                                        is SImage -> emptyList()
                                     }
                                 }
                                 s.addToTable(target, selected, newRows)
@@ -375,13 +396,13 @@ fun SummaryDrawer(
                                         if (cr != null) {
                                             // لمسة على نص مختار تبدّل دوره
                                             if (role != null) cardRoles = cr + (b.key to !role)
-                                        } else if (b.key != tableTarget && (!selectForMap || MindMap.nodeKey(b.key) != null)) {
+                                        } else if (b !is SImage && b.key != tableTarget && (!selectForMap || MindMap.nodeKey(b.key) != null)) {
                                             selected = if (isSel) selected - b.key else selected + b.key
                                         }
                                     },
                                     selectable = if (cr != null) role != null
-                                    else !(selecting && b.key == tableTarget) && !(selecting && selectForMap && MindMap.nodeKey(b.key) == null),
-                                    mapKey = if (tidy) null else MindMap.nodeKey(b.key),
+                                    else !(selecting && b is SImage) && !(selecting && b.key == tableTarget) && !(selecting && selectForMap && MindMap.nodeKey(b.key) == null),
+                                    mapKey = if (tidy || b is SImage) null else MindMap.nodeKey(b.key),
                                     onMapPlace = { k -> placeKeys = listOf(k) },
                                     onMapSelect = {
                                         selecting = true
@@ -406,7 +427,8 @@ fun SummaryDrawer(
                                     onMakeCard = { cardFrom = it },
                                     onJump = onJump,
                                     onEdit = { editing = it },
-                                    isTableTarget = tableTarget != null && b.key == tableTarget
+                                    isTableTarget = tableTarget != null && b.key == tableTarget,
+                                    rtl = docRtl
                                 )
                                 if (cr != null && role != null) {
                                     CardRoleChips(
@@ -544,7 +566,7 @@ fun emphasized(text: String, emphasis: List<String>): AnnotatedString = buildAnn
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BlockView(
+internal fun BlockView(
     s: DocSession,
     b: SBlock,
     shownKeys: List<String>,
@@ -561,7 +583,8 @@ private fun BlockView(
     mapKey: String? = null,
     onMapPlace: (String) -> Unit = {},
     onMapSelect: () -> Unit = {},
-    isTableTarget: Boolean = false
+    isTableTarget: Boolean = false,
+    rtl: Boolean = false
 ) {
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
@@ -570,6 +593,8 @@ private fun BlockView(
     val userTable = b.key.startsWith("g:")
     val overridden = userTable || edits.kinds.containsKey(b.key) || b.key in edits.order
     val pos = shownKeys.indexOf(b.key)
+    // أثناء اختيار النصوص تبقى الضغطة للاختيار
+    val onDoubt: ((Doubt) -> Unit)? = if (selecting) null else s::clearDoubt
     Box {
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
@@ -578,7 +603,7 @@ private fun BlockView(
                     // ضغط مطوّل في «كما التُقط»: اختيار عدة نصوص للخريطة
                     onLongClick = { if (!selecting && mapKey != null) onMapSelect() else if (selecting) onToggleSelect() else menu = true }
                 )
-                .padding(vertical = 5.dp)
+                .padding(vertical = if (b is SPara && b.style != SStyle.TEXT) 3.dp else 5.dp)
         ) {
             if (selecting && selectionIndex >= 0) {
                 Text(
@@ -591,16 +616,14 @@ private fun BlockView(
                 Text(L("الجدول الذي تضم إليه", "Table you are adding to"), fontSize = 11.sp, color = Palette.GoldDeep)
             }
             when (b) {
-                is SHeading -> Text(
-                    b.text, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp, lineHeight = 30.sp, color = Palette.NavyText,
-                    modifier = Modifier.padding(top = 10.dp)
+                is SHeading -> DoubtText(
+                    AnnotatedString(b.text), b.doubts, onDoubt, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
+                    fontSize = if (b.level > 1) 17.sp else 20.sp, lineHeight = if (b.level > 1) 26.sp else 30.sp, color = Palette.NavyText,
+                    modifier = Modifier.padding(top = if (b.level > 1) 4.dp else 10.dp)
                 )
-                is SPara -> Text(
-                    emphasized(b.text, b.emphasis),
-                    fontSize = 15.sp, lineHeight = 25.sp, color = Palette.TextPrimary
-                )
-                is STable -> TableView(b.rows, b.header)
+                is SPara -> ParaView(b, onDoubt)
+                is STable -> TableView(b.rows, b.header, b.tidy, b.doubts, onDoubt)
+                is SImage -> ImageView(s, b, rtl)
             }
         }
         // تبويب صغير يظهر عند الضغط على الجزء
@@ -617,6 +640,7 @@ private fun BlockView(
             when (b) {
                 is SHeading -> MenuRow(L("نص عادي", "Plain text"), R.drawable.ph_text) { menu = false; s.setBlockKind(b.key, "p") }
                 is SPara -> MenuRow(L("اجعله عنوانًا", "Make heading"), R.drawable.ph_text) { menu = false; s.setBlockKind(b.key, "h") }
+                is SImage -> {}
                 is STable -> if (!userTable) {
                     MenuRow(L("تحويل إلى نص", "Convert to text"), R.drawable.ph_text) { menu = false; s.setBlockKind(b.key, "p") }
                 }
@@ -627,7 +651,7 @@ private fun BlockView(
             }
             if (userTable) {
                 MenuRow(L("فك الجدول", "Unmake table"), R.drawable.ph_close) { menu = false; s.removeTable(b.key) }
-            } else if (b !is STable) {
+            } else if (b !is STable && b !is SImage) {
                 MenuRow(L("ضعه في جدول…", "Put in a table…"), R.drawable.ph_pages) { menu = false; onStartTable() }
             }
             if (pos > 0) MenuRow(L("تحريك لأعلى", "Move up"), R.drawable.ph_caret_up) { menu = false; s.moveBlock(shownKeys, b.key, -1) }
@@ -639,15 +663,15 @@ private fun BlockView(
             }
             Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(Palette.Divider))
             if (first != null) {
-                MenuRow(L("انتقال إلى الموضع", "Go to location"), R.drawable.ph_search) { menu = false; onJump(first) }
-                MenuRow(L("تعديل النص", "Edit text"), R.drawable.ph_note) { menu = false; onEdit(first) }
+                if (first.image?.gone != true) MenuRow(L("انتقال إلى الموضع", "Go to location"), R.drawable.ph_search) { menu = false; onJump(first) }
+                if (b !is SImage) MenuRow(L("تعديل النص", "Edit text"), R.drawable.ph_note) { menu = false; onEdit(first) }
             }
-            MenuRow(L("اجعله بطاقة", "Make it a card"), R.drawable.ph_cards) { menu = false; onMakeCard(b) }
+            if (b !is SImage) MenuRow(L("اجعله بطاقة", "Make it a card"), R.drawable.ph_cards) { menu = false; onMakeCard(b) }
             MenuRow(L("نسخ", "Copy"), R.drawable.ph_copy) {
                 menu = false
-                copy(context, Summary.plainText("", listOf(b)).trim())
+                if (b is SImage) s.copySummaryImage(context, b) else copy(context, Summary.plainText("", listOf(b)).trim())
             }
-            MenuRow(L("حذف التمييز", "Delete highlight"), R.drawable.ph_trash, Palette.Danger) {
+            MenuRow(if (b is SImage) L("حذف الصورة", "Delete image") else L("حذف التمييز", "Delete highlight"), R.drawable.ph_trash, Palette.Danger) {
                 menu = false
                 b.marks.forEach { s.deleteMark(it.id) }
             }
@@ -664,8 +688,172 @@ private fun MenuRow(label: String, icon: Int, color: Color = Palette.TextPrimary
     )
 }
 
+/** نص تحت أرقامه المشكوك فيها خط منقّط؛ ضغطة على الرقم تزيله. shift = بداية هذا النص من النص الذي حُسبت فيه المواضع. */
 @Composable
-private fun TableView(rows: List<List<String>>, header: Boolean = true) {
+private fun DoubtText(
+    text: AnnotatedString, doubts: List<Doubt>, onDoubt: ((Doubt) -> Unit)?, shift: Int = 0, modifier: Modifier = Modifier,
+    fontSize: TextUnit, lineHeight: TextUnit, color: Color, fontWeight: FontWeight? = null, fontFamily: FontFamily? = null
+) {
+    if (doubts.isEmpty()) {
+        Text(text, modifier, color = color, fontSize = fontSize, lineHeight = lineHeight, fontWeight = fontWeight, fontFamily = fontFamily)
+        return
+    }
+    var lay by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
+    fun boxOf(d: Doubt): Rect? {
+        val r = lay ?: return null
+        val a = d.at - shift
+        val z = (a + d.len).coerceAtMost(r.layoutInput.text.length) - 1
+        if (a < 0 || z < a) return null
+        val p = r.getBoundingBox(a)
+        val q = r.getBoundingBox(z)
+        return Rect(minOf(p.left, q.left), p.top, maxOf(p.right, q.right), r.getLineBaseline(r.getLineForOffset(a)))
+    }
+    val tone = Palette.Doubt
+    Text(
+        text,
+        modifier.drawBehind {
+            val w = 2.dp.toPx()
+            for (d in doubts) boxOf(d)?.let { b ->
+                val y = b.bottom + 4.dp.toPx()
+                drawLine(tone, Offset(b.left + w / 2, y), Offset(b.right, y), w, StrokeCap.Round, PathEffect.dashPathEffect(floatArrayOf(0.01f, 2f * w)))
+            }
+        }.then(
+            if (onDoubt == null) Modifier else Modifier.pointerInput(doubts, text) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val pad = 8.dp.toPx()
+                    val hit = doubts.firstOrNull { d -> boxOf(d)?.let { Rect(it.left - pad, it.top - pad / 2, it.right + pad, it.bottom + pad).contains(down.position) } == true }
+                        ?: return@awaitEachGesture
+                    // الضغطة للرقم وحده، فلا تفتح قائمة الجزء
+                    down.consume()
+                    waitForUpOrCancellation()?.let {
+                        it.consume()
+                        onDoubt(hit)
+                    }
+                }
+            }
+        ),
+        color = color, fontSize = fontSize, lineHeight = lineHeight, fontWeight = fontWeight, fontFamily = fontFamily, onTextLayout = { lay = it }
+    )
+}
+
+/** فقرة أو بند بعلامته ومستواه أو عنوان صغير أو شارة؛ الاتجاه من النص نفسه. */
+@Composable
+private fun ParaView(b: SPara, onDoubt: ((Doubt) -> Unit)?) = ByText(b.text) {
+    val grids = remember(b.text) { MatrixText.pieces(b.text) }
+    if (grids != null && b.doubts.isEmpty() && b.style != SStyle.TAG) Row(Modifier.padding(start = (22 * b.level).dp)) {
+        if (b.style == SStyle.ITEM) Text(
+            b.marker, Modifier.align(Alignment.CenterVertically).padding(end = 8.dp).widthIn(min = 14.dp),
+            fontSize = 15.sp, lineHeight = 25.sp, color = Palette.Gold, fontWeight = FontWeight.Bold
+        )
+        MatrixView(grids, b.emphasis)
+    } else when (b.style) {
+        SStyle.TAG -> Badge(b.text)
+        SStyle.ITEM -> Row(Modifier.padding(start = (22 * b.level).dp)) {
+            Text(
+                if (b.level > 0 && b.marker == "•") "–" else if (b.marker == "→" && RichText.isArabic(b.text.first())) "←" else b.marker,
+                fontSize = 15.sp, lineHeight = 25.sp, color = Palette.Gold, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(end = 8.dp).widthIn(min = 14.dp)
+            )
+            DoubtText(emphasized(b.text, b.emphasis), b.doubts, onDoubt, fontSize = 15.sp, lineHeight = 25.sp, color = Palette.TextPrimary)
+        }
+        else -> DoubtText(
+            emphasized(b.text, b.emphasis), b.doubts, onDoubt, fontSize = 15.sp, lineHeight = 25.sp, color = Palette.TextPrimary,
+            fontWeight = if (b.style == SStyle.LABEL) FontWeight.Bold else FontWeight.Normal
+        )
+    }
+}
+
+/** معادلة فيها مصفوفات: كل مصفوفة شبكة بين قوسين مربعين، وما بينها في وسط ارتفاعها. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun MatrixView(pieces: List<Any>, emphasis: List<String>) {
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(9.dp), verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        for (p in pieces) if (p is MatrixText.Matrix) MatrixGrid(p, Modifier.align(Alignment.CenterVertically)) else {
+            val t = p as String
+            val arrow = t.all { it in "→←↔⇒⇔⟶ " }
+            Text(
+                emphasized(t, emphasis), Modifier.align(Alignment.CenterVertically),
+                fontSize = 15.sp, lineHeight = 25.sp, color = if (arrow) Palette.Gold else Palette.TextPrimary
+            )
+        }
+    }
+}
+
+@Composable
+private fun MatrixGrid(m: MatrixText.Matrix, modifier: Modifier) = CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+    val ink = Palette.TextPrimary
+    val thin = Palette.TextSecondary
+    // المصفوفة الأعرض من الدرج تُسحب أفقيًا
+    Box(modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
+        Row(
+            Modifier.drawBehind {
+                val w = 1.4.dp.toPx()
+                val tick = 6.dp.toPx()
+                for ((x, d) in listOf(w / 2 to tick, size.width - w / 2 to -tick)) {
+                    drawLine(ink, Offset(x, 0f), Offset(x, size.height), w)
+                    drawLine(ink, Offset(x, w / 2), Offset(x + d, w / 2), w)
+                    drawLine(ink, Offset(x, size.height - w / 2), Offset(x + d, size.height - w / 2), w)
+                }
+            }.padding(horizontal = 9.dp, vertical = 4.dp)
+        ) {
+            for (c in m.rows[0].indices) {
+                val bar = m.split > 0 && c == m.split
+                Column(
+                    Modifier.then(
+                        if (bar) Modifier.padding(start = 9.dp).drawBehind { drawLine(thin, Offset(0f, 2.dp.toPx()), Offset(0f, size.height - 2.dp.toPx()), 1.dp.toPx()) }.padding(start = 10.dp)
+                        else if (c > 0) Modifier.padding(start = 14.dp) else Modifier
+                    ),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    for (row in m.rows) Text(row[c], fontSize = 15.sp, lineHeight = 25.sp, color = ink, maxLines = 1, softWrap = false)
+                }
+            }
+        }
+    }
+}
+
+/** صورة من الصفحة: تُقرأ من الملف مصغّرة عند ظهورها فقط. المستطيلة بإطار رفيع، والحرة بشكلها. */
+@Composable
+private fun ImageView(s: DocSession, b: SImage, rtl: Boolean) {
+    val path = AppController.repo.imageFile(s.id, b.file).absolutePath
+    val bmp by androidx.compose.runtime.produceState(ImageCache.get("$path#s"), path) {
+        if (value == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            AreaImage.load(java.io.File(path), 700)?.also { ImageCache.put("$path#s", it) }
+        }
+    }
+    val shape = RoundedCornerShape(if (b.free) 0.dp else 8.dp)
+    CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+        Box(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+            Box(
+                // الصورة الطويلة لا تتجاوز ارتفاع الدرج
+                Modifier.fillMaxWidth(minOf(AreaImage.widthOf(b), 1.3f * b.aspect)).aspectRatio(b.aspect)
+                    .then(if (b.free) Modifier else Modifier.clip(shape).border(1.dp, Palette.Divider, shape))
+            ) {
+                bmp?.let { androidx.compose.foundation.Image(it.asImageBitmap(), L("صورة من الصفحة", "Image from the page"), Modifier.fillMaxSize()) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ByText(text: String, content: @Composable () -> Unit) {
+    val dir = if (Summary.rtl(text)) LayoutDirection.Rtl else LayoutDirection.Ltr
+    CompositionLocalProvider(LocalLayoutDirection provides dir) { Box(Modifier.fillMaxWidth()) { content() } }
+}
+
+@Composable
+private fun Badge(text: String) = Text(
+    text, fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Gold,
+    modifier = Modifier.border(1.dp, Palette.Gold, RoundedCornerShape(9.dp)).padding(horizontal = 8.dp, vertical = 1.dp)
+)
+
+@Composable
+private fun TableView(
+    rows: List<List<String>>, header: Boolean = true, tidy: Boolean = false, doubts: List<Doubt> = emptyList(), onDoubt: ((Doubt) -> Unit)? = null
+) {
     val cols = rows.maxOfOrNull { it.size } ?: 1
     val line = Palette.Divider
     Column(
@@ -683,12 +871,27 @@ private fun TableView(rows: List<List<String>>, header: Boolean = true) {
                             .border(0.5.dp, line)
                             .padding(horizontal = 6.dp, vertical = 5.dp)
                     ) {
-                        Text(
-                            row.getOrNull(ci) ?: "",
-                            fontSize = 12.sp, lineHeight = 17.sp,
-                            fontWeight = if (header && ri == 0) FontWeight.Bold else FontWeight.Normal,
-                            color = Palette.TextPrimary
-                        )
+                        val cell = row.getOrNull(ci) ?: ""
+                        val weight = if (header && (ri == 0 || tidy && ci == 0)) FontWeight.Bold else FontWeight.Normal
+                        val mine = doubts.filter { it.row == ri && it.col == ci }
+                        val lines = if (tidy) Summary.cellLines(cell) else emptyList()
+                        if (lines.size < 2 && lines.none { it.tag || it.marker.isNotEmpty() }) {
+                            DoubtText(AnnotatedString(cell), mine, onDoubt, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = weight, color = Palette.TextPrimary)
+                        } else ByText(cell) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                // أسطر الخلية مقاطع متتابعة من نصها
+                                var from = 0
+                                val starts = lines.map { q -> cell.indexOf(q.text, from).also { if (it >= 0) from = it + q.text.length } }
+                                for ((k, q) in lines.withIndex()) if (q.tag) Badge(q.text) else Row {
+                                    if (q.marker.isNotEmpty()) Text(
+                                        q.marker, fontSize = 12.sp, lineHeight = 17.sp, color = Palette.Gold, fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(end = 5.dp)
+                                    )
+                                    val here = mine.filter { starts[k] >= 0 && it.at in starts[k] until starts[k] + q.text.length }
+                                    DoubtText(AnnotatedString(q.text), here, onDoubt, shift = starts[k], fontSize = 12.sp, lineHeight = 17.sp, fontWeight = weight, color = Palette.TextPrimary)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -740,7 +943,7 @@ private fun EditMarkDialog(initial: String, onSave: (String) -> Unit, onDismiss:
                         .clickable {
                             text = text.split(Regex("\\n\\s*\\n")).joinToString("\n\n") { para ->
                                 val t = para.trim()
-                                if (t.startsWith("#") || t.split('\n').all { it.contains('|') }) t
+                                if (t.startsWith("#") || t.startsWith(RichText.VERBATIM) || t.split('\n').all { it.contains('|') }) t
                                 else TextTidy.sentences(TextTidy.clean(t)).joinToString(" ")
                             }
                         }

@@ -29,4 +29,75 @@ class SummaryRulesTest {
         assertEquals(listOf("Penicillins inhibit the enzyme transpeptidase in the cell wall."), blocks.map { (it as SPara).text })
     }
 
+    private val v = RichText.VERBATIM
+    private fun paras(b: List<SBlock>) = b.filterIsInstance<SPara>()
+
+    @Test
+    fun tidyKeepsItemLevelsAndHeadings() {
+        val b = Summary.build(listOf(mark("a", "# Discharge\n\n## Definition\n\n${v}• Includes:\n\n${v}  • Deaths")), tidy = true)
+        assertEquals(listOf(1, 2), b.filterIsInstance<SHeading>().map { it.level })
+        assertEquals(listOf(0, 1), paras(b).map { it.level })
+        assertEquals(listOf("• Includes:", "• Deaths"), paras(b).map { it.full.trim() })
+    }
+
+    @Test
+    fun tidyNeverDropsRepeatedWordsOrAddsAny() {
+        val b = Summary.build(listOf(mark("a", "Compare\n${v}Compare health status between cities\n${v}Evaluate\n${v}Measure 1,000 cases")), tidy = true)
+        assertEquals("Compare Compare health status between cities Evaluate Measure 1,000 cases", paras(b).joinToString(" ") { it.full })
+    }
+
+    @Test
+    fun wrappedLetterIsNotAListMarker() {
+        val b = Summary.build(listOf(mark("a", "Some are poorly absorbed because of acid lability, such as Pen\nG. Food delays the absorption of some.")), tidy = true)
+        assertEquals("Some are poorly absorbed because of acid lability, such as Pen G. Food delays the absorption of some.", paras(b).single().full)
+    }
+
+    @Test
+    fun linkRepeatedInThreePagesIsHiddenButRepeatedFactIsNot() {
+        val marks = (0 until 40).map { p ->
+            val end = when { p in 5..7 -> "COX1 & COX2"; p in 10..12 -> "https://example.com/library"; p in 20..22 -> "جميع الحقوق محفوظة"; else -> "Last line $p" }
+            mark("m$p", "Text of page $p.\n\n$end", page = p)
+        }
+        val all = paras(Summary.build(marks, tidy = true)).map { it.full }
+        assertEquals(3, all.count { "COX1 & COX2" in it })
+        assertEquals(0, all.count { "example.com" in it || "الحقوق" in it })
+        assertEquals(37 - 3 - 3 + 0, all.count { "Last line" in it } )
+        assertEquals(3, paras(Summary.build(marks, tidy = false)).count { "example.com" in it.text })
+    }
+
+    @Test
+    fun lamAlefGlyphKeepsItsLetterOrder() {
+        // الأشكال من اليسار إلى اليمين كما تظهر، و«لا» شكل واحد بحرفين
+        assertEquals("العلاج", PdfTextLayer.fixLigatures("العالج", listOf("ج", "لا", "ع", "ل", "ا")))
+        assertEquals("لا", PdfTextLayer.fixLigatures("ال", listOf("لا")))
+        assertEquals("الأدوية", PdfTextLayer.fixLigatures("األدوية", listOf("ة", "ي", "و", "د", "لأ", "ا")))
+        // بلا شكل مدمج: لا تغيير
+        assertEquals("العالم", PdfTextLayer.fixLigatures("العالم", listOf("م", "ل", "ا", "ع", "ل", "ا")))
+    }
+
+    @Test
+    fun imageKeepsItsPlaceAndNeverJoinsText() {
+        val img = TextMark("i", 0, emptyList(), Color(0xFFFFEB3B), "", 2L, image = MarkImage("sum-1.webp", MarkRect(0.1f, 0.2f, 0.6f, 0.4f), 2f, true))
+        val list = MarkMerge.readingOrder(listOf(listOf(mark("b", "goes on after the image.", top = 0.5f), img, mark("a", "The first part of a sentence that", top = 0.1f))))
+        for (tidy in listOf(true, false)) {
+            val b = Summary.build(list, tidy)
+            assertEquals(listOf("a", "i", "b"), b.map { it.marks.single().id })
+            assertEquals(0.5f, (b[1] as SImage).width, 1e-4f)
+            assertEquals(true, L("[صورة]", "[Image]") in Summary.plainText("", b))
+        }
+        assertEquals(2, MindMap.items(list).size)
+    }
+
+    @Test
+    fun choicesSitUnderTheirQuestion() {
+        val b = paras(Summary.build(listOf(mark("a", "${v}1. Which organ pumps blood?\n\n${v}A) Liver B) Heart C) Lung D) Skin\n\n${v}2. Pick one\n\n${v}□ Yes\n\n${v}□ No")), tidy = true))
+        assertEquals(listOf("1. Which organ pumps blood?", "A) Liver", "B) Heart", "C) Lung", "D) Skin", "2. Pick one", "□ Yes", "□ No"), b.map { it.full.trim() })
+        assertEquals(listOf(0, 1, 1, 1, 1, 0, 1, 1), b.map { it.level })
+    }
+
+    @Test
+    fun lettersInsideASentenceAreNotChoices() {
+        val t = "Vitamin A. and vitamin B. are stored in the liver"
+        assertEquals(t, paras(Summary.build(listOf(mark("a", t)), tidy = true)).joinToString(" ") { it.full })
+    }
 }

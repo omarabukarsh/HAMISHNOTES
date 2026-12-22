@@ -157,6 +157,13 @@ object FontStore {
         sp.edit().putString("recent", recent.joinToString("\n")).apply()
     }
 
+    fun online(): Boolean = try {
+        val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    } catch (t: Throwable) {
+        false
+    }
+
     fun unmetered(): Boolean {
         return try {
             val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager

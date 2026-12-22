@@ -58,7 +58,8 @@ object TextLayout {
                 val first = row[0]
                 val ov = min(ln.b, first.b) - max(ln.t, first.t)
                 val minH = min(ln.b - ln.t, first.b - first.t).coerceAtLeast(1e-6f)
-                if (ov >= 0.5f * minH) {
+                // سطر أطول بكثير (كتابة كبيرة أو شخبطة تعبر عدة أسطر) لا يجمعها في صف واحد
+                if (ov >= 0.5f * minH && max(ln.b - ln.t, first.b - first.t) <= 2.6f * minH) {
                     row.add(ln)
                     continue
                 }

@@ -132,4 +132,41 @@ class HandwritingLayoutTest {
         val strokes = en(0.10f) + small
         assertEquals(2, InkToText.lines(strokes).size)
     }
+
+    @Test
+    fun tallScribbleAndLongTailsDoNotGlueLines() {
+        // ثلاثة أسطر متقاربة، في أولها ذيول طويلة تبلغ السطر الذي تحتها، وشخبطة تعبرها كلها
+        val rows = (0..2).map { k -> (0..5).flatMap { en(0.1f + it * 0.1f, 0.10f + k * 0.05f) } }
+        val tails = (0..2).map { st(0.163f + it * 0.2f, 0.17f + it * 0.2f, 0.11f, 0.165f) }
+        val scribble = (0..4).map { st(0.80f + it * 0.01f, 0.83f + it * 0.01f, 0.08f, 0.27f) }
+        val lines = HandwritingLayout.lines(rows.flatten() + tails + scribble, HwLang.ENGLISH, defaultRtl = false)
+        val text = lines.filter { l -> l.runs.sumOf { it.words.size } >= 5 }
+        assertEquals(3, text.size)
+        for (l in text) {
+            val ws = l.runs.flatMap { it.words }
+            assertTrue(ws.maxOf { it.b } - ws.minOf { it.t } < 0.08f)
+        }
+        // التظليل: مستطيل لكل سطر لا كتلة واحدة
+        val words = lines.flatMapIndexed { i, l -> l.runs.flatMap { it.words }.map { HandwritingLayout.toWord(it, "w", i) } }
+        val picked = words.indices.filter { words[it].r < 0.75f }
+        assertTrue(TextLayout.rectsFor(words, picked).all { it.b - it.t < 0.1f })
+    }
+
+    @Test
+    fun drawnBulletIsNotALetter() {
+        val dot = st(0.05f, 0.055f, 0.112f, 0.117f)
+        val line = HandwritingLayout.lines(listOf(dot) + en(0.10f) + en(0.20f), HwLang.ENGLISH, defaultRtl = false).single()
+        assertNotNull(line.bullet)
+        assertEquals(2, line.runs.sumOf { it.words.size })
+        // نقطة نهاية الجملة تبقى مع كلامها
+        val end = st(0.30f, 0.303f, 0.127f, 0.130f)
+        assertEquals(null, HandwritingLayout.lines(en(0.10f) + en(0.20f) + end, HwLang.ENGLISH, defaultRtl = false).single().bullet)
+    }
+
+    @Test
+    fun scratchedOutStrokeIsNotRead() {
+        val zig = Ink((0..40).map { Pt(0.4f + it * 0.002f, if (it % 2 == 0) 0.09f else 0.15f, 0.5f) }, Color.Black, 0.002f)
+        val lines = HandwritingLayout.lines(en(0.1f) + en(0.2f) + zig, HwLang.ENGLISH, defaultRtl = false)
+        assertEquals(2, all(lines).size)
+    }
 }

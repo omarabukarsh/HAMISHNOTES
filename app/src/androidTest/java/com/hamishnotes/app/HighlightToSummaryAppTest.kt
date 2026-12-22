@@ -66,7 +66,7 @@ class HighlightToSummaryAppTest {
 
         // تصدير الملخص كما يفعل زر «حفظ PDF» في الدرج، ثم قراءة الملف الناتج بطبقة النص
         val out = File(DeviceFiles.reportDir(), "exported-summary.pdf")
-        val pages = Exporter.exportSummary(DeviceFiles.target, s.title, blocks, Uri.fromFile(out))
+        val pages = Exporter.exportSummary(DeviceFiles.target, s.title, "", blocks, Uri.fromFile(out))
         assertTrue("التصدير لم ينتج صفحات", pages > 0)
         val exported = DeviceFiles.realWords(out, (0 until pages).toList()).values.flatten().map { it.text }
         val exportedTokens = GoldenCheck.tokens(exported.joinToString(" ")).toSet()

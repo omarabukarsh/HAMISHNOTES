@@ -43,6 +43,40 @@ import com.google.mlkit.vision.digitalink.recognition.Ink as MlInk
  * يحتاج تنزيل حزمة اللغة مرة واحدة (نحو 20 ميغابايت)، ثم يعمل دون إنترنت.
  */
 object InkToText {
+    private fun part(v: List<Float>, p: Float): Float = v.sorted().let { it[((it.size - 1) * p).toInt()] }
+
+    /** ارتفاع الكتابة المعتاد في هذه الخطوط (الحروف لا النقاط). */
+    internal fun writingHeight(strokes: List<Ink>): Float {
+        val hs = strokes.filter { it.pts.isNotEmpty() }.map { s -> s.pts.maxOf { it.y } - s.pts.minOf { it.y } }
+        if (hs.isEmpty()) return 0.004f
+        val big = part(hs, 0.7f)
+        return part(hs.filter { it >= 0.3f * big }, 0.6f).coerceAtLeast(0.002f)
+    }
+
+    /** شطب أو شخبطة: القلم يذهب ويعود مرات كثيرة في مكان واحد، وليس حروفًا. */
+    internal fun scratch(s: Ink, height: Float): Boolean {
+        if (s.pts.size < 12) return false
+        val h = s.pts.maxOf { it.y } - s.pts.minOf { it.y }
+        if (h < 1.3f * height) return false
+        var turns = 0
+        var from = s.pts[0].y
+        var dir = 0
+        for (p in s.pts) {
+            val d = p.y - from
+            if (dir == 0 || d * dir > 0) {
+                if (abs(d) > 0.45f * h || dir != 0) {
+                    if (dir == 0) dir = if (d > 0) 1 else -1
+                    from = p.y
+                }
+            } else if (abs(d) > 0.45f * h) {
+                turns++
+                dir = -dir
+                from = p.y
+            }
+        }
+        return turns >= 6
+    }
+
     /** خط قلم مع حدوده ومتوسط ارتفاع نقاطه (cy): لا يسحبه ذيل حرف نازل مثل y بقدر ما يسحبه منتصف الحدود. */
     private class Mark(val ink: Ink, val order: Int) {
         val l = ink.pts.minOf { it.x }

@@ -10,12 +10,16 @@ import com.google.mlkit.vision.digitalink.recognition.DigitalInkRecognizer
 import com.google.mlkit.vision.digitalink.recognition.DigitalInkRecognizerOptions
 import com.google.mlkit.vision.digitalink.recognition.RecognitionContext
 import com.google.mlkit.vision.digitalink.recognition.WritingArea
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.IdentityHashMap
 import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import com.google.mlkit.vision.digitalink.recognition.Ink as MlInk
 
 /** لغة خط اليد في الإعدادات. */
@@ -36,7 +40,8 @@ object HandwritingLayout {
     /** كلمات متتالية من نفس اللغة تُقرأ معًا (rtl = عربي). الكلمات مرتبة بترتيب القراءة. */
     class Run(val words: List<Word>, val rtl: Boolean)
 
-    class Line(val runs: List<Run>)
+    /** bullet = نقطة تعداد مرسومة أول السطر: ليست حرفًا، فلا تُعطى للقارئ. */
+    class Line(val runs: List<Run>, val bullet: Word? = null)
 
     /** الخطوط التي تُقرأ كنص: لا الهايلايتر ولا الأشكال ولا الممحاة أو الليزر. */
     fun eligible(s: Ink): Boolean =
@@ -47,7 +52,11 @@ object HandwritingLayout {
      * الخطوط بترتيب رسمها (ترتيب القائمة)، فهو ما يكشف اتجاه الكتابة.
      */
     fun lines(strokes: List<Ink>, lang: Int, defaultRtl: Boolean): List<Line> {
-        val ok = strokes.filter(::eligible)
+        val pen = strokes.filter(::eligible)
+        if (pen.isEmpty()) return emptyList()
+        // الشطب والشخبطة لا تُقرأ كلامًا
+        val high = InkToText.writingHeight(pen)
+        val ok = pen.filterNot { InkToText.scratch(it, high) }
         if (ok.isEmpty()) return emptyList()
         val order = IdentityHashMap<Ink, Int>()
         ok.forEachIndexed { i, s -> order[s] = i }
@@ -62,11 +71,30 @@ object HandwritingLayout {
                     val dirs = words.map { direction(it.strokes, order) }
                     val known = dirs.filterNotNull()
                     val lineRtl = if (known.isEmpty()) defaultRtl else known.count { it } * 2 >= known.size
-                    words.mapIndexed { i, w -> w.withRtl(dirs[i] ?: lineRtl) }
+                    // «the» رُجع فيها لشرطة t فبدت عربية: كلمة تخالف سطرها تحتاج دليلًا أوضح
+                    val sure = known.size >= 3 && known.count { it != lineRtl } * 3 <= known.size
+                    words.mapIndexed { i, w ->
+                        val d = dirs[i]
+                        w.withRtl(if (d == null || d != lineRtl && sure && direction(w.strokes, order, 0.6f) == null) lineRtl else d)
+                    }
                 }
             }
-            Line(runs(fixed))
+            val dot = bullet(fixed)
+            Line(runs(if (dot == null) fixed else fixed.filter { it !== dot }), dot)
         }
+    }
+
+    /** نقطة صغيرة وحدها قبل أول كلمة، في وسط ارتفاعها، وبينهما فراغ. */
+    private fun bullet(words: List<Word>): Word? {
+        if (words.size < 2) return null
+        val rtl = words.count { it.rtl } * 2 > words.size
+        val o = if (rtl) words.sortedByDescending { it.r } else words.sortedBy { it.l }
+        val d = o[0]
+        val n = o[1]
+        val h = InkToText.writingHeight(words.filter { it !== d }.flatMap { it.strokes })
+        val gap = if (rtl) d.l - n.r else n.l - d.r
+        val cy = (d.t + d.b) / 2f
+        return d.takeIf { max(d.r - d.l, d.b - d.t) <= 0.5f * h && gap >= 0.35f * h && cy > n.t - 0.1f * h && cy < min(n.b, n.t + 1.6f * h) }
     }
 
     private fun Word.withRtl(v: Boolean) = Word(strokes, l, t, r, b, v)
@@ -109,7 +137,7 @@ object HandwritingLayout {
      * اتجاه كتابة الكلمة من ترتيب رسم خطوطها: true = من اليمين لليسار (عربي)،
      * false = من اليسار لليمين، null = غير واضح. النقاط والتشكيل الصغيرة لا تُحسب.
      */
-    internal fun direction(strokes: List<Ink>, order: Map<Ink, Int>): Boolean? {
+    internal fun direction(strokes: List<Ink>, order: Map<Ink, Int>, least: Float = 0.15f): Boolean? {
         if (strokes.isEmpty()) return null
         val boxes = strokes.sortedBy { order[it] ?: 0 }.map(::box)
         val wordL = boxes.minOf { it.l }
@@ -125,7 +153,7 @@ object HandwritingLayout {
         for (i in 1 until major.size) {
             score += (major[i].l + major[i].r) / 2f - (major[i - 1].l + major[i - 1].r) / 2f
         }
-        if (abs(score) < width * 0.15f) return null
+        if (abs(score) < width * least) return null
         return score < 0f
     }
 
@@ -215,6 +243,7 @@ object HandwritingReader {
     private val recognizers = HashMap<String, DigitalInkRecognizer>()
     @Volatile private var ready: Set<String> = emptySet()
     private val lastTry = HashMap<String, Long>()
+    private val loading = HashMap<String, CompletableDeferred<Boolean>>()
 
     /** ذاكرة لنتائج القراءة: إعادة قراءة صفحة لا تعيد إلا الأسطر التي تغيّرت. */
     private val cache = object : LinkedHashMap<String, List<String>>(256, 0.75f, true) {
@@ -232,6 +261,15 @@ object HandwritingReader {
     /** ينزّل حزم اللغة في الخلفية إن لم تكن موجودة. */
     fun prefetch(lang: Int) {
         AppController.scope.launch { tagsFor(lang).forEach { ensure(it) } }
+    }
+
+    /** ينتظر حتى تجهز حزم اللغة (تنزيل بدأ أو سيبدأ حين يعود الاتصال). */
+    suspend fun awaitReady(lang: Int, tries: Int = 40): Boolean {
+        repeat(tries) {
+            if (tagsFor(lang).map { ensure(it, 60_000L) }.all { it }) return true
+            delay(15_000)
+        }
+        return isReady(lang)
     }
 
     private fun model(tag: String): DigitalInkRecognitionModel? = synchronized(lock) {
@@ -259,8 +297,11 @@ object HandwritingReader {
         addOnCompleteListener { cont.resume(it.isSuccessful) }
     }
 
-    /** true إن كانت حزمة اللغة جاهزة (تُنزَّل إن لزم، بمحاولة كل دقيقة على الأكثر). */
-    suspend fun ensure(tag: String): Boolean {
+    /**
+     * true إن كانت حزمة اللغة جاهزة. تُنزَّل إن لزم (بمحاولة كل دقيقة على الأكثر)؛ وكل من يطلبها أثناء
+     * التنزيل ينتظر التنزيل نفسه حتى waitMs، ثم يكمل التنزيل في الخلفية.
+     */
+    suspend fun ensure(tag: String, waitMs: Long = 20_000L): Boolean {
         if (tag in ready) return true
         val m = model(tag) ?: return false
         val mgr = RemoteModelManager.getInstance()
@@ -269,18 +310,32 @@ object HandwritingReader {
             return true
         }
         val now = System.currentTimeMillis()
-        synchronized(lock) {
-            if (now - (lastTry[tag] ?: 0L) < 60_000L) return false
-            lastTry[tag] = now
+        var mine = false
+        val job = synchronized(lock) {
+            loading[tag] ?: run {
+                if (now - (lastTry[tag] ?: 0L) < 60_000L) return false
+                lastTry[tag] = now
+                mine = true
+                CompletableDeferred<Boolean>().also { loading[tag] = it }
+            }
         }
-        if (!mgr.download(m, DownloadConditions.Builder().build()).succeeded()) return false
-        val ok = mgr.isModelDownloaded(m).result() == true
-        if (ok) synchronized(lock) { ready = ready + tag }
-        return ok
+        if (mine) AppController.scope.launch {
+            var ok = false
+            try {
+                ok = mgr.download(m, DownloadConditions.Builder().build()).succeeded() && mgr.isModelDownloaded(m).result() == true
+            } finally {
+                synchronized(lock) {
+                    if (ok) ready = ready + tag
+                    loading.remove(tag)
+                }
+                job.complete(ok)
+            }
+        }
+        return withTimeoutOrNull(waitMs) { job.await() } ?: false
     }
 
-    private fun key(tag: String, strokes: List<Ink>): String {
-        var h = 17L
+    private fun key(tag: String, strokes: List<Ink>, pre: String): String {
+        var h = 17L + pre.hashCode()
         for (s in strokes) {
             h = h * 31 + s.pts.size
             for (p in s.pts) h = h * 31 + (p.x * 100_000).toLong() * 7 + (p.y * 100_000).toLong()
@@ -288,12 +343,9 @@ object HandwritingReader {
         return "$tag:$h"
     }
 
-    private suspend fun recognize(tag: String, strokes: List<Ink>, w: Float, h: Float): String =
-        candidates(tag, strokes, w, h).firstOrNull() ?: ""
-
     /** قراءات القارئ مرتبة من الأرجح (الأولى هي النتيجة). */
-    private suspend fun candidates(tag: String, strokes: List<Ink>, w: Float, h: Float): List<String> {
-        val k = key(tag, strokes)
+    private suspend fun candidates(tag: String, strokes: List<Ink>, w: Float, h: Float, pre: String = ""): List<String> {
+        val k = key(tag, strokes, pre)
         synchronized(lock) { cache[k] }?.let { return it }
         val rec = recognizer(tag) ?: return emptyList()
         val b = MlInk.builder()
@@ -304,7 +356,7 @@ object HandwritingReader {
         }
         // مقاس منطقة الكتابة يساعد القارئ على تمييز الحروف الكبيرة من الصغيرة
         val ctx = RecognitionContext.builder()
-            .setPreContext("")
+            .setPreContext(pre)
             .setWritingArea(WritingArea(max(w * 1000f, 1f), max(h * 1000f, 1f)))
             .build()
         val r = rec.recognize(b.build(), ctx).result()
@@ -327,22 +379,28 @@ object HandwritingReader {
         val needed = lines.flatMap { l -> l.runs.map { if (it.rtl) AR else EN } }.toSet()
         for (t in needed) if (!ensure(t)) return null
         val out = ArrayList<OcrWord>()
+        // ما سبق من الكلام باللغة نفسها يعين القارئ على الكلمة التالية
+        val said = HashMap<String, String>()
         lines.forEachIndexed { i, line ->
             val lineNo = firstLine + i
             val lineT = line.runs.minOf { r -> r.words.minOf { it.t } }
             val lineB = line.runs.maxOf { r -> r.words.maxOf { it.b } }
+            line.bullet?.let {
+                out.add(HandwritingLayout.toWord(it, "•", lineNo))
+                altsOut?.add(emptyList())
+            }
             for (run0 in line.runs) {
                 var run = run0
                 var tag = if (run.rtl) AR else EN
                 val w = run.words.maxOf { it.r } - run.words.minOf { it.l }
-                var cands = candidates(tag, run.words.flatMap { it.strokes }, w, lineB - lineT)
+                var cands = candidates(tag, run.words.flatMap { it.strokes }, w, lineB - lineT, said[tag] ?: "")
                 // كلمة إنجليزية قُرئت بقارئ العربية (لغة الكتابة «العربية»): حروفها لاتينية فقط،
                 // فتُقرأ من جديد من اليسار لليمين بقارئ الإنجليزية (وإلا تنقلب أجزاؤها مثل Omar ← arom)
                 if (run.rtl && HandwritingLayout.latinOnly(cands.firstOrNull()) && ensure(EN)) {
                     val ltr = HandwritingLayout.Run(
                         run.words.sortedBy { it.l }.map { HandwritingLayout.Word(it.strokes, it.l, it.t, it.r, it.b, false) }, false
                     )
-                    val again = candidates(EN, ltr.words.flatMap { it.strokes }, w, lineB - lineT)
+                    val again = candidates(EN, ltr.words.flatMap { it.strokes }, w, lineB - lineT, said[EN] ?: "")
                     if (again.isNotEmpty()) {
                         run = ltr
                         tag = EN
@@ -350,6 +408,7 @@ object HandwritingReader {
                     }
                 }
                 val text = cands.firstOrNull() ?: ""
+                if (text.isNotBlank()) said[tag] = (text.takeLast(20) + " ")
                 val pairs = HandwritingLayout.assign(run, text)
                 if (pairs != null) {
                     pairs.forEachIndexed { j, (wd, s) ->

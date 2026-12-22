@@ -107,6 +107,11 @@ fun TranslateDialog(text: String, onDismiss: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var downloading by remember { mutableStateOf(true) }
     DisposableEffect(text) {
+        if (BuildConfig.TEST_APP) {
+            downloading = false
+            error = L("الترجمة غير متاحة في نسخة TEST", "Translation isn’t available in the TEST build")
+            return@DisposableEffect onDispose { }
+        }
         val tr = Translate.client(text)
         var alive = true
         tr.downloadModelIfNeeded(DownloadConditions.Builder().build())

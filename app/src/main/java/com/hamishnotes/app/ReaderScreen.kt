@@ -902,6 +902,7 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                 PagesGlyph(chromeTint(s.drawerOpen))
             }
             ToolbarSep()
+            if (BuildConfig.TEST_APP) TestTag()
                 // الهاتف: الشريط العلوي للتنقل فقط، وأدوات الكتابة في الشريط السفلي (PhoneDock)
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     if (v("timer")) TimerToolbarButton()
@@ -975,6 +976,7 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                             PagesGlyph(chromeTint(s.drawerOpen))
                         }
                         ToolbarSep()
+                        if (BuildConfig.TEST_APP) TestTag()
                         ToolScale(fitAll) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (v("bookmark")) {
@@ -2370,7 +2372,7 @@ private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
                 scope.launch { s.listState.scrollToItem(page) }
             }
             s.jumpHook = { m ->
-                val top = m.rects.minOfOrNull { it.t } ?: 0f
+                val top = if (m.image?.gone == true) 0f else m.top
                 val pageW = vw * s.scale - 2f * pad
                 val off = (top * pageW - vh / 3f).toInt().coerceAtLeast(0)
                 scope.launch { s.listState.animateScrollToItem(m.page, off) }
@@ -2525,8 +2527,10 @@ private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
             // أثناء سحب التحديد يختفي الشريط، ويعود فوقه عند الإفلات
             s.lassoRect()?.let { r -> AnchoredBar(s, sel.page, r, visible = !s.barHidden) { LassoBar(s) } }
         }
+        // تحديد ليس فيه خط يد ولا عناصر: صورة من الصفحة
+        s.lassoArea?.takeIf { s.lassoSel == null }?.let { a -> AnchoredBar(s, a.page, a.rect()) { AreaBar(s) } }
         s.pasteAt?.let { (page, at) ->
-            if (s.lassoSel == null) AnchoredBar(s, page, androidx.compose.ui.geometry.Rect(at.x, at.y - 0.012f, at.x, at.y)) { PasteBar(s, page, at) }
+            if (s.lassoSel == null && s.lassoArea == null) AnchoredBar(s, page, androidx.compose.ui.geometry.Rect(at.x, at.y - 0.012f, at.x, at.y)) { PasteBar(s, page, at) }
         }
         s.selectedImageId?.let { id ->
             s.images.entries.firstNotNullOfOrNull { (p, l) -> l.firstOrNull { it.id == id }?.let { p to it } }?.let { (p, im) ->
@@ -2593,8 +2597,7 @@ private fun SelectionBar(s: DocSession) {
         CtxMore { close ->
             CtxItem(L("تحديد كل الصفحة", "Select whole page")) {
                 close()
-                val n = s.ocr[sel.page]?.words?.size ?: 0
-                if (n > 0) s.selection = TextSelection(sel.page, 0, n - 1)
+                s.selectPage(sel.page)
             }
             CtxItem(L("إلغاء", "Cancel")) { close(); s.selection = null }
         }
@@ -2614,6 +2617,7 @@ private fun LassoBar(s: DocSession) {
         CtxBtn("Aa " + L("تغيير الخط", "Change font"), primary = true) { if (Premium.require(PremiumFeature.TO_TEXT)) changeFont = true }
         CtxBtn(L("إلى نص", "To text")) { if (Premium.require(PremiumFeature.TO_TEXT)) toText = true }
         CtxBtn(L("نسخ", "Copy")) { s.lassoCopy() }
+        AsImageBtn(s)
         CtxBtn(L("حذف", "Delete"), color = Palette.Danger) { s.lassoDelete() }
         CtxMore { close ->
             CtxItem(L("تكرار", "Duplicate")) { close(); s.lassoDuplicate() }
@@ -2816,35 +2820,6 @@ private class LaserState {
     var present: Boolean = false
 }
 
-
-/**
- * أسطر التحديد المتصلة: كلمات كل سطر في مستطيل واحد (l, t, r, b بنسبة عرض الصفحة)،
- * والأسطر المتتالية تتلاصق فيظهر التحديد كتلة واحدة.
- */
-private fun selectionLines(words: List<OcrWord>, a: Int, e: Int): List<FloatArray> {
-    val out = ArrayList<FloatArray>()
-    var curLine = Int.MIN_VALUE
-    for (i in a..e) {
-        val wd = words.getOrNull(i) ?: continue
-        val last = out.lastOrNull()
-        if (last != null && wd.line == curLine && wd.l >= last[0] - (wd.b - wd.t)) {
-            last[0] = minOf(last[0], wd.l); last[1] = minOf(last[1], wd.t)
-            last[2] = maxOf(last[2], wd.r); last[3] = maxOf(last[3], wd.b)
-        } else {
-            out.add(floatArrayOf(wd.l, wd.t, wd.r, wd.b))
-            curLine = wd.line
-        }
-    }
-    for (i in 0 until out.size - 1) {
-        val c = out[i]; val n = out[i + 1]
-        val gap = n[1] - c[3]
-        if (gap > 0f && gap < (c[3] - c[1]) * 0.9f) {
-            val mid = (c[3] + n[1]) / 2f
-            c[3] = mid; n[1] = mid
-        }
-    }
-    return out
-}
 
 private fun nearestWord(words: List<OcrWord>, x: Float, y: Float, maxDist: Float): Int {
     var best = -1
@@ -3167,32 +3142,27 @@ private fun PageView(
                     }
                 }
                 if (sel != null) {
-                    val a = minOf(sel.start, sel.end)
-                    val e = maxOf(sel.start, sel.end)
                     // تحديد متصل بحواف مستديرة، ومقبضان عند البداية والنهاية
-                    val lines = selectionLines(words, a, e)
+                    val lines = TextSelect.lines(words, session.selected(sel))
                     val pad = 1.5.dp.toPx()
                     val rad = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx())
                     for (ln in lines) {
                         drawRoundRect(
-                            Color(0x553D7BF5), Offset(ln[0] * w - pad, ln[1] * w),
-                            Size((ln[2] - ln[0]) * w + 2 * pad, (ln[3] - ln[1]) * w), rad
+                            Color(0x553D7BF5), Offset(ln.l * w - pad, ln.t * w),
+                            Size((ln.r - ln.l) * w + 2 * pad, (ln.b - ln.t) * w), rad
                         )
                     }
-                    if (lines.isNotEmpty()) {
+                    TextSelect.knobs(lines)?.let { (from, to) ->
                         val hc = Color(0xFF1265DB)
                         val hr = SEL_KNOB.toPx()
-                        val f = lines.first(); val l = lines.last()
-                        val sx = f[0] * w - pad; val ex = l[2] * w + pad
-                        drawLine(hc, Offset(sx, f[1] * w), Offset(sx, f[3] * w), 2.dp.toPx())
-                        drawLine(hc, Offset(ex, l[1] * w), Offset(ex, l[3] * w), 2.dp.toPx())
-                        // قطرة: دائرة بزاوية حادة نحو الخط
-                        val sc = Offset(sx - hr, f[3] * w + hr)
-                        drawCircle(hc, hr, sc)
-                        drawRect(hc, Offset(sc.x, sc.y - hr), Size(hr, hr))
-                        val ec = Offset(ex + hr, l[3] * w + hr)
-                        drawCircle(hc, hr, ec)
-                        drawRect(hc, Offset(ec.x - hr, ec.y - hr), Size(hr, hr))
+                        for (k in listOf(from, to)) {
+                            val x = k.x * w + if (k.left) -pad else pad
+                            drawLine(hc, Offset(x, k.t * w), Offset(x, k.b * w), 2.dp.toPx())
+                            // قطرة: دائرة بزاوية حادة نحو الخط
+                            val c = Offset(if (k.left) x - hr else x + hr, k.b * w + hr)
+                            drawCircle(hc, hr, c)
+                            drawRect(hc, Offset(if (k.left) c.x else c.x - hr, c.y - hr), Size(hr, hr))
+                        }
                     }
                 }
             }
@@ -3585,7 +3555,7 @@ private fun PageView(
                                     livePts.clear()
                                     lassoDrawing[0] = false
                                     tick++
-                                    session.lassoSelect(index, poly)
+                                    session.lassoSelect(index, poly, free = !PenPrefs.lassoRect)
                                 }
                                 continue
                             }
@@ -3903,14 +3873,15 @@ private fun PageView(
                         val selNow = session.selection
                         val selWords = session.ocr[index]?.words
                         if (selNow != null && selNow.page == index && !selWords.isNullOrEmpty()) {
-                            val a = minOf(selNow.start, selNow.end)
-                            val e = maxOf(selNow.start, selNow.end)
-                            val ls = selectionLines(selWords, a, e)
-                            if (ls.isNotEmpty()) {
+                            val picked = session.selected(selNow)
+                            val a = picked.firstOrNull() ?: selNow.start
+                            val e = picked.lastOrNull() ?: selNow.end
+                            TextSelect.knobs(TextSelect.lines(selWords, picked))?.let { (from, to) ->
                                 val hr = SEL_KNOB.toPx()
                                 val pad = 1.5.dp.toPx()
-                                val sc = Offset(ls.first()[0] * w - pad - hr, ls.first()[3] * w + hr)
-                                val ec = Offset(ls.last()[2] * w + pad + hr, ls.last()[3] * w + hr)
+                                fun center(k: TextSelect.Knob) = Offset(k.x * w + if (k.left) -pad - hr else pad + hr, k.b * w + hr)
+                                val sc = center(from)
+                                val ec = center(to)
                                 val reach = 26.dp.toPx()
                                 val ds = (down.position - sc).getDistance()
                                 val de = (down.position - ec).getDistance()
@@ -4120,7 +4091,7 @@ private fun PageView(
                                     )
                                     return@awaitEachGesture
                                 }
-                                if (session.lassoSel != null) {
+                                if (session.lassoSel != null || session.lassoArea != null) {
                                     session.lassoSel = null
                                     return@awaitEachGesture
                                 }
@@ -4301,6 +4272,14 @@ private fun PageView(
                 )
             }
 
+            // المساحة المحددة كما رُسمت: ما ستكون عليه الصورة
+            session.lassoArea?.takeIf { it.page == index }?.let { a ->
+                val pth = androidx.compose.ui.graphics.Path()
+                a.poly.forEachIndexed { i, p -> if (i == 0) pth.moveTo(p.x * size.width, p.y * size.width) else pth.lineTo(p.x * size.width, p.y * size.width) }
+                pth.close()
+                drawPath(pth, ThemeState.scheme.strong.copy(alpha = 0.10f))
+                drawPath(pth, ThemeState.scheme.strong, style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))))
+            }
             // التحديد الحر: إطار متقطع حول الخطوط المحددة ومقبض للتكبير
             if (session.lassoSel?.page == index) {
                 session.lassoBounds()?.let { bb ->
@@ -5089,4 +5068,13 @@ private fun PhoneDock(s: DocSession, modifier: Modifier = Modifier) {
             onDismiss = { showPicker = false }
         )
     }
+}
+
+/** علامة «TEST» في الشريط العلوي. */
+@Composable
+private fun TestTag() {
+    Text(
+        "TEST", color = Palette.ChromeFg, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
+        modifier = Modifier.padding(horizontal = 4.dp).border(1.dp, Palette.ChromeFg, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp)
+    )
 }

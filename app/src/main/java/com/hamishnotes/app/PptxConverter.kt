@@ -62,7 +62,8 @@ object PptxConverter {
         val heightPt: Float,
         internal val slides: List<String>,
         internal val defaultText: Element?,
-        internal val tableStyles: Element? = null
+        internal val tableStyles: Element? = null,
+        internal val firstNumber: Int = 1
     ) : java.io.Closeable {
         val slideCount: Int get() = slides.size
         internal val xmlCache = HashMap<String, Element?>()
@@ -95,7 +96,7 @@ object PptxConverter {
             val slides = pres.kid("sldIdLst")?.kids()?.mapNotNull { rels[it.rid("id")]?.target }
                 ?.filter { zip.getEntry(it) != null } ?: emptyList()
             val ts = rels.values.firstOrNull { it.type.endsWith("/tableStyles") }?.target?.let { readXml(zip, it) }
-            return Deck(zip, w, h, slides, pres.kid("defaultTextStyle"), ts)
+            return Deck(zip, w, h, slides, pres.kid("defaultTextStyle"), ts, pres.num("firstSlideNum")?.toInt() ?: 1)
         } catch (t: Throwable) {
             zip.close()
             throw t
@@ -160,7 +161,7 @@ object PptxConverter {
         val clrMap = HashMap<String, String>()
         master?.root?.kid("clrMap")?.let { m -> m.attrMap().forEach { (k, v) -> clrMap[k] = v } }
         slide.root.kid("clrMapOvr")?.kid("overrideClrMapping")?.attrMap()?.forEach { (k, v) -> clrMap[k] = v }
-        val ctx = Ctx(deck, slide, layout, master, theme, clrMap, canvas)
+        val ctx = Ctx(deck, slide, layout, master, theme, clrMap, canvas, number = deck.firstNumber + index)
 
         canvas.save()
         canvas.clipRect(0f, 0f, deck.widthPt, deck.heightPt)
@@ -303,9 +304,10 @@ object PptxConverter {
         val clrMap: Map<String, String>,
         val canvas: Canvas,
         /** الجزء الذي تُقرأ منه العلاقات (الصور) للشكل الحالي. */
-        val owner: Part = slide
+        val owner: Part = slide,
+        val number: Int = 1
     ) {
-        fun on(p: Part) = Ctx(deck, slide, layout, master, theme, clrMap, canvas, p)
+        fun on(p: Part) = Ctx(deck, slide, layout, master, theme, clrMap, canvas, p, number)
         val scheme: Element? get() = theme?.kid("themeElements")?.kid("clrScheme")
         val fmt: Element? get() = theme?.kid("themeElements")?.kid("fmtScheme")
         val fonts: Element? get() = theme?.kid("themeElements")?.kid("fontScheme")
@@ -742,7 +744,7 @@ object PptxConverter {
 
     /** تحويل إحداثيات أبناء المجموعة إلى إحداثيات الشريحة: x' = sx·x + tx.
      *  لا نكبّر اللوحة نفسها، فيبقى سُمك الخطوط وحجم النص كما هو في باوربوينت. */
-    private class GMap(val sx: Float, val sy: Float, val tx: Float, val ty: Float)
+    private class GMap(val sx: Float, val sy: Float, val tx: Float, val ty: Float, val mirrored: Boolean = false)
     private val gmap = ThreadLocal<GMap?>()
 
     private fun xf(x: Element): Xf? {
@@ -784,7 +786,11 @@ object PptxConverter {
             val txXf = sp.kid("txXfrm")?.let { xf(it) }
             val box = if (txXf != null) RectF(txXf.x, txXf.y, txXf.x + txXf.w, txXf.y + txXf.h)
                 else textRect(geomPr, xf.w, xf.h).apply { offset(xf.x, xf.y) }
+            // المجموعة المعكوسة تعكس أشكالها لا كلامها
+            val back = gmap.get()?.mirrored == true
+            if (back) { ctx.canvas.save(); ctx.canvas.scale(-1f, 1f, box.centerX(), box.centerY()) }
             drawText(ctx, tb, box, sp, inh, style)
+            if (back) ctx.canvas.restore()
         }
         c.restore()
     }
@@ -856,7 +862,7 @@ object PptxConverter {
                 if (g.flipH || g.flipV) c.scale(if (g.flipH) -1f else 1f, if (g.flipV) -1f else 1f, g.x + g.w / 2f, g.y + g.h / 2f)
                 val sx = if (cw > 0f) g.w / cw else 1f
                 val sy = if (chh > 0f) g.h / chh else 1f
-                gmap.set(GMap(sx, sy, g.x - cx * sx, g.y - cy * sy))
+                gmap.set(GMap(sx, sy, g.x - cx * sx, g.y - cy * sy, (g.flipH != g.flipV) != (parent?.mirrored == true)))
             }
             drawTree(ctx, grp, templateLayer)
         } finally {
@@ -1229,7 +1235,7 @@ object PptxConverter {
             val drawing = part(ctx.deck, drawingPath) ?: return
             val tree = drawing.root.kid("spTree") ?: return
             val parent = gmap.get()
-            gmap.set(GMap(parent?.sx ?: 1f, parent?.sy ?: 1f, fx, fy))
+            gmap.set(GMap(parent?.sx ?: 1f, parent?.sy ?: 1f, fx, fy, parent?.mirrored == true))
             try {
                 drawTree(ctx.on(drawing), tree, templateLayer = false)
             } finally {
@@ -1782,7 +1788,9 @@ object PptxConverter {
                 if (cap == "all") sb.replace(start, end, text.uppercase())
             }
             for (r in p.kids()) when (r.ln()) {
-                "r", "fld" -> appendRun(r.kid("t")?.textContent ?: "", r.kid("rPr"))
+                "r" -> appendRun(r.kid("t")?.textContent ?: "", r.kid("rPr"))
+                // رقم الشريحة يُحسب: بعض الملفات تحفظ مكانه «‹#›»
+                "fld" -> appendRun(if (r.attr("type") == "slidenum") ctx.number.toString() else r.kid("t")?.textContent ?: "", r.kid("rPr"))
                 "br" -> appendRun("\n", r.kid("rPr"))
             }
             val endSize = runSize(p.kid("endParaRPr"))

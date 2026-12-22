@@ -2,6 +2,7 @@ package com.hamishnotes.app.golden
 
 import com.hamishnotes.app.SBlock
 import com.hamishnotes.app.SHeading
+import com.hamishnotes.app.SImage
 import com.hamishnotes.app.SPara
 import com.hamishnotes.app.STable
 
@@ -69,6 +70,7 @@ class GoldenCheck(val case: GoldenCase, val result: PipelineResult) {
             is SHeading -> b.text
             is SPara -> b.text
             is STable -> b.rows.joinToString(" ") { it.joinToString(" ") }
+            is SImage -> ""
         }
 
         private fun indent(s: String) = s.lines().joinToString("") { "      │ $it\n" }

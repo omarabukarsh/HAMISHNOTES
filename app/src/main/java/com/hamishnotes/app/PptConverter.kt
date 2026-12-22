@@ -231,6 +231,7 @@ object PptConverter {
     private const val RT_STYLE_TEXT = 0x0FA1
     private const val RT_TEXT_RULER = 0x0FA6
     private const val RT_OUTLINE_REF = 0x0F9E
+    private const val RT_SLIDE_NUMBER = 0x0FD8
     private const val RT_MASTER_STYLE = 0x0FA3
     private const val RT_COLOR_SCHEME = 0x07F0
     private const val RT_FONT_COLLECTION = 0x07D5
@@ -283,7 +284,8 @@ object PptConverter {
         internal val fonts: List<String>,
         internal val defaultOpt: Map<Int, Int>,
         internal val blips: List<Rec>,
-        internal val defaultStyle: Rec?
+        internal val defaultStyle: Rec?,
+        internal val firstNumber: Int = 1
     ) : Closeable {
         internal val slides = ArrayList<Sheet>()
         internal val masters = HashMap<Int, Sheet>()
@@ -343,7 +345,8 @@ object PptConverter {
             // ولا تُورَّث للأشكال المحفوظة (التي ترث افتراضيات المواصفات)، لذا لا نستعملها
             val defaultOpt = emptyMap<Int, Int>()
             val blips = dgg?.kid(F_BSTORE)?.kidsOf(F_BSE) ?: emptyList()
-            val deck = Deck(cfb, doc, pics, w, h, fonts, defaultOpt, blips, env?.kidsOf(RT_MASTER_STYLE)?.firstOrNull())
+            val deck = Deck(cfb, doc, pics, w, h, fonts, defaultOpt, blips, env?.kidsOf(RT_MASTER_STYLE)?.firstOrNull(),
+                atom?.takeIf { it.len >= 34 }?.u16(32) ?: 1)
 
             fun sheetFor(ref: Int, texts: List<TextBlock>): Sheet? =
                 persist[ref]?.let { recAt(doc, it) }?.takeIf { it.type == RT_SLIDE || it.type == RT_MAIN_MASTER }?.let { Sheet(it, texts) }
@@ -480,8 +483,13 @@ object PptConverter {
         val scheme: IntArray,
         val styles: Map<Int, Rec>,   // أنماط النص في القالب حسب النوع
         val texts: List<TextBlock>,
-        val masterShapes: Map<Int, Rec>
-    )
+        val masterShapes: Map<Int, Rec>,
+        /** رقم الشريحة كما يعرضه باوربوينت مكان حقل الرقم. */
+        val number: Int = 1
+    ) {
+        /** داخل مجموعة معكوسة أفقيًا أو رأسيًا (لا كليهما). */
+        var mirrored = false
+    }
 
     private fun schemeOf(s: Sheet?): IntArray? {
         var cur = s
@@ -520,14 +528,14 @@ object PptConverter {
         var bgSheet: Sheet? = slide
         while (bgSheet != null && bgSheet.followBackground && bgSheet.parent != null) bgSheet = bgSheet.parent
         val bgShape = bgSheet?.dg?.kids()?.firstOrNull { it.type == F_SP }
-        val ctxBase = Ctx(deck, canvas, scheme, styles, slide.texts, masterShapes)
+        val ctxBase = Ctx(deck, canvas, scheme, styles, slide.texts, masterShapes, deck.firstNumber + index)
         if (bgShape != null) drawBackground(ctxBase, bgShape) else canvas.drawColor(scheme[0])
         // أشكال القوالب (بلا العناصر النائبة)
         val chain = ArrayList<Sheet>()
         var cur: Sheet = slide
         while (cur.followObjects && cur.parent != null) { cur = cur.parent!!; chain.add(0, cur) }
         for (ms in chain) {
-            val mctx = Ctx(deck, canvas, scheme, styles, ms.texts, masterShapes)
+            val mctx = Ctx(deck, canvas, scheme, styles, ms.texts, masterShapes, deck.firstNumber + index)
             ms.dg?.kid(F_SPGR)?.let { drawGroup(mctx, it, Matrix().apply { setScale(1f / MU, 1f / MU) }, master = true) }
         }
         slide.dg?.kid(F_SPGR)?.let { drawGroup(ctxBase, it, Matrix().apply { setScale(1f / MU, 1f / MU) }, master = false) }
@@ -611,7 +619,10 @@ object PptConverter {
                     if (rot != 0f) ctx.canvas.rotate(rot, d.centerX(), d.centerY())
                     if (hs.flipH || hs.flipV) ctx.canvas.scale(if (hs.flipH) -1f else 1f, if (hs.flipV) -1f else 1f, d.centerX(), d.centerY())
                 }
+                val was = ctx.mirrored
+                if (turned && hs.flipH != hs.flipV) ctx.mirrored = !was
                 drawGroup(ctx, k, nm, master)
+                ctx.mirrored = was
                 if (turned) ctx.canvas.restore()
             } else if (k.type == F_SP) {
                 if (i == 0) continue   // وصف المجموعة نفسها
@@ -990,6 +1001,8 @@ object PptConverter {
             }
         }
         // النص
+        // انعكاس الشكل لا يعكس كلامه: باوربوينت يعرضه مقروءًا (والمقلوب رأسيًا يدور نصف دورة)
+        if ((s.flipH != s.flipV) != ctx.mirrored) c.scale(-1f, 1f, r.centerX(), r.centerY())
         textOf(ctx, s)?.let { tb -> drawText(ctx, tb, s, p, r, prst) }
         c.restore()
     }
@@ -1091,6 +1104,7 @@ object PptConverter {
         var type = 4; var text: String? = null; var style: ByteArray? = null; var ruler: ByteArray? = null
         // امتداد PowerPoint 2000 (___PPT9) في ClientData: الترقيم التلقائي (1. 2. 3. …)
         val pp9 = pp9Of(s.sp.kid(F_CLIENT_DATA))
+        val numberAt = tb.kids().filter { it.type == RT_SLIDE_NUMBER && it.len >= 4 }.map { it.i32(0) }
         for (r in tb.kids()) when (r.type) {
             RT_TEXT_RULER -> ruler = r.bytes()
             RT_TEXT_HEADER -> type = r.i32(0)
@@ -1099,6 +1113,8 @@ object PptConverter {
             RT_STYLE_TEXT -> style = r.bytes()
             RT_OUTLINE_REF -> return ctx.texts.getOrNull(r.i32(0))?.let { t -> if (pp9 != null && t.pp9 == null) TextBlock(t.type, t.text, t.style, t.ruler, pp9) else t }
         }
+        // حقل رقم الشريحة محفوظ نجمة، ومكانه سجل منفصل
+        for (at in numberAt.sortedDescending()) text = text?.let { if (it.getOrNull(at) == '*') it.replaceRange(at, at + 1, ctx.number.toString()) else it }
         return text?.let { TextBlock(type, it, style, ruler, pp9) }
     }
 

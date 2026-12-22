@@ -6,6 +6,7 @@ import com.hamishnotes.app.OcrWord
 import com.hamishnotes.app.Pt
 import com.hamishnotes.app.SBlock
 import com.hamishnotes.app.SHeading
+import com.hamishnotes.app.SImage
 import com.hamishnotes.app.SPara
 import com.hamishnotes.app.STable
 import com.hamishnotes.app.Sizes
@@ -66,6 +67,7 @@ object Pipeline {
         is SHeading -> "H: " + b.text
         is SPara -> "P: " + b.text
         is STable -> "T: " + b.rows.joinToString(" || ") { it.joinToString(" | ") }
+        is SImage -> "I: " + b.file
     }
 
     fun render(blocks: List<SBlock>): List<String> = blocks.map { render(it) }

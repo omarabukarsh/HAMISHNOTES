@@ -65,4 +65,26 @@ class MatrixTextTest {
         // «دار»: ألف ثم راء حقيقية بلا تداخل
         assertEquals("ار", PdfTextLayer.fixWord("ار", listOf(Triple(0f, 5f, "ر"), Triple(5f, 2f, "ا"))))
     }
+
+    @Test
+    fun bracketsFollowTheirDrawnSide() {
+        fun g(s: String) = s.map { it.toString() }
+        assertEquals("(2001)", PdfTextLayer.brackets(")2001(", g(")2001(")))
+        assertEquals("(face", PdfTextLayer.brackets("face(", g(")face")))
+        // من اليسار: قوس ثم حروف «نص» معكوسة الموضع
+        assertEquals("نص)", PdfTextLayer.brackets("نص(", g("(صن")))
+        assertEquals("(نص", PdfTextLayer.brackets(")نص", g("صن)")))
+        assertEquals("(2001)،", PdfTextLayer.brackets(")2001(،", g("،)2001(")))
+        assertEquals("جدول(1)", PdfTextLayer.brackets("جدول(1)", g("(1)لودج")))
+    }
+
+    @Test
+    fun damagedArabicWordsAreMended() {
+        assertEquals("الإنجليزية", ArabicLayer.fix("اإلنجليزية"))
+        assertEquals("مثالاً", ArabicLayer.fix("مثاالً"))
+        assertEquals("خلال", ArabicLayer.fix("خلال"))
+        assertEquals("و330.4مم", ArabicLayer.unit("و330.4م", "ومم"))
+        assertEquals("هذه", ArabicLayer.whole("هذ."))
+        assertEquals("هذا", ArabicLayer.whole("هذا"))
+    }
 }

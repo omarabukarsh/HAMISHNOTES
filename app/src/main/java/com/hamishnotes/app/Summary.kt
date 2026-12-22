@@ -338,7 +338,7 @@ object Summary {
 
     /** تذييل الصفحات: رابط أو نص صغير في آخر التمييز يتكرر في ثلاث صفحات فأكثر، أو رقم الصفحة نفسه. */
     private fun footers(all: List<Pair<TextMark, List<Piece>>>): (TextMark, Int, Piece) -> Boolean {
-        fun key(p: Piece): String? = (p as? PPara)?.takeIf { !it.verbatim && words(it.text) <= (if (it.part?.edge == true) 16 else 8) }
+        fun key(p: Piece, most: Int = 8): String? = (p as? PPara)?.takeIf { !it.verbatim && words(it.text) <= (if (it.part?.edge == true) 16 else most) }
             ?.text?.filterNot(::isDoubt)?.trim()?.takeIf { !tag.matches(it) }
         // «صفحة 5 من 11»: الرقم الذي يزيد مع الصفحات يُستبدل بفرقه عنها
         fun counted(k: String, page: Int): List<String> = Regex("(?<![\\p{L}\\p{Nd}.])\\d{1,4}(?![\\p{L}\\p{Nd}])").findAll(k)
@@ -347,8 +347,13 @@ object Summary {
         val shift = HashMap<Int, HashSet<Int>>()
         // سطر أخير عادي يتكرر في صفحات قليلة قد يكون معلومة (تسمية في مخطط): لا يُخفى إلا إن كان في ربع الصفحات على الأقل
         val many = max(3, (all.map { it.first.page }.distinct().size + 3) / 4)
+        // رأس من عدة أسطر (اسم المجلة وعددها): يتكرر بحروفه في نصف الصفحات، فيبقى مرة واحدة
+        val heads = HashMap<String, java.util.TreeSet<Int>>()
+        fun head(ps: List<Piece>, i: Int) = i < 6 || i >= ps.size - 5
+        val half = max(4, (all.map { it.first.page }.distinct().size + 1) / 2)
         fun known(k: String) = link.containsMatchIn(k) || rights.containsMatchIn(k)
         for ((m, ps) in all) for ((i, p) in ps.withIndex()) {
+            if (head(ps, i)) key(p, 16)?.let { heads.getOrPut(it) { java.util.TreeSet() }.add(m.page) }
             val k = key(p) ?: continue
             val edge = p.part?.edge == true
             if (edge) counted(k, m.page).forEach { pages.getOrPut(it) { HashSet() }.add(m.page) }
@@ -360,7 +365,7 @@ object Summary {
             val own = p.part?.edge == true && k?.toIntOrNull() == m.page + 1
             val edge = p.part?.edge == true
             val last = edge || i == all.first { it.first === m }.second.lastIndex
-            own || k != null && ((pages[k]?.size ?: 0) >= (if (known(k)) 3 else if (last) many else Int.MAX_VALUE) ||
+            own || key(p, 16)?.let(heads::get)?.let { it.size >= half && it.first() != m.page } == true && head(all.first { it.first === m }.second, i) || k != null && ((pages[k]?.size ?: 0) >= (if (known(k)) 3 else if (last) many else Int.MAX_VALUE) ||
                 k.length <= 4 && k.toIntOrNull()?.let { (shift[it - m.page]?.size ?: 0) >= 3 } == true ||
                 edge && counted(k, m.page).any { (pages[it]?.size ?: 0) >= 3 })
         }

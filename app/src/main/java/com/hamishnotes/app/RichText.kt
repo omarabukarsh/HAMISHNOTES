@@ -67,7 +67,10 @@ object RichText {
         return out
     }
 
-    fun lineText(words: List<RichWord>, rtl: Boolean): String = lineOrder(words, rtl).joinToString(" ") { it.text }
+    fun lineText(words: List<RichWord>, rtl: Boolean): String = lineOrder(words, rtl).joinToString(" ") { if (it.text == "|") BAR else it.text }
+
+    /** «|» في كلام الصفحة ليس فاصل خانات: يُكتب بخط رأسي مماثل. */
+    private const val BAR = "│"
 
     /**
      * الكلمات المحسّنة الواقعة في الجزء المحدد.
@@ -387,7 +390,9 @@ object RichText {
             val next = rows[i].first()
             val need = a.maxOf { it.r } - a.minOf { it.l } + 0.3f * size(a) + (next.r - next.l)
             sb.append('\n')
-            if (need < 0.98f * width && lines[i][0] != HOLE) sb.append(VERBATIM)
+            // سطر أول منزاح عن أول الفقرة لكنه بلغ آخرها: لم ينته عمدًا
+            val left = if (isRtl(block)) a.minOf { it.l } - block.minOf { it.l } else block.maxOf { it.r } - a.maxOf { it.r }
+            if (need < 0.98f * width && left > 0.02f * width && lines[i][0] != HOLE) sb.append(VERBATIM)
             sb.append(lines[i])
         }
         return sb.toString()

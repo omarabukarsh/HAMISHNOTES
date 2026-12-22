@@ -13,13 +13,28 @@ internal object ArabicLayer {
     /** حروف نادرة أو في غير موضعها: علامة على جدول حروف خاطئ في خط الملف. */
     private val odd = Regex("[\uFFFD\uE000-\uF8FF\u063B-\u063F]|[\u064C\u064D](?=[\u0621-\u064A]{2})|[\u063A-\u064A]\u0640*[ؽؾؿ]|^يف$")
 
+    /** حرف سقط من خط الملف: تطويل كُتب ياءً («المشيييكلات»)، أو «ال» و«هذ» وحدهما. */
+    private val hole = Regex("([\u0621-\u064A])\\1\\1|^ال$|^هذ$")
+
     private val common = ("من في على إلى الى أن ان عن التي الذي هذا هذه ما لا كان كانت أو او مع بين هو هي ثم كما كل قد لم بعد قبل ذلك تلك حيث إن " +
         "غير منها منه فيه فيها عند خلال أي هناك أكثر و").split(' ').toSet()
+
+    /** أردية بخط نستعليق: قراءة الصور العربية لا تعرفه، فيبقى نص الملف. */
+    fun urdu(words: List<OcrWord>): Boolean {
+        val ar = words.filter { letters(it.text) > 0 || it.text.any { c -> c in URDU } }
+        return ar.size >= 12 && ar.count { w -> w.text.any { it in URDU } } > 0.15f * ar.size
+    }
+
+    private const val URDU = "ٹڈڑںےہۓۂ"
 
     /** جمل تُخزّن رمزًا واحدًا (ﷺ ﷲ) فيعكس مستخرج النص حروفها. */
     private val mirrored = listOf("ملسو هيلع هللا ىلص" to "صلى الله عليه وسلم", "هللا" to "الله", "هلل" to "لله")
 
-    fun fix(s: String): String {
+    /** «لا» شكل واحد انقلب حرفاه: «اإلنجليزية» و«األول» و«مثاالً». لا كلمة عربية فيها ألفان ثم لام. */
+    private val flipped = Regex("ا([اأإآ])ل(?!ل)")
+
+    fun fix(word: String): String {
+        val s = if ('ل' in word) flipped.replace(word, "ال$1") else word
         if ("هلل" !in s) return s
         var t = s.replace(mirrored[0].first, mirrored[0].second)
         for ((a, b) in mirrored.drop(1)) t = t.split(' ').joinToString(" ") { if (it == a) b else if (it == "و$a") "و$b" else it }
@@ -65,7 +80,8 @@ internal object ArabicLayer {
     /** حروف مستحيلة في كلمات كثيرة: تالف بلا حاجة إلى مقارنة بالصورة. */
     fun damaged(words: List<OcrWord>): Boolean {
         val ar = words.filter { letters(it.text) > 0 }
-        return ar.size >= 12 && ar.count { odd.containsMatchIn(it.text) } > 0.05f * ar.size
+        return ar.size >= 12 && ar.count { odd.containsMatchIn(it.text) } > 0.05f * ar.size ||
+            ar.size >= 40 && ar.count { hole.containsMatchIn(it.text) } > 0.025f * ar.size
     }
 
     /** هل يستحق نص الصفحة العربي مقارنته بصورتها؟ (كلمات موصولة مسبقًا) */
@@ -78,6 +94,26 @@ internal object ArabicLayer {
         val known = ar.count { w -> w.text.filter(::letter) in common }
         return strange > 0.03f * n || single > 0.1f * n || n >= 40 && known < 0.07f * n
     }
+
+    private val exactWord = Regex("[\\p{Punct}،؛]*(و?[0-9][0-9.,/%:-]*[\u0621-\u064A/]{0,6}|[A-Za-z][A-Za-z'.@-]*)[\\p{Punct}،؛]*")
+
+    /** رقم أو كلمة إنجليزية في ملف حروفه العربية تالفة: نصها وموضعها في الملف صحيحان. */
+    fun exact(s: String): Boolean = exactWord.matches(s)
+
+    private val measured = Regex("^(\\D*[0-9][0-9.,/%:-]*?)([\u0621-\u064A][\u0621-\u064A/]*)(.*)$")
+
+    /** «308.1م» ووحدتها في الصورة «مم»: الرقم من الملف والوحدة من الصورة. */
+    fun unit(s: String, seen: String): String {
+        val m = measured.find(s) ?: return s
+        val (number, unit, tail) = m.destructured
+        val got = seen.filter { it in '\u0621'..'\u064A' || it == '/' }.let { if (number.startsWith("و")) it.removePrefix("و") else it }
+        return if (got.startsWith(unit) && got.length <= unit.length + 2) number + got + tail else s
+    }
+
+    private val thisWord = Regex("^([وفبلك]?)هذ[.،]?$")
+
+    /** «هذه» تسقط هاؤها الأخيرة. */
+    fun whole(s: String): String = thisWord.replace(s, "$1هذه")
 
     private fun plain(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFKC).mapNotNull { c ->
         when (c) {

@@ -230,7 +230,37 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
                     kerned = true
                 }
             }
-            return fixLigatures(word, s.map { it.third }, kerned)
+            return brackets(fixLigatures(word, s.map { it.third }, kerned), s.map { it.third })
+        }
+
+        /**
+         * الأقواس في السطر العربي تُخزَّن بشكلها أو بمعناها حسب البرنامج، فتأتي معكوسة: «)2001(». الموضع المرسوم لا يكذب:
+         * القوس الملاصق ليسار الكلمة يفتح نحوها، والملاصق ليمينها يغلق.
+         * @param glyphs أشكال الكلمة من اليسار إلى اليمين.
+         */
+        internal fun brackets(word: String, glyphs: List<String>): String {
+            val g = glyphs.joinToString("") { normalize(it) }
+            val at = g.indices.filter { g[it] in "()" }
+            if (at.isEmpty() || at.size > 2 || word.count { it in "()" } != at.size || g.none { it.isLetterOrDigit() }) return word
+            fun edge(i: Int, from: Int, to: Int) = (from until to).none { g[it].isLetterOrDigit() }
+            // من اليسار: الأول يفتح والثاني يغلق؛ والوحيد يُعرف من جهته
+            val shape = when {
+                at.size == 2 -> "()"
+                edge(at[0], 0, at[0]) -> "("
+                edge(at[0], at[0] + 1, g.length) -> ")"
+                else -> return word
+            }
+            if (word.any { it in '\u0620'..'\u064A' }) {
+                // الكلمة العربية من اليمين: يمينها أولها
+                val own = shape.reversed().map { if (it == '(') ')' else '(' }
+                var k = 0
+                return word.map { if (it in "()") own[k++] else it }.joinToString("")
+            }
+            var k = 0
+            val seen = g.map { if (it in "()") shape[k++] else it }.joinToString("")
+            // الفاصلة على اليسار تأتي بعد الكلمة في السطر العربي
+            val tail = seen.takeWhile { it in ".،,:؛;" }
+            return seen.drop(tail.length) + tail.reversed()
         }
 
         /** @param glyphs أشكال الكلمة من اليسار إلى اليمين كما تظهر. الشك (حروف لا تتطابق) يُبقي الكلمة كما هي. */

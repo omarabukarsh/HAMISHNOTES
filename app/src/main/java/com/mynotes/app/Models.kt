@@ -135,13 +135,54 @@ data class TextMark(
     /** مستطيلات الأجزاء المظللة مرة ثانية (تظليل أقوى على الصفحة). */
     val strongRects: List<MarkRect> = emptyList(),
     /** false = تمييز على الصفحة فقط، لا يظهر في الملخصات. */
-    val inSummary: Boolean = true
-)
+    val inSummary: Boolean = true,
+    /** صورة مقصوصة من الصفحة بدل النص (rects فارغة: لا يُرسم شيء على الصفحة). */
+    val image: MarkImage? = null,
+    /** من أين جاءت فقرات النص في القراءة المحسّنة (null = غير معروف). */
+    val source: MarkSource? = null
+) {
+    /** موضع البداية على الصفحة (لترتيب الملخص والانتقال إليه). */
+    val top: Float get() = image?.box?.t ?: rects.minOfOrNull { it.t } ?: 0f
+    val left: Float get() = image?.box?.l ?: rects.minOfOrNull { it.l } ?: 0f
+}
+
+/**
+ * موضع فقرة من نص التمييز في صفحتها: جزؤها (block)، وأول كلمة وآخر كلمة مظللة منه (في الجدول: الصفوف)، وعدد كلماته كلها.
+ * kind نوع الجزء (RichKind، أو A لأسهم المخطط)، و edge = في رأس الصفحة أو تذييلها.
+ */
+data class MarkPart(val block: Int, val from: Int, val to: Int, val size: Int, val kind: Char, val edge: Boolean) {
+    /** بدأ التظليل بعد بداية الجزء. */
+    val cut: Boolean get() = from > 0
+    val ended: Boolean get() = to >= size - 1
+}
+
+/** parts فقرة بفقرة كما في النص؛ page بصمة القراءة التي أُخذت منها (لا تُقارن مواضع من قراءتين مختلفتين). */
+data class MarkSource(val page: Int, val parts: List<MarkPart>) {
+    fun toInts(): List<Int> = listOf(page) + parts.flatMap { listOf(it.block, it.from, it.to, it.size, it.kind.code, if (it.edge) 1 else 0) }
+
+    companion object {
+        fun of(v: List<Int>): MarkSource? = if (v.isEmpty() || v.size % 6 != 1) null else MarkSource(
+            v[0], v.drop(1).chunked(6).map { MarkPart(it[0], it[1], it[2], it[3], it[4].toChar(), it[5] == 1) }
+        )
+    }
+}
+
+/**
+ * صورة في الملخص: اسم ملفها في صور المستند، وموضعها من الصفحة، ونسبة العرض إلى الارتفاع.
+ * free = شكل حر (بلا إطار). بعد حذف صفحتها تبقى في الملخص مكانها (box.t ≥ GONE).
+ */
+data class MarkImage(val file: String, val box: MarkRect, val aspect: Float, val free: Boolean) {
+    val gone: Boolean get() = box.t >= GONE
+
+    companion object { const val GONE = 100f }
+}
 
 /*
  * صيغة نص التمييز (قابلة للتعديل من الملخصات):
  *   فقرة عن فقرة بسطر فارغ، والسطر داخل الفقرة يُدمج عند الترتيب.
- *   "# " في أول الفقرة = عنوان (نص أكبر من نص الصفحة).
+ *   "# " في أول الفقرة = عنوان (نص أكبر من نص الصفحة)، و"## " عنوان فرعي.
+ *   العلامة الخفية (RichText.VERBATIM) في أول الفقرة = بند أو معادلة أو سهم، والفراغات بعدها مستوى البند؛
+ *   وفي أول سطر داخل الفقرة = بداية سطر مقصودة.
  *   صفوف الجدول: الخلايا يفصلها " | ".
  */
 

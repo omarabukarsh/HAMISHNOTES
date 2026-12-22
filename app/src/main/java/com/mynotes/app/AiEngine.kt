@@ -234,7 +234,18 @@ object Ai {
 
     // ---------- تشغيل النموذج ----------
 
-    private suspend fun ensureEngine(): Engine = withContext(dispatcher) {
+    /** طلبات تعمل الآن: القراءة المحسّنة تنتظرها (لا يجتمع النموذجان في الذاكرة). */
+    private val running = java.util.concurrent.atomic.AtomicInteger(0)
+    val busy: Boolean get() = running.get() > 0
+    @Volatile var loaded = false
+        private set
+
+    private suspend fun ensureEngine(): Engine {
+        RichReader.release()
+        return openEngine()
+    }
+
+    private suspend fun openEngine(): Engine = withContext(dispatcher) {
         val path = fileOf(selected).path
         val e = engine
         val wantVision = selected.vision && !visionFailed
@@ -265,6 +276,7 @@ object Ai {
             throw t
         }
         engine = created
+        loaded = true
         enginePath = path
         engineGpu = useGpu
         engineVision = usedVision
@@ -279,6 +291,7 @@ object Ai {
         }
         engine = null
         enginePath = null
+        loaded = false
     }
 
     suspend fun closeEngine() = withContext(dispatcher) { closeEngineNow() }
@@ -305,6 +318,15 @@ object Ai {
     ): String {
         if (!installed(selected)) throw IllegalStateException("model not installed")
         idleJob?.cancel()
+        running.incrementAndGet()
+        try {
+            return generateNow(system, prompt, image, requireImage, onPartial)
+        } finally {
+            running.decrementAndGet()
+        }
+    }
+
+    private suspend fun generateNow(system: String, prompt: String, image: ByteArray?, requireImage: Boolean, onPartial: (String) -> Unit): String {
         val eng = ensureEngine()
         if (image != null && requireImage && !engineVision) {
             scheduleIdleRelease()

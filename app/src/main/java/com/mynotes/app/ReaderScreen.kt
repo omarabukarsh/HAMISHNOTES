@@ -1912,7 +1912,7 @@ private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
                 scope.launch { s.listState.scrollToItem(page) }
             }
             s.jumpHook = { m ->
-                val top = m.rects.minOfOrNull { it.t } ?: 0f
+                val top = if (m.image?.gone == true) 0f else m.top
                 val pageW = vw * s.scale - 2f * pad
                 val off = (top * pageW - vh / 3f).toInt().coerceAtLeast(0)
                 scope.launch { s.listState.animateScrollToItem(m.page, off) }
@@ -2076,8 +2076,10 @@ private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
             // أثناء سحب التحديد يختفي الشريط، ويعود فوقه عند الإفلات
             s.lassoRect()?.let { r -> AnchoredBar(s, sel.page, r, visible = !s.barHidden) { LassoBar(s) } }
         }
+        // تحديد ليس فيه خط يد ولا عناصر: صورة من الصفحة
+        s.lassoArea?.takeIf { s.lassoSel == null }?.let { a -> AnchoredBar(s, a.page, a.rect()) { AreaBar(s) } }
         s.pasteAt?.let { (page, at) ->
-            if (s.lassoSel == null) AnchoredBar(s, page, androidx.compose.ui.geometry.Rect(at.x, at.y - 0.012f, at.x, at.y)) { PasteBar(s, page, at) }
+            if (s.lassoSel == null && s.lassoArea == null) AnchoredBar(s, page, androidx.compose.ui.geometry.Rect(at.x, at.y - 0.012f, at.x, at.y)) { PasteBar(s, page, at) }
         }
         s.selectedImageId?.let { id ->
             s.images.entries.firstNotNullOfOrNull { (p, l) -> l.firstOrNull { it.id == id }?.let { p to it } }?.let { (p, im) ->
@@ -2165,8 +2167,7 @@ private fun SelectionBar(s: DocSession) {
             }
             CtxItem(L("تحديد كل الصفحة", "Select whole page")) {
                 close()
-                val n = s.ocr[sel.page]?.words?.size ?: 0
-                if (n > 0) s.selection = TextSelection(sel.page, 0, n - 1)
+                s.selectPage(sel.page)
             }
             CtxItem(L("إلغاء", "Cancel")) { close(); s.selection = null }
         }
@@ -2186,6 +2187,7 @@ private fun LassoBar(s: DocSession) {
         CtxBtn("Aa " + L("تغيير الخط", "Change font"), primary = true) { changeFont = true }
         CtxBtn(L("إلى نص", "To text")) { toText = true }
         CtxBtn(L("نسخ", "Copy")) { s.lassoCopy() }
+        AsImageBtn(s)
         CtxBtn(L("حذف", "Delete"), color = Palette.Danger) { s.lassoDelete() }
         CtxMore { close ->
             CtxItem(L("تكرار", "Duplicate")) { close(); s.lassoDuplicate() }
@@ -2711,9 +2713,7 @@ private fun PageView(
                     }
                 }
                 if (sel != null) {
-                    val a = minOf(sel.start, sel.end)
-                    val e = maxOf(sel.start, sel.end)
-                    for (i in a..e) {
+                    for (i in session.selected(sel)) {
                         val wd = words.getOrNull(i) ?: continue
                         drawRect(
                             Color(0x553D7BF5), Offset(wd.l * w, wd.t * w),
@@ -3081,7 +3081,7 @@ private fun PageView(
                                     livePts.clear()
                                     lassoDrawing[0] = false
                                     tick++
-                                    session.lassoSelect(index, poly)
+                                    session.lassoSelect(index, poly, free = !PenPrefs.lassoRect)
                                 }
                                 continue
                             }
@@ -3562,7 +3562,7 @@ private fun PageView(
                                     )
                                     return@awaitEachGesture
                                 }
-                                if (session.lassoSel != null) {
+                                if (session.lassoSel != null || session.lassoArea != null) {
                                     session.lassoSel = null
                                     return@awaitEachGesture
                                 }
@@ -3742,6 +3742,14 @@ private fun PageView(
                 )
             }
 
+            // المساحة المحددة كما رُسمت: ما ستكون عليه الصورة
+            session.lassoArea?.takeIf { it.page == index }?.let { a ->
+                val pth = androidx.compose.ui.graphics.Path()
+                a.poly.forEachIndexed { i, p -> if (i == 0) pth.moveTo(p.x * size.width, p.y * size.width) else pth.lineTo(p.x * size.width, p.y * size.width) }
+                pth.close()
+                drawPath(pth, ThemeState.scheme.strong.copy(alpha = 0.10f))
+                drawPath(pth, ThemeState.scheme.strong, style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))))
+            }
             // التحديد الحر: إطار متقطع حول الخطوط المحددة ومقبض للتكبير
             if (session.lassoSel?.page == index) {
                 session.lassoBounds()?.let { bb ->

@@ -6,6 +6,7 @@ import com.mynotes.app.OcrWord
 import com.mynotes.app.Pt
 import com.mynotes.app.SBlock
 import com.mynotes.app.SHeading
+import com.mynotes.app.SImage
 import com.mynotes.app.SPara
 import com.mynotes.app.STable
 import com.mynotes.app.Sizes
@@ -66,6 +67,7 @@ object Pipeline {
         is SHeading -> "H: " + b.text
         is SPara -> "P: " + b.text
         is STable -> "T: " + b.rows.joinToString(" || ") { it.joinToString(" | ") }
+        is SImage -> "I: " + b.file
     }
 
     fun render(blocks: List<SBlock>): List<String> = blocks.map { render(it) }

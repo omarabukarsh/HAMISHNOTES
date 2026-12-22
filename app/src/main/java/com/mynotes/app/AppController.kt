@@ -921,6 +921,7 @@ object AppController {
                 s.startOcr()
                 // MyNotes Pro: قراءة المستند كاملًا بالذكاء الذي على الجهاز في الخلفية (مجاني)
                 AiDocReader.enqueue(entry.id)
+                s.startRich()
             }
         }
         saveSession()
@@ -1096,11 +1097,9 @@ object AppController {
                 val pages = withContext(Dispatchers.IO) {
                     val sections = docs.mapNotNull { e ->
                         val data = repo.loadDocData(e.id)
-                        val marks = data.marks.values.flatten().filter { it.inSummary }.sortedWith(
-                            compareBy<TextMark>({ it.page }, { m -> m.rects.minOfOrNull { it.t } ?: 0f }, { m -> m.rects.minOfOrNull { it.l } ?: 0f })
-                        )
+                        val marks = MarkMerge.readingOrder(data.marks.values).filter { it.inSummary }
                         val blocks = Summary.display(marks, summaryTidy, data.edits, null, summaryByColor) { labelOf(it) }
-                        if (blocks.isEmpty()) null else e.name to blocks
+                        if (blocks.isEmpty()) null else Exporter.Section(e.name, e.id, blocks)
                     }
                     if (sections.isEmpty()) 0
                     else Exporter.exportSummarySections(context.applicationContext, L("ملخص مادة: $folder", "Subject summary: $folder"), sections, uri)
@@ -1175,7 +1174,11 @@ object AppController {
                 val s = DocSession(e)
                 try {
                     s.load(repo.file(e), repo)
-                    if (s.status is SessionStatus.Ready) s.startOcr()?.join()
+                    if (s.status is SessionStatus.Ready) {
+                        s.startOcr()?.join()
+                        // القراءة المحسّنة؛ تتوقف إن فتح المستخدم المستند، فيكملها هو من حيث وصلت
+                        s.startRich { tabs.any { it.id == e.id } || library.none { it.id == e.id } }?.join()
+                    }
                     AiDocReader.enqueue(e.id)
                 } finally {
                     s.dispose()
@@ -1284,7 +1287,7 @@ object AppController {
         val data = if (editable) repo.docDataJson(
             DocData(s.annotations, s.images, s.marks, s.texts, s.summaryEdits, s.customCards, s.starred, s.bookmarks, s.notes, s.tapes, s.mindNotes)
         ) else null
-        val imgs = if (editable) s.images.values.flatten().map { repo.imageFile(s.id, it.file) } else emptyList()
+        val imgs = if (editable) (s.images.values.flatten().map { it.file } + s.marks.values.flatten().mapNotNull { it.image?.file }).distinct().map { repo.imageFile(s.id, it) } else emptyList()
         val extras = if (editable) repo.extrasDir(s.id).listFiles()?.toList() ?: emptyList() else emptyList()
         return withContext(Dispatchers.IO) {
             val entry = library.firstOrNull { it.id == s.id }
@@ -1387,7 +1390,7 @@ object AppController {
                     val blocks = if (aiText != null) AiOrganizer.toBlocks(aiText)
                         else Summary.display(s.allMarks(), summaryTidy, s.summaryEdits, null, summaryByColor) { labelOf(it) }
                     val title = s.title
-                    withContext(Dispatchers.IO) { Exporter.exportSummary(context.applicationContext, title, blocks, target) }
+                    withContext(Dispatchers.IO) { Exporter.exportSummary(context.applicationContext, title, docId, blocks, target) }
                 } ?: throw IllegalStateException("not ready")
                 if (pages == -1) {
                     messages.tryEmit(L("لا يوجد ملخص مرتّب بالذكاء الاصطناعي لهذا المستند بعد", "No AI-organized summary for this document yet"))

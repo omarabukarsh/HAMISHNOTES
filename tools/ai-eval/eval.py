@@ -333,7 +333,7 @@ def run():
 # ---------------------------------------------------------------- الكتابة
 
 def fmt_metrics(metrics):
-    out = [f"# AI eval v4 — Gemma 4 E2B (CPU), before = pro@8afc919 (VERSION 3), after = VERSION 4, seed {SEED}", ""]
+    out = [f"# AI eval v4 — Gemma 4 E2B (CPU), before = pro@8afc919 (VERSION 3), after = VERSION 5, seed {SEED}", ""]
     tot = collections.defaultdict(float)
     keys = [
         ("summary time s", lambda r: r["t_summary"]), ("mind map time s", lambda r: r["t_mm"]), ("cards time s", lambda r: r["t_cards"]),

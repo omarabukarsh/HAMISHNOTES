@@ -24,7 +24,7 @@ object AiStructure {
     }
 
     /** يتغير عند تغيير طريقة الترتيب فتُهمل النتائج المخزّنة القديمة. */
-    const val VERSION = 4
+    const val VERSION = 5
 
     const val SYSTEM = """You rewrite highlighted notes from ONE section of a lecture or study document into a clean part of a study summary. The subject can be anything (medicine, science, history, law, languages, engineering...).
 Rules:
@@ -216,7 +216,12 @@ OUTPUT:
     }
 
     /** عنوان في الصفحة: موضعه، نصه، ومستواه (1 = خط أكبر، 2 = سطر قصير عريض). */
-    class Heading(val page: Int, val pos: Float, val text: String, val level: Int)
+    /** block موضعه في ترتيب القراءة المحسّنة (-1 غير معروف)، فلا يأخذ نص عمود عنوان العمود الآخر. */
+    class Heading(val page: Int, val pos: Float, val text: String, val level: Int, var block: Int = -1)
+
+    /** هل العنوان قبل التظليل في صفحته: بترتيب القراءة إن عُرف، وإلا بالارتفاع. */
+    fun isAbove(h: Heading, block: Int?, top: Float): Boolean =
+        if (block != null && h.block >= 0) h.block <= block else h.pos <= top + 0.002f
 
     /** عناوين الصفحة: أسطر خطها أكبر بوضوح من نص الصفحة، وأسطر قصيرة كلها بخط عريض (عناوين فرعية). */
     private fun pageHeadings(s: DocSession, page: Int, web: Map<String, Int> = emptyMap()): List<Heading> {
@@ -234,7 +239,15 @@ OUTPUT:
             // صفحة بلا نص مقروء (ممسوحة): أول عنوان من قراءة الذكاء في أعلى الصفحة
             return aiHeads.firstOrNull()?.let { listOf(Heading(page, 0f, it.first, it.second)) } ?: emptyList()
         }
-        val found = ocrHeadings(page, ls).toMutableList()
+        val rich = s.richOf(page)
+        fun blockOf(l: List<OcrWord>): Int? = rich?.let { r -> AiRich.blockAt(r, l.minOf { it.l }, l.minOf { it.t }, l.maxOf { it.r }, l.maxOf { it.b }) }
+        val found = ocrHeadings(page, ls, rich, ::blockOf).toMutableList()
+        // عناوين القراءة المحسّنة التي لم يكشفها شكل الأسطر
+        if (rich != null) for (h in AiRich.heads(rich)) {
+            val nh = norm(h.text)
+            if (nh.length < 3 || found.any { val n = norm(it.text); n == nh || n.length >= 4 && (nh.contains(n) || n.contains(nh)) && kotlin.math.abs(it.pos - h.top) < 0.08f }) continue
+            found.add(Heading(page, h.top, h.text, h.level, h.block))
+        }
         // عنوان الذكاء يُقبل فقط إن وُجد نصه فعلًا في سطر من الصفحة (فلا عناوين مخترعة)، ويأخذ موضع ذلك السطر
         for ((h, lvl) in aiHeads) {
             val nh = norm(h)
@@ -244,10 +257,10 @@ OUTPUT:
                 nt == nh || (nh.length >= 8 && nt.length >= 8 && (nt.contains(nh) || nh.contains(nt)))
             } ?: continue
             if (lineText(line).contains(" | ")) continue
-            found.add(Heading(page, line.minOf { it.t }, lineText(line, cells = false).trim().trimEnd(':').trim(), lvl))
+            found.add(Heading(page, line.minOf { it.t }, lineText(line, cells = false).trim().trimEnd(':').trim(), lvl, blockOf(line) ?: -1))
         }
         if (web.isNotEmpty()) applyWeb(page, ls, found, web)
-        return found.sortedBy { it.pos }
+        return if (found.all { it.block >= 0 }) found.sortedWith(compareBy({ it.block }, { it.pos })) else found.sortedBy { it.pos }
     }
 
     /**
@@ -263,7 +276,7 @@ OUTPUT:
             val h = found[i]
             val n = norm(h.text)
             val wl = wn.firstOrNull { close(it.first, n) }?.second ?: continue
-            if (wl == 1 && h.level != 1) found[i] = Heading(h.page, h.pos, h.text, 1)
+            if (wl == 1 && h.level != 1) found[i] = Heading(h.page, h.pos, h.text, 1, h.block)
         }
         for (l in ls) {
             val t = lineText(l, cells = false).trim().trimEnd(':').trim()
@@ -276,7 +289,7 @@ OUTPUT:
     }
 
     /** عناوين من شكل الأسطر: خط أكبر بوضوح (مستوى 1)، أو أكبر قليلًا أو سطر قصير عريض عند الهامش (مستوى 2). */
-    private fun ocrHeadings(page: Int, ls: List<List<OcrWord>>): List<Heading> {
+    private fun ocrHeadings(page: Int, ls: List<List<OcrWord>>, rich: RichPage? = null, blockOf: (List<OcrWord>) -> Int? = { null }): List<Heading> {
         val normal = median(ls.map { lineHeight(it) })
         // هامش النص: العنوان الفرعي يبدأ من الهامش (أو ينتهي عنده في العربية)، لا من داخل خلية جدول أو رسم
         fun pct(v: List<Float>, q: Float) = v.sorted().let { if (it.isEmpty()) 0f else it[minOf(it.size - 1, (it.size * q).toInt())] }
@@ -288,8 +301,15 @@ OUTPUT:
             if (t.length !in 3..90 || !t.any { it.isLetter() } || noise.containsMatchIn(t)) return@mapNotNull null
             val pos = l.minOf { it.t }
             val atMargin = if (isArabic(t)) l.maxOf { it.r } >= right - 0.06f else l.minOf { it.l } <= left + 0.03f
+            val block = blockOf(l)
+            val kind = if (rich != null && block != null && block >= 0) rich.blocks[block] else null
             when {
+                // سطر يخلط عمودين ليس عنوانًا
+                block == AiRich.MIXED -> null
+                // خلية جدول أو معادلة ليست عنوانًا مهما كان خطها
+                kind == RichKind.T || kind == RichKind.F -> null
                 lineHeight(l) >= normal * 1.25f -> Heading(page, pos, t, 1)
+                kind == RichKind.L -> null
                 !atMargin -> null
                 lineHeight(l) >= normal * 1.15f -> Heading(page, pos, t, 2)
                 l.count { it.bold } * 5 >= l.size * 4 && l.size <= 10 && !lineText(l).contains(" | ") &&
@@ -298,7 +318,7 @@ OUTPUT:
                 (l.all { it.underline } || l.all { OcrStyle.colorName(it.color) != null }) && l.size <= 8 &&
                     !lineText(l).contains(" | ") && !t.endsWith(".") -> Heading(page, pos, t.trimEnd(':').trim(), 2)
                 else -> null
-            }
+            }?.also { it.block = block ?: -1 }
         }.sortedBy { it.pos }
     }
 
@@ -307,6 +327,11 @@ OUTPUT:
     /** رأس الجدول من الصفحة: أول سطر في كتلة الأسطر ذات العدد نفسه من الخلايا فوق أول صف، إن كانت خلاياه قصيرة. */
     private fun tableHeader(s: DocSession, m: TextMark, n: Int): List<String>? {
         val top = m.rects.minOfOrNull { it.t } ?: return null
+        s.richOf(m.page)?.let { AiRich.header(it, m.rects) }?.let { h ->
+            if (h.size == n && h.all { it.length <= 40 } && h.any { it != "—" }) return h
+            // الصف الأول ضمن التظليل: هو الرأس، ولا يُبحث عن غيره
+            if (h.isEmpty()) return null
+        }
         val ls = lines(s.ocr[m.page]?.words ?: return null)
         val above = ls.filter { l -> l.minOf { it.t } < top - 0.001f }.sortedBy { l -> l.minOf { it.t } }
         val block = ArrayList<String>()
@@ -360,7 +385,9 @@ OUTPUT:
         return out.filter { it.isNotEmpty() }
     }
 
-    private fun markLines(m: TextMark): List<String> = markLines(m.text)
+    /** نص من القراءة المحسّنة فقراته وبنوده معروفة: لا تخمين لنهاية الجملة. */
+    private fun markLines(m: TextMark): List<String> =
+        if (m.source != null) AiRich.lines(m.text) else markLines(RichText.bare(m.text))
 
     // ---------- أسطر «اسم: تفصيل» المتتالية = جدول بالكود ----------
 
@@ -413,6 +440,7 @@ OUTPUT:
          */
         fun titleFor(m: TextMark): Pair<String?, String?> {
             val top = m.rects.minOfOrNull { it.t } ?: 0f
+            val at = s.richOf(m.page)?.let { AiRich.blockOf(it, m.rects) }
             // 3 صفحات للخلف دائمًا، وأبعد (حتى 8) فقط عبر صفحات مقروءة: صفحة لم تُقرأ قد يكون فيها عنوان أحدث
             var lo = m.page
             var allRead = true
@@ -423,10 +451,10 @@ OUTPUT:
                 lo--
             }
             val before = (lo..m.page).flatMap { p ->
-                cache.getOrPut(p) { pageHeadings(s, p, web) }.filter { p < m.page || it.pos <= top + 0.002f }
+                cache.getOrPut(p) { pageHeadings(s, p, web) }.filter { p < m.page || isAbove(it, at, top) }
             }
             val main = before.lastOrNull { it.level == 1 }
-            val sub = before.lastOrNull { it.level == 2 && (main == null || it.page > main.page || (it.page == main.page && it.pos > main.pos)) }
+            val sub = before.drop(before.indexOf(main) + 1).lastOrNull { it.level == 2 }
             val title = main?.text ?: outline.lastOrNull { it.page <= m.page }?.title
             // العنوان الفرعي البعيد جدًا (أكثر من صفحة) لا يُعتمد
             val subOk = sub != null && m.page - sub.page <= 1
@@ -434,8 +462,25 @@ OUTPUT:
         }
         // مجموعات متتالية بنفس العنوان والعنوان الفرعي
         val groups = ArrayList<Pair<Pair<String?, String?>, MutableList<TextMark>>>()
-        for (m in marks) {
-            val t = titleFor(m)
+        /** تظليل يضم عناوين (صفحة كاملة مثلًا): كل جزء تحت عنوانه، والعنوان لا يتكرر نقطةً في نصه. */
+        fun split(m: TextMark): List<Pair<Pair<String?, String?>, TextMark>> {
+            val whole = titleFor(m)
+            val segs = if (m.source == null) emptyList() else AiRich.segments(m.text)
+            if (segs.none { it.first != null && it.second.isNotBlank() }) return listOf(whole to m)
+            val heads = cache.getOrPut(m.page) { pageHeadings(s, m.page, web) }
+            var cur = whole
+            return segs.mapNotNull { (h, body) ->
+                val i = if (h == null) -1 else heads.indexOfFirst { norm(it.text) == norm(h) }
+                if (i >= 0) {
+                    val main = if (heads[i].level == 1) heads[i] else heads.take(i).lastOrNull { it.level == 1 }
+                    cur = Pair(main?.text ?: whole.first, if (heads[i].level == 1) null else heads[i].text)
+                }
+                // عنوان لا تعرفه الصفحة يبقى سطرًا في نصه، فلا يضيع
+                val text = if (h != null && i < 0) "$h\n\n$body" else body
+                if (text.isBlank()) null else cur to m.copy(text = text)
+            }
+        }
+        for ((t, m) in marks.flatMap { split(it) }) {
             if (groups.isNotEmpty() && groups.last().first == t) groups.last().second.add(m)
             else groups.add(Pair(t, mutableListOf(m)))
         }
@@ -457,7 +502,8 @@ OUTPUT:
                     val head = tableHeader(s, rm.first(), k)
                     val rows = (if (head != null) listOf(head.joinToString(" | ")) else emptyList()) +
                         rm.flatMap { markLines(it) }.map { it.replace("®", "") }
-                    out.add(Part(title, sub, rows.joinToString("\n"), rows.joinToString("\n"), rm, headed = head != null))
+                    out.add(Part(title, sub, rows.joinToString("\n"), rows.joinToString("\n"), rm,
+                        headed = head != null || s.richOf(rm.first().page)?.let { AiRich.header(it, rm.first().rects) }?.isEmpty() == true))
                     continue
                 }
                 // النص: أسطر «اسم: تفصيل» المتتالية جدول بالكود، والباقي طلبات صغيرة تناسب ذاكرة النموذج
@@ -507,7 +553,7 @@ OUTPUT:
             pageHeadings(s, p).filter { p < page || it.pos <= top + 0.002f }
         }
         val main = before.lastOrNull { it.level == 1 }
-        val sub = before.lastOrNull { it.level == 2 && (main == null || it.page > main.page || (it.page == main.page && it.pos > main.pos)) }
+        val sub = before.drop(before.indexOf(main) + 1).lastOrNull { it.level == 2 }
         val title = main?.text ?: s.outlineEntries().sortedBy { it.page }.lastOrNull { it.page <= page }?.title
         return Pair(title, if (sub != null && page - sub.page <= 1) sub.text else null)
     }
@@ -573,7 +619,11 @@ OUTPUT:
 
     /** بديل آمن: الملاحظات نفسها نقاطًا (والجداول كما هي)، والنقطة الطويلة تُقسم عند نهايات الجمل. */
     fun fallback(notes: String): String =
-        tidy(notes.lines().filter { it.isNotBlank() }.joinToString("\n") { if (it.contains(" | ")) it else "- " + it.trim() })
+        tidy(notes.lines().filter { it.isNotBlank() }.joinToString("\n") {
+            if (it.contains(" | ")) it
+            // البند الفرعي يبقى تحت بنده، ورمز النقطة الأصلي لا يتكرر بعد «- »
+            else it.takeWhile { c -> c == ' ' } + "- " + it.trim().replace(Regex("^[•●▪◦]\\s+"), "")
+        })
 
     /** نقطة طويلة فيها أكثر من جملة تُقسم عند نهاية كل جملة (كل جزء 20 حرفًا فأكثر). */
     private fun splitLong(line: String, limit: Int = 140): List<String> {

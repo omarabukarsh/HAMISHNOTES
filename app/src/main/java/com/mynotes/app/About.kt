@@ -50,7 +50,11 @@ private val ossItems = listOf(
     OssItem(
         "Google ML Kit (text recognition, translation, digital ink recognition)", "Google LLC",
         "Google APIs Terms of Service and ML Kit Terms (not open source; free to use)", null
-    )
+    ),
+    OssItem("PaddleOCR and PaddleX models (PP-OCRv5 text detection, PP-OCRv5 Arabic, SLANet_plus, PP-DocLayout-S)", "PaddlePaddle Authors", "Apache License 2.0", "apache-2.0.txt"),
+    OssItem("OpenCV", "OpenCV team and contributors", "Apache License 2.0", "apache-2.0.txt"),
+    OssItem("ONNX Runtime", "Microsoft Corporation", "MIT License", "mit-onnxruntime.txt"),
+    OssItem("Pix2Text MFR 1.5 (formula model)", "Breezedeus", "MIT License", "mit-pix2text.txt")
 )
 
 /** «تراخيص المكتبات المفتوحة»: قائمة بالمكوّنات وتراخيصها مع النص الكامل للترخيص. */

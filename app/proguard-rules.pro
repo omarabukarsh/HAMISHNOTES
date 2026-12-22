@@ -23,3 +23,9 @@
 # LiteRT-LM (الذكاء الاصطناعي على الجهاز): واجهات JNI
 -keep class com.google.ai.edge.litertlm.** { *; }
 -dontwarn com.google.ai.edge.litertlm.**
+
+# القراءة المحسّنة: المكتبتان تناديان هذه الأصناف من الكود الأصلي (JNI) بأسمائها
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
+-keep class org.opencv.** { *; }
+-dontwarn org.opencv.**

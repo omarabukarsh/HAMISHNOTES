@@ -1,7 +1,7 @@
 """
 خط المعالجة كما في التطبيق، بنسختين في نفس التشغيل:
   legacy=True  → التطبيق قبل التحديث (pro@8afc919): AiStructure VERSION 3، MindMapAi mm1، بطاقات من التظليل الخام.
-  legacy=False → التطبيق بعد التحديث: AiStructure VERSION 4، MindMapAi mm2، بطاقات من الملخص (checks.py).
+  legacy=False → التطبيق بعد التحديث: AiStructure VERSION 5 (بلا القراءة المحسّنة)، MindMapAi mm2، بطاقات من الملخص (checks.py).
 البرومبتات الجديدة تُقرأ من ملفات Kotlin نفسها، والقديمة من legacy_prompts.py.
 """
 import collections
@@ -370,7 +370,12 @@ def old_fallback(notes):
 
 
 def new_fallback(notes):
-    return C.tidy(old_fallback(notes))
+    # البند الفرعي يبقى تحت بنده، ورمز النقطة الأصلي لا يتكرر بعد «- »
+    def line(l):
+        if " | " in l:
+            return l
+        return l[: len(l) - len(l.lstrip(" "))] + "- " + re.sub(r"^[•●▪◦]\s+", "", l.strip())
+    return C.tidy("\n".join(line(l) for l in notes.splitlines() if l.strip()))
 
 
 def checked(p, raw, legacy, tidy_it=True):

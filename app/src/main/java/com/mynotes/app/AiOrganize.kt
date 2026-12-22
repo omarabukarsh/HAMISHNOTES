@@ -79,7 +79,7 @@ Tables: one row per line, cells separated by " | ", first row is the header."""
 
     /** نص صفحة كمصدر: القراءة المنظمة بالذكاء الاصطناعي إن وُجدت، وإلا نص الصفحة المقروء. */
     private fun pageSource(s: DocSession, page: Int): String =
-        (AiPageReader.result(s, page)?.trim('\u200B') ?: "").ifBlank { s.ocr[page]?.words?.let { AiPageReader.plainText(it) } ?: "" }
+        (AiPageReader.result(s, page)?.trim('\u200B') ?: "").ifBlank { s.richOf(page)?.let { AiRich.pageText(it) } ?: "" }.ifBlank { s.ocr[page]?.words?.let { AiPageReader.plainText(it) } ?: "" }
 
     private fun tokens(t: String): Set<String> =
         t.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 }.toSet()
@@ -309,7 +309,7 @@ Tables: one row per line, cells separated by " | ", first row is the header."""
     /** التمييزات الجديدة، أو الجزء الذي أضيف إلى تمييز قديم، منذ آخر ترتيب. */
     fun pendingMarks(s: DocSession): List<TextMark> {
         val done = processed(s.id)
-        return s.allMarks().mapNotNull { m ->
+        return s.allMarks().filter { it.image == null }.mapNotNull { m ->
             val old = done[m.id]
             when {
                 old == null -> m
@@ -485,13 +485,13 @@ A: بسرعة ثابتة"""
     }
 
     /** ترتيب كامل للملخص (append = false) أو إكمال بالتمييزات الجديدة فقط (append = true). */
-    fun start(s: DocSession, notes: String) = organize(s, notes, append = false, marks = s.allMarks())
+    fun start(s: DocSession, notes: String) = organize(s, notes, append = false, asked = s.allMarks())
 
     /** ترتيب كامل تلقائي (أول مرة، أو بعد حذف تظليل)، بهدوء. */
     fun startAuto(s: DocSession) {
         val marks = s.allMarks()
         if (marks.isEmpty()) return
-        organize(s, notesOf(marks), append = false, marks = marks, quiet = true)
+        organize(s, notesOf(marks), append = false, asked = marks, quiet = true)
     }
 
     /**
@@ -513,7 +513,7 @@ A: بسرعة ثابتة"""
             if (!quiet) AppController.messages.tryEmit(L("لا توجد تظليلات جديدة", "No new highlights"))
             return
         }
-        organize(s, notesOf(news), append = true, marks = news, quiet = quiet)
+        organize(s, notesOf(news), append = true, asked = news, quiet = quiet)
     }
 
     // ---------- ذاكرة الأجزاء المرتّبة (لإعادة الترتيب السريعة) ----------
@@ -539,7 +539,9 @@ A: بسرعة ثابتة"""
         }
     }
 
-    private fun organize(s: DocSession, notes: String, append: Boolean, marks: List<TextMark>, quiet: Boolean = false) {
+    private fun organize(s: DocSession, notes: String, append: Boolean, asked: List<TextMark>, quiet: Boolean = false) {
+        // الصور المقصوصة تبقى في «مرتّب»؛ النموذج يرتب النص فقط
+        var marks = asked.filter { it.image == null }
         if (job?.isActive == true || AiPageReader.runningKey != null) return
         if (!Ai.ready || marks.isEmpty() || notes.isBlank()) return
         val docId = s.id
@@ -548,7 +550,8 @@ A: بسرعة ثابتة"""
         val budget = if (arabic) 1300 else 2400
         val explicit = !quiet
         // ما رُتّب: نص كل تمييز كما هو الآن (للتمييز الذي أضيف إليه نص: نصه الكامل)
-        val snapshot = s.allMarks().filter { m -> marks.any { it.id == m.id } }.associate { it.id to it.text }
+        fun textsNow() = s.allMarks().filter { m -> marks.any { it.id == m.id } }.associate { it.id to it.text }
+        var snapshot = textsNow()
         val before = if (append) result(docId) ?: "" else ""
         runningDoc = docId
         visualPages = 0
@@ -577,6 +580,19 @@ A: بسرعة ثابتة"""
                 // الصفحات التي فيها تمييزات تُقرأ إن لم تكن مقروءة: منها تُؤخذ عناوين المحاضرة ورؤوس الجداول
                 stepText = L("جارٍ قراءة صفحات المستند…", "Reading the document pages…")
                 marks.map { it.page }.distinct().forEach { p -> if (s.ocr[p] == null) s.ocrPage(p) }
+                // القراءة المحسّنة لصفحات التظليل قبل تحميل النموذج: عربية الصور والأعمدة والجداول والأسهم
+                val pages = marks.map { it.page }.distinct().sorted()
+                val unread = pages.filter { s.richOf(it) == null }
+                unread.forEachIndexed { k, pg ->
+                    stepText = L("قراءة محسّنة لصفحات التظليل (${k + 1} من ${unread.size})", "Enhanced reading of highlighted pages (${k + 1} of ${unread.size})")
+                    s.readForAi(pg)
+                }
+                // القراءة قد حسّنت نص تمييزات جديدة: نأخذ نصها الحالي (والجزء المضاف إلى تمييز قديم يبقى جزءًا)
+                val now = s.allMarks().associateBy { it.id }
+                marks = marks.mapNotNull { m -> if (m.text == snapshot[m.id]) now[m.id] else m }
+                snapshot = textsNow()
+                marks = marks.map { s.forAi(it) }
+                if (marks.isEmpty()) return@launch
                 // «قراءة الصفحة بالذكاء» تلقائيًا لكل صفحة فيها تظليل ولم تُقرأ بعد: عناوينها تُستعمل في الهيكل.
                 // من النص المقروء فقط (أسرع)؛ الصورة فقط للصفحات التي لا نص فيها. كل صفحة تُقرأ مرة واحدة وتُحفظ.
                 // في الضغط الصريح مع قارئ الصور تُقرأ صفحات التظليل بصريًا (أدناه) فلا حاجة لهذه القراءة النصية.
@@ -600,7 +616,8 @@ A: بسرعة ثابتة"""
                 // تُقبل قراءة النموذج لتظليل فقط إن كانت كاملة ومعقولة الطول؛ وإلا يبقى نص القراءة الضوئية لذلك التظليل.
                 var readMarks = marks
                 if (visualMode) {
-                    val byPage = marks.groupBy { it.page }.toSortedMap()
+                    // صفحة قُرئت قراءة محسّنة كلماتها من الملف نفسه: لا حاجة لقراءتها بصريًا بالنموذج (أبطأ وأقل ضمانًا)
+                    val byPage = marks.filter { s.richOf(it.page) == null }.groupBy { it.page }.toSortedMap()
                     val visual = HashMap<String, String>()
                     var failed = false
                     var k = 0
@@ -965,13 +982,27 @@ Output only the edited summary, no introduction or closing remarks."""
 
 /** يعرض الملخص المرتّب: عناوين، نقاط، فقرات، وجداول. */
 /** **المهم** بخط عريض وتظليل ذهبي فاتح، كما في الملخص العادي. */
-fun richText(s: String): androidx.compose.ui.text.AnnotatedString {
+fun richText(s: String, unsure: List<AiRich.Unsure> = emptyList()): androidx.compose.ui.text.AnnotatedString {
     val (plain, em) = AiOrganizer.boldParts(s)
-    return emphasized(plain, em)
+    return marked(emphasized(plain, em), plain, unsure)
+}
+
+/** رقم لم تتفق عليه القراءات: تحته خط بلون التنبيه (يزول حين يؤكده المستخدم في «مرتّب»). */
+private fun marked(t: androidx.compose.ui.text.AnnotatedString, context: String, unsure: List<AiRich.Unsure>): androidx.compose.ui.text.AnnotatedString {
+    val at = AiRich.unsureIn(t.text, context, unsure)
+    if (at.isEmpty()) return t
+    return androidx.compose.ui.text.AnnotatedString.Builder(t).apply {
+        at.forEach {
+            addStyle(
+                androidx.compose.ui.text.SpanStyle(color = Palette.Doubt, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline),
+                it.first, it.last + 1
+            )
+        }
+    }.toAnnotatedString()
 }
 
 @Composable
-fun AiSummaryText(text: String) {
+fun AiSummaryText(text: String, unsure: List<AiRich.Unsure> = emptyList()) {
     val lines = text.lines()
     var i = 0
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -995,13 +1026,13 @@ fun AiSummaryText(text: String) {
                         i++
                     }
                     i--
-                    AiTable(rows)
+                    AiTable(rows, unsure)
                 }
                 l.startsWith("- ") -> Row {
                     Text("•  ", fontSize = 14.sp, color = Palette.GoldDeep)
-                    Text(richText(l.removePrefix("- ")), fontSize = 14.sp, lineHeight = 21.sp, color = Palette.TextPrimary)
+                    Text(richText(l.removePrefix("- "), unsure), fontSize = 14.sp, lineHeight = 21.sp, color = Palette.TextPrimary)
                 }
-                else -> Text(richText(l), fontSize = 14.sp, lineHeight = 21.sp, color = Palette.TextPrimary)
+                else -> Text(richText(l, unsure), fontSize = 14.sp, lineHeight = 21.sp, color = Palette.TextPrimary)
             }
             i++
         }
@@ -1009,7 +1040,7 @@ fun AiSummaryText(text: String) {
 }
 
 @Composable
-private fun AiTable(rows: List<List<String>>) {
+private fun AiTable(rows: List<List<String>>, unsure: List<AiRich.Unsure> = emptyList()) {
     val cols = rows.maxOf { it.size }
     val shape = RoundedCornerShape(6.dp)
     Column(
@@ -1020,7 +1051,7 @@ private fun AiTable(rows: List<List<String>>) {
             Row(Modifier.background(if (r == 0) Palette.GoldSoft else Color.White)) {
                 for (k in 0 until cols) {
                     Text(
-                        row.getOrNull(k) ?: "",
+                        (row.getOrNull(k) ?: "").let { marked(androidx.compose.ui.text.AnnotatedString(it), row.joinToString(" "), unsure) },
                         fontSize = 12.sp, lineHeight = 17.sp,
                         fontWeight = if (r == 0) FontWeight.Bold else FontWeight.Normal,
                         color = Palette.TextPrimary,
@@ -1161,7 +1192,16 @@ fun AiSummaryPanel(s: DocSession, notes: String, modifier: Modifier = Modifier) 
                     Box(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Palette.Ivory)
                             .padding(14.dp)
-                    ) { AiSummaryText(saved) }
+                    ) {
+                        val unsure = remember(s.marks) { AiRich.unsure(s.allMarks()) }
+                        Column {
+                            AiSummaryText(saved, unsure)
+                            if (unsure.isNotEmpty() && saved.lines().any { AiRich.unsureIn(it, it, unsure).isNotEmpty() }) Text(
+                                L("الأرقام التي تحتها خط لم تتفق عليها القراءات: قارنها بالصفحة.", "Underlined numbers were read differently each time: check them against the page."),
+                                fontSize = 12.sp, color = Palette.Doubt, modifier = Modifier.padding(top = 8.dp)
+                            )
+                        }
+                    }
                     val fx = WebFix.forDoc(s.id)
                     if (fx.isNotEmpty()) TextButton(onClick = { showFixes = true }) {
                         Text(L("تصحيحات الإنترنت (${fx.size})", "Online corrections (${fx.size})"), color = Palette.GoldDeep)

@@ -71,6 +71,7 @@ object MindMap {
                 is SHeading -> b.text
                 is SPara -> b.text
                 is STable -> b.rows.joinToString("\n") { r -> r.filter { it.isNotBlank() }.joinToString(" · ") }
+                is SImage -> ""
             }
             if (text.isBlank()) null else Item(k, text.trim(), m)
         }

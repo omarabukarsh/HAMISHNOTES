@@ -629,11 +629,14 @@ object Exporter {
     // ---------------------------------------------------------------- الملخصات
 
     /** يحفظ الملخص بنفس شكل الدرج: عناوين، فقرات (المهم بخط عريض وتظليل)، وجداول. */
-    fun exportSummary(context: Context, title: String, blocks: List<SBlock>, uri: Uri): Int =
-        exportSummarySections(context, title, listOf("" to blocks), uri)
+    fun exportSummary(context: Context, title: String, docId: String, blocks: List<SBlock>, uri: Uri): Int =
+        exportSummarySections(context, title, listOf(Section("", docId, blocks)), uri)
+
+    /** ملخص مستند واحد؛ docId لقراءة صوره. */
+    class Section(val title: String, val docId: String, val blocks: List<SBlock>)
 
     /** عدة أقسام (مستند لكل قسم) في ملف واحد؛ القسم بعنوان فارغ لا يُطبع عنوانه. */
-    fun exportSummarySections(context: Context, title: String, sections: List<Pair<String, List<SBlock>>>, uri: Uri): Int {
+    fun exportSummarySections(context: Context, title: String, sections: List<Section>, uri: Uri): Int {
         val pageW = PDF_W
         val pageH = 842
         val margin = 50f
@@ -653,6 +656,9 @@ object Exporter {
         val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.rgb(0x1A, 0x22, 0x30); textSize = 11.5f; typeface = sans
         }
+        val subPaint = TextPaint(headPaint).apply { textSize = 13f }
+        val labelPaint = TextPaint(bodyPaint).apply { typeface = bold }
+        val markPaint = TextPaint(labelPaint).apply { color = Palette.GoldDeep.toArgb() }
         val cellPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.rgb(0x1A, 0x22, 0x30); textSize = 10f; typeface = sans
         }
@@ -669,8 +675,12 @@ object Exporter {
         var page: PdfDocument.Page? = null
         var y = 0f
 
+        // صور الصفحة الحالية: تُحرَّر بعد إنهائها كي لا تجتمع كلها في الذاكرة
+        val drawn = ArrayList<Bitmap>()
         fun newPage() {
             page?.let { out.finishPage(it) }
+            drawn.forEach { it.recycle() }
+            drawn.clear()
             pageNo++
             val p = out.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageNo).create())
             p.canvas.drawColor(bg)
@@ -708,7 +718,10 @@ object Exporter {
             put(layoutOf(title, titlePaint, contentW, 1.2f), 0f, 6f)
             page!!.canvas.drawLine(margin, y, pageW - margin, y, rule)
             y += 14f
-            for ((secTitle, blocks) in sections) {
+            for (sec in sections) {
+            val secTitle = sec.title
+            val blocks = sec.blocks
+            val docRtl = blocks.firstOrNull { it is SPara || it is SHeading }?.let { Summary.rtl(if (it is SPara) it.text else (it as SHeading).text) } ?: false
             if (secTitle.isNotEmpty()) {
                 put(layoutOf(secTitle, sectionPaint, contentW, 1.2f), 18f, 4f)
                 page!!.canvas.drawLine(margin, y, margin + 60f, y, rule)
@@ -716,14 +729,40 @@ object Exporter {
             }
             for (b in blocks) {
                 when (b) {
-                    is SHeading -> put(layoutOf(b.text, headPaint, contentW, 1.25f), 10f, 4f)
-                    is SPara -> {
+                    is SHeading -> if (b.level > 1) put(layoutOf(b.text, subPaint, contentW, 1.25f), 6f, 3f) else put(layoutOf(b.text, headPaint, contentW, 1.25f), 10f, 4f)
+                    is SPara -> if (b.style == SStyle.ITEM) {
+                        // العلامة في الهامش والنص بجانبها، من جهة بداية النص
+                        val rtl = Summary.rtl(b.text)
+                        val sign = if (b.level > 0 && b.marker == "•") "–" else if (b.marker == "→" && rtl) "←" else b.marker
+                        val lead = maxOf(14f, markPaint.measureText(sign) + 6f)
+                        val pad = 16f * b.level
+                        val parts = TextTidy.pieces(b.text, 900)
+                        parts.forEachIndexed { k, part ->
+                            val l = layoutOf(spanned(part, b.emphasis), bodyPaint, (contentW - pad - lead).toInt(), 1.45f)
+                            ensure(l.height + 1f)
+                            val c = page!!.canvas
+                            if (k == 0) {
+                                val m = layoutOf(sign, markPaint, lead.toInt() + 2, 1.45f)
+                                c.save()
+                                c.translate(if (rtl) margin + contentW - pad - markPaint.measureText(sign) else margin + pad, y)
+                                m.draw(c)
+                                c.restore()
+                            }
+                            c.save()
+                            c.translate(if (rtl) margin else margin + pad + lead, y)
+                            l.draw(c)
+                            c.restore()
+                            y += l.height + if (k == parts.lastIndex) 4f else 0f
+                        }
+                    } else if (b.style != SStyle.TEXT) {
+                        put(layoutOf(b.text, if (b.style == SStyle.TAG) markPaint else labelPaint, contentW, 1.3f), 4f, 3f)
+                    } else {
                         val whole = layoutOf(spanned(b.text, b.emphasis), bodyPaint, contentW, 1.45f)
                         if (whole.height <= pageH - 2 * margin - 20f) {
                             put(whole, 2f, 7f)
                         } else {
                             // فقرة أطول من صفحة: تُكتب جملة جملة لتنتقل بين الصفحات دون أن تُقطع
-                            val parts = TextTidy.sentences(b.text)
+                            val parts = TextTidy.pieces(b.text, 900)
                             parts.forEachIndexed { k, part ->
                                 put(
                                     layoutOf(spanned(part, b.emphasis), bodyPaint, contentW, 1.45f),
@@ -737,9 +776,11 @@ object Exporter {
                         val colW = contentW / cols
                         y += 4f
                         b.rows.forEachIndexed { ri, row ->
-                            val paint = if (b.header && ri == 0) cellHeadPaint else cellPaint
                             val cells = (0 until cols).map { ci ->
-                                layoutOf(row.getOrNull(ci) ?: "", paint, (colW - 10).coerceAtLeast(10), 1.25f)
+                                val paint = if (b.header && (ri == 0 || b.tidy && ci == 0)) cellHeadPaint else cellPaint
+                                val cell = row.getOrNull(ci) ?: ""
+                                val text = if (b.tidy) Summary.cellLines(cell).joinToString("\n") { q -> (if (q.marker.isEmpty()) "" else q.marker + " ") + q.text } else cell
+                                layoutOf(text, paint, (colW - 10).coerceAtLeast(10), 1.25f)
                             }
                             val rowH = (cells.maxOf { it.height } + 10).toFloat()
                             ensure(rowH)
@@ -757,11 +798,27 @@ object Exporter {
                         }
                         y += 8f
                     }
+                    is SImage -> AreaImage.load(AppController.repo.imageFile(sec.docId, b.file), 1100)?.let { bmp ->
+                        var iw = contentW * AreaImage.widthOf(b)
+                        var ih = iw / b.aspect
+                        val room = pageH - 2 * margin - 16f
+                        if (ih > room) { iw *= room / ih; ih = room }
+                        ensure(ih + 14f)
+                        y += 4f
+                        val x = if (docRtl) margin + contentW - iw else margin
+                        val c = page!!.canvas
+                        val at = RectF(x, y, x + iw, y + ih)
+                        c.drawBitmap(bmp, null, at, Paint(Paint.FILTER_BITMAP_FLAG))
+                        if (!b.free) c.drawRect(at, grid)
+                        drawn.add(bmp)
+                        y += ih + 10f
+                    }
                 }
             }
             }
             page?.let { out.finishPage(it) }
             page = null
+            drawn.forEach { it.recycle() }
             val os = context.contentResolver.openOutputStream(uri, "wt") ?: throw IllegalStateException("output")
             os.use { out.writeTo(it) }
             return pageNo

@@ -45,6 +45,20 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    // النماذج تُقرأ من ملف التطبيق مباشرة دون نسخها إلى الذاكرة، فلا تُضغط
+    androidResources { noCompress += "onnx" }
+    // مكتبتا القراءة المحسّنة (OpenCV وONNX) لأجهزة arm64 فقط حتى لا يكبر الملف مئات الميغابايت؛
+    // باقي التطبيق يبقى لكل المعالجات، وعلى غير arm64 تبقى القراءة العادية (RichReader.unavailable).
+    packaging {
+        jniLibs {
+            pickFirsts += "**/libc++_shared.so"
+            for (abi in listOf("armeabi-v7a", "x86", "x86_64")) {
+                excludes += "lib/$abi/libopencv_java4.so"
+                excludes += "lib/$abi/libonnxruntime.so"
+                excludes += "lib/$abi/libonnxruntime4j_jni.so"
+            }
+        }
+    }
     testOptions { unitTests { isIncludeAndroidResources = true } }
     buildFeatures {
         compose = true
@@ -80,7 +94,14 @@ dependencies {
     // قراءة النص الرقمي داخل PDF (يدعم العربية) والكتابة على PDF عند الحفظ
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
 
+    // القراءة المحسّنة للملخصات: مشغّل النماذج (MIT) ومعالجة الصور (Apache 2.0). النماذج في assets/rich.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    implementation("org.opencv:opencv:4.12.0")
+
     testImplementation("junit:junit:4.13.2")
+    // نفس المكتبتين لنظام الحاسوب: اختبار جودة القراءة دون جهاز
+    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.32.0")
+    testImplementation("org.openpnp:opencv:4.9.0-0")
     androidTestImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test:core:1.6.1")

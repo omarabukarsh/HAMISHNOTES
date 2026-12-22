@@ -1,0 +1,1161 @@
+package com.mynotes.app
+
+import org.opencv.core.Core
+import org.opencv.core.CvType
+import org.opencv.core.Mat
+import org.opencv.core.Point
+import org.opencv.core.Scalar
+import org.opencv.core.Size
+import org.opencv.imgproc.Imgproc
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+/** سطر نص أثناء التحليل. */
+internal class RLine(var words: List<RichWord>, val box: Bx, val arabic: Boolean, tight: Bx? = null) {
+    /** حدود الحبر نفسه (بلا هامش): ارتفاعه أصدق لحجم الخط. */
+    val inkBox: Bx = tight ?: box
+    var bullet = false
+    var id = -1
+    val rtl: Boolean by lazy { RichText.isRtl(words) }
+    val text: String get() = RichText.lineText(words, rtl)
+}
+
+/**
+ * يحلل صورة صفحة واحدة: قراءة الأسطر (العربية بـ PaddleOCR والإنجليزية بما قرأه ML Kit)، ثم الجداول والمعادلات
+ * والأسهم والأعمدة والعناوين والقوائم. لا يعتمد على واجهات أندرويد، فيُختبر كما هو على الحاسوب.
+ */
+internal class RichAnalyzer(private val nets: RichNets) {
+    /** أزمنة آخر صفحة بالميلي ثانية (للقياس). */
+    val times = LinkedHashMap<String, Long>()
+    private var inkH = 1f
+
+    private inline fun <T> timed(name: String, f: () -> T): T {
+        val t = System.nanoTime()
+        return f().also { times[name] = (times[name] ?: 0) + (System.nanoTime() - t) / 1_000_000 }
+    }
+
+    /**
+     * @param input صورة الصفحة BGR
+     * @param printed كلمات القراءة العادية للصفحة (نص الملف أو ML Kit)
+     * @param typed الكلمات من نص الملف نفسه: لا تُقرأ من الصورة
+     * @param extra كلمات خط اليد: تبقى كما هي في أسطرها
+     * @param inkOnly كتابة المستخدم وحدها على أبيض (لأسهم القلم)، أو null
+     */
+    fun read(input: Mat, printed: List<OcrWord>, typed: Boolean, extra: List<OcrWord>, inkOnly: Mat?, version: Int): RichPage {
+        times.clear()
+        val w = input.cols().toFloat()
+        var bgr = input
+        var base = printed.map { RichWord(it.text, it.l * w, it.t * w, it.r * w, it.b * w, it.line, 0) }
+        var skew = 0f
+        var found: List<Pair<Bx, Float>> = emptyList()
+        if (!typed) {
+            found = timed("det") { nets.detect(bgr) }
+            val long = found.filter { it.first.w > 5 * it.first.h }.map { it.second }.sorted()
+            if (long.size >= 2) skew = lineAngle(input, long[long.size / 2])
+            if (abs(skew) in 0.35f..12f) {
+                bgr = rotate(input, skew)
+                base = base.map { turn(it, input, skew) }
+                found = timed("det") { nets.detect(bgr) }
+            } else skew = 0f
+        }
+        val clean = if (typed) bgr else flatten(bgr)
+        val gray = Mat()
+        Imgproc.cvtColor(clean, gray, Imgproc.COLOR_BGR2GRAY)
+        val ink = RichArrows.ink(gray)
+
+        val lines = ArrayList<RLine>()
+        if (typed) typedLines(base, lines) else timed("lines") { imageLines(clean, ink, found.map { it.first }, base, lines) }
+        val h = lines.map { it.box.h }.sorted().let { if (it.isEmpty()) w * 0.02f else it[it.size / 2] }
+
+        inkH = lines.map { it.inkBox.h }.sorted().let { if (it.isEmpty()) h else it[it.size / 2] }
+        val regions = timed("layout") { nets.layout(clean) }
+
+        // ---------- الجداول ----------
+        val tables = ArrayList<Pair<Bx, List<RichWord>>>()
+        timed("table") {
+            // بالخطوط الداكنة وحدها ثم مع الحدود الفاتحة؛ يُعتمد ما يفصل خلايا أكثر
+            fun cells(ws: List<RichWord>) = ws.map { it.row to it.col }.distinct().size
+            for (g in ruled(ink, null, h) + ruled(ink, clean, h)) {
+                val t = assign(g, lines) ?: continue
+                val same = tables.filter { it.first.inter(g.box) > 0.3f * min(g.box.area, it.first.area) }
+                if (same.isNotEmpty() && same.sumOf { cells(it.second) } >= cells(t)) continue
+                tables.removeAll(same)
+                tables.add(g.box to t)
+            }
+            for (r in regions.filter { it.label == "table" && it.score >= 0.45f }) {
+                if (tables.any { it.first.inter(r.box) > 0.3f * min(r.box.area, it.first.area) }) continue
+                plainTable(clean, r.box, lines, h)?.let { tables.add(r.box to it) }
+            }
+        }
+        for ((bx, _) in tables) {
+            val g = bx.grow(2f)
+            lines.replaceEach { ln -> if (g.has(ln.box.cx, ln.box.cy)) null else ln }
+        }
+
+        // ---------- المعادلات ----------
+        val formulas = ArrayList<RichWord>()
+        val frames = RichArrows.boxes(ink, lines.map { it.box }, h).map { it.second }
+        timed("formula") {
+            val cand = regions.filter { it.label == "formula" && it.score >= 0.36f }.sortedByDescending { it.score }
+            val kept = ArrayList<Bx>()
+            val unsure = HashSet<Bx>()
+            for (c in cand) {
+                if (kept.any { it.inter(c.box) > 0.3f * min(it.area, c.box.area) } || tables.any { it.first.inter(c.box) > 0.3f * c.box.area }) continue
+                if (!looksFormula(c.box, lines)) continue
+                if (typed && plainRow(c.box, lines)) continue
+                kept.add(c.box)
+                if (c.score < 0.45f) unsure.add(c.box)
+            }
+            for (k in kept) {
+                var box = k.grow(h * 0.12f)
+                // إطار مرسوم حول المعادلة: تُقرأ من داخله
+                frames.filter { it.area > 0.6f * k.area && it.inter(k) > 0.6f * it.area }.minByOrNull { it.area }?.let { f ->
+                    val m = h * 0.3f
+                    box = Bx(max(box.l, f.l + m), max(box.t, f.t + m), min(box.r, f.r - m), min(box.b, f.b - m))
+                }
+                val text = LatexText.convert(nets.formula(clean, box)) ?: continue
+                if (text.length > 220 || text.none { it.isLetterOrDigit() }) continue
+                // كشف غير مؤكد: يُقبل فقط إن كان الناتج معادلة فعلًا
+                if (k in unsure && text.none { it in "=√Σ∫≤≥≈∞" }) continue
+                formulas.add(RichWord(text, k.l, k.t, k.r, k.b, 0, 0, formula = true))
+            }
+        }
+        val alone = ArrayList<RichWord>()
+        for (f in formulas) {
+            val fb = Bx(f.l, f.t, f.r, f.b)
+            // السطر الذي تقع المعادلة داخله
+            var host: RLine? = null
+            lines.replaceEach { ln ->
+                val rest = ln.words.filterNot { fb.has(it.cx, it.cy) || fb.inter(Bx(it.l, it.t, it.r, it.b)) > 0.4f * Bx(it.l, it.t, it.r, it.b).area }
+                val sameRow = min(ln.box.b, fb.b) - max(ln.box.t, fb.t) > 0.5f * min(ln.box.h, fb.h)
+                when {
+                    rest.size == ln.words.size && !(sameRow && ln.box.inter(fb) > 0.5f * fb.area) -> ln
+                    rest.none { it.text.any { c -> c.isLetterOrDigit() } } -> null
+                    else -> RLine(rest, ln.box, ln.arabic, ln.inkBox).also { if (sameRow && host == null) host = it }
+                }
+            }
+            val hl = host
+            if (hl != null) {
+                // حرف مفرد قُرئ من المعادلة نفسها ووقع بجوارها
+                hl.words = hl.words.filterNot { it.text == f.text && f.text.length <= 2 && min(abs(f.l - it.r), abs(it.l - f.r)) < 0.6f * h } + f
+            } else alone.add(f)
+        }
+
+        // ---------- الأسهم ----------
+        val boxes = RichArrows.boxes(ink, lines.map { it.box }, h)
+        val arrows = timed("arrows") {
+            // العلامة المائية الباهتة ليست سهمًا
+            val bold = RichArrows.ink(gray, 32.0)
+            // يُمسح السطر كاملًا إلا فراغًا واسعًا بين كلمتين (قد يكون فيه سهم)
+            val wordBoxes = lines.flatMap { l ->
+                val s = l.words.sortedBy { it.l }
+                val out = ArrayList<Bx>()
+                var from = l.inkBox.l
+                for ((p, q) in s.zipWithNext()) if (q.l - p.r > (if (typed) 0.6f else 1.1f) * h) {
+                    out.add(Bx(from, l.box.t, p.r, l.box.b))
+                    from = q.l
+                }
+                out.add(Bx(from, l.box.t, l.inkBox.r, l.box.b))
+                out
+            }
+            val a = RichArrows.find(bold, wordBoxes, boxes, tables.map { it.first } + formulas.map { Bx(it.l, it.t, it.r, it.b).grow(h * 0.3f) }, h)
+            if (inkOnly == null) a else {
+                val turned = if (skew != 0f) rotate(inkOnly, skew) else inkOnly
+                val g = Mat()
+                Imgproc.cvtColor(turned, g, Imgproc.COLOR_BGR2GRAY)
+                a + RichArrows.find(RichArrows.ink(g), emptyList(), emptyList(), emptyList(), h)
+            }
+        }
+        for (ln in lines) ln.bullet = !typed && bulletBefore(ink, ln, h)
+        // خط اليد: أسطر مستقلة في مكانها
+        extra.groupBy { it.line }.values.forEach { g ->
+            val ws = g.map { RichWord(it.text, it.l * w, it.t * w, it.r * w, it.b * w, 0, 0) }.map { if (skew != 0f) turn(it, input, skew) else it }
+            lines.add(RLine(ws, Bx.of(ws.map { Bx(it.l, it.t, it.r, it.b) }), false))
+        }
+        lines.forEachIndexed { i, l -> l.id = i }
+        val links = link(arrows, lines, boxes.map { it.second }, h, w)
+        val page = assemble(lines, tables, alone, regions, links, h, w, input.rows().toFloat(), version)
+        listOf(gray, ink).forEach { it.release() }
+        if (clean !== bgr) clean.release()
+        val words = page.words.map { q ->
+            val z = if (skew != 0f) turn(q, input, -skew) else q
+            z.copy(l = z.l / w, t = z.t / w, r = z.r / w, b = z.b / w)
+        }
+        if (bgr !== input) bgr.release()
+        return page.copy(words = words)
+    }
+
+    private fun MutableList<RLine>.replaceEach(f: (RLine) -> RLine?) {
+        val n = mapNotNull(f)
+        clear()
+        addAll(n)
+    }
+
+    // ---------- الصورة ----------
+
+    /** ميل الأسطر بدقة: الزاوية التي يصير عندها توزيع الحبر على الأسطر أوضح ما يكون، قريبًا من التقدير الأول أو من الصفر. */
+    private fun lineAngle(m: Mat, guess: Float): Float {
+        val small = Mat()
+        val k = 900.0 / m.cols()
+        Imgproc.resize(m, small, Size(900.0, m.rows() * k), 0.0, 0.0, Imgproc.INTER_AREA)
+        Imgproc.cvtColor(small, small, Imgproc.COLOR_BGR2GRAY)
+        val ink = RichArrows.ink(small)
+        val w = ink.cols()
+        val h = ink.rows()
+        val px = ByteArray(w * h)
+        ink.get(0, 0, px)
+        val at = px.indices.filter { px[it].toInt() != 0 }.let { p -> if (p.size > 60000) p.filterIndexed { i, _ -> i % (p.size / 60000 + 1) == 0 } else p }.toIntArray()
+        small.release()
+        ink.release()
+        if (at.size < 200) return 0f
+        fun sharp(deg: Float): Double {
+            val t = kotlin.math.tan(Math.toRadians(deg.toDouble())).toFloat()
+            val pad = (w * abs(t)).toInt() + 2
+            val c = IntArray(h + 2 * pad)
+            for (p in at) c[(p / w - (p % w) * t).toInt() + pad]++
+            var sum = 0.0
+            for (i in 1 until c.size) sum += (c[i] - c[i - 1]).toDouble().let { it * it }
+            return sum
+        }
+        var best = 0f
+        var top = sharp(0f) * 1.03
+        var a = min(0f, guess) - 1f
+        while (a <= max(0f, guess) + 1f) {
+            val v = sharp(a)
+            if (v > top) { top = v; best = a }
+            a += 0.1f
+        }
+        return best
+    }
+
+    private fun rotate(m: Mat, deg: Float): Mat {
+        val r = Imgproc.getRotationMatrix2D(Point(m.cols() / 2.0, m.rows() / 2.0), deg.toDouble(), 1.0)
+        return Mat().also { Imgproc.warpAffine(m, it, r, m.size(), Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT, Scalar(255.0, 255.0, 255.0)) }
+    }
+
+    /** ينقل مستطيل كلمة مع تدوير الصفحة (المركز يدور والحجم يبقى). */
+    private fun turn(q: RichWord, m: Mat, deg: Float): RichWord {
+        val a = Math.toRadians(deg.toDouble())
+        val cx = m.cols() / 2f
+        val cy = m.rows() / 2f
+        val x = q.cx - cx
+        val y = q.cy - cy
+        val nx = (cos(a) * x + sin(a) * y).toFloat() + cx
+        val ny = (-sin(a) * x + cos(a) * y).toFloat() + cy
+        return q.copy(l = q.l + nx - q.cx, r = q.r + nx - q.cx, t = q.t + ny - q.cy, b = q.b + ny - q.cy)
+    }
+
+    /** إضاءة غير متساوية (صورة بالهاتف): تُقسم الصورة على خلفيتها. الصفحات النظيفة لا تُمس. */
+    private fun flatten(bgr: Mat): Mat {
+        val g = Mat()
+        Imgproc.cvtColor(bgr, g, Imgproc.COLOR_BGR2GRAY)
+        val s = Mat()
+        Imgproc.resize(g, s, Size(g.cols() / 8.0, g.rows() / 8.0), 0.0, 0.0, Imgproc.INTER_AREA)
+        val k = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(15.0, 15.0))
+        Imgproc.dilate(s, s, k)
+        Imgproc.GaussianBlur(s, s, Size(15.0, 15.0), 0.0)
+        val mm = Core.minMaxLoc(s)
+        g.release()
+        if (mm.minVal > 235 || mm.maxVal - mm.minVal < 12 || mm.minVal < 40) {
+            s.release()
+            return bgr
+        }
+        val bg = Mat()
+        Imgproc.resize(s, bg, bgr.size(), 0.0, 0.0, Imgproc.INTER_LINEAR)
+        val bg3 = Mat()
+        Imgproc.cvtColor(bg, bg3, Imgproc.COLOR_GRAY2BGR)
+        val out = Mat()
+        Core.divide(bgr, bg3, out, 250.0)
+        listOf(s, bg, bg3).forEach { it.release() }
+        return out
+    }
+
+    // ---------- الأسطر ----------
+
+    private fun imageLines(clean: Mat, ink: Mat, found: List<Bx>, base: List<RichWord>, out: MutableList<RLine>) {
+        val boxes = found.filter { it.w > 6 && it.h > 8 }
+        if (boxes.isEmpty()) return
+        val h = boxes.map { it.h }.sorted().let { it[it.size / 2] }
+        // خطوط الجداول والمربعات تُمسح من نسخة القراءة، كي لا تدخل في قص السطر
+        val hz = Mat()
+        val vt = Mat()
+        Imgproc.morphologyEx(ink, hz, Imgproc.MORPH_OPEN, Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(3.0 * h, 1.0)))
+        Imgproc.morphologyEx(ink, vt, Imgproc.MORPH_OPEN, Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(1.0, 1.6 * h)))
+        Core.bitwise_or(hz, vt, hz)
+        Imgproc.dilate(hz, hz, Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(5.0, 5.0)))
+        val text = ink.clone()
+        text.setTo(Scalar(0.0), hz)
+        val img = clean.clone()
+        img.setTo(Scalar(255.0, 255.0, 255.0), hz)
+
+        val used = BooleanArray(base.size)
+        for (bx in boxes) {
+            val t = nets.tight(text, bx) ?: continue
+            if (t.h < 0.2f * h) continue
+            val r = nets.readLine(img, text, t)
+            val mine = base.indices.filter { !used[it] && bx.has(base[it].cx, base[it].cy) }
+            val arabic = r.arabic >= 1 && r.conf >= 0.55f && r.arabic * 3 >= r.latin
+            val seen = mine.map { base[it] }
+            mine.forEach { used[it] = true }
+            val words = when {
+                arabic -> numbers(r.words.map { (q, x) -> RichWord(latinFix(q, x, seen), x.start, bx.t, x.endInclusive, bx.b, 0, 0) }, seen, img, text, false)
+                seen.isNotEmpty() -> numbers(seen, r.words.map { (q, x) -> RichWord(q, x.start, bx.t, x.endInclusive, bx.b, 0, 0) }, img, text, true)
+                r.conf >= 0.6f -> r.words.map { (q, x) -> RichWord(q, x.start, bx.t, x.endInclusive, bx.b, 0, 0) }
+                else -> emptyList()
+            }
+            // رأس سهم أو جزء خط ظنه الكاشف نصًا: حرف واحد متصل بخط يمتد خارج المستطيل
+            if (words.sumOf { it.text.length } <= 2 && partOfDrawing(ink, bx, t)) continue
+            if (words.isNotEmpty()) out.add(RLine(words, bx, arabic, t))
+        }
+        listOf(hz, vt, text, img).forEach { it.release() }
+        // كلمات رأتها القراءة العادية خارج كل سطر مكشوف
+        base.indices.filter { !used[it] && base[it].text.count { c -> c.isLetterOrDigit() } >= 2 }.groupBy { base[it].line }.values.forEach { g ->
+            val ws = g.map { base[it] }
+            val bx = Bx.of(ws.map { Bx(it.l, it.t, it.r, it.b) })
+            if (found.none { it.inter(bx) > 0.3f * bx.area }) out.add(RLine(ws, bx, false))
+        }
+    }
+
+    /**
+     * يقارن كل رقم في القراءة المعتمدة بالقراءة الأخرى للموضع نفسه («41» و«4.1»). عند الخلاف تحسم قراءة ثالثة مكبّرة،
+     * وإن لم توافق الأخرى حرفيًا يبقى الرقم كما قُرئ.
+     * @param split القراءة الأخرى تعرف الفراغ حول الشرطة: «16 - 12» ثلاث كلمات، فيصح اتجاه المدى في السطر العربي.
+     */
+    private fun numbers(main: List<RichWord>, other: List<RichWord>, img: Mat, ink: Mat, split: Boolean): List<RichWord> {
+        fun plain(s: String) = s.replace('–', '-').replace('−', '-').replace('،', ',').replace('٫', '.').trimEnd('.', ',', ':')
+        fun number(s: String) = s.any { it.isDigit() } && s.none { it.isLetter() }
+        return main.flatMap { w ->
+            if (!number(w.text)) return@flatMap listOf(w)
+            val same = other.filter { it.cx > w.l && it.cx < w.r }.sortedBy { it.l }
+            // كلمة أخرى تمتد خارج هذا الرقم ليست قراءة له
+            if (same.isEmpty() || same.any { q -> q.r - q.l > 1.3f * (w.r - w.l) || q.text.any { it.isLetter() } }) return@flatMap listOf(w)
+            val b = plain(same.joinToString("") { it.text })
+            val agree = b == plain(w.text)
+            if (!agree) {
+                if (b.none { it.isDigit() }) return@flatMap listOf(w)
+                val third = plain(nets.readNumber(img, ink, Bx(w.l, w.t, w.r, w.b)))
+                // ثلاث قراءات مختلفة: يبقى الرقم كما قُرئ ويُنبَّه المستخدم إليه
+                if (third != b) return@flatMap listOf(w.copy(doubt = third != plain(w.text)))
+            }
+            when {
+                split && same.size == 3 && same[1].text in "-–−" && number(same[0].text) && number(same[2].text) ->
+                    same.map { it.copy(t = w.t, b = w.b, line = w.line) }
+                agree -> listOf(w)
+                else -> listOf(w.copy(text = b))
+            }
+        }
+    }
+
+    private fun clipTo(b: Bx, x: Int, y: Int, m: Mat): org.opencv.core.Rect {
+        val l = (b.l.toInt() - x).coerceIn(0, m.cols() - 1)
+        val t = (b.t.toInt() - y).coerceIn(0, m.rows() - 1)
+        return org.opencv.core.Rect(l, t, b.w.toInt().coerceIn(1, m.cols() - l), b.h.toInt().coerceIn(1, m.rows() - t))
+    }
+
+    private fun partOfDrawing(ink: Mat, bx: Bx, own: Bx): Boolean {
+        val g = bx.grow(bx.h)
+        val x = g.l.toInt().coerceIn(0, ink.cols() - 2)
+        val y = g.t.toInt().coerceIn(0, ink.rows() - 2)
+        val r = org.opencv.core.Rect(x, y, (g.w.toInt()).coerceIn(2, ink.cols() - x), (g.h.toInt()).coerceIn(2, ink.rows() - y))
+        val lab = Mat()
+        val st = Mat()
+        val ce = Mat()
+        val n = Imgproc.connectedComponentsWithStats(ink.submat(r), lab, st, ce, 8, CvType.CV_32S)
+        var res = false
+        for (i in 1 until n) {
+            val b = Bx((st.get(i, 0)[0] + x).toFloat(), (st.get(i, 1)[0] + y).toFloat(), (st.get(i, 0)[0] + st.get(i, 2)[0] + x).toFloat(), (st.get(i, 1)[0] + st.get(i, 3)[0] + y).toFloat())
+            if (b.inter(bx) <= 0f) continue
+            val out = max(max(bx.l - b.l, b.r - bx.r), max(bx.t - b.t, b.b - bx.b))
+            if (out > 0.4f * bx.h) res = true
+        }
+        // خط جدول قريب ليس جزءًا من الحرف: يجب أن يمر الخط بحبر الكلمة نفسها
+        if (res) {
+            val inner = clipTo(own, x, y, lab)
+            val px = IntArray(inner.width * inner.height)
+            lab.submat(inner).clone().get(0, 0, px)
+            res = px.toHashSet().any { i ->
+                i > 0 && max(max(bx.l - x - st.get(i, 0)[0].toFloat(), st.get(i, 0)[0].toFloat() + st.get(i, 2)[0].toFloat() - (bx.r - x)),
+                    max(bx.t - y - st.get(i, 1)[0].toFloat(), st.get(i, 1)[0].toFloat() + st.get(i, 3)[0].toFloat() - (bx.b - y))) > 0.4f * bx.h
+            }
+        }
+        listOf(lab, st, ce).forEach { it.release() }
+        return res
+    }
+
+    /** كلمة إنجليزية داخل سطر عربي: قراءة ML Kit لها أدق، إن كانت للكلمة نفسها. */
+    private fun latinFix(t: String, x: ClosedFloatingPointRange<Float>, seen: List<RichWord>): String {
+        if (t.count { it.isLetter() } < 3 || t.any { RichText.isArabic(it) }) return t
+        // علامة ظهرت على يسار الكلمة هي بعدها في السطر العربي
+        val tail = t.takeWhile { it in ".,:" }
+        if (tail.isNotEmpty()) return latinFix(t.drop(tail.length), x, seen).let { if (it.last() in ".,:") it else it + tail }
+        val m = seen.filter { min(it.r, x.endInclusive) - max(it.l, x.start) > 0.6f * max(it.r - it.l, x.endInclusive - x.start) }.maxByOrNull { it.text.length } ?: return t
+        return if (distance(m.text.lowercase(), t.lowercase()) <= 0.34f * max(m.text.length, t.length)) m.text else t
+    }
+
+    private fun distance(a: String, b: String): Int {
+        var p = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            val c = IntArray(b.length + 1)
+            c[0] = i
+            for (j in 1..b.length) c[j] = min(min(c[j - 1], p[j]) + 1, p[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
+            p = c
+        }
+        return p[b.length]
+    }
+
+    /** نص الملف: السطر الواحد قد يضم عمودين متقابلين، فيُقسم عند كل فراغ كبير. */
+    private fun typedLines(base: List<RichWord>, out: MutableList<RLine>) {
+        val rows = base.groupBy { it.line }.values.map { g -> g.sortedBy { it.l } }
+        class Gap(val l: Float, val r: Float, val y: Float)
+        val wide = ArrayList<Gap>()
+        for (s in rows) {
+            var right = s[0].r
+            for ((p, q) in s.zipWithNext()) {
+                if (q.l - right > 1.1f * min(q.b - q.t, p.b - p.t)) wide.add(Gap(right, q.l, q.cy))
+                right = max(right, q.r)
+            }
+        }
+        // سطر في عمود يكاد يلامس العمود المجاور: الفراغ نفسه واسع في أسطر قريبة ولا تقطعه كلمة منها
+        fun gutter(l: Float, r: Float, y: Float, hh: Float): Boolean {
+            val x = (l + r) / 2f
+            val near = wide.count { x > it.l && x < it.r && abs(it.y - y) < 8f * hh && abs(it.y - y) > 0.5f * hh }
+            return near >= 2 && base.none { x > it.l && x < it.r && abs(it.cy - y) < 4f * hh }
+        }
+        // العمودان المتقابلان أولًا، كي يُنظر إلى سطر كل عمود وحده
+        val segs = rows.flatMap { s ->
+            val parts = arrayListOf(arrayListOf(s[0]))
+            for (q in s.drop(1)) {
+                val p = parts.last().maxByOrNull { it.r }!!
+                val hh = min(q.b - q.t, p.b - p.t)
+                if (q.l - p.r > 0.45f * hh && gutter(p.r, q.l, q.cy, hh)) parts.add(arrayListOf())
+                parts.last().add(q)
+            }
+            parts
+        }
+        // أسطر متصلة بلا فراغ واسع: بها يُعرف عرض الفقرة
+        val solid = segs.filter { s -> s.size >= 4 && s.zipWithNext().all { (p, q) -> q.l - p.r <= 1.1f * min(q.b - q.t, p.b - p.t) } }
+            .map { s -> Bx.of(s.map { Bx(it.l, it.t, it.r, it.b) }) }
+        // سطر قليل الكلمات شُدّ إلى حافتي الفقرة: فراغاته واسعة لكنها متساوية، وفوقه أو تحته سطر بالحافتين نفسيهما
+        fun stretched(s: List<RichWord>): Boolean {
+            if (s.size < 2 || s.count { q -> q.text.count { it.isLetter() } >= 2 } < 0.6f * s.size) return false
+            val gaps = s.zipWithNext { p, q -> q.l - p.r }
+            if (gaps.max() > 1.7f * max(1f, gaps.min())) return false
+            val hh = s.map { it.b - it.t }.sorted()[s.size / 2]
+            val l = s.first().l
+            val r = s.maxOf { it.r }
+            val y = s.map { it.cy }.average().toFloat()
+            return solid.any { abs(it.cy - y) in 0.5f * hh..2.6f * hh && abs(it.r - r) < 0.5f * hh && it.l < l + 0.5f * hh && it.l > l - 3f * hh }
+        }
+        for (s in segs) {
+            if (stretched(s)) {
+                out.add(RLine(s, Bx.of(s.map { Bx(it.l, it.t, it.r, it.b) }), RichText.isRtl(s)))
+                continue
+            }
+            var cur = arrayListOf(s[0])
+            fun flush() = out.add(RLine(cur, Bx.of(cur.map { Bx(it.l, it.t, it.r, it.b) }), RichText.isRtl(cur)))
+            for (q in s.drop(1)) {
+                val p = cur.maxByOrNull { it.r }!!
+                val hh = min(q.b - q.t, p.b - p.t)
+                val gap = q.l - p.r
+                if (gap > 1.1f * hh) {
+                    flush()
+                    cur = arrayListOf()
+                }
+                cur.add(q)
+            }
+            flush()
+        }
+        // علامة القائمة قد يفصلها عن نصها فراغ واسع أو خط أصغر: تُضم إلى سطرها
+        for (m in out.filter { it.words.size == 1 && (MARK.matches(it.words[0].text) || MIRROR.matches(it.words[0].text)) }) {
+            val near = out.filter { o ->
+                o !== m && (o.rtl || MARK.matches(m.words[0].text)) && min(o.box.b, m.box.b) - max(o.box.t, m.box.t) > 0.5f * min(o.box.h, m.box.h) && !(o.words.size == 1 && MARK.matches(o.words[0].text))
+            }.mapNotNull { o ->
+                val gap = if (o.rtl) m.box.l - o.box.r else o.box.l - m.box.r
+                if (gap > -0.2f * o.box.h && gap < 3.5f * o.box.h) o to gap else null
+            }.minByOrNull { it.second }?.first ?: continue
+            val ws = near.words + m.words[0]
+            out[out.indexOf(near)] = RLine(ws, Bx.of(ws.map { Bx(it.l, it.t, it.r, it.b) }), near.arabic)
+            out.remove(m)
+        }
+    }
+
+    /** نص الملف نفسه في سطر واحد مستوٍ بلا أس ولا كسر: لا يحتاج إلى قراءة من الصورة. */
+    private fun plainRow(box: Bx, lines: List<RLine>): Boolean {
+        val q = lines.flatMap { l -> l.words.filter { box.has(it.cx, it.cy) } }
+        if (q.isEmpty()) return false
+        val hh = q.maxOf { it.b - it.t }
+        return q.all { abs(it.b - q[0].b) < 0.12f * hh && it.b - it.t > 0.8f * hh } && box.h < 1.9f * hh &&
+            q.none { w -> w.text.any { it in "√∑∫∏" } }
+    }
+
+    private fun looksFormula(box: Bx, lines: List<RLine>): Boolean {
+        val inside = lines.flatMap { l -> l.words.filter { box.has(it.cx, it.cy) } }
+        if (inside.any { q -> q.text.count { RichText.isArabic(it) && it.isLetter() } >= 2 }) return false
+        val names = setOf("sin", "cos", "tan", "log", "lim", "max", "min", "exp", "det", "var")
+        return inside.count { q -> q.text.length >= 4 && q.text.all { it in 'a'..'z' || it in 'A'..'Z' } && q.text.lowercase() !in names } < 2
+    }
+
+    /** نقطة تعداد مرسومة قبل بداية السطر. */
+    private fun bulletBefore(ink: Mat, ln: RLine, h: Float): Boolean {
+        val first = ln.words.let { if (ln.rtl) it.maxByOrNull { q -> q.r } else it.minByOrNull { q -> q.l } } ?: return false
+        if (first.text.length == 1 && first.text[0] in "•●▪◦■·") {
+            ln.words = ln.words - first
+            return ln.words.isNotEmpty()
+        }
+        // أول شكل من جهة بداية السطر (قد يقع داخل مستطيل السطر أو قبله)
+        val edge = if (ln.rtl) ln.inkBox.r else ln.inkBox.l
+        val x0 = if (ln.rtl) edge - 1.6f * h else edge - 2f * h
+        val rx = x0.toInt().coerceIn(0, ink.cols() - 2)
+        val ry = ln.box.t.toInt().coerceIn(0, ink.rows() - 2)
+        val r = org.opencv.core.Rect(rx, ry, min((3.6f * h).toInt(), ink.cols() - rx), min(ln.box.h.toInt(), ink.rows() - ry))
+        if (r.width < 4 || r.height < 4) return false
+        val lab = Mat()
+        val st = Mat()
+        val ce = Mat()
+        val n = Imgproc.connectedComponentsWithStats(ink.submat(r), lab, st, ce, 8, CvType.CV_32S)
+        class C(val x: Double, val w: Double, val hh: Double, val a: Double, val cy: Double)
+        val cs = (1 until n).map { C(st.get(it, 0)[0], st.get(it, 2)[0], st.get(it, 3)[0], st.get(it, 4)[0], ce.get(it, 1)[0] / r.height) }.filter { it.a >= 6 }
+        listOf(lab, st, ce).forEach { it.release() }
+        val sorted = if (ln.rtl) cs.sortedByDescending { it.x + it.w } else cs.sortedBy { it.x }
+        if (sorted.size < 2) return false
+        val c = sorted[0]
+        val q = sorted[1]
+        val gap = if (ln.rtl) c.x - (q.x + q.w) else q.x - (c.x + c.w)
+        val round = c.w in 0.1 * h..0.45 * h && c.hh in 0.1 * h..0.45 * h && c.w / c.hh in 0.7..1.4 && c.a > 0.62 * c.w * c.hh && c.cy in 0.3..0.75
+        if (!round || gap < 0.22 * h) return false
+        // النقطة نفسها قد تُقرأ حرفًا: تُزال من الكلمة الأولى
+        val lead = first.text.trimStart('•', '·', '.', '-', '●', '°', '*')
+        if (lead != first.text) ln.words = ln.words.mapNotNull { if (it !== first) it else if (lead.isEmpty()) null else it.copy(text = lead) }
+        return ln.words.isNotEmpty()
+    }
+
+    // ---------- الجداول ----------
+
+    private class Grid(val box: Bx, val xs: List<Float>, val ys: List<Float>, val cell: Array<IntArray>)
+
+    /** جداول بخطوط مرسومة: الصفوف والأعمدة من الخطوط نفسها، مع الخلايا المدموجة. */
+    private fun ruled(ink: Mat, color: Mat?, h: Float): List<Grid> {
+        val hz = Mat()
+        val vt = Mat()
+        Imgproc.morphologyEx(ink, hz, Imgproc.MORPH_OPEN, Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(max(25.0, h * 1.6), 1.0)))
+        Imgproc.morphologyEx(ink, vt, Imgproc.MORPH_OPEN, Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(1.0, max(25.0, h * 1.2))))
+        // حدود فاتحة أو مجرد تغيّر في لون الخلفية بين الخلايا
+        if (color != null) {
+            faintLines(color, hz, true, max(40.0, h * 2.5))
+            faintLines(color, vt, false, max(30.0, h * 1.4))
+        }
+        val k = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(5.0, 5.0))
+        Imgproc.dilate(hz, hz, k)
+        Imgproc.dilate(vt, vt, k)
+        val all = Mat()
+        Core.bitwise_or(hz, vt, all)
+        val lab = Mat()
+        val st = Mat()
+        val ce = Mat()
+        val n = Imgproc.connectedComponentsWithStats(all, lab, st, ce, 8, CvType.CV_32S)
+        val out = ArrayList<Grid>()
+        for (i in 1 until n) {
+            val x = st.get(i, 0)[0].toInt()
+            val y = st.get(i, 1)[0].toInt()
+            val w = st.get(i, 2)[0].toInt()
+            val hh = st.get(i, 3)[0].toInt()
+            if (w < 5 * h || hh < 2 * h) continue
+            val r = org.opencv.core.Rect(x, y, w, hh)
+            val ys = peaks(hz.submat(r), horizontal = true, h)
+            val xs = peaks(vt.submat(r), horizontal = false, h)
+            if (ys.size < 3 || xs.size < 3) continue
+            val hs = hz.submat(r)
+            val vs = vt.submat(r)
+            val rows = ys.size - 1
+            val cols = xs.size - 1
+            // خلايا مدموجة: لا خط بينها
+            val id = IntArray(rows * cols) { it }
+            fun root(a: Int): Int { var q = a; while (id[q] != q) q = id[q]; return q }
+            fun filled(m: Mat, x1: Int, y1: Int, x2: Int, y2: Int, horizontal: Boolean): Boolean {
+                val a = max(0, min(x1, m.cols() - 1))
+                val b = max(0, min(y1, m.rows() - 1))
+                val s = m.submat(b, max(b + 1, min(m.rows(), y2)), a, max(a + 1, min(m.cols(), x2)))
+                val red = Mat()
+                Core.reduce(s, red, if (horizontal) 0 else 1, Core.REDUCE_MAX)
+                return Core.countNonZero(red) >= 0.5 * (if (horizontal) s.cols() else s.rows())
+            }
+            for (a in 0 until rows) for (b in 0 until cols) {
+                if (b + 1 < cols && !filled(vs, (xs[b + 1] - 6).toInt(), (ys[a] + 5).toInt(), (xs[b + 1] + 7).toInt(), (ys[a + 1] - 5).toInt(), false)) id[root(a * cols + b + 1)] = root(a * cols + b)
+                if (a + 1 < rows && !filled(hs, (xs[b] + 5).toInt(), (ys[a + 1] - 6).toInt(), (xs[b + 1] - 5).toInt(), (ys[a + 1] + 7).toInt(), true)) id[root((a + 1) * cols + b)] = root(a * cols + b)
+            }
+            // مخطط من مربعات وأسهم ليس جدولًا: أغلب خلاياه يجب أن تبقى منفصلة وحدوده كاملة
+            val roots = (0 until rows * cols).map { root(it) }.toSet().size
+            if (roots < 0.5f * rows * cols || roots < 3) continue
+            fun edge(m: Mat, p: Float, horizontal: Boolean) =
+                if (horizontal) filled80(m, 0, (p - 6).toInt(), m.cols(), (p + 7).toInt(), true) else filled80(m, (p - 6).toInt(), 0, (p + 7).toInt(), m.rows(), false)
+            // عمودان لكل منهما فواصله الخاصة: صفحة بعمودين لا جدول
+            if (cols == 2) {
+                val left = (0 until rows - 1).count { root(it * 2) != root(it * 2 + 2) && root(it * 2 + 1) == root(it * 2 + 3) }
+                val right = (0 until rows - 1).count { root(it * 2) == root(it * 2 + 2) && root(it * 2 + 1) != root(it * 2 + 3) }
+                if (left > 0 && right > 0 && left + right > 0.5f * (rows - 1)) continue
+            }
+            val sides = listOf(edge(hs, ys.first(), true), edge(hs, ys.last(), true), edge(vs, xs.first(), false), edge(vs, xs.last(), false)).count { it }
+            if (sides < 2) continue
+            out.add(
+                Grid(
+                    Bx(x + xs.first(), y + ys.first(), x + xs.last(), y + ys.last()), xs.map { it + x }, ys.map { it + y },
+                    Array(rows) { a -> IntArray(cols) { b -> root(a * cols + b) } }
+                )
+            )
+        }
+        listOf(hz, vt, all, lab, st, ce).forEach { it.release() }
+        return out
+    }
+
+    private fun faintLines(color: Mat, into: Mat, horizontal: Boolean, len: Double) {
+        val d = 2
+        val a = if (horizontal) color.rowRange(0, color.rows() - d) else color.colRange(0, color.cols() - d)
+        val b = if (horizontal) color.rowRange(d, color.rows()) else color.colRange(d, color.cols())
+        val diff = Mat()
+        Core.absdiff(a, b, diff)
+        val ch = ArrayList<Mat>()
+        Core.split(diff, ch)
+        val m = ch[0]
+        for (i in 1 until min(3, ch.size)) Core.max(m, ch[i], m)
+        Imgproc.threshold(m, m, 7.0, 255.0, Imgproc.THRESH_BINARY)
+        Imgproc.morphologyEx(m, m, Imgproc.MORPH_OPEN, Imgproc.getStructuringElement(Imgproc.MORPH_RECT, if (horizontal) Size(len, 1.0) else Size(1.0, len)))
+        val to = if (horizontal) into.rowRange(1, 1 + m.rows()) else into.colRange(1, 1 + m.cols())
+        Core.bitwise_or(to, m, to)
+        ch.forEach { it.release() }
+        diff.release()
+    }
+
+    private fun filled80(m: Mat, x1: Int, y1: Int, x2: Int, y2: Int, horizontal: Boolean): Boolean {
+        val s = m.submat(max(0, y1), min(m.rows(), max(y2, 1)), max(0, x1), min(m.cols(), max(x2, 1)))
+        val red = Mat()
+        Core.reduce(s, red, if (horizontal) 0 else 1, Core.REDUCE_MAX)
+        return Core.countNonZero(red) >= 0.8 * (if (horizontal) s.cols() else s.rows())
+    }
+
+    /** مواضع الخطوط: صفوف (أو أعمدة) فيها حبر على ثلث الطول على الأقل. */
+    private fun peaks(m: Mat, horizontal: Boolean, h: Float): List<Float> {
+        val red = Mat()
+        Core.reduce(m, red, if (horizontal) 1 else 0, Core.REDUCE_SUM, CvType.CV_32S)
+        val n = if (horizontal) m.rows() else m.cols()
+        val full = if (horizontal) m.cols() else m.rows()
+        val v = IntArray(n)
+        red.get(0, 0, v)
+        val out = ArrayList<Float>()
+        var s = -1
+        for (i in 0..n) {
+            val on = i < n && v[i] / 255 >= 0.33 * full
+            if (on && s < 0) s = i
+            if (!on && s >= 0) {
+                out.add((s + i - 1) / 2f)
+                s = -1
+            }
+        }
+        val merged = ArrayList<Float>()
+        for (p in out) if (merged.isEmpty() || p - merged.last() > 0.6f * h) merged.add(p)
+        return merged
+    }
+
+    private fun assign(g: Grid, lines: List<RLine>): List<RichWord>? {
+        val cols = g.xs.size - 1
+        val out = ArrayList<RichWord>()
+        for ((li, ln) in lines.withIndex()) for (q in ln.words) {
+            if (!g.box.grow(2f).has(q.cx, q.cy)) continue
+            val c = (0 until cols).firstOrNull { q.cx < g.xs[it + 1] } ?: (cols - 1)
+            val r = (0 until g.ys.size - 1).firstOrNull { q.cy < g.ys[it + 1] } ?: (g.ys.size - 2)
+            val top = g.cell[r][c]
+            out.add(q.copy(line = li, row = top / cols, col = top % cols))
+        }
+        return finishTable(out)
+    }
+
+    /** يرتب الأعمدة باتجاه القراءة، ويحذف الصفوف والأعمدة الفارغة. null = ليس جدولًا فعلًا. */
+    private fun finishTable(ws: List<RichWord>): List<RichWord>? {
+        if (ws.isEmpty()) return null
+        val rows = ws.map { it.row }.distinct().sorted()
+        val cols = ws.map { it.col }.distinct().sorted().let { if (RichText.isRtl(ws)) it.reversed() else it }
+        if (rows.size < 2 || cols.size < 2) return null
+        if (rows.size == 2 && ws.map { it.row to it.col }.distinct().size < 1.3f * cols.size) return null
+        // خيارات أسئلة متتالية داخل خلية: صفحة أسئلة لا جدول
+        val options = ws.groupBy { it.row to it.col }.values.count { c ->
+            c.groupBy { it.line }.values.count { l -> OPTION.containsMatchIn(l.minByOrNull { it.l }!!.text) } >= 3
+        }
+        if (options >= 2) return null
+        // أسطر الخلية كما تُرى: النقطة أو العلامة التي في السطر نفسه تسبق نصه
+        var n = 0
+        return ws.groupBy { it.row to it.col }.values.flatMap { c ->
+            val seen = ArrayList<MutableList<RichWord>>()
+            for (q in c.sortedBy { it.cy }) {
+                val on = seen.lastOrNull()?.takeIf { l ->
+                    val b = Bx.of(l.map { Bx(it.l, it.t, it.r, it.b) })
+                    min(b.b, q.b) - max(b.t, q.t) > 0.5f * min(b.h, q.b - q.t) && l.none { min(it.r, q.r) - max(it.l, q.l) > 0.3f * min(it.r - it.l, q.r - q.l) }
+                }
+                if (on != null) on.add(q) else seen.add(mutableListOf(q))
+            }
+            seen.flatMap { l -> val id = n++; l.map { it.copy(line = id, row = rows.indexOf(it.row), col = cols.indexOf(it.col)) } }
+        }
+    }
+
+    /** جدول بلا خطوط: نموذج SLANet، ويُراجع بمواضع الكلمات؛ إن اختلفا في عدد الأعمدة تُعتمد المواضع. */
+    private fun plainTable(bgr: Mat, box: Bx, lines: List<RLine>, h: Float): List<RichWord>? {
+        val g = box.grow(h * 0.2f)
+        val ws = lines.withIndex().flatMap { (i, l) -> l.words.filter { g.has(it.cx, it.cy) }.map { it.copy(line = i) } }
+        if (ws.size < 4) return null
+        val geo = byPosition(ws, h)
+        val cells = nets.table(bgr, g)
+        val net = byCells(ws, cells)
+        val gc = geo?.maxOf { it.col } ?: 0
+        val nc = net?.maxOf { it.col } ?: 0
+        lastTable = "geo ${geo?.maxOf { it.row }?.plus(1)}x${gc + 1} net ${net?.maxOf { it.row }?.plus(1)}x${nc + 1}"
+        val out = (if (net != null && nc == gc) net else geo ?: net) ?: return null
+        // سطران متفرقا الكلمات ليسا جدولًا
+        val rows = out.maxOf { it.row } + 1
+        val full = out.map { it.row to it.col }.distinct().size
+        return if (rows <= 3 && full < 0.67f * rows * (out.maxOf { it.col } + 1)) null else out
+    }
+
+    var lastTable = ""
+
+    private companion object {
+        /** نقاط التعداد، ومنها ما يخزّنه وورد من خطي Symbol وWingdings. */
+        const val DOTS = "•●▪◦■○➢➤❖✧◆♦►▶▸‣∙\uF0B7\uF0A7\uF0D8\uF076\uF0FC\uF06E\uF071\uF075\uF0E0\uF0A8\uF06C\uF09F\uF0BE\uF077"
+        /** علامات لها معنى تبقى كما هي: صح، ومربع الخيار. */
+        const val KEPT = "✓✔□☐❑❏❒▢☑"
+        val MARK = Regex("[$DOTS$KEPT·-]|–|\\(?([A-Za-z]|[0-9]{1,2}|[٠-٩]{1,2}|[أ-ي])[).]")
+        /** رقم بند عربي انعكست علامته في نص الملف: «.4» و«-2» و«3(». */
+        val MIRROR = Regex("[.)(-]\\p{Nd}{1,2}|\\p{Nd}{1,2}[(-]")
+        val OPTION = Regex("^\\(?[a-eA-E][).]")
+    }
+
+    private fun byCells(ws: List<RichWord>, cells: List<RichNets.TCell>): List<RichWord>? {
+        if (cells.size < 4) return null
+        var lost = 0
+        val out = ws.map { q ->
+            val b = Bx(q.l, q.t, q.r, q.b)
+            val c = cells.maxByOrNull { it.box.inter(b) }!!
+            val best = if (c.box.inter(b) > 0.2f * b.area) c else {
+                lost++
+                cells.minByOrNull { it.box.dist(q.cx, q.cy) }!!
+            }
+            q.copy(row = best.row, col = best.col)
+        }
+        if (lost > 0.2f * ws.size) return null
+        // سطر قراءة واحد لا يتوزع على صفين
+        val fixed = out.groupBy { it.line }.values.flatMap { g ->
+            val r = g.groupingBy { it.row }.eachCount().maxByOrNull { it.value }!!.key
+            g.map { it.copy(row = r) }
+        }
+        return finishTable(fixed)
+    }
+
+    private fun byPosition(ws: List<RichWord>, h: Float): List<RichWord>? {
+        // أعمدة: فراغات رأسية لا تقطعها كلمة في أغلب الصفوف
+        val rows = ArrayList<MutableList<RichWord>>()
+        for (q in ws.sortedBy { it.cy }) {
+            val r = rows.lastOrNull()
+            if (r != null && abs(q.cy - r.map { it.cy }.average()) < 0.5f * h) r.add(q) else rows.add(mutableListOf(q))
+        }
+        val l = ws.minOf { it.l }.toInt()
+        val r = ws.maxOf { it.r }.toInt()
+        val hit = IntArray(r - l + 1)
+        for (row in rows) {
+            val seen = BooleanArray(hit.size)
+            for (q in row) for (x in q.l.toInt()..q.r.toInt()) seen[(x - l).coerceIn(0, hit.size - 1)] = true
+            for (x in hit.indices) if (seen[x]) hit[x]++
+        }
+        val limit = rows.size * 0.15f
+        val cuts = ArrayList<Float>()
+        var s = -1
+        for (x in hit.indices) {
+            val free = hit[x] <= limit
+            if (free && s < 0) s = x
+            if (!free && s >= 0) {
+                if (x - s > 0.7f * h) cuts.add(l + (s + x) / 2f)
+                s = -1
+            }
+        }
+        if (cuts.isEmpty() || rows.size < 2) return null
+        val out = ArrayList<RichWord>()
+        var ri = -1
+        var prevB = 0f
+        val rtl = RichText.isRtl(ws)
+        for (row in rows) {
+            val cols = row.map { q -> cuts.count { q.cx > it } }
+            val lead = if (rtl) cuts.size else 0
+            val gap = row.minOf { it.t } - prevB
+            // صف بلا خلية أولى وقريب مما قبله: تكملة لخلية متعددة الأسطر
+            if (ri < 0 || lead in cols || gap > 0.6f * h) ri++
+            row.forEachIndexed { i, q -> out.add(q.copy(row = ri, col = cols[i])) }
+            prevB = row.maxOf { it.b }
+        }
+        return finishTable(out)
+    }
+
+    // ---------- الأسهم ----------
+
+    private fun link(arrows: List<ArrowSeg>, lines: MutableList<RLine>, boxes: List<Bx>, h: Float, w: Float): List<RichLink> {
+        val inner = boxes.filter { b -> boxes.none { it !== b && it.area < b.area && b.has(it.cx, it.cy) } }
+        fun group(seed: RLine): List<Int> {
+            val out = arrayListOf(seed)
+            var grew = true
+            while (grew && out.size < 5) {
+                grew = false
+                val u = Bx.of(out.map { it.box })
+                for (l in lines) {
+                    if (l in out) continue
+                    val gap = max(l.box.t - u.b, u.t - l.box.b)
+                    val ov = min(l.box.r, u.r) - max(l.box.l, u.l)
+                    if (gap < 0.35f * h && ov > 0.5f * min(l.box.w, u.w) && abs(l.box.h - seed.box.h) < 0.3f * seed.box.h) {
+                        out.add(l)
+                        grew = true
+                        break
+                    }
+                }
+            }
+            return out.sortedBy { it.box.cy }.map { it.id }
+        }
+        fun node(x: Float, y: Float, ox: Float, oy: Float): Pair<List<Int>, RLine?>? {
+            val bx = inner.minByOrNull { it.dist(x, y) }
+            if (bx != null && bx.dist(x, y) < 1.2f * h) {
+                val ids = lines.filter { bx.has(it.box.cx, it.box.cy) }.sortedBy { it.box.cy }
+                if (ids.isNotEmpty()) return ids.map { it.id } to ids[0]
+            }
+            // أقرب نص في اتجاه السهم
+            val ln = lines.filter { it.words.any { q -> q.text.any { c -> c.isLetterOrDigit() } } }.minByOrNull { l ->
+                val px = x.coerceIn(l.box.l, l.box.r) - x
+                val py = y.coerceIn(l.box.t, l.box.b) - y
+                val back = px * (x - ox) + py * (y - oy) < 0
+                // السهم الأفقي يشير إلى ما في صفه، لا إلى سطر أقرب تحته
+                val off = abs(y - oy) < 0.15f * abs(x - ox) && (y < l.box.t - 0.2f * h || y > l.box.b + 0.2f * h)
+                l.box.dist(x, y) + (if (back) 1.5f * h else 0f) + if (off) 1.2f * h else 0f
+            } ?: return null
+            val ahead = (ln.box.cx - x) * (x - ox) + (ln.box.cy - y) * (y - oy) > 0
+            if (ln.box.dist(x, y) > (if (ahead) 2.6f else 1.5f) * h) return null
+            return group(ln) to ln
+        }
+        val out = ArrayList<RichLink>()
+        val inline = ArrayList<Triple<RLine, RLine, ArrowSeg?>>()
+        for (a in arrows) {
+            if (max(a.x1, a.x2) < 0.012f * w || min(a.x1, a.x2) > 0.988f * w) continue // حافة الصفحة
+            upDown(a, lines, inner, h)?.let { ln ->
+                // العلامة في وسط سطر قُسم عندها: يعود سطرًا واحدًا
+                val prev = lines.filter { it !== ln && abs(it.box.cy - ln.box.cy) < 0.4f * h && ln.box.l - it.box.r in 0f..2.2f * h }.maxByOrNull { it.box.r }
+                if (prev != null && !ln.rtl && ln.words.minByOrNull { it.l }!!.text in setOf("↑", "↓")) inline.add(Triple(prev, ln, null))
+            }?.let { continue }
+            if (alongText(a, lines, h)) continue
+            val boxed = inner.any { it.dist(a.x1, a.y1) < 1.2f * h || it.dist(a.x2, a.y2) < 1.2f * h }
+            if (!boxed && hypot(a.x1 - a.x2, a.y1 - a.y2) < 1.1f * h) continue
+            if (!boxed && a.head1 != a.head2 && abs(a.y1 - a.y2) < 0.25f * abs(a.x1 - a.x2)) {
+                // سهم أفقي بين جزأي سطر واحد: يبقى داخل الجملة
+                val x1 = min(a.x1, a.x2)
+                val x2 = max(a.x1, a.x2)
+                val y = (a.y1 + a.y2) / 2
+                val row = lines.filter { inline.none { t -> t.third == null && t.second === it } || a.head2 == (a.x2 > a.x1) }.filter { y > it.box.t + 0.15f * it.box.h && y < it.box.b - 0.15f * it.box.h }
+                val left = row.filter { it.box.r < x1 + 0.6f * h && x1 - it.box.r < 1.5f * h }.maxByOrNull { it.box.r }
+                val right = row.filter { it.box.l > x2 - 0.6f * h && it.box.l - x2 < 1.5f * h }.minByOrNull { it.box.l }
+                val from = if ((a.x2 > a.x1) == a.head2) left else right
+                val sentence = from != null && (from.words.size >= 3 || inline.any { it.second === from } || firstWord(from)?.let { MARK.matches(it.text) } == true || from.bullet)
+                if (left != null && right != null && sentence) {
+                    inline.add(Triple(left, right, a))
+                    continue
+                }
+                // في آخر السطر ولا شيء أمامه: الكلام يكمل في السطر التالي
+                if (from != null && sentence && (left == null || right == null)) {
+                    from.words = from.words + RichWord(if (from === left) "→" else "←", x1, from.box.t, x2, from.box.b, 0, 0)
+                    continue
+                }
+            }
+            val p = node(a.x1, a.y1, a.x2, a.y2) ?: continue
+            val q = node(a.x2, a.y2, a.x1, a.y1) ?: continue
+            if (p.first == q.first) {
+                // سهم بين كلمتين في السطر نفسه: يعود إلى مكانه في السطر
+                val ln = p.second ?: continue
+                if (p.first.size == 1 && ln.box.has((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2) && abs(a.y1 - a.y2) < 0.4f * h && a.head1 != a.head2) {
+                    val right = if (a.head2) a.x2 > a.x1 else a.x1 > a.x2
+                    ln.words = ln.words + RichWord(if (right) "→" else "←", min(a.x1, a.x2), ln.box.t, max(a.x1, a.x2), ln.box.b, 0, 0)
+                }
+                continue
+            }
+            if (p.first.any { it in q.first }) continue
+            // سهم رأسي بلا مربعات يجب أن يقع فوق النص أو تحته، لا بعد نهايته
+            if (!boxed && abs(a.x1 - a.x2) < 0.2f * abs(a.y1 - a.y2)) {
+                val x = (a.x1 + a.x2) / 2
+                if (listOf(p, q).any { n -> lines.filter { it.id in n.first }.none { x > it.box.l - 0.3f * h && x < it.box.r + 0.3f * h } }) continue
+            }
+            val k = when {
+                a.head1 && a.head2 -> RichLink(p.first, q.first, true)
+                a.head2 -> RichLink(p.first, q.first)
+                else -> RichLink(q.first, p.first)
+            }
+            if (out.none { it.from == k.from && it.to == k.to }) out.add(k)
+        }
+        val moved = HashMap<RLine, RLine>()
+        for ((l0, r0, a) in inline) {
+            var l = l0
+            while (moved[l] != null) l = moved[l]!!
+            var q = r0
+            while (moved[q] != null) q = moved[q]!!
+            if (l === q) continue
+            val sign = a?.let { listOf(RichWord(if ((a.x2 > a.x1) == a.head2) "→" else "←", min(a.x1, a.x2), l.box.t, max(a.x1, a.x2), l.box.b, 0, 0)) }.orEmpty()
+            val ws = l.words + sign + q.words
+            val one = RLine(ws, Bx.of(listOf(l.box, q.box)), l.arabic, l.inkBox).also { it.id = l.id; it.bullet = l.bullet }
+            lines[lines.indexOf(l)] = one
+            lines.remove(q)
+            moved[l] = one
+            moved[q] = one
+            for ((i, k) in out.withIndex()) if (q.id in k.from || q.id in k.to) {
+                out[i] = RichLink(k.from.map { if (it == q.id) l.id else it }.distinct(), k.to.map { if (it == q.id) l.id else it }.distinct(), k.both)
+            }
+        }
+        return out
+    }
+
+    /** خط تحت الكلام أو زخرفة بمحاذاته: السهم الحقيقي يقع بين النصين لا بجانبهما. */
+    private fun alongText(a: ArrowSeg, lines: List<RLine>, h: Float): Boolean {
+        val dx = abs(a.x1 - a.x2)
+        val dy = abs(a.y1 - a.y2)
+        val l = min(a.x1, a.x2)
+        val r = max(a.x1, a.x2)
+        val t = min(a.y1, a.y2)
+        val b = max(a.y1, a.y2)
+        if (dy < 0.2f * dx) {
+            val y = (t + b) / 2
+            return lines.any { ln ->
+                y > ln.box.t && y < ln.box.b + 0.5f * h && ln.words.sumOf { max(0f, min(r, it.r) - max(l, it.l)).toDouble() } > 0.5 * dx
+            }
+        }
+        if (dx < 0.2f * dy) {
+            val x = (l + r) / 2
+            val beside = lines.filter { x > it.box.l - 1.2f * h && x < it.box.r + 1.2f * h }
+            return beside.sumOf { max(0f, min(b, it.box.b) - max(t, it.box.t)).toDouble() } > 0.5 * dy
+        }
+        return false
+    }
+
+    /** سهم رأسي قصير بجانب كلمة (↑CO2 أو HCL ↓): زيادة أو نقصان، وليس ربطًا بين سطرين. */
+    private fun upDown(a: ArrowSeg, lines: List<RLine>, boxes: List<Bx>, h: Float): RLine? {
+        val dy = abs(a.y1 - a.y2)
+        if (a.head1 == a.head2 || abs(a.x1 - a.x2) > 0.35f * dy || dy > 2.9f * h) return null
+        val x = (a.x1 + a.x2) / 2
+        val t = min(a.y1, a.y2)
+        val b = max(a.y1, a.y2)
+        if (boxes.any { it.dist(x, t) < 0.5f * h && it.dist(x, b) > 0.5f * h || it.dist(x, b) < 0.5f * h && it.dist(x, t) > 0.5f * h }) return null
+        // سهم أطول بين نصين فوقه وتحته: ربط، والكلمة بجانبه تسمية له
+        if (dy > 2.4f * h && lines.any { it.box.b <= t + 0.3f * h && it.box.dist(x, t) < h } && lines.any { it.box.t >= b - 0.3f * h && it.box.dist(x, b) < h }) return null
+        val tail = if (a.head2) a.y1 else a.y2
+        class Near(val line: RLine, val word: RichWord, val gap: Float, val cover: Float)
+        val near = lines.flatMap { l -> l.words.filter { q -> q.text.any { it.isLetterOrDigit() } }.map { q ->
+            Near(l, q, max(0f, max(q.l - x, x - q.r)), (min(b, q.b) - max(t, q.t)) / (q.b - q.t))
+        } }.filter { it.gap < 1.3f * h && it.cover > 0.55f }
+        val best = near.minByOrNull { n -> n.gap - n.cover * h + if (tail < n.word.t - 0.3f * h || tail > n.word.b + 0.6f * h) 0.5f * h else 0f } ?: return null
+        val up = (if (a.head2) a.y2 < a.y1 else a.y1 < a.y2)
+        val q = best.word
+        // قبل الكلمة إن كان عند بدايتها، وبعدها إن كان عند نهايتها
+        val before = x < (q.l + q.r) / 2
+        val at = if (before) min(x, q.l) - 1f else max(x, q.r) + 1f
+        best.line.words = best.line.words + RichWord(if (up) "↑" else "↓", at - 1f, q.t, at, q.b, 0, 0)
+        return best.line
+    }
+
+    // ---------- الترتيب والبنية ----------
+
+    private class Item(val box: Bx, val line: RLine? = null, val table: Int = -1, val formula: RichWord? = null)
+
+    private fun assemble(
+        lines: List<RLine>, tables: List<Pair<Bx, List<RichWord>>>, alone: List<RichWord>, regions: List<Region>,
+        links: List<RichLink>, h: Float, w: Float, tall: Float, version: Int
+    ): RichPage {
+        val items = ArrayList<Item>()
+        lines.forEach { items.add(Item(it.box, line = it)) }
+        tables.forEachIndexed { i, t -> items.add(Item(t.first, table = i)) }
+        alone.forEach { items.add(Item(Bx(it.l, it.t, it.r, it.b), formula = it)) }
+        val rtl = RichText.isRtl(lines.flatMap { it.words } + tables.flatMap { it.second })
+        val (top, body, foot) = margins(items, h, tall)
+        fun row(l: List<Item>) = l.sortedWith(compareBy<Item> { (it.box.cy / h).toInt() }.thenBy { if (rtl) -it.box.r else it.box.l })
+        val ordered = row(top) + order(body, rtl, h, w, 0) + row(foot)
+
+        val nodes = links.flatMap { listOf(it.from, it.to) }
+        val nodeOf = HashMap<Int, Int>()
+        nodes.forEachIndexed { i, n -> n.forEach { nodeOf.getOrPut(it) { i } } }
+        val gaps = ordered.zipWithNext().mapNotNull { (a, b) ->
+            if (a.line == null || b.line == null) null else (b.box.t - a.box.b).takeIf { it > -0.6f * h && it < 1.2f * h }
+        }.sorted()
+        // التباعد المعتاد بين سطري الفقرة الواحدة: الربع الأصغر من الفراغات
+        // (تباعد واسع يُقبل فقط إن تكرر في الصفحة، وإلا فهو فراغ بين فقرات قصيرة)
+        val usual = if (gaps.isEmpty()) 0.3f * h else gaps[gaps.size / 4]
+        val steady = gaps.size >= 6 && gaps.count { abs(it - usual) < 0.12f * h } >= 0.4f * gaps.size
+        val leading = min(usual, if (steady) 0.95f * h else 0.45f * h)
+
+        val words = ArrayList<RichWord>()
+        val kinds = ArrayList<RichKind>()
+        var nextLine = lines.size
+        var prev: Item? = null
+        var firstOfBlock: RLine? = null
+        for (it in ordered) {
+            val ln = it.line
+            if (it.table >= 0) {
+                kinds.add(RichKind.T)
+                val ids = HashMap<Triple<Int, Int, Int>, Int>()
+                for (q in tables[it.table].second) words.add(q.copy(block = kinds.lastIndex, line = ids.getOrPut(Triple(q.line, q.row, q.col)) { nextLine++ }))
+            } else if (it.formula != null) {
+                kinds.add(RichKind.F)
+                words.add(it.formula.copy(block = kinds.lastIndex, line = nextLine++))
+            } else if (ln != null) {
+                val kind = kindOf(ln, regions, h, w)
+                val p = prev?.line
+                val fo = firstOfBlock
+                val join = p != null && fo != null && nodeOf[p.id] == nodeOf[ln.id] && when (kinds.last()) {
+                    RichKind.H -> kind == RichKind.H && abs(p.box.h - ln.box.h) < 0.2f * p.box.h && ln.box.t - p.box.b < 0.8f * h
+                    RichKind.T, RichKind.F -> false
+                    else -> kind == RichKind.P && !newParagraph(p, fo, ln, kinds.last(), leading, h)
+                }
+                if (!join) {
+                    kinds.add(kind)
+                    firstOfBlock = ln
+                }
+                val clean = if (!join && kind == RichKind.L) bulleted(ln) else ln.words
+                for (q in clean) words.add(q.copy(block = kinds.lastIndex, line = ln.id))
+            }
+            prev = it
+        }
+        return RichPage(words, kinds, links, version)
+    }
+
+    private val numbered = Regex("^[(]?(\\p{Nd}{1,3}|[a-zA-Zأ-ي])[.)\\-]$")
+    private val glued = Regex("^[(]?(\\p{Nd}{1,2})[.)\\-](?=\\p{L}).*")
+
+    private fun firstWord(ln: RLine): RichWord? = RichText.lineOrder(ln.words, ln.rtl).firstOrNull()
+
+    /** بند القائمة يبدأ بـ «• »؛ البند المرقّم يحتفظ برقمه. */
+    private fun bulleted(ln: RLine): List<RichWord> {
+        val f = firstWord(ln) ?: return ln.words
+        if (ln.rtl && MIRROR.matches(f.text)) {
+            val n = f.text.filter { it.isDigit() }
+            val mark = if ('-' in f.text) "-" else if ('.' in f.text) "." else ")"
+            return ln.words.map { if (it === f) it.copy(text = n + mark) else it }
+        }
+        if (f.text.length == 1 && f.text[0] in KEPT) return ln.words
+        if (isDot(f.text)) return ln.words.map { if (it === f) it.copy(text = "•") else it }
+        if (stuck(f.text)) {
+            // النقطة ملتصقة بأول كلمة: تصيران كلمتين
+            val cut = (f.r - f.l) / f.text.length
+            val dot = f.copy(text = if (f.text[0] in KEPT) f.text.take(1) else "•", l = if (ln.rtl) f.r - cut else f.l, r = if (ln.rtl) f.r else f.l + cut)
+            val rest = f.copy(text = f.text.drop(1), l = if (ln.rtl) f.l else f.l + cut, r = if (ln.rtl) f.r - cut else f.r)
+            return ln.words.flatMap { if (it === f) listOf(dot, rest) else listOf(it) }
+        }
+        if (!ln.bullet) return ln.words
+        val x = if (ln.rtl) f.r else f.l
+        return ln.words + RichWord("•", x, f.t, x, f.b, 0, 0).let { if (ln.rtl) it.copy(l = x + 1, r = x + 2) else it.copy(l = x - 2, r = x - 1) }
+    }
+
+    private fun isDot(s: String) = s.length == 1 && (s[0] in DOTS || s[0] in "·-–")
+
+    private fun stuck(s: String) = s.length > 2 && (s[0] in DOTS || s[0] in KEPT) && s[1].isLetterOrDigit()
+
+    private fun kindOf(ln: RLine, regions: List<Region>, h: Float, w: Float): RichKind {
+        val f = firstWord(ln)
+        if (ln.bullet) return RichKind.L
+        if (f != null && ln.words.size > 1) {
+            if (isDot(f.text) || f.text.length == 1 && f.text[0] in KEPT || stuck(f.text) || ln.rtl && MIRROR.matches(f.text) || numbered.matches(f.text)) return RichKind.L
+        }
+        if (f != null && glued.matches(f.text)) return RichKind.L
+        val txt = ln.text
+        val short = ln.words.size <= 12 && txt.lastOrNull() !in listOf('.', '،', ',', '؛', ';', ':')
+        if (!short || txt.none { it.isLetter() }) return RichKind.P
+        val hinted = regions.any { r -> (r.label == "paragraph_title" || r.label == "doc_title") && r.score >= 0.4f && r.box.inter(ln.inkBox) > 0.5f * ln.inkBox.area && r.box.h < 2.2f * ln.box.h }
+        // حجم الخط من الحبر نفسه ومن المستطيل معًا: الأصغر منهما، كي لا يصير سطر فيه حرف طويل عنوانًا
+        val ratio = ln.box.h / h
+        val inked = ln.inkBox.h / inkH
+        return if (ln.box.w < 0.62f * w && (min(ratio, inked) >= 1.25f || max(ratio, inked) >= 1.35f && min(ratio, inked) >= 1.15f) || hinted && max(ratio, inked) >= 0.92f) RichKind.H else RichKind.P
+    }
+
+    private fun newParagraph(p: RLine, first: RLine, n: RLine, kind: RichKind, leading: Float, h: Float): Boolean {
+        val gap = n.box.t - p.box.b
+        if (gap < -1.0f * h) return true // عمود آخر
+        if (min(p.box.r, n.box.r) - max(p.box.l, n.box.l) < 0.1f * min(p.box.w, n.box.w)) return true
+        if (gap > leading + 0.28f * h) return true
+        if (abs(n.box.h - p.box.h) > 0.35f * h) return true
+        // بند قائمة: تكملته تبدأ من نفس حافة نصه
+        if (kind == RichKind.L) return if (n.rtl) n.box.r > first.box.r + 0.8f * h else n.box.l < first.box.l - 0.8f * h
+        return false
+    }
+
+    /** رأس الصفحة وتذييلها: سطر قصير في طرفها يفصله فراغ عن كل ما بعده، فلا يقطع كلام الأعمدة. */
+    private fun margins(items: List<Item>, h: Float, tall: Float): Triple<List<Item>, List<Item>, List<Item>> {
+        if (items.size < 6) return Triple(emptyList(), items, emptyList())
+        val y0 = items.minOf { it.box.t }
+        val y1 = items.maxOf { it.box.b }
+        fun edge(l: List<Item>, gap: Float) = l.isNotEmpty() && l.size <= 4 && gap > 1.5f * h && l.all { it.table < 0 && it.box.h < 2.2f * h && (it.line?.words?.size ?: 99) <= 16 }
+        val a = items.filter { it.box.cy < y0 + 1.3f * h && it.box.cy < 0.1f * tall }
+        val z = items.filter { it.box.cy > y1 - 1.3f * h && it.box.cy > 0.9f * tall }
+        val mid = items.filter { it !in a && it !in z }
+        if (mid.size < 4) return Triple(emptyList(), items, emptyList())
+        val top = if (a.isNotEmpty() && a.all { it.box.h < 1.35f * h } && edge(a, mid.minOf { it.box.t } - a.maxOf { it.box.b })) a else emptyList()
+        val foot = if (z.isNotEmpty() && edge(z, z.minOf { it.box.t } - mid.maxOf { it.box.b })) z else emptyList()
+        return Triple(top, items.filter { it !in top && it !in foot }, foot)
+    }
+
+    /** ترتيب القراءة: يفصل الأعمدة أينما وُجد فراغ رأسي بين مجموعتين، والعنوان العريض فوقها يبقى قبلها. */
+    private fun order(items: List<Item>, rtl: Boolean, h: Float, w: Float, depth: Int): List<Item> {
+        if (items.size < 2 || depth > 8) return items
+        // شرائح أفقية لا يقطع حدودها أي عنصر
+        val strips = ArrayList<MutableList<Item>>()
+        var bottom = -1f
+        for (i in items.sortedBy { it.box.t }) {
+            if (strips.isEmpty() || i.box.t >= bottom - 0.25f * h) strips.add(mutableListOf(i)) else strips.last().add(i)
+            bottom = max(bottom, i.box.b)
+        }
+        val out = ArrayList<Item>()
+        var i = 0
+        while (i < strips.size) {
+            var best: Pair<List<Item>, List<Item>>? = null
+            var end = i
+            for (j in strips.size - 1 downTo i) {
+                val c = split(strips.subList(i, j + 1).flatten(), h, w) ?: continue
+                best = c
+                end = j
+                break
+            }
+            if (best == null) {
+                out += strips[i].sortedWith(if (rtl) compareByDescending { it.box.r } else compareBy { it.box.l })
+                i++
+            } else {
+                val (a, b) = best
+                val first = if (rtl) b else a
+                val second = if (rtl) a else b
+                out += order(first, rtl, h, w, depth + 1)
+                out += order(second, rtl, h, w, depth + 1)
+                i = end + 1
+            }
+        }
+        return out
+    }
+
+    /** أوسع فراغ رأسي يقسم العناصر إلى عمودين حقيقيين (سطران فأكثر في كل جهة، متقابلان رأسيًا). */
+    private fun split(items: List<Item>, h: Float, w: Float): Pair<List<Item>, List<Item>>? {
+        if (items.size < 4) return null
+        val s = items.sortedBy { it.box.l }
+        var right = s[0].box.r
+        var best = -1
+        var gapBest = 0.7f * h
+        for (i in 1 until s.size) {
+            val gap = s[i].box.l - right
+            if (gap > gapBest && i >= 2 && s.size - i >= 2) {
+                gapBest = gap
+                best = i
+            }
+            right = max(right, s[i].box.r)
+        }
+        if (best < 0) return null
+        val a = s.subList(0, best)
+        val b = s.subList(best, s.size)
+        val ba = Bx.of(a.map { it.box })
+        val bb = Bx.of(b.map { it.box })
+        val ov = min(ba.b, bb.b) - max(ba.t, bb.t)
+        if (ov < 0.4f * min(ba.h, bb.h) || min(ba.w, bb.w) < 0.12f * w) return null
+        return a to b
+    }
+}

@@ -225,6 +225,12 @@ class DocSession(entry: DocEntry) {
     var starred by mutableStateOf<Set<String>>(emptySet())
     var bookmarks by mutableStateOf<Set<Int>>(emptySet())
 
+    /** نقاط أضافها المستخدم من تحديد نص إلى الخريطة الذهنية للذكاء. */
+    var mindNotes by mutableStateOf<List<MindNote>>(emptyList())
+
+    /** تبويب «✦ ذكاء» مفتوح في درج الملخصات (فيُحفظ PDF من الملخص المرتّب بالذكاء الاصطناعي). */
+    var summaryAiMode by mutableStateOf(false)
+
     /** نص يُبحث عنه فور فتح المستند (من البحث في كل المكتبة). */
     var pendingQuery: String? = null
 
@@ -259,16 +265,62 @@ class DocSession(entry: DocEntry) {
         AppController.say(MsgKind.DONE, L("أُضيفت البطاقة", "Card added"))
     }
 
-    /** بطاقات من «مراجعة ذكية» دفعة واحدة، دون ما هو موجود. */
-    fun addStudyCards(cards: List<StudyCard>) {
-        val have = customCards.map { it.front.trim() to it.back.trim() }.toSet()
-        val add = cards.filter { (it.front to it.back) !in have }.map { Card("u:" + UUID.randomUUID().toString(), it.front, it.back) }
-        if (add.isNotEmpty()) {
-            customCards = customCards + add
-            persist()
-            Widgets.refresh(AppController.appContext, Widgets.Group.CARDS)
+    /** يضيف نصًا محددًا إلى الخريطة الذهنية (بنقرة واحدة) مع عنوانه في المستند إن عُرف. */
+    fun addMindNote(page: Int, text: String, top: Float = 0.5f) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        if (mindNotes.any { it.page == page && it.text == t }) {
+            AppController.say(MsgKind.DONE, L("النص موجود في الخريطة الذهنية", "Already in the mind map"))
+            return
         }
-        AppController.say(MsgKind.DONE, if (add.isEmpty()) L("هذه البطاقات موجودة بالفعل", "These cards are already added") else L("أُضيفت البطاقات: ${add.size}", "Cards added: ${add.size}"))
+        val (title, sub) = AiStructure.headingFor(this, page, top)
+        mindNotes = mindNotes + MindNote("m:" + UUID.randomUUID().toString(), page, t, title, sub)
+        persist()
+        AppController.say(MsgKind.DONE, L("أُضيف إلى الخريطة الذهنية", "Added to the mind map"))
+    }
+
+    /** يضيف نصًا (قراءة الصفحة بالذكاء الاصطناعي) إلى الملخصات دون تظليل على الصفحة. */
+    fun addTextMark(page: Int, text: String) {
+        if (text.isBlank()) return
+        val m = TextMark(
+            id = UUID.randomUUID().toString(), page = page, rects = emptyList(),
+            color = Color(0xFFFFE066), text = text, createdAt = System.currentTimeMillis()
+        )
+        beginEdit()
+        marks = marks + (page to ((marks[page] ?: emptyList()) + m))
+        endEdit()
+    }
+
+    fun deleteMindNote(id: String) {
+        mindNotes = mindNotes.filter { it.id != id }
+        persist()
+    }
+
+    /** بطاقات مراجعة من الذكاء الاصطناعي (معرّفها يبدأ بـ ai:). replace = تُستبدل بطاقات الذكاء السابقة. */
+    fun putAiCards(cards: List<Pair<String, String>>, replace: Boolean) {
+        // البطاقة التي بقي سؤالها كما هو (أو قريبًا جدًا منه) تحتفظ بمعرّفها، فلا يضيع تقدّم مراجعتها عند إعادة الترتيب
+        val oldAi = customCards.filter { it.id.startsWith("ai:") }
+        val oldByFront = oldAi.associateBy { it.front.trim().lowercase() }
+        val keep = if (replace) customCards.filter { !it.id.startsWith("ai:") } else customCards
+        val taken = HashSet<String>()
+        val added = ArrayList<Card>()
+        for ((f, b) in cards) {
+            val ff = f.trim()
+            val bb = b.trim()
+            if (ff.isEmpty() || bb.isEmpty()) continue
+            // مكررة بالمعنى مع بطاقة موجودة أو أضيفت الآن
+            if ((keep + added).any { AiStructure.sameCard(ff, bb, it.front, it.back) }) continue
+            val old = oldByFront[ff.lowercase()]?.takeIf { it.id !in taken }
+                ?: oldAi.filter { it.id !in taken && AiStructure.similar(it.front, ff) >= 0.75f }.maxByOrNull { AiStructure.similar(it.front, ff) }
+            val id = old?.id ?: ("ai:" + UUID.randomUUID().toString())
+            taken.add(id)
+            added.add(Card(id, ff, bb))
+        }
+        if (!replace && added.isEmpty()) return
+        customCards = keep + added
+        val ids = customCards.map { it.id }.toSet()
+        starred = starred.filter { !it.startsWith("ai:") || it in ids }.toSet()
+        persist()
     }
 
     fun updateCustomCard(cardId: String, front: String, back: String) {
@@ -552,6 +604,7 @@ class DocSession(entry: DocEntry) {
             annotations = loaded.second.ink
             notes = loaded.second.notes
             tapes = loaded.second.tapes
+            mindNotes = loaded.second.mindNotes
             images = loaded.second.images
             marks = loaded.second.marks
             texts = loaded.second.texts
@@ -1181,9 +1234,9 @@ class DocSession(entry: DocEntry) {
         if (searchOpen && searchQuery.isNotBlank()) runSearch(searchQuery, navigate = false) else hits = emptyList()
 
         val pagesSnap = doc.pages
-        val data = DocData(annotations, images, marks, texts, summaryEdits, customCards, starred, bookmarks, notes, tapes)
+        val data = DocData(annotations, images, marks, texts, summaryEdits, customCards, starred, bookmarks, notes, tapes, mindNotes)
         val ocrSnap = ocr.toMap()
-        baseWords.clear()
+        baseWords.clear(); pageStyles.clear()
         AppController.onPagesChanged(id, pagesSnap.size)
         AppController.scope.launch {
             AppController.repo.savePages(id, pagesSnap)
@@ -1199,7 +1252,7 @@ class DocSession(entry: DocEntry) {
     // ---------- القراءة الضوئية ----------
 
     /** إصدار قراءة الصفحة: يتغيّر مع كتابة المستخدم ولغة خط اليد ومصدر القراءة. */
-    private fun ocrVersion(strokes: List<Ink>): Int = (OcrEngine.versionOf(strokes) * 31 + 5) * 4 + PenPrefs.hwLang
+    private fun ocrVersion(strokes: List<Ink>): Int = (OcrEngine.versionOf(strokes) * 31 + 9) * 4 + PenPrefs.hwLang
 
     /** إصدار القراءة الاحتياطية (خط اليد داخل الصورة) حين لا تكون حزمة اللغة جاهزة. */
     private fun fallbackVersion(ver: Int): Int = ver xor 0x20000000
@@ -1213,6 +1266,19 @@ class DocSession(entry: DocEntry) {
 
     /** قراءة الصورة دون خط اليد (للصفحات الممسوحة)؛ لا تتغيّر بالكتابة فتُحفظ مؤقتًا. */
     private val baseWords = java.util.concurrent.ConcurrentHashMap<Int, List<OcrWord>>()
+
+    /** خط الكلمات ولونها وتسطيرها وخطوط الصفحة، للذكاء الاصطناعي فقط: لا تتغيّر بالكتابة فتُحفظ مؤقتًا. */
+    private val pageStyles = java.util.concurrent.ConcurrentHashMap<Int, Pair<List<OcrWord>, List<OcrShape>>>()
+
+    private fun styled(page: Int, img: android.graphics.Bitmap, words: List<OcrWord>): Pair<List<OcrWord>, List<OcrShape>> =
+        try { OcrStyle.analyze(img, words) } catch (t: Throwable) { words to emptyList() }.also { pageStyles[page] = it }
+
+    /** أنماط نص الملف الرقمي من صورة الصفحة نفسها. */
+    private fun styledLayer(doc: PdfDoc, ref: PageRef, page: Int, words: List<OcrWord>): Pair<List<OcrWord>, List<OcrShape>> {
+        pageStyles[page]?.let { return it }
+        val img = try { doc.renderFresh(ref, 1400) } catch (t: Throwable) { null } ?: return words to emptyList()
+        return try { styled(page, img, words) } finally { img.recycle() }
+    }
 
     /** يقرأ صفحة واحدة (إن لم تكن مقروءة أو تغيّرت كتابة المستخدم عليها). */
     suspend fun ocrPage(page: Int): OcrPage? {
@@ -1249,22 +1315,28 @@ class DocSession(entry: DocEntry) {
                     null
                 }
                 if (hand != null) {
-                    if (layerWords.size >= 3) return@withContext OcrPage(withHand(layerWords, hand), ver)
+                    if (layerWords.size >= 3) {
+                        val (words, shapes) = styledLayer(doc, ref, page, layerWords)
+                        return@withContext OcrPage(withHand(words, hand), ver, shapes)
+                    }
                     // صفحة ممسوحة: القراءة الضوئية للصورة وحدها، ثم كلمات خط اليد
                     val seen = baseWords[page] ?: run {
                         val base = doc.renderFresh(ref, 1800) ?: return@withContext null
                         try {
-                            OcrEngine.recognize(base)
+                            styled(page, base, OcrEngine.recognize(base)).first
                         } finally {
                             base.recycle()
                         }
                     }.also { baseWords[page] = it }
-                    return@withContext OcrPage(withHand(seen, hand), ver)
+                    return@withContext OcrPage(withHand(seen, hand), ver, pageStyles[page]?.second ?: emptyList())
                 }
 
                 // 3) احتياطي: الطريقة القديمة (خط اليد داخل صورة الصفحة)
                 val handwriting = strokes.any { it.tool != Tool.HIGHLIGHTER }
-                if (layerWords.size >= 3 && !handwriting) return@withContext OcrPage(layerWords, ver)
+                if (layerWords.size >= 3 && !handwriting) {
+                    val (words, shapes) = styledLayer(doc, ref, page, layerWords)
+                    return@withContext OcrPage(words, ver, shapes)
+                }
                 val base = doc.renderFresh(ref, 1800) ?: return@withContext null
                 try {
                     val src = OcrEngine.compose(base, strokes)
@@ -1305,7 +1377,7 @@ class DocSession(entry: DocEntry) {
                 converted.none { c -> cx >= c.l && cx <= c.r && cy >= c.t && cy <= c.b }
             }
             val offset = (others.maxOfOrNull { it.line } ?: -1) + 1
-            OcrPage(others + converted.map { it.copy(line = it.line + offset) }, found?.version ?: ver)
+            OcrPage(others + converted.map { it.copy(line = it.line + offset) }, found?.version ?: ver, found?.shapes ?: emptyList())
         }
         if (result != null) {
             ocr[page] = result
@@ -1398,6 +1470,33 @@ class DocSession(entry: DocEntry) {
     }
 
     private fun richPage(page: Int): RichPage? = richKey(page)?.let { rich?.get(it) }
+
+    // ---------- القراءة المحسّنة للذكاء ----------
+
+    /** القراءة المحسّنة لصفحة إن كانت جاهزة. */
+    internal fun richOf(page: Int): RichPage? = richPage(page)
+
+    /** يقرأ صفحة قراءة محسّنة قبل ترتيب الذكاء (إن لم تكن محفوظة). false = تبقى القراءة العادية. */
+    internal suspend fun readForAi(page: Int): Boolean {
+        richNow?.join()
+        if (richPage(page) == null && !RichReader.unavailable) readRich(page)
+        return richPage(page) != null
+    }
+
+    /**
+     * التمييز كما يراه الذكاء: تمييز قديم أُخذ نصه من القراءة العادية ولم يعدّله المستخدم يُقرأ من القراءة المحسّنة.
+     * المستند نفسه لا يتغير.
+     */
+    internal fun forAi(m: TextMark): TextMark {
+        if (m.source != null || m.image != null || m.rects.isEmpty()) return m
+        val words = markWords(m.page) ?: return m
+        val idx = TextLayout.wordsInside(words, m.rects)
+        if (idx.isEmpty()) return m
+        fun letters(s: String) = s.filter { it.isLetterOrDigit() }.lowercase().toCharArray().sorted()
+        if (letters(m.text) != letters(TextLayout.buildText(words, idx))) return m
+        val (text, source) = summaryOf(m.page, words, idx)
+        return if (source == null || text.isBlank()) m else m.copy(text = text.trim(), source = source)
+    }
 
     /**
      * كلمات الصفحة لالتقاط التمييز: كلمات القراءة العادية بترتيبها نفسه، ثم ما لم تره هي وقرأته المحسّنة
@@ -1499,12 +1598,12 @@ class DocSession(entry: DocEntry) {
                 !pen -> o.words
                 else -> baseWords[page] ?: OcrEngine.recognize(img!!)
             }
-            val known = printed.toHashSet()
+            val known = printed.mapTo(HashSet()) { it.plain() }
             val fallback = o.version == fallbackVersion(ocrVersion(strokes))
             val hand = if (!pen) emptyList() else o.words.filter { w ->
                 val cx = (w.l + w.r) / 2f
                 val cy = (w.t + w.b) / 2f
-                w !in known && (!fallback || printed.none { cx >= it.l && cx <= it.r && cy >= it.t && cy <= it.b })
+                w.plain() !in known && (!fallback || printed.none { cx >= it.l && cx <= it.r && cy >= it.t && cy <= it.b })
             }
             val height = img?.height ?: (RichReader.WIDTH / ref.ratio.coerceIn(0.2f, 5f)).toInt()
             if (pen) {
@@ -1554,7 +1653,7 @@ class DocSession(entry: DocEntry) {
     private fun richMustWait(): Boolean {
         val now = System.currentTimeMillis()
         val open = AppController.tabs.firstOrNull { it.id == AppController.activeId }
-        return now - AppController.lastInkAt < 4000L || now - (open?.lastScrollAt ?: 0L) < 800L ||
+        return Ai.busy || Ai.loaded || AiOrganizer.runningDoc != null || now - AppController.lastInkAt < 4000L || now - (open?.lastScrollAt ?: 0L) < 800L ||
             open?.listState?.isScrollInProgress == true || (open != null && open !== this && open.richRunning)
     }
 
@@ -1575,7 +1674,7 @@ class DocSession(entry: DocEntry) {
             richNow?.join()
             withContext(Dispatchers.IO) { synchronized(store) { store.clear() } }
             richFailed.clear()
-            baseWords.clear()
+            baseWords.clear(); pageStyles.clear()
             ocr.clear()
             if (!disposed) {
                 startOcr()
@@ -1915,12 +2014,6 @@ class DocSession(entry: DocEntry) {
     fun mapAddFree(text: String, target: MapTarget) =
         changeMap { MindMap.addFree(it, allMarks(), text, target, UUID.randomUUID().toString()).first }
 
-    /** أفكار «مراجعة ذكية» فروعًا ونقاطًا في الخريطة (خطوة تراجع واحدة). */
-    fun addStudyMap(topics: List<StudyTopic>) {
-        changeMap { MindMap.addTopics(it, allMarks(), topics) { UUID.randomUUID().toString() } }
-        AppController.say(MsgKind.DONE, L("أُضيفت الأفكار إلى الخريطة", "Ideas added to the map"))
-    }
-
     /** يضع النصوص (بترتيبها) في المكان المختار على الخريطة. */
     fun mapPlace(keys: List<String>, target: MapTarget) = changeMap { MindMap.place(it, mapItems(), keys, target) }
 
@@ -2128,7 +2221,7 @@ class DocSession(entry: DocEntry) {
     }
 
     private fun saveNow() {
-        val data = DocData(annotations, images, marks, texts, summaryEdits, customCards, starred, bookmarks, notes, tapes)
+        val data = DocData(annotations, images, marks, texts, summaryEdits, customCards, starred, bookmarks, notes, tapes, mindNotes)
         AppController.scope.launch { AppController.repo.saveDocData(id, data) }
     }
 

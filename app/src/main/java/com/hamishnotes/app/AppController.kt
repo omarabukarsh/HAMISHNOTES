@@ -1378,6 +1378,7 @@ object AppController {
         initialized = true
         val app = context.applicationContext
         appContext = app
+        Ai.init(app)
         repo = LibraryRepository(app)
         AudioNotes.init(app)
         PenPrefs.init(app)
@@ -1458,7 +1459,7 @@ object AppController {
         goalMinutes = prefs.getInt("goal_min", 60)
         accountEmail = prefs.getString("acct_email", null)
         accountName = prefs.getString("acct_name", null)
-        loginSeen = prefs.getBoolean("login_seen", false)
+        loginSeen = BuildConfig.PRO || prefs.getBoolean("login_seen", false)
         try {
             val arr = org.json.JSONArray(prefs.getString("folders", "[]") ?: "[]")
             for (i in 0 until arr.length()) folders.add(arr.getString(i))
@@ -1538,6 +1539,8 @@ object AppController {
                 s.applyPending()
                 // قراءة النص تبدأ تلقائيًا دون انتظار المستخدم
                 s.startOcr()
+                // قراءة المستند كاملًا بالذكاء الذي على الجهاز في الخلفية (إن فعّلها المستخدم)
+                AiDocReader.enqueue(entry.id)
                 s.startRich()
             }
         }
@@ -1804,6 +1807,7 @@ object AppController {
                         // القراءة المحسّنة؛ تتوقف إن فتح المستخدم المستند، فيكملها هو من حيث وصلت
                         s.startRich { tabs.any { it.id == e.id } || library.none { it.id == e.id } }?.join()
                     }
+                    AiDocReader.enqueue(e.id)
                 } finally {
                     s.dispose()
                 }
@@ -1940,7 +1944,7 @@ object AppController {
         val snap = Exporter.snapshotOf(s) ?: throw IllegalStateException("not ready")
         val total = snap.pages.size
         val data = if (editable) repo.docDataJson(
-            DocData(s.annotations, s.images, s.marks, s.texts, s.summaryEdits, s.customCards, s.starred, s.bookmarks, s.notes, s.tapes)
+            DocData(s.annotations, s.images, s.marks, s.texts, s.summaryEdits, s.customCards, s.starred, s.bookmarks, s.notes, s.tapes, s.mindNotes)
         ) else null
         val imgs = if (editable) (s.images.values.flatten().map { it.file } + s.marks.values.flatten().mapNotNull { it.image?.file }).distinct().map { repo.imageFile(s.id, it) } else emptyList()
         val extras = if (editable) repo.extrasDir(s.id).listFiles()?.toList() ?: emptyList() else emptyList()
@@ -2041,10 +2045,18 @@ object AppController {
                 val file = if (saveUri == null) shareTarget(L("ملخص ", "Summary ") + name) else null
                 val target = saveUri ?: Uri.fromFile(file)
                 val pages = withDocSession(docId) { s ->
-                    val blocks = Summary.display(s.allMarks(), summaryTidy, s.summaryEdits, null, summaryByColor) { labelOf(it) }
+                    // «✦ ذكاء» يحفظ الملخص المرتّب بالذكاء الاصطناعي
+                    val aiText = if (s.summaryAiMode) AiOrganizer.result(s.id) else null
+                    if (s.summaryAiMode && aiText == null) return@withDocSession -1
+                    val blocks = if (aiText != null) AiOrganizer.toBlocks(aiText)
+                        else Summary.display(s.allMarks(), summaryTidy, s.summaryEdits, null, summaryByColor) { labelOf(it) }
                     val title = s.title
                     withContext(Dispatchers.IO) { Exporter.exportSummary(context.applicationContext, title, docId, blocks, target) }
                 } ?: throw IllegalStateException("not ready")
+                if (pages == -1) {
+                    say(MsgKind.ERROR, L("لا يوجد ملخص مرتّب بالذكاء الاصطناعي لهذا المستند بعد", "No AI-organized summary for this document yet"))
+                    return@launch
+                }
                 if (file != null) launchShare(context, file)
                 else say(MsgKind.DONE, L("تم حفظ الملخصات ($pages صفحة)", "Summaries saved ($pages pages)"))
             } catch (t: Throwable) {

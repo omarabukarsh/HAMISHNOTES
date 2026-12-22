@@ -37,7 +37,9 @@ class DocData(
     /** الملاحظات اللاصقة لكل صفحة. */
     val notes: Map<Int, List<StickyNote>> = emptyMap(),
     /** الأشرطة اللاصقة لكل صفحة (Tape.kt). */
-    val tapes: Map<Int, List<Tape>> = emptyMap()
+    val tapes: Map<Int, List<Tape>> = emptyMap(),
+    /** نقاط أضافها المستخدم إلى الخريطة الذهنية للذكاء. */
+    val mindNotes: List<MindNote> = emptyList()
 )
 
 /** أطول ضلع لصورة تصبح صفحة (بكسل): واضحة للقراءة والكتابة عليها دون ملف ضخم. */
@@ -393,7 +395,8 @@ class LibraryRepository(context: Context) {
         File(partsRoot, entry.id).deleteRecursively()
         File(extrasRoot, entry.id).deleteRecursively()
         File(srsDir, "${entry.id}.json").delete()
-        File(root, "study/${entry.id}.json").delete()
+        listOf("${entry.id}.txt", "${entry.id}.done.json", "cards/${entry.id}.txt", "memo/${entry.id}.json", "mindmap/${entry.id}.json", "web/${entry.id}.fixes.json")
+            .forEach { File(File(root, "ai"), it).delete() }
         if (entry.coverImage.isNotEmpty()) CoverImages.delete(entry.coverImage)
         thumbCache.remove(entry.id)
         PageCache.removePrefix("${entry.id}:")
@@ -673,7 +676,20 @@ class LibraryRepository(context: Context) {
                 }
                 all.groupBy { it.page }.forEach { (p, l) -> notes[p] = l }
             }
-            return DocData(ink, images, marks, texts, parseEdits(root.optJSONObject("summary")), cards, starred, bookmarks, notes, parseTapes(root.optJSONArray("tapes")))
+            val mindNotes = root.optJSONArray("mind")?.let { a ->
+                (0 until a.length()).mapNotNull { i ->
+                    try {
+                        val o = a.getJSONObject(i)
+                        MindNote(
+                            o.getString("id"), o.getInt("p"), o.getString("t"),
+                            o.optString("h", "").ifEmpty { null }, o.optString("s", "").ifEmpty { null }
+                        )
+                    } catch (e: Throwable) {
+                        null
+                    }
+                }
+            } ?: emptyList()
+            return DocData(ink, images, marks, texts, parseEdits(root.optJSONObject("summary")), cards, starred, bookmarks, notes, parseTapes(root.optJSONArray("tapes")), mindNotes)
         }
     }
 
@@ -794,6 +810,13 @@ class LibraryRepository(context: Context) {
                     })
                     .put("starred", JSONArray().apply { data.starred.forEach { put(it) } })
                     .put("bookmarks", JSONArray().apply { data.bookmarks.sorted().forEach { put(it) } })
+                    .apply {
+                        if (data.mindNotes.isNotEmpty()) put("mind", JSONArray().apply {
+                            data.mindNotes.forEach { n ->
+                                put(JSONObject().put("id", n.id).put("p", n.page).put("t", n.text).put("h", n.title ?: "").put("s", n.sub ?: ""))
+                            }
+                        })
+                    }
                     .apply { if (data.tapes.values.any { it.isNotEmpty() }) put("tapes", tapesJson(data.tapes)) }
                     .put("notes", JSONArray().apply {
                         data.notes.values.forEach { list ->
@@ -1322,11 +1345,23 @@ class LibraryRepository(context: Context) {
                         .put(w.r.toDouble())
                         .put(w.b.toDouble())
                         .put(w.line)
+                        .put(if (w.bold) 1 else 0)
+                        .put(if (w.italic) 1 else 0)
+                        .put(if (w.underline) 1 else 0)
+                        .put(w.color)
+                        .put(w.conf.toDouble())
+                        .put(w.block)
+                )
+            }
+            val shapes = JSONArray()
+            data.shapes.forEach { sh ->
+                shapes.put(
+                    JSONArray().put(sh.kind).put(sh.l.toDouble()).put(sh.t.toDouble()).put(sh.r.toDouble()).put(sh.b.toDouble())
                 )
             }
             atomicWrite(
                 File(dir, "$page.json"),
-                JSONObject().put("v", data.version).put("w", arr).toString()
+                JSONObject().put("v", data.version).put("w", arr).put("s", shapes).toString()
             )
         } catch (e: Throwable) {
         }
@@ -1350,11 +1385,26 @@ class LibraryRepository(context: Context) {
                             a.getDouble(2).toFloat(),
                             a.getDouble(3).toFloat(),
                             a.getDouble(4).toFloat(),
-                            a.getInt(5)
+                            a.getInt(5),
+                            a.optInt(6, 0) == 1,
+                            a.optInt(7, 0) == 1,
+                            a.optInt(8, 0) == 1,
+                            a.optInt(9, -1),
+                            a.optDouble(10, -1.0).toFloat(),
+                            a.optInt(11, 0)
                         )
                     )
                 }
-                out[page] = OcrPage(words, o.getInt("v"))
+                val shapes = ArrayList<OcrShape>()
+                o.optJSONArray("s")?.let { sa ->
+                    for (i in 0 until sa.length()) {
+                        val x = sa.getJSONArray(i)
+                        shapes.add(
+                            OcrShape(x.getInt(0), x.getDouble(1).toFloat(), x.getDouble(2).toFloat(), x.getDouble(3).toFloat(), x.getDouble(4).toFloat())
+                        )
+                    }
+                }
+                out[page] = OcrPage(words, o.getInt("v"), shapes)
             } catch (e: Throwable) {
             }
         }

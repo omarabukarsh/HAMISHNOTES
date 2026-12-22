@@ -143,10 +143,11 @@ object ToolCatalog {
 // ---------------------------------------------------------------- نافذة الإعدادات
 
 /** أقسام الإعدادات كما تظهر في القائمة الجانبية. */
-private enum class SettingsPage { ACCOUNT, GENERAL, PEN, HIGHLIGHTS, STUDY, APPEARANCE, PRIVACY, ABOUT }
+private enum class SettingsPage { ACCOUNT, AI, GENERAL, PEN, HIGHLIGHTS, STUDY, APPEARANCE, PRIVACY, ABOUT }
 
 private fun SettingsPage.title(): String = when (this) {
     SettingsPage.ACCOUNT -> L("الحساب", "Account")
+    SettingsPage.AI -> L("الذكاء الاصطناعي", "AI")
     SettingsPage.GENERAL -> L("عام", "General")
     SettingsPage.PEN -> L("القلم والإيماءات", "Pen & gestures")
     SettingsPage.HIGHLIGHTS -> L("التمييز والملخص", "Highlights & summary")
@@ -158,17 +159,19 @@ private fun SettingsPage.title(): String = when (this) {
 
 private fun SettingsPage.lead(): String = when (this) {
     SettingsPage.ACCOUNT -> L("حساب Google المرتبط بـ Special notebook.", "Your Google account linked to Special notebook.")
+    SettingsPage.AI -> L("ذكاء اصطناعي يعمل على جهازك، ومحفزاته التلقائية.", "AI that runs on your device, and its automatic triggers.")
     SettingsPage.GENERAL -> L("اللغة والمستندات وطريقة فتح التطبيق.", "Language, documents and how the app opens.")
     SettingsPage.PEN -> L("قلمك، والكتابة بالقلم أو الإصبع، وشريط الأدوات.", "Your pen, pen or finger writing, and the toolbar.")
     SettingsPage.HIGHLIGHTS -> L("كيف يعمل الهايلايتر والملخصات.", "How the highlighter and summaries work.")
     SettingsPage.STUDY -> L("مؤقت الدراسة والتذكير اليومي.", "Study timer and your daily reminder.")
-    SettingsPage.APPEARANCE -> L("اجعل Special notebook يبدو كما تحب.", "Make Special notebook look and feel the way you like.")
+    SettingsPage.APPEARANCE -> L("اجعل $APP_NAME يبدو كما تحب.", "Make $APP_NAME look and feel the way you like.")
     SettingsPage.PRIVACY -> L("قفل المستندات وما يحفظه التطبيق.", "Document lock and what the app stores.")
     SettingsPage.ABOUT -> L("الإصدار والتراخيص والشروط.", "Version, licenses and terms.")
 }
 
 private fun SettingsPage.icon(): Int = when (this) {
     SettingsPage.ACCOUNT -> R.drawable.ph_user
+    SettingsPage.AI -> R.drawable.ph_summary
     SettingsPage.GENERAL -> R.drawable.ph_sliders
     SettingsPage.PEN -> R.drawable.ph_pen
     SettingsPage.HIGHLIGHTS -> R.drawable.ph_highlighter
@@ -180,6 +183,7 @@ private fun SettingsPage.icon(): Int = when (this) {
 
 private fun SettingsPage.color(): Color = when (this) {
     SettingsPage.ACCOUNT -> Palette.Navy
+    SettingsPage.AI -> TilePurple
     SettingsPage.GENERAL -> TileGray
     SettingsPage.PEN -> TileBlue
     SettingsPage.HIGHLIGHTS -> TileGold
@@ -269,7 +273,7 @@ private fun SettingsSidebar(selected: SettingsPage?, modifier: Modifier, onClose
         }
         val email = c.accountEmail
         val mini = RoundedCornerShape(14.dp)
-        Row(
+        if (!BuildConfig.PRO) Row(
             Modifier.fillMaxWidth().clip(mini)
                 .background(accountGlow())
                 .clickable { onSelect(SettingsPage.ACCOUNT) }.padding(10.dp),
@@ -294,7 +298,8 @@ private fun SettingsSidebar(selected: SettingsPage?, modifier: Modifier, onClose
         }
         Spacer(Modifier.height(12.dp))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            SettingsPage.values().forEach { p ->
+            // نسخة PRO بلا حساب: لا تسجيل دخول ولا اشتراك
+            SettingsPage.values().filter { !BuildConfig.PRO || it != SettingsPage.ACCOUNT }.forEach { p ->
                 val on = p == selected
                 val shape = RoundedCornerShape(12.dp)
                 Row(
@@ -315,7 +320,7 @@ private fun SettingsSidebar(selected: SettingsPage?, modifier: Modifier, onClose
             }
         }
         Text(
-            L("Special notebook", "Special notebook") + " " + BuildConfig.VERSION_NAME,
+            APP_NAME + " " + BuildConfig.VERSION_NAME,
             fontSize = 11.sp, color = Palette.TextSecondary, modifier = Modifier.padding(start = 10.dp, top = 8.dp)
         )
     }
@@ -431,6 +436,7 @@ private fun SettingsPane(
                         }
                     }
                 }
+                SettingsPage.AI -> AiSettings()
                 SettingsPage.GENERAL -> {
                     GroupLabel(L("اللغة", "Language"))
                     SettingsGroup {
@@ -649,7 +655,7 @@ private fun SettingsPane(
                             Image(painterResource(R.drawable.logo_app), null, Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)))
                             Spacer(Modifier.width(14.dp))
                             Column {
-                                Text(L("Special notebook", "Special notebook"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Palette.TextPrimary)
+                                Text(APP_NAME, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Palette.TextPrimary)
                                 Text(L("الإصدار", "Version") + " " + BuildConfig.VERSION_NAME, fontSize = 13.sp, color = Palette.TextSecondary)
                             }
                         }
@@ -2103,6 +2109,150 @@ private fun PomodoroOptions() {
             L("إيقاف مؤقت أو استئناف من الشريحة الصغيرة", "Pause or resume from the small chip"),
             c.pomoDoubleTap
         ) { c.setPomoOption("pomo_dbl", !c.pomoDoubleTap) }
+    }
+}
+
+/** الذكاء على الجهاز: النموذج، والمحفزات التلقائية، والإنترنت الاختياري، واختبار قراءة الصور. */
+@Composable
+private fun AiSettings() {
+    val danger = if (ThemeState.light) Palette.Danger else Color(0xFFF87171)
+    val scope = rememberCoroutineScope()
+    var testing by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf<String?>(null) }
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(Palette.Surface).border(1.dp, Palette.Divider, shape).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            L("ذكاء اصطناعي مجاني يعمل داخل الجهاز دون إنترنت: يرتّب الملخصات ويشرح النصوص. نزّله مرة واحدة (الإنترنت للتنزيل فقط). لا يعمل إلا عند طلبك، إلا ما فعّلته أدناه.",
+                "A free AI running inside the device, offline: organizes summaries and explains text. Download it once (internet only for the download). It runs only when you ask, except what you turn on below."),
+            fontSize = 12.sp, lineHeight = 18.sp, color = Palette.TextSecondary
+        )
+        Ai.models.forEach { m ->
+            val sel = Ai.selectedId == m.id
+            val installed = Ai.installed(m)
+            val prog = Ai.progress[m.id]
+            val rowShape = RoundedCornerShape(12.dp)
+            Column(
+                Modifier.fillMaxWidth().clip(rowShape)
+                    .border(if (sel) 2.dp else 1.dp, if (sel) Palette.Gold else Palette.Divider, rowShape)
+                    .clickable(enabled = installed) { Ai.select(m.id) }
+                    .padding(12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(16.dp).clip(CircleShape)
+                            .border(2.dp, if (sel) Palette.Gold else Palette.Divider, CircleShape)
+                            .background(if (sel && installed) Palette.Gold else Color.Transparent)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(m.title(), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary)
+                        Text(
+                            m.desc() + if (m.sizeMb > 0) L(" · نحو ${m.sizeMb} ميغابايت", " · about ${m.sizeMb} MB") else "",
+                            fontSize = 12.sp, lineHeight = 17.sp, color = Palette.TextSecondary
+                        )
+                    }
+                    when {
+                        prog != null -> androidx.compose.material3.TextButton(onClick = { Ai.cancelDownload(m) }) {
+                            Text(L("إيقاف", "Pause"), color = danger)
+                        }
+                        installed -> androidx.compose.material3.TextButton(onClick = { Ai.delete(m) }) {
+                            Text(L("حذف", "Delete"), color = danger)
+                        }
+                        else -> androidx.compose.material3.TextButton(onClick = {
+                            Ai.select(m.id)
+                            Ai.download(m)
+                        }) { Text(L("تنزيل", "Download"), color = Palette.NavyText, fontWeight = FontWeight.Bold) }
+                    }
+                }
+                if (prog != null) {
+                    Spacer(Modifier.height(6.dp))
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = { prog }, modifier = Modifier.fillMaxWidth(), color = Palette.Gold
+                    )
+                    Text("${(prog * 100).toInt()}%", fontSize = 11.sp, color = Palette.TextSecondary)
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Divider))
+        Text(L("المحفزات التلقائية (مطفأة افتراضيًا)", "Automatic triggers (off by default)"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
+        Text(
+            L("الذكاء لا يعمل وحده إلا إن فعّلت هذه الخيارات. الطلب الصريح من درج الملخصات (تبويب AI) يعمل دائمًا.",
+                "The AI does not run by itself unless you turn these on. The explicit request in the summaries drawer (AI tab) always works."),
+            fontSize = 12.sp, lineHeight = 17.sp, color = Palette.TextSecondary
+        )
+        AiToggle(L("إكمال الملخص تلقائيًا بعد التظليل", "Continue the summary automatically after highlighting"), AiOrganizer.autoContinue) {
+            AiOrganizer.toggleAutoContinue(!AiOrganizer.autoContinue)
+        }
+        AiToggle(L("قراءة صفحات التظليل قبل الترتيب (عناوين أدق)", "Read highlighted pages before organizing (better headings)"), AiOrganizer.autoReadPages) {
+            AiOrganizer.toggleAutoReadPages(!AiOrganizer.autoReadPages)
+        }
+        AiToggle(L("قراءة المستند كاملًا في الخلفية", "Read the whole document in the background"), AiDocReader.enabled) {
+            AiDocReader.toggle(!AiDocReader.enabled)
+        }
+        AiToggle(L("بطاقات مراجعة تلقائية", "Automatic review cards"), AiOrganizer.autoCards) {
+            AiOrganizer.toggleAutoCards(!AiOrganizer.autoCards)
+        }
+        AiToggle(L("خريطة ذهنية تلقائية لما في الملخصات", "Automatic mind map of the summaries"), AiOrganizer.autoMindMap) {
+            AiOrganizer.toggleAutoMindMap(!AiOrganizer.autoMindMap)
+        }
+        AiToggle(L("مراجعة ذاتية لما يكتبه الذكاء", "Self-review of what the AI writes"), AiOrganizer.selfReview) {
+            AiOrganizer.toggleSelfReview(!AiOrganizer.selfReview)
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Divider))
+        Text(L("الإنترنت لترتيب العناوين (اختياري)", "Internet for heading order (optional)"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
+        Text(
+            L("عند الضغط على «رتّب الملخص» يُرسل اسم الموضوع فقط (عنوان الملف أو أول عنوان فيه) إلى ويكيبيديا لمعرفة عناوين الموضوع الرئيسية والفرعية. ملاحظاتك وتظليلك لا يُرسلان، ولا يُضاف إلى ملخصك أي نص من الإنترنت. النموذج نفسه يبقى على جهازك.",
+                "When you press “Organize summary”, only the topic name (file title or its first heading) is sent to Wikipedia to learn the topic's main and sub headings. Your notes and highlights are not sent, and no internet text is added to your summary. The model itself stays on your device."),
+            fontSize = 12.sp, lineHeight = 17.sp, color = Palette.TextSecondary
+        )
+        AiToggle(L("استعن بالإنترنت لترتيب العناوين", "Use the internet to order headings"), WebOutline.enabled) {
+            WebOutline.toggle(!WebOutline.enabled)
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Divider))
+        Text(L("الإنترنت لتصحيح الملخص وشرح النص (اختياري)", "Internet to correct the summary and explain text (optional)"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
+        Text(
+            L("في «رتّب الملخص»: يُدقَّق كل قسم بمصادر معتمدة (MedlinePlus ونشرات الأدوية الرسمية وأبحاث Europe PMC وويكيبيديا، ثم مواقع علمية وجامعية وحكومية)، فتُصحَّح الكلمات والأسماء والأرقام الخاطئة فقط دون إضافة معلومات، وتُعرض التصحيحات بمصادرها. في «اشرح»: يضيف الذكاء معلومات من المصادر خارج نصك تحت عنوان «إضافة من مصدر» مع روابطها. الخريطة الذهنية والبطاقات تُبنى من الملخص بعد تصحيحه. يُرسل للإنترنت نص البحث فقط (اسم الموضوع وعنوان القسم وبعض كلماته، أو كلمات النص الذي تشرحه)، لا ملفاتك. إن فشل البحث يبقى الملخص كما هو.",
+                "In “Organize summary”, each section is checked against reliable sources (MedlinePlus, official drug labels, Europe PMC reviews and Wikipedia, then scientific, university and government sites): only wrong words, names and numbers are corrected, nothing is added, and corrections are listed with their sources. In “Explain”, the AI adds facts from the sources beyond your text under “Added from sources”, with links. The mind map and cards are built from the corrected summary. Only the search text is sent (topic name, section title and some of its words, or words of the text you explain), never your files. If search fails, the summary stays as is."),
+            fontSize = 12.sp, lineHeight = 17.sp, color = Palette.TextSecondary
+        )
+        AiToggle(L("الإنترنت للتصحيح والشرح", "Internet for corrections and explanations"), WebSearch.enabled) {
+            WebSearch.toggle(!WebSearch.enabled)
+        }
+        var braveText by remember { mutableStateOf(WebSearch.braveKey) }
+        Text(
+            L("مفتاح Brave Search (اختياري، لنتائج أدق؛ بدونه يُستعمل DuckDuckGo وويكيبيديا)", "Brave Search key (optional, for better results; without it DuckDuckGo and Wikipedia are used)"),
+            fontSize = 12.sp, lineHeight = 17.sp, color = Palette.TextSecondary
+        )
+        androidx.compose.material3.OutlinedTextField(
+            value = braveText, onValueChange = { braveText = it; WebSearch.saveBraveKey(it) },
+            singleLine = true, modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("BSA…") }
+        )
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Divider))
+        Text(L("اختبار قراءة الصور", "Image reading test"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
+        Text(
+            L("قراءة صفحة التظليل بصورتها لم تُجرَّب على كل الأجهزة. هذا الاختبار يعطيها صورة صغيرة ويعرض ما قرأه النموذج، فتعرف هل يعمل على جهازك. إن فشل يُرتَّب الملخص من نص القراءة الضوئية.",
+                "Reading a highlighted page from its image is not proven on every device. This test gives it a small image and shows what it read, so you know whether it works on your device. If it fails, the summary uses the OCR text."),
+            fontSize = 12.sp, lineHeight = 17.sp, color = Palette.TextSecondary
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Button(
+                enabled = !testing && Ai.ready,
+                onClick = {
+                    testing = true
+                    testResult = null
+                    scope.launch {
+                        testResult = try { Ai.visionTest() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (t: Throwable) { Ai.errorText(t, L("فشل الاختبار", "Test failed")) }
+                        testing = false
+                    }
+                },
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Palette.Navy)
+            ) { Text(if (testing) L("جارٍ الاختبار…", "Testing…") else L("اختبر قراءة الصور", "Test image reading")) }
+        }
+        testResult?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = Palette.TextPrimary) }
     }
 }
 

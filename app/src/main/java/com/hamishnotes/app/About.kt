@@ -57,9 +57,9 @@ private val ossItems = listOf(
     OssItem("PaddleOCR and PaddleX models (PP-OCRv5 text detection, PP-OCRv5 Arabic, SLANet_plus, PP-DocLayout-S)", "PaddlePaddle Authors", "Apache License 2.0", "apache-2.0.txt"),
     OssItem("OpenCV", "OpenCV team and contributors", "Apache License 2.0", "apache-2.0.txt"),
     OssItem("ONNX Runtime", "Microsoft Corporation", "MIT License", "mit-onnxruntime.txt"),
-    OssItem("Pix2Text MFR 1.5 (formula model)", "Breezedeus", "MIT License", "mit-pix2text.txt"),
     OssItem("LiteRT-LM", "Google LLC", "Apache License 2.0", "apache-2.0.txt"),
-    OssItem("Gemma 3 270M, modified (Smart review model), and its training data", "Google LLC; modified by Hamish Studio", "Gemma Terms of Use (not open source; free to use); data: Apache 2.0, MIT, CC BY 4.0, CC BY-SA 3.0", "gemma-terms.txt")
+    OssItem("Gemma 4", "Google LLC", "Apache License 2.0", "apache-2.0.txt"),
+    OssItem("Pix2Text MFR 1.5 (formula model)", "Breezedeus", "MIT License", "mit-pix2text.txt")
 )
 
 /** «تراخيص المكتبات المفتوحة»: قائمة بالمكوّنات وتراخيصها مع النص الكامل للترخيص. */
@@ -113,11 +113,27 @@ fun LicensesDialog(onDismiss: () -> Unit) {
     }
 }
 
+/** ما يخص نسخة PRO وحدها، قبل نص السياسة العام. */
+private fun proPrivacy(): String = L(
+    """HAMISH PRO
+• لا حساب ولا اشتراك في هذه النسخة، فلا تُرسل بيانات حساب أو شراء.
+• الذكاء الاصطناعي يعمل على جهازك. يُنزَّل النموذج مرة واحدة من Hugging Face، ولا تُرسل ملفاتك ولا ملخصاتك إلى أي نموذج على الإنترنت.
+• إن فعّلت «الإنترنت للتصحيح والشرح» أو «لترتيب العناوين» (مطفأ افتراضيًا): تُرسل كلمات البحث فقط (اسم الموضوع وعنوان القسم وبعض كلماته، أو كلمات النص الذي تشرحه) إلى MedlinePlus وopenFDA وEurope PMC وويكيبيديا، وإلى DuckDuckGo أو Brave إن وضعت مفتاحه، وقد تُفتح صفحات من نتائجهما. يصل هذه المواقع عنوان IP كأي طلب.
+
+""",
+    """HAMISH PRO
+• This version has no account and no subscription, so no account or purchase data is sent.
+• The AI runs on your device. The model is downloaded once from Hugging Face; your files and summaries are never sent to an online model.
+• If you turn on “Internet for corrections and explanations” or “to order headings” (off by default): only search words (topic name, section title and some of its words, or words of the text you explain) are sent to MedlinePlus, openFDA, Europe PMC and Wikipedia, and to DuckDuckGo, or Brave if you add its key; pages from their results may be opened. These sites receive your IP address, as with any request.
+
+"""
+)
+
 /** نص سياسة الخصوصية (يُولَّد من نفس مصدر PRIVACY_POLICY.md و site/privacy). */
-fun privacyText(): String = L(
+fun privacyText(): String = (if (BuildConfig.PRO) proPrivacy() else "") + L(
     """سياسة الخصوصية — Special notebook
 
-آخر تحديث: 22 ديسمبر 2026
+آخر تحديث: 9 ديسمبر 2026
 التطبيق: Special notebook (com.hamishnotes.app) · المطوّر: Hamish Studio · للتواصل: studio.hamish@gmail.com
 
 الخلاصة
@@ -147,7 +163,6 @@ fun privacyText(): String = L(
 • RevenueCat (الولايات المتحدة): يدير الاشتراك نيابة عنا. يصله معرّف حسابك (نفس المعرّف العشوائي في خادمنا، لا بريدك)، وسجلات شرائك من Google Play، ومعلومات تقنية عن الجهاز والتطبيق (مثل طراز الجهاز وإصدار النظام والتطبيق والبلد ومعرّف التثبيت)، للتحقق من الاشتراك ومتابعته. سياسة خصوصيته: https://www.revenuecat.com/privacy
 • Google ML Kit: قراءة النص والترجمة وتحويل الكتابة إلى نص تعمل على جهازك، ولا يُرسل محتوى ملفاتك. تُنزَّل حزم اللغات من Google مرة واحدة، وترسل المكتبة إلى Google بيانات تشخيصية تقنية لا تتضمن اسمك ولا محتواك (https://developers.google.com/ml-kit/android-data-disclosure).
 • مكتبة الخطوط: عند تنزيل خط يجلبه التطبيق من مكتبة Google Fonts العامة عبر GitHub (raw.githubusercontent.com) أو jsDelivr (cdn.jsdelivr.net). يصلهما عنوان IP ووقت الطلب كأي تنزيل، ولا نرسل شيئًا آخر.
-• مراجعة ذكية: تعمل على جهازك ولا تُرسل نصك. إن فعّلت «التحقق من الإنترنت» أو «شرح من المصادر» (مطفأ افتراضيًا)، تُرسل كلمات بحث مأخوذة من نقاطك أو من النص الذي حددته إلى MedlinePlus وopenFDA (الولايات المتحدة) وEurope PMC (EMBL-EBI) وويكيبيديا (مؤسسة ويكيميديا). يصلها أيضًا عنوان IP ووقت الطلب، ولا نرسل اسمك ولا بريدك ولا ملفك. يمكنك إيقافه من إعدادات المراجعة الذكية.
 • تطبيقات تختارها: عند مشاركة ملف أو تصديره أو تحويل ملف باوربوينت، يذهب الملف إلى التطبيق الذي تختاره، وفق سياسته.
 يعالج هؤلاء المزوّدون البيانات فقط لتقديم خدمتهم. لا نبيع بياناتك ولا نشاركها مع المعلنين أو غيرهم، إلا إذا ألزمنا القانون بذلك.
 
@@ -156,7 +171,7 @@ fun privacyText(): String = L(
 • الإشعارات: فقط لتذكير المذاكرة اليومي الاختياري.
 • الصور: لا إذن للصور؛ تُختار الصور بأداة اختيار الصور في Android.
 • البصمة أو قفل الجهاز: يتحقق منها نظام Android عند فتح مستند مقفل، ولا نحصل على بصمتك. الرمز السري محفوظ مشفّرًا على جهازك.
-• الإنترنت: فقط للحساب والاشتراك وحزم اللغات والخطوط، وللتحقق من المصادر إن فعّلته.
+• الإنترنت: فقط للحساب والاشتراك وحزم اللغات والخطوط.
 
 6. مدة الحفظ والحذف
 • بيانات الحساب والاشتراك (في خادمنا ولدى RevenueCat): حتى تحذف حسابك.
@@ -186,7 +201,7 @@ Special notebook أداة دراسة عامة، غير موجّهة للأطفا
 Hamish Studio · studio.hamish@gmail.com""",
     """Privacy Policy — Special notebook
 
-Last updated: December 22, 2026
+Last updated: December 9, 2026
 App: Special notebook (com.hamishnotes.app) · Developer: Hamish Studio · Contact: studio.hamish@gmail.com
 
 Summary
@@ -216,7 +231,6 @@ Performing what you ask for (your account and subscription), our legitimate inte
 • RevenueCat (United States): manages the subscription for us. It receives your account identifier (the same random ID as on our server, not your email), your Google Play purchase records, and technical device and app information (such as device model, OS and app version, country and an install identifier), to verify and track the subscription. Privacy policy: https://www.revenuecat.com/privacy
 • Google ML Kit: page text reading, translation and handwriting-to-text run on your device; the content of your files is not sent. Language packs are downloaded from Google once, and the library sends Google technical diagnostics that do not include your name or content (https://developers.google.com/ml-kit/android-data-disclosure).
 • Font library: when you download a font, the app fetches it from the public Google Fonts library through GitHub (raw.githubusercontent.com) or jsDelivr (cdn.jsdelivr.net). They receive your IP address and the request time like any download; we send nothing else.
-• Smart review: runs on your device and does not send your text. If you turn on "Check online" or "Explain from sources" (off by default), search words taken from your points or from the text you select are sent to MedlinePlus and openFDA (United States), Europe PMC (EMBL-EBI) and Wikipedia (Wikimedia Foundation). They also receive your IP address and the request time; we do not send your name, email or file. You can turn it off in the Smart review settings.
 • Apps you choose: when you share, export or convert a PowerPoint file, the file goes to the app you pick, under that app's policy.
 These providers process data only to provide their service. We do not sell your data or share it with advertisers or anyone else, except where the law requires it.
 
@@ -225,7 +239,7 @@ These providers process data only to provide their service. We do not sell your 
 • Notifications: only for the optional daily study reminder.
 • Photos: no photo permission; photos are chosen with the Android photo picker.
 • Fingerprint or device lock: Android verifies you when you open a locked document; the app never receives your fingerprint. The PIN is stored hashed on your device.
-• Internet: only for your account, subscription, language packs and fonts, and for checking sources if you turn it on.
+• Internet: only for your account, subscription, language packs and fonts.
 
 6. Retention and deletion
 • Account and subscription data (on our server and at RevenueCat): until you delete your account.
@@ -272,7 +286,7 @@ fun PrivacyDialog(onDismiss: () -> Unit) {
 fun termsText(): String = L(
     """شروط الاستخدام — Special notebook
 
-آخر تحديث: 22 ديسمبر 2026
+آخر تحديث: 9 ديسمبر 2026
 التطبيق: Special notebook (com.hamishnotes.app) · المطوّر: Hamish Studio · للتواصل: studio.hamish@gmail.com
 
 1. القبول
@@ -288,7 +302,7 @@ fun termsText(): String = L(
 إن سجّلت محاضرة أو حديثًا فأنت مسؤول عن الحصول على إذن من تسجّل لهم، وعن الالتزام بأنظمة جامعتك وقوانين بلدك.
 
 5. الميزات التلقائية
-الترجمة، وقراءة النص من الصفحات، وتحويل الكتابة اليدوية إلى نص، والملخصات، و«مراجعة ذكية» تُنتج تلقائيًا وقد تحتوي أخطاء. لا تعتمد عليها وحدها في معلومات مهمة، وهي ليست استشارة مهنية أو طبية أو قانونية؛ راجع دائمًا المصدر الأصلي.
+الترجمة، وقراءة النص من الصفحات، وتحويل الكتابة اليدوية إلى نص، والملخصات تُنتج تلقائيًا وقد تحتوي أخطاء. لا تعتمد عليها وحدها في معلومات مهمة، وهي ليست استشارة مهنية أو طبية أو قانونية؛ راجع دائمًا المصدر الأصلي.
 
 6. الحفظ والنسخ الاحتياطي
 ملفاتك وملاحظاتك محفوظة على جهازك. أنت مسؤول عن عمل نسخ احتياطية منها؛ قد تضيع عند حذف التطبيق أو تعطل الجهاز.
@@ -312,7 +326,7 @@ fun termsText(): String = L(
 يمكنك حذف حسابك في أي وقت من الإعدادات ← الحساب ← حذف حسابي. حذف الحساب يلغي تجديد اشتراكك أيضًا.
 
 11. مكوّنات الأطراف الأخرى
-يستخدم التطبيق مكوّنات مفتوحة المصدر وخدمات Google ML Kit وفق تراخيصها وشروطها (انظر «تراخيص المكتبات المفتوحة» في التطبيق). وتسري شروط Google Play على المشتريات. تعمل «مراجعة ذكية» بنموذج Gemma معدَّل على جهازك. Gemma is provided under and subject to the Gemma Terms of Use found at gemma.ai/resources/terms. لا يجوز استخدامها في أي استخدام تمنعه سياسة الاستخدام المحظور لـ Gemma (gemma.ai/resources/prohibited-use) ولا بما يخالف القوانين؛ وهذه القيود جزء ملزم من هذه الشروط.
+يستخدم التطبيق مكوّنات مفتوحة المصدر وخدمات Google ML Kit وفق تراخيصها وشروطها (انظر «تراخيص المكتبات المفتوحة» في التطبيق). وتسري شروط Google Play على المشتريات.
 
 12. المسؤولية
 في حدود ما يسمح به القانون، لا يتحمل المطوّر مسؤولية الخسائر غير المباشرة أو فقدان البيانات الناتج عن استخدام التطبيق. ولا يستثني هذا أي مسؤولية لا يجوز استثناؤها قانونًا.
@@ -327,7 +341,7 @@ fun termsText(): String = L(
 Hamish Studio · studio.hamish@gmail.com""",
     """Terms of Use — Special notebook
 
-Last updated: December 22, 2026
+Last updated: December 9, 2026
 App: Special notebook (com.hamishnotes.app) · Developer: Hamish Studio · Contact: studio.hamish@gmail.com
 
 1. Acceptance
@@ -343,7 +357,7 @@ You are responsible for the files you open in the app and for your right to use 
 If you record a lecture or conversation, you are responsible for getting permission from the people you record and for following your university's rules and the law in your country.
 
 5. Automatic features
-Translation, page text reading, handwriting-to-text, summaries and Smart review are produced automatically and may contain errors. Do not rely on them alone for important information, and they are not professional, medical or legal advice; always check the original source.
+Translation, page text reading, handwriting-to-text and summaries are produced automatically and may contain errors. Do not rely on them alone for important information, and they are not professional, medical or legal advice; always check the original source.
 
 6. Storage and backup
 Your files and notes are stored on your device. You are responsible for backing them up; they may be lost if the app is uninstalled or the device fails.
@@ -367,7 +381,7 @@ The app, its name, logo and design belong to the developer. What you write and a
 You can delete your account anytime in Settings → Account → Delete my account. Deleting your account also cancels your subscription renewal.
 
 11. Third-party components
-The app uses open-source components and Google ML Kit under their licenses and terms (see "Open-source licenses" in the app). Google Play's terms apply to purchases. "Smart review" runs a modified Gemma model on your device. Gemma is provided under and subject to the Gemma Terms of Use found at gemma.ai/resources/terms. You must not use Smart review for any use restricted by the Gemma Prohibited Use Policy (gemma.ai/resources/prohibited-use) or in violation of applicable laws; these restrictions are a binding part of these terms.
+The app uses open-source components and Google ML Kit under their licenses and terms (see "Open-source licenses" in the app). Google Play's terms apply to purchases.
 
 12. Liability
 To the extent permitted by law, the developer is not liable for indirect loss or data loss resulting from use of the app. This does not exclude any liability that cannot be excluded by law.
@@ -400,7 +414,7 @@ fun TermsDialog(onDismiss: () -> Unit) {
  * التثبيت الجديد يحفظ النسخة الحالية دون تنبيه.
  */
 object PolicyNotice {
-    const val VERSION = "2026-12-22"
+    const val VERSION = "2026-12-09"
     var pending by mutableStateOf(false); private set
     private var sp: android.content.SharedPreferences? = null
 

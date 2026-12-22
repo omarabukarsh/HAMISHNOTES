@@ -128,7 +128,7 @@ object Premium {
     private var activity: WeakReference<Activity>? = null
     private var testActive = false
 
-    var active by mutableStateOf(false)
+    var active by mutableStateOf(BuildConfig.PRO)
         private set
     /** القسيمة الصالحة الآن (نسخة المتجر)؛ null في المجاني أو الوضع التجريبي. */
     internal var grant by mutableStateOf<Lic.Grant?>(null)
@@ -149,7 +149,7 @@ object Premium {
      * (app_config في Supabase): حين يُشغَّل الاشتراك هناك يصبح false دون تحديث التطبيق. آخر قيمة تُحفظ،
      * فيبقى الوضع كما هو دون إنترنت.
      */
-    var free by mutableStateOf(BuildConfig.FREE_LAUNCH)
+    var free by mutableStateOf(BuildConfig.FREE_LAUNCH || BuildConfig.PRO)
         private set
     private var storeStarted = false
 
@@ -166,6 +166,11 @@ object Premium {
                     AppController.say(MsgKind.ERROR, L("انتهت جلستك، سجّل الدخول بحساب Google مجددًا", "Your session ended, please sign in with Google again"))
                 }
             }
+        }
+        // PRO: كل المزايا مفتوحة دائمًا، بلا مفتاح تشغيل عن بُعد
+        if (BuildConfig.PRO) {
+            evaluate()
+            return
         }
         if (BuildConfig.TEST_PREMIUM) testActive = p.getBoolean("test_active", false)
         if (BuildConfig.FREE_LAUNCH) free = !p.getBoolean("subs_on", false)

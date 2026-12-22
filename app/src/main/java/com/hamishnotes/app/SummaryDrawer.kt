@@ -100,6 +100,9 @@ fun SummaryDrawer(
     val tidy = c.summaryTidy
     val edits = s.summaryEdits
     var colorFilter by remember { mutableStateOf<Int?>(null) }
+    // الملخص المرتّب بالذكاء الاصطناعي (منفصل عن الملخص الأصلي)
+    val aiMode = s.summaryAiMode
+    val aiReady = AiOrganizer.result(s.id) != null && AiOrganizer.runningDoc != s.id
     val byColor = c.summaryByColor
     val blocks = remember(all, tidy, edits, colorFilter, byColor) {
         Summary.display(all, tidy, edits, colorFilter, byColor) { c.labelOf(it) }
@@ -127,9 +130,6 @@ fun SummaryDrawer(
 
     // الخريطة الذهنية: تُبنى من «كما التُقط»
     var mapOpen by remember { mutableStateOf(false) }
-    // «مراجعة ذكية»: تظهر فقط إن وصل النموذج مع التطبيق وكان الجهاز يكفيه
-    var smartOpen by remember { mutableStateOf(false) }
-    val smart = remember { StudyModel.available(context) }
     var selectForMap by remember { mutableStateOf(false) }
     // نصوص تُوضع الآن: تفتح الخريطة لاختيار مكانها
     var placeKeys by remember { mutableStateOf<List<String>?>(null) }
@@ -223,16 +223,14 @@ fun SummaryDrawer(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                ChoiceChip(L("مرتّب", "Tidy"), tidy) { if (!tidy) c.toggleSummaryTidy() }
-                ChoiceChip(L("كما التُقط", "As captured"), !tidy) { if (tidy) c.toggleSummaryTidy() }
+                ChoiceChip(L("مرتّب", "Tidy"), tidy && !aiMode) { s.summaryAiMode = false; if (!tidy) c.toggleSummaryTidy() }
+                ChoiceChip(L("كما التُقط", "As captured"), !tidy && !aiMode) { s.summaryAiMode = false; if (tidy) c.toggleSummaryTidy() }
+                ChoiceChip(L("✦ ذكاء", "✦ AI"), aiMode) { s.summaryAiMode = true }
                 Spacer(Modifier.weight(1f))
                 TextButton(enabled = blocks.isNotEmpty(), onClick = {
                     copy(context, Summary.plainText(s.title, blocks))
                 }) { Text(L("نسخ الكل", "Copy all"), fontSize = 13.sp) }
-                if (smart) TextButton(enabled = blocks.isNotEmpty(), onClick = { smartOpen = true }) {
-                    Text(L("مراجعة ذكية", "Smart review"), fontSize = 13.sp, color = Palette.GoldDeep, fontWeight = FontWeight.Bold)
-                }
-                TextButton(enabled = blocks.isNotEmpty(), onClick = onExport) {
+                TextButton(enabled = if (aiMode) aiReady else blocks.isNotEmpty(), onClick = onExport) {
                     Text("PDF", fontSize = 13.sp)
                 }
             }
@@ -349,7 +347,9 @@ fun SummaryDrawer(
                 }
             }
 
-            if (blocks.isEmpty()) {
+            if (aiMode) {
+                AiSummaryPanel(s, Summary.plainText("", blocks))
+            } else if (blocks.isEmpty()) {
                 EmptySummary()
             } else {
                 // ورقة واحدة متصلة
@@ -487,8 +487,6 @@ fun SummaryDrawer(
 
     if (studying) StudyDialog(s, cards, onDismiss = { studying = false })
 
-    if (smartOpen) StudyAiDialog(s, onDismiss = { smartOpen = false })
-
     if (mapOpen) MindMapDialog(s, onJump = { m -> mapOpen = false; onJump(m) }, onDismiss = { mapOpen = false })
 
     val pk = placeKeys
@@ -554,8 +552,6 @@ fun SummaryDrawer(
         )
     }
 }
-
-internal fun copyStudy(context: Context, text: String) = copy(context, text)
 
 private fun copy(context: Context, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

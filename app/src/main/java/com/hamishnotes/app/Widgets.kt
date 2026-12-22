@@ -422,7 +422,7 @@ class GoalWidget : BaseWidget() {
                 mini -> minOf(92f, ih - 56f).toInt().coerceAtLeast(64)
                 else -> minOf(92f, ih).toInt().coerceAtLeast(56)
             }
-            if (big) T("Special notebook", 12, WC.white85, true, GlanceModifier.fillMaxWidth())
+            if (big) T(APP_NAME, 12, WC.white85, true, GlanceModifier.fillMaxWidth())
             DRow(GlanceModifier.fillMaxWidth(), items = listOf(
                 {
                     Column(GlanceModifier.defaultWeight(), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {

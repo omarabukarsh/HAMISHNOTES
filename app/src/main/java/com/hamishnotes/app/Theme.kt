@@ -57,6 +57,9 @@ fun fixContrast(c: Color, bg: Color, min: Float): Color {
     return target
 }
 
+/** اسم التطبيق الظاهر. */
+val APP_NAME: String get() = if (BuildConfig.PRO) "HAMISH PRO" else "Special notebook"
+
 /** ألوان التطبيق الثابتة: الأشرطة والتبويبات #1265DB، الأيقونات #FFFFFF، النص #111111، التمييز أبيض. */
 object Schemes {
     private val bar = Color(0xFF1265DB)

@@ -55,8 +55,31 @@ object RichReader {
      * يعيد null عند الفشل.
      */
     suspend fun read(c: Context, page: Bitmap?, height: Int, printed: List<OcrWord>, typed: Boolean, hand: List<OcrWord>, ink: Bitmap?): RichPage? {
-        if (unavailable) return null
-        return lock.withLock {
+        while (!unavailable) {
+            // Gemma يعمل الآن: ننتظره. ثم تُفرَّغ ذاكرته قبل فتح نماذج القراءة (8GB لا تتسع للاثنين براحة)
+            while (Ai.busy) delay(300)
+            lock.withLock {
+                if (!Ai.busy) {
+                    if (Ai.loaded) Ai.closeEngine()
+                    return readLocked(c, page, height, printed, typed, hand, ink)
+                }
+            }
+        }
+        return null
+    }
+
+    /** يغلق نماذج القراءة (بعد انتهاء الصفحة الجارية) قبل تحميل Gemma. */
+    suspend fun release() {
+        lock.withLock {
+            closing?.cancel()
+            withContext(Dispatchers.Default) { models?.close() }
+            models = null
+            analyzer = null
+        }
+    }
+
+    private suspend fun readLocked(c: Context, page: Bitmap?, height: Int, printed: List<OcrWord>, typed: Boolean, hand: List<OcrWord>, ink: Bitmap?): RichPage? {
+        return run {
             closing?.cancel()
             try {
                 withContext(Dispatchers.Default) {

@@ -51,6 +51,6 @@
 -keep class org.opencv.** { *; }
 -dontwarn org.opencv.**
 
-# النموذج اللغوي: مكتبته تنادي أصنافها من الكود الأصلي (JNI) بأسمائها
+# LiteRT-LM (الذكاء الاصطناعي على الجهاز): واجهات JNI
 -keep class com.google.ai.edge.litertlm.** { *; }
 -dontwarn com.google.ai.edge.litertlm.**

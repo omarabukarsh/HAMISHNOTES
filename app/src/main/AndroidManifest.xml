@@ -41,10 +41,6 @@
         <activity
             android:name=".StartActivity"
             android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <!-- فتح ملفات PDF من التطبيقات الأخرى، ويظهر MyNotes في إعدادات «التطبيق الافتراضي» -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -109,6 +105,17 @@
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.slideshow" />
             </intent-filter>
         </activity>
+
+        <!-- اسم صفحة البداية في PRO السابق: تبقى أيقونته في مكانها على الشاشة الرئيسية بعد التحديث -->
+        <activity-alias
+            android:name="com.mynotes.app.StartActivity"
+            android:targetActivity=".StartActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <activity
             android:name=".MainActivity"

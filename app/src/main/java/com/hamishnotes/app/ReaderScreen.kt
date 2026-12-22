@@ -259,23 +259,33 @@ private fun ReaderContent(s: DocSession) {
     val safeTitle = s.title.replace(Regex("[\\\\/:*?\"<>|]"), "-").trim().ifEmpty { L("مستند", "Document") }
     val exportDoc: () -> Unit = { docSaver.launch(L("$safeTitle - مع التعليقات.pdf", "$safeTitle - annotated.pdf")) }
     val exportSummary: () -> Unit = {
-        if (s.allMarks().isEmpty()) c.say(MsgKind.ERROR, L("لا توجد ملخصات لحفظها بعد", "No summaries to save yet"))
+        if (s.summaryAiMode) {
+            if (AiOrganizer.result(s.id) == null) c.say(MsgKind.ERROR, L("رتّب الملخص بالذكاء الاصطناعي أولًا", "Organize the summary with AI first"))
+            else summarySaver.launch(L("ملخص ذكاء $safeTitle.pdf", "AI summary $safeTitle.pdf"))
+        } else if (s.allMarks().isEmpty()) c.say(MsgKind.ERROR, L("لا توجد ملخصات لحفظها بعد", "No summaries to save yet"))
         else summarySaver.launch(L("ملخص $safeTitle.pdf", "Summary $safeTitle.pdf"))
     }
 
     // إيقاف أداة التحديد الحر يلغي التحديد
     LaunchedEffect(c.lassoActive) { if (!c.lassoActive) s.lassoSel = null }
+    // بعد تظليل جديد يُكمل الذكاء الاصطناعي الملخص المرتّب (وبطاقات المراجعة) تلقائيًا،
+    // بعد توقف قصير عن الكتابة حتى لا يبطئ القلم
+    // الكتابة تلقائية بالكامل (لا «أعد الترتيب»): أول ملخص يُكتب وحده، والتظليل الجديد يُضاف، وحذف تظليل
+    // يعيد الترتيب (سريع: الأجزاء التي لم تتغير تؤخذ من الذاكرة).
+    LaunchedEffect(s.marks) {
+        AiOrganizer.refreshPending(s)
+        if (!AiOrganizer.autoContinue || !Ai.ready || s.allMarks().isEmpty()) return@LaunchedEffect
+        val mode = AiOrganizer.autoMode(s) ?: return@LaunchedEffect
+        delay(20_000)
+        while (System.currentTimeMillis() - c.lastInkAt < 5_000 || AiOrganizer.runningDoc != null || AiPageReader.runningKey != null) {
+            delay(3_000)
+        }
+        if (mode == "full") AiOrganizer.startAuto(s) else AiOrganizer.continueSummary(s, quiet = true)
+    }
+
     // التمرير باليد: يتبع رقم الصفحة الصفحةَ الأكثر ظهوراً بدل آخر صفحة لُمست
     LaunchedEffect(s) {
         s.listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) s.activePage = -1 }
-    }
-    // «مراجعة ذكية» التلقائية (باختيار المستخدم): بعد توقف قصير عن التظليل والكتابة حتى لا يبطئ القلم
-    LaunchedEffect(s.marks, StudyAi.auto) {
-        if (!StudyAi.auto || s.marks.isEmpty() || !StudyModel.available(context)) return@LaunchedEffect
-        delay(20_000)
-        while (System.currentTimeMillis() - c.lastInkAt < 5_000 || StudyAi.runningDoc != null) delay(3_000)
-        val sections = StudyAi.sections(s)
-        if (StudyAi.result(s.id)?.key != StudyAi.keyOf(sections)) StudyAi.start(s, sections, quiet = true)
     }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().background(Palette.ReaderDesk)) {
@@ -2418,6 +2428,13 @@ private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
     }
 }
 
+private fun selectionTop(s: DocSession, sel: TextSelection): Float {
+    val ws = s.ocr[sel.page]?.words ?: return 0.5f
+    if (ws.isEmpty()) return 0.5f
+    val lo = minOf(sel.start, sel.end).coerceIn(0, ws.size - 1)
+    return ws[lo].t
+}
+
 @Composable
 private fun SelectionBar(s: DocSession) {
     val context = LocalContext.current
@@ -2425,11 +2442,12 @@ private fun SelectionBar(s: DocSession) {
     var cardBack by remember { mutableStateOf<String?>(null) }
     var translateText by remember { mutableStateOf<String?>(null) }
     translateText?.let { t -> TranslateDialog(t) { translateText = null } }
-    var explain by remember { mutableStateOf<String?>(null) }
-    explain?.let { t -> ExplainDialog(t) { explain = null } }
+    var explainText by remember { mutableStateOf<String?>(null) }
+    var explainCtx by remember { mutableStateOf("") }
+    explainText?.let { t -> AiExplainDialog(t, explainCtx) { explainText = null } }
     cardBack?.let { back ->
         AddCardDialog(
-            initialFront = "",
+            initialFront = AiStructure.headingFor(s, sel.page, selectionTop(s, sel)).let { it.second ?: it.first ?: "" },
             initialBack = back,
             onSave = { f, b ->
                 s.addCustomCard(f, b)
@@ -2457,19 +2475,20 @@ private fun SelectionBar(s: DocSession) {
             val text = s.selectionText()
             if (text.isNotEmpty() && Premium.require(PremiumFeature.TRANSLATE)) translateText = TextTidy.clean(text)
         }
-        CtxMore { close ->
-            CtxItem(L("شرح من المصادر", "Explain from sources")) {
-                close()
-                val text = s.selectionText()
-                if (text.isNotEmpty()) explain = TextTidy.clean(text)
+        CtxBtn(L("✦ اشرح", "✦ Explain")) {
+            val text = s.selectionText()
+            if (text.isNotEmpty()) {
+                explainCtx = AiDocReader.context(s, sel.page, 1800)
+                explainText = ArabicFix.text(TextTidy.clean(text))
             }
+        }
+        CtxMore { close ->
             CtxItem(L("إلى الخريطة الذهنية", "To mind map")) {
                 close()
                 val text = s.selectionText()
                 if (text.isNotEmpty()) {
-                    s.mapAddFree(TextTidy.clean(text), MapTarget(null, null))
+                    s.addMindNote(sel.page, TextTidy.clean(text), selectionTop(s, sel))
                     s.selection = null
-                    AppController.say(MsgKind.DONE, L("أُضيف إلى الخريطة الذهنية", "Added to the mind map"))
                 }
             }
             CtxItem(L("تحديد كل الصفحة", "Select whole page")) {

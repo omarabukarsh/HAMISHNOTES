@@ -536,7 +536,7 @@ private fun Spine(width: Dp = 248.dp, onSelect: (() -> Unit)? = null) {
             Spacer(Modifier.width(10.dp))
             Column {
                 Text(
-                    L("Special notebook", "Special notebook"), color = Lib.text, fontFamily = Fonts.Display,
+                    APP_NAME, color = Lib.text, fontFamily = Fonts.Display,
                     fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 28.sp
                 )
                 Text(L("مكتبة الدراسة", "Study library"), color = Lib.muted, fontSize = 12.sp, lineHeight = 16.sp)

@@ -70,15 +70,17 @@ object OcrEngine {
         val w = bmp.width.toFloat()
         val out = ArrayList<OcrWord>()
         var lineId = 0
+        var blockId = 0
         for (block in result.textBlocks) {
             for (line in block.lines) {
                 val lineBox = line.boundingBox
                 for (el in line.elements) {
                     val r = el.boundingBox ?: lineBox ?: continue
-                    out.add(OcrWord(el.text, r.left / w, r.top / w, r.right / w, r.bottom / w, lineId))
+                    out.add(OcrWord(el.text, r.left / w, r.top / w, r.right / w, r.bottom / w, lineId, conf = el.confidence, block = blockId))
                 }
                 lineId++
             }
+            blockId++
         }
         return out
     }

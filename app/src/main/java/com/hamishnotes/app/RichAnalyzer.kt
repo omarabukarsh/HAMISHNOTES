@@ -436,7 +436,14 @@ internal class RichAnalyzer(private val nets: RichNets) {
             lines.add(RLine(ws, Bx.of(ws.map { Bx(it.l, it.t, it.r, it.b) }), false))
         }
         lines.forEachIndexed { i, l -> l.id = i }
+        val prose = lines.filter { it.words.size >= 6 }.associateBy { it.id }
         val links = link(arrows, lines, boxes.map { it.second }, h, w)
+            // سطران طويلان متتاليان في فقرة واحدة: بقايا حبر بينهما لا سهم
+            .filterNot { k ->
+                val a = k.from.mapNotNull { prose[it] }.firstOrNull()
+                val b = k.to.mapNotNull { prose[it] }.firstOrNull()
+                a != null && b != null && min(a.box.r, b.box.r) - max(a.box.l, b.box.l) > 0.7f * min(a.box.w, b.box.w) && max(a.box.t, b.box.t) - min(a.box.b, b.box.b) < 2.5f * h
+            }
             .filterNot { k -> (k.from + k.to).any { id -> lines.any { it.id == id && it.entry } } }
         val page = assemble(lines, tables, alone, regions, links, drawn, boxes.map { it.second }, h, w, input.rows().toFloat(), version)
         listOf(gray, ink).forEach { it.release() }
@@ -601,18 +608,19 @@ internal class RichAnalyzer(private val nets: RichNets) {
         for (bx in boxes) {
             val t = nets.tight(text, bx) ?: continue
             if (t.h < 0.2f * h) continue
-            val r = nets.readLine(img, text, t).let { LineRead(decimals(it.words, t.h), it.conf) }
+            val r = nets.readLine(img, text, t)
             val mine = base.indices.filter { !used[it] && bx.has(base[it].cx, base[it].cy) }
             val arabic = r.arabic >= 1 && r.conf >= 0.55f && r.arabic * 3 >= r.latin
             val seen = mine.map { base[it] }
             mine.forEach { used[it] = true }
-            val words = when {
+            var words = when {
                 arabic && exact -> placed(r.words.map { (q, x) -> RichWord(ArabicLayer.whole(q), x.start, bx.t, x.endInclusive, bx.b, 0, 0) }, seen)
                 arabic -> numbers(r.words.map { (q, x) -> RichWord(latinFix(q, x, seen), x.start, bx.t, x.endInclusive, bx.b, 0, 0) }, seen, img, text, false)
                 seen.isNotEmpty() -> numbers(seen, r.words.map { (q, x) -> RichWord(q, x.start, bx.t, x.endInclusive, bx.b, 0, 0) }, img, text, true)
                 r.conf >= 0.6f -> r.words.map { (q, x) -> RichWord(q, x.start, bx.t, x.endInclusive, bx.b, 0, 0) }
                 else -> emptyList()
             }
+            if (arabic) words = dropped(words, img, text, t)
             // رأس سهم أو جزء خط ظنه الكاشف نصًا: حرف واحد متصل بخط يمتد خارج المستطيل
             if (words.sumOf { it.text.length } <= 2 && partOfDrawing(ink, bx, t)) continue
             if (words.isNotEmpty()) out.add(RLine(words, bx, arabic, t))
@@ -626,20 +634,30 @@ internal class RichAnalyzer(private val nets: RichNets) {
         }
     }
 
-    /** «1» و«.» و«5» قُرئت منفصلة: عدد عشري واحد، وإلا انقلب ترتيبها في السطر العربي. */
-    private fun decimals(words: List<Pair<String, ClosedFloatingPointRange<Float>>>, h: Float): List<Pair<String, ClosedFloatingPointRange<Float>>> {
-        val s = words.sortedBy { it.second.start }.toMutableList()
-        fun near(a: Int) = s[a + 1].second.start - s[a].second.endInclusive < 0.3f * h
-        var i = 0
-        while (i + 2 < s.size) {
-            val (a, b, c) = s.subList(i, i + 3).map { it.first }
-            if ((b == "." || b == ",") && a.isNotEmpty() && a.all { it in '0'..'9' } && c.isNotEmpty() && c.all { it in '0'..'9' } && near(i) && near(i + 1)) {
-                s[i] = a + b + c to s[i].second.start..s[i + 2].second.endInclusive
-                s.removeAt(i + 2)
-                s.removeAt(i + 1)
-            } else i++
+    /** «المادة 400 من»: قراءة السطر العربي تُسقط الرقم أحيانًا، وحبره باقٍ في فراغ بين كلمتين. يُقرأ وحده مرتين. */
+    private fun dropped(words: List<RichWord>, img: Mat, ink: Mat, line: Bx): List<RichWord> {
+        val s = words.sortedBy { it.l }
+        val h = line.h
+        val out = ArrayList<RichWord>()
+        val loose = HashSet<RichWord>()
+        for ((p, q) in s.zipWithNext()) {
+            if (q.l - p.r < 0.75f * h) continue
+            val gap = nets.tight(ink, Bx(p.r, line.t, q.l, line.b)) ?: continue
+            if (gap.w < 0.3f * h || gap.h < 0.35f * h) continue
+            val c = Bx(max(p.r, gap.l - 0.12f * h), line.t, min(q.l, gap.r + 0.12f * h), line.b)
+            val a = nets.readNumber(img, ink, c)
+            val b = nets.readLine(img, ink, gap).words.joinToString("") { it.first }
+            fun core(t: String) = t.filter { it.isDigit() || it == '.' || it == ',' || it == '/' || it == '-' }.trim('.', ',', '-', '/')
+            val n = core(a)
+            if (n.none { it.isDigit() } || n.length > 9 || a.any { it.isLetter() }) continue
+            val sure = core(b) == n
+            if (!sure && n.length == 1) continue
+            val round = (a + b).count { it in "()" } >= 2
+            out.add(RichWord((if ('±' in a + b) "±$n" else n).let { if (round) "($it)" else it }, gap.l, q.t, gap.r, q.b, 0, 0, doubt = !sure))
+            // قوس الرقم وحده قُرئ كلمة
+            if (round) loose += listOf(p, q).filter { it.text == "(" || it.text == ")" }
         }
-        return if (s.size == words.size) words else s
+        return if (out.isEmpty()) words else (s - loose + out).sortedBy { it.l }
     }
 
     /** أرقام الملف وإنجليزيّه مكان ما قُرئ في مواضعها من السطر العربي. */
@@ -691,8 +709,11 @@ internal class RichAnalyzer(private val nets: RichNets) {
         fun latin(q: RichWord) = q.text.any { it in 'a'..'z' || it in 'A'..'Z' } && q.text.none { it.code >= 0x590 }
         val gone = HashSet<RichWord>()
         val made = HashMap<RichWord, RichWord>()
+        var tries = 0
         for (row in base.groupBy { it.line }.values.map { g -> g.sortedBy { it.l } }) for ((i, q) in row.withIndex()) {
             if (q in gone || !latin(q) || !q.text.last().isLetter()) continue
+            // نص قراءة آلية قديمة: الحبر الزائد كثير ولا تفسير له
+            if (tries >= 10 && made.size * 3 < tries) break
             val hh = q.b - q.t
             val next = row.getOrNull(i + 1)
             val to = min(q.r + 1.3f * hh, next?.l ?: Float.MAX_VALUE)
@@ -710,6 +731,7 @@ internal class RichAnalyzer(private val nets: RichNets) {
             }
             if (end - q.r < 0.25f * hh || end - q.r > 1.15f * hh) continue
             val rest = next?.takeIf { it.l - end < 0.16f * hh && latin(it) && it.text[0].isLowerCase() }
+            tries++
             val bx = Bx(q.l, q.t, rest?.r ?: end.toFloat(), q.b)
             val got = nets.tight(ink, bx.pad(hh * 0.1f, hh * 0.08f))?.let { nets.readLine(bgr, ink, it) }?.words?.joinToString("") { it.first } ?: continue
             val m = Regex(Regex.escape(q.text) + "(" + tied + ")" + if (rest != null) Regex.escape(rest.text) else "").find(got) ?: continue
@@ -1370,10 +1392,10 @@ internal class RichAnalyzer(private val nets: RichNets) {
         /** نقاط التعداد، ومنها ما يخزّنه وورد من خطي Symbol وWingdings. */
         const val DOTS = "•●▪◦■○➢➤❖✧◆♦►▶▸‣∙\uF0B7\uF0A7\uF0D8\uF076\uF0FC\uF06E\uF071\uF075\uF0E0\uF0A8\uF06C\uF09F\uF0BE\uF077"
         /** علامات لها معنى تبقى كما هي: صح، ومربع الخيار. */
-        const val KEPT = "✓✔□☐❑❏❒▢☑"
+        const val KEPT = "✓✔✗✘✕□☐❑❏❒▢☑"
         val MARK = Regex("[$DOTS$KEPT·-]|–|\\(?([A-Za-z]|[0-9]{1,2}|[٠-٩]{1,2}|[أ-ي])[).]")
         /** رقم بند عربي انعكست علامته في نص الملف: «.4» و«-2» و«3(». */
-        val MIRROR = Regex("[.)(-]\\p{Nd}{1,2}|\\p{Nd}{1,2}[(-]")
+        val MIRROR = Regex("[.)(-]\\p{Nd}{1,2}|\\p{Nd}{1,2}[(-]|[أبجدهو]-")
         val NUMERIC = Regex("[(\\-−–+±<>≤≥~€$£]{0,2}\\d[\\d.,]*(?:[-–−/]\\d[\\d.,]*)?\\s?[%‰]?[)*†]?")
         val OPTION_LOW = Regex("^\\(?[a-z][).]")
         val OPTION = Regex("^\\(?[a-eA-E][).]")
@@ -1897,6 +1919,9 @@ internal class RichAnalyzer(private val nets: RichNets) {
                 val near = side.filter { it.line != null && abs(it.box.cy - x.box.cy) < 3.2f * h }.sortedBy { it.box.t }
                 // لا شيء تحته ولا فوقه قريبًا في جهته، والعمود بجانبه أسطر متلاحقة
                 items.none { it !== x && it !in side && abs(it.box.cy - x.box.cy) < 5f * h } && near.size >= 3 &&
+                    near.map { if (rtl) it.box.r else it.box.l }.let { e -> e.max() - e.min() < 6f * h } &&
+                    // «Answer: D» في سطر وحده مكانه بين السطرين
+                    near.any { min(it.box.b, x.box.b) - max(it.box.t, x.box.t) > 0.3f * x.box.h } &&
                     near.first().box.cy < x.box.cy - 0.5f * h && near.last().box.cy > x.box.cy + 0.5f * h &&
                     near.zipWithNext().all { (a, b) -> b.box.t - a.box.b in -0.5f * h..1.1f * h } && near.count { it.line!!.words.size >= 2 } >= 3
             }

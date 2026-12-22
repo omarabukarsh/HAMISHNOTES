@@ -186,12 +186,12 @@ object Summary {
 
     private fun words(s: String) = s.split(' ').count { w -> w.any { it.isLetterOrDigit() } }
 
-    private const val DOTS = "•●▪◦■○‣➢➤❖✧◆♦►▶▸∙✓✔□☐❑❏❒▢☑"
-    private val marked = Regex("^([$DOTS·*\\-–—→➔]|\\(?\\p{Nd}{1,3}[.)]|\\p{Nd}{1,2}-(?=\\s+\\p{L})|\\(?\\p{L}[.)])(?:\\s+(?=\\S)|(?<=\\d[.)])(?=\\p{L}{2})|(?<=[✓✔❖➢➤□☐❑❏❒▢☑])(?=\\p{L}))")
-    private val dotted = Regex("^(?:[$DOTS]\\s|[✓✔❖➢➤□☐❑❏❒▢☑]\\p{L})")
+    private const val DOTS = "•●▪◦■○‣➢➤❖✧◆♦►▶▸∙✓✔✗✘✕□☐❑❏❒▢☑"
+    private val marked = Regex("^([$DOTS·*\\-–—→➔]|\\(?\\p{Nd}{1,3}[.)]|\\p{Nd}{1,2}-(?=\\s+\\p{L})|\\(?\\p{L}[.)])(?:\\s+(?=\\S)|(?<=\\d[.)])(?=\\p{L}{2})|(?<=[✓✔✗✘✕❖➢➤□☐❑❏❒▢☑])(?=\\p{L}))")
+    private val dotted = Regex("^(?:[$DOTS]\\s|[✓✔✗✘✕❖➢➤□☐❑❏❒▢☑]\\p{L})")
     /** «including: - Platelets»: أول بند جاء في سطر مقدمته. */
     private val dash = Regex("(?<=[:：])\\s+[-–]\\s+(?=\\p{L})")
-    private val inline = Regex("\\s+(?=[$DOTS]\\s|[✓✔❖➢➤□☐❑❏❒▢☑]\\p{L})")
+    private val inline = Regex("\\s+(?=[$DOTS]\\s|[✓✔✗✘✕❖➢➤□☐❑❏❒▢☑]\\p{L})")
     private val tag = Regex("(?:OSOS |Very )?HY", RegexOption.IGNORE_CASE)
     private val tailTag = Regex("\\s+((?:OSOS |Very )?HY)$")
     private val rights = Regex("(?i)حقوق.{0,12}(محفوظ|النشر)|©|copyright|all rights reserved")

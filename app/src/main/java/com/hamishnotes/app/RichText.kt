@@ -68,9 +68,18 @@ object RichText {
     }
 
     fun lineText(words: List<RichWord>, rtl: Boolean): String = lineOrder(words, rtl).joinToString(" ") { if (it.text == "|") BAR else it.text }
-        .let { if (rtl && '(' in it) after.replace(it, "$2$1") else it }
+        .let { polish(it, rtl) }
+
+    /** علامات السطر العربي التي حفظها الملف في غير مكانها. */
+    private fun polish(s: String, rtl: Boolean): String =
+        if (!rtl) s else late.replace(if ('(' in s) shut.replace(after.replace(s, "$2$1"), "($1)") else s, "$1$3$2")
 
     /** «:(Digital Transformation)»: العلامة المرسومة عن يسار القوس الإنجليزي هي بعده في السطر العربي. */
+    /** «(الوهيبي، 2021 (»: قوس الإغلاق في كلمة وحده لم ينعكس. */
+    private val shut = Regex("\\(([^()\\n]*[0-9]) \\((?=[\\s.،,؛:]|$)")
+
+    /** «أولا:ً»: تشكيل الحرف جاء بعد علامة الترقيم. */
+    private val late = Regex("([\u0621-\u064A])([:.،؛])([\u064B-\u0652])")
     private val after = Regex("(?<![^\\s])([.،,:؛]+)(\\([^()\\n\\u0600-\\u06FF]*[A-Za-z][^()\\n\\u0600-\\u06FF]*\\))(?![^\\s])")
 
     /** «|» في كلام الصفحة ليس فاصل خانات: يُكتب بخط رأسي مماثل. */
@@ -284,7 +293,7 @@ object RichText {
                             // رقم البند نفسه ليس معلومة تُراجع
                             val t = if (p == 0 && kind == RichKind.L) w.text else word(w)
                             if (hole) HOLE + t else t
-                        }
+                        }.let { polish(it, rtl) }
                     }
                     val from = pos.getValue(rows[0][0])
                     when (kind) {

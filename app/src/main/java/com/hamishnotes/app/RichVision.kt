@@ -256,6 +256,13 @@ internal class RichNets(private val m: RichModels) {
         var mark = ""
         for (w in all.words) {
             if (w.first == "." || w.first == ":") { mark = w.first; continue }
+            // «1.5» اتسع ما حول نقطته: عدد واحد، لا نهاية جملة
+            val p = words.lastOrNull()
+            if (mark == "." && p != null && p.first.all { it in '0'..'9' } && w.first[0] in '0'..'9' && w.second.start - p.second.endInclusive < 0.75f * line.h) {
+                words[words.lastIndex] = p.first + "." + w.first to p.second.start..w.second.endInclusive
+                mark = ""
+                continue
+            }
             if (mark.isNotEmpty() && w.first.last() !in ".:،؛؟!") words.add((w.first + mark) to w.second) else words.add(w)
             mark = ""
         }

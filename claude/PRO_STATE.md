@@ -34,7 +34,7 @@ Decision (user, 2026-10-23): standalone copy on its own branch, does not touch t
 - On device: LiteRT-LM 0.18.0, CPU only (also vision), temperature 0.2. Two models only, shown as «AI» (E2B) and «AI أقوى» (E4B) with no model names. Qwen, imported file, GPU switch and all cloud code (CloudAi.kt, Claude/ChatGPT) were REMOVED (2026-10-29, user request); old Qwen files are deleted on first start and the saved choice migrates to «AI».
 - All prompts are subject-neutral (no "pharmacy" wording) since VERSION 4: summary, review, mind map, cards, comparison table, edit, explain.
 
-### Structured summary (AiStructure.kt, VERSION 4)
+### Structured summary (AiStructure.kt, VERSION 5 — VERSION 4 rules below still apply; V5 additions in section 2026-12-22)
 - Headings by line height / bold short lines / AI page reading / outline. Main heading is searched 3 pages back always and up to 8 pages back only through pages that are all read (an unread page may hold a newer heading). A sub-heading with no main heading after another section is promoted to "# " (it no longer appears inside the previous section).
 - Highlight text (markLines): lines of one sentence are joined until the sentence ends (also across a blank line), so the fallback never splits a sentence into two bullets; headings, table rows and numbered/bulleted items stay separate lines (letter bullets only "a)".."h)").
 - Tables by code: page tables with header from the page (Part.headed), and NEW: 3+ consecutive "name: detail" / "name — detail" lines with distinct short names → "Item | Details" / «البند | التفصيل» table without the model.
@@ -154,3 +154,16 @@ Decision (user, 2026-10-23): standalone copy on its own branch, does not touch t
 - 7600c74: light theme document tab fully rounded, concave fillets off (MainActivity.kt). Build run 46882407844 success. Lag report from user not yet diagnosed (suspects: stroke Catmull pieces in InkRender, speed width in Pens.kt; colours unlikely).
 - 1726e5b: reverted the rounded-chip tab (user wants the dark-theme look: active tab merges into toolbar with concave fillets); light rail darkened to #0F2E19 for contrast. Build run 46884766044 success, artifact 15604193582.
 - c9a1825: ReaderDesk (light) dark green #14361F so the top colour continues behind the toolbar. 2f6f090: tab radius 18dp + 18dp padding inside the tab scroll row so the concave fillets are not clipped (suspected cause of straight tab edges; unverified). Build run 46887121540 success, artifact 15607382893. User lag report still undiagnosed.
+
+## 2026-12-22: enhanced reading + «مرتّب» ported from claude/summary-text-quality, wired to the AI («نفذ») — commit 1aebfcc
+- Ported (8 commits 5315d57..0f33caf, package renamed): RichReader/RichAnalyzer/RichVision/RichArrows/RichText/RichPage/LatexText, AreaImage, models in assets/rich (~58 MB), OpenCV 4.12 + ONNX Runtime 1.32. NOT ported: the regular app's subscriptions/UI, KeyShortcuts, SubjectPackage, .github/reading.
+- New native libs are arm64-v8a only (excludes in app/build.gradle.kts); all other libs keep 4 ABIs. On other ABIs RichReader.unavailable = true and the normal reading is used. APK 331 MB (local release build).
+- AI use: AiRich.kt turns a RichPage/mark into model text (hidden marks U+2062/2063/2064 stripped). AiOrganize reads highlighted pages with it first (DocSession.readForAi/forAi), so old unedited highlights benefit. Model page-image reading is used only for pages with no enhanced reading. Image marks are not sent to the AI.
+- V5: headings follow reading order by block (column text takes the heading of its own column), a line mixing two columns is not a heading, a highlight containing headings is split at them, table header from the table itself, sub-items keep indentation, doubtful numbers stay underlined in the AI summary.
+- Memory: reading models and Gemma never open together (RichReader.release() before the engine opens; RichReader.read waits for Ai.busy and closes Gemma).
+- Tests: AiRichTest, RichTextTest, PartialMarkTest, DoubtTapTest pass when run alone as debug; DoubtTapTest FAILED in the full-suite run (like the other Compose UI tests there; cause not investigated) and in release variant. Remaining local failures were failing before too (golden, SummaryRules literalPipe/mixedCase, Compose UI tests). RichQualityTest runs with RICH_PAGES=<dirs> on pages from the source branch's .github/reading/gen.js + deg.py.
+- Device tests (AreaImageDeviceTest, ReadingDeviceTest) only COMPILED here. On the source branch CI 3 device tests fail (HighlightToSummaryAppTest import, PdfTextLayerDeviceTest x2), and on its baseline too.
+- Known weak: blurred/tilted Arabic photos still have wrong letters (ar_photo about 10 % character errors); some Arabic words misread («عوامل انلحطر»), the AI does not repair them.
+- ai-eval does NOT exercise enhanced reading (it works from extracted words); python new_fallback mirrors the bullet/indent change.
+- huggingface.co WAS reachable from the cloud session on this date, so the real model can be run locally (pip litert-lm).
+- UNVERIFIED on the MatePad: speed, memory, reading quality.

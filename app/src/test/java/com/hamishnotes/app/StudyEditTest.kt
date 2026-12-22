@@ -58,6 +58,25 @@ class StudyEditTest {
     }
 
     @Test
+    fun arabicPartsStandAlone() = runBlocking {
+        val l = "يتكون نظام التشغيل من برامج تدير التطبيقات والأجهزة الموجودة على الجهاز، ويوفر واجهة تستخدم للتفاعل مع هذه الميزات كلها"
+        val ok = "- يتكون نظام التشغيل من برامج تدير التطبيقات والأجهزة الموجودة على الجهاز\n- يوفر واجهة تستخدم للتفاعل مع هذه الميزات كلها"
+        assertEquals(2, gen(ok).split(l).size)
+        // جزء مكرر، وجزء هو بقية قائمة
+        assertEquals(listOf(l), gen("$ok\n- يوفر واجهة تستخدم للتفاعل").split(l))
+        assertEquals(listOf(l), gen("- يتكون نظام التشغيل من برامج تدير التطبيقات\n- والأجهزة الموجودة على الجهاز، ويوفر واجهة تستخدم للتفاعل مع هذه الميزات كلها").split(l))
+    }
+
+    @Test
+    fun cutAnswersAndWrongWordsAreDropped() = runBlocking {
+        val u = listOf("المزارع يزرع مساحة صغيرة وينتج غذاء يكفيه هو وعائلته فقط")
+        assertNull(gen("من يكفيه غذاء المزارع؟\nوعائلته فقط").card(u, 0))
+        assertEquals("ماذا يزرع المزارع؟" to "مساحة صغيرة", gen("ماذا يزرع المزارع؟\nمساحة صغيرة،").card(u, 0))
+        assertNull(gen("المزارعة").title(u[0]))
+        assertEquals("غذاء المزارع", gen("غذاء المزارع").title(u[0]))
+    }
+
+    @Test
     fun explanationComesFromTheText() = runBlocking {
         val src = "Insulin lowers blood sugar. It is made in the pancreas. It is not a steroid."
         assertEquals(listOf("Insulin lowers blood sugar"), gen("- Insulin lowers blood sugar\n- Insulin was discovered in 1921\n- It is a steroid").points(src, 5))

@@ -10,7 +10,7 @@ class StudyGen(private val ask: suspend (prompt: String, maxChars: Int) -> Strin
     /** عنوان قصير كلماته من النص، أو null. */
     suspend fun title(text: String): String? =
         ask(prompt("title", chunks(sentences(text)).firstOrNull()?.joinToString(" ") ?: return null), 120).lineSequence().first().trim().trimEnd('.', ':', '،')
-            .takeIf { it.length >= 3 && words(it) <= 9 && ground(it, text) >= 0.6 && numbersFrom(it, text) }
+            .takeIf { it.length >= 3 && words(it) <= 9 && exact(it, text) && numbersFrom(it, text) }
 
     /** أرقام أهم الأسطر بترتيبها: النموذج يكتب النقاط المهمة، وكل نقطة تُعاد إلى السطر الذي أُخذت منه. */
     suspend fun important(lines: List<String>, max: Int): List<Int> {
@@ -34,10 +34,10 @@ class StudyGen(private val ask: suspend (prompt: String, maxChars: Int) -> Strin
         val r = ask(prompt("card", ctx) + "\n>> " + units[at], 420).lines().map { it.trim() }.filter { it.isNotEmpty() }
         if (r.size < 2) return null
         val q = r[0]
-        val a = r[1].trim().trimStart('-', '•', '*', ' ').trimEnd('.', '؛', ' ')
+        val a = r[1].trim().trimStart('-', '•', '*', ' ').trimEnd('.', '؛', '،', ',', ':', ' ')
         val na = norm(a)
         val ok = q.last() in "?؟" && words(q) >= 3 && na.isNotEmpty() && " $na " in " ${norm(units[at])} " && na !in norm(q) &&
-            asks(q, ctx) && numbersFrom(q, ctx)
+            asks(q, ctx) && numbersFrom(q, ctx) && words(q) <= 16 && !cut.containsMatchIn(a)
         return if (ok) q to a else null
     }
 
@@ -47,7 +47,7 @@ class StudyGen(private val ask: suspend (prompt: String, maxChars: Int) -> Strin
         if (words(src) !in 16..70) return listOf(line.trim())
         val parts = ask(prompt("split", src), src.length + 120).lines().map { tidy(it) }.filter { it.isNotEmpty() }
         val all = parts.joinToString(" ")
-        val ok = parts.size in 2..5 && parts.all { words(it) >= 3 } && sameWords(all, src) && digits(all) == digits(src) &&
+        val ok = parts.size in 2..5 && parts.all { words(it) >= 3 } && sameWords(all, src) && parts.drop(1).all { stands(it) } && digits(all) == digits(src) &&
             negative.findAll(all).count() == negative.findAll(src).count()
         return if (ok) parts else listOf(line.trim())
     }
@@ -59,7 +59,7 @@ class StudyGen(private val ask: suspend (prompt: String, maxChars: Int) -> Strin
             val src = ch.joinToString(" ")
             for (l in ask(prompt("points", src), 900).lines()) {
                 val p = tidy(l)
-                if (words(p) < 3 || !numbersFrom(p, src) || ground(p, src) < 0.9) continue
+                if (words(p) < 3 || !numbersFrom(p, src) || !exact(p, src)) continue
                 // النفي كما في الجملة التي أُخذت منها النقطة
                 val from = ch.maxByOrNull { overlap(p, it) } ?: continue
                 if (negation(p) == negation(from) && out.none { overlap(p, it) > 0.8 }) out.add(p)
@@ -124,13 +124,33 @@ class StudyGen(private val ask: suspend (prompt: String, maxChars: Int) -> Strin
             return a.count { it in b || it.length >= 5 && it.take(4) in stems }.toDouble() / a.size
         }
 
-        /** الكلمات المهمة نفسها في النصين (تُقبل واو العطف التي تسقط عند التقسيم). */
+        /** كل كلمة مهمة في الناتج موجودة بصيغتها في النص (تُقبل «ال» وواو العطف). */
+        fun exact(out: String, src: String): Boolean {
+            fun forms(w: String) = if (w.length > 3 && w[0] == 'و') listOf(w, w.substring(1).removePrefix("ال")) else listOf(w)
+            val b = content(src).flatMap { forms(it) }.toSet()
+            val a = content(out)
+            return a.isNotEmpty() && a.all { w -> forms(w).any { it in b } }
+        }
+
+        /** الكلمات نفسها بعددها في النصين، ولا يُقبل إلا سقوط واو العطف وزيادة كلمة واحدة (فاعل الجملة الثانية). */
         private fun sameWords(a: String, b: String): Boolean {
-            fun all(s: String) = content(s).map { if (it.length > 3 && it[0] == 'و') it.substring(1).removePrefix("ال") else it }.toSet()
+            fun all(s: String) = norm(s).split(' ').filter { it.isNotEmpty() }.map { if (it.length > 3 && it[0] == 'و') it.substring(1) else it }.filter { it !in common && it != "و" }.groupingBy { it }.eachCount()
             val x = all(a)
             val y = all(b)
-            return y.all { it in x } && x.count { it !in y } <= (x.size / 8).coerceAtLeast(1)
+            return y.all { (w, n) -> (x[w] ?: 0) >= n } && x.entries.sumOf { (w, n) -> (n - (y[w] ?: 0)).coerceAtLeast(0) } <= 1
         }
+
+        private val verb = Regex("^[وف]?(?:هو|هي|هم|هما|هناك|كان|كانت|يكون|تكون|قد|لم|لا|لن|ليس|ليست|له|لها|لهم|أما|اما|منها|منه|لكن|(?:ي|ت)[\\u0621-\\u064A]{2,})(?:\\s|$)")
+        private val noun = Regex("^[وف]?ت[\\u0621-\\u064A]{2}ي[\\u0621-\\u064A](?:\\s|$)")
+
+        /** الجزء جملة تقوم وحدها، لا بقية قائمة أو صفة («والإخراج مثل…»). للعربية: يبدأ بضمير أو أداة أو فعل. */
+        private fun stands(p: String): Boolean {
+            val t = marks.replace(p, "")
+            return t.none { it in '\u0621'..'\u064A' } || verb.containsMatchIn(t) && !noun.containsMatchIn(t)
+        }
+
+        /** جواب مقطوع من وسط الجملة: يبدأ بواو العطف أو بحرف جر متصل. */
+        private val cut = Regex("^و(?:ال)?[\\u0621-\\u064A]{2,}(?:ه|ها|هم)(?:\\s|$)|^وال|^(?:بطريقة|بشكل|بحيث|مما|الذي|التي)(?:\\s|$)")
 
         private fun overlap(a: String, b: String): Double {
             val x = content(a).toSet()

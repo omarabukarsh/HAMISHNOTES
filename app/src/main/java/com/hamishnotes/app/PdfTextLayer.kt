@@ -213,7 +213,7 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
         internal fun bracketPiece(c: Char) = c in '\u239B'..'\u23AE' || c in '\uF8E6'..'\uF8FE'
 
         /** قوس بارتفاع عدة أسطر تكتبه خطوط LaTeX الحديثة قوسًا عاديًا بعده علامة حجم. */
-        internal val tallBracket = Regex("[(){}\\[\\]|⟨⟩][\\uFE03-\\uFE0F]|[\\u20D2\\u20D3][\\uFE00-\\uFE0F]?")
+        internal val tallBracket = Regex("[(){}\\[\\]|⟨⟩][\\uFE03-\\uFE0F]|[\\u20D2\\u20D3\\uFE00-\\uFE0F]+")
         private val start = Regex("[وفبك]?ا?")
         private val sizes = Regex("[\\uFE00-\\uFE0F]")
 

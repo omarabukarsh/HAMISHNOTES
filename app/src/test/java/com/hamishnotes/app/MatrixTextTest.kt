@@ -94,6 +94,8 @@ class MatrixTextTest {
     fun damagedArabicWordsAreMended() {
         assertEquals("الإنجليزية", ArabicLayer.fix("اإلنجليزية"))
         assertEquals("مثالاً", ArabicLayer.fix("مثاالً"))
+        for ((bad, good) in listOf("كثيًرا" to "كثيرًا", "عالًيا،" to "عاليًا،", "شكًل" to "شكلًا", "وقٍت" to "وقتٍ", "ُيقرأ" to "يُقرأ")) assertEquals(good, ArabicLayer.fix(bad))
+        for (s in listOf("أيضًا", "أيضاً", "متوسطًا،", "جزءًا", "بناءً", "يُعدّ", "ليلًا")) assertEquals(s, ArabicLayer.fix(s))
         assertEquals("خلال", ArabicLayer.fix("خلال"))
         assertEquals("و330.4مم", ArabicLayer.unit("و330.4م", "ومم"))
         assertEquals("هذه", ArabicLayer.whole("هذ."))

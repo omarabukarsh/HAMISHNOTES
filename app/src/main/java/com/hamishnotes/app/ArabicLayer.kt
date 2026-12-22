@@ -33,8 +33,16 @@ internal object ArabicLayer {
     /** «لا» شكل واحد انقلب حرفاه: «اإلنجليزية» و«األول» و«مثاالً». لا كلمة عربية فيها ألفان ثم لام. */
     private val flipped = Regex("ا([اأإآ])ل(?!ل)")
 
+    private val tanwinL = Regex("(?<=[\u0621-\u064A])\u064Bل(?![\u0621-\u0652])")
+    private val tanwin = Regex("(?<=[\u0621-\u064A])([\u064B-\u064D])([\u0621-\u0626\u0628-\u064A])(?=ا?(?![\u0621-\u0652]))")
+    private val leading = Regex("(?<![\u0621-\u0652])([\u064E-\u0652])([\u0621-\u064A])")
+
+    /** علامة رُسمت قبل حرفها بحرف: «كثيًرا» و«شكًل» و«ُيقرأ». التنوين لا يأتي وسط الكلمة، والحركة لا تسبقها. */
+    private fun marks(s: String): String =
+        if (s.none { it in '\u064B'..'\u0652' }) s else leading.replace(tanwin.replace(tanwinL.replace(s, "لًا"), "$2$1"), "$2$1")
+
     fun fix(word: String): String {
-        val s = if ('ل' in word) flipped.replace(word, "ال$1") else word
+        val s = marks(if ('ل' in word) flipped.replace(word, "ال$1") else word)
         if ("هلل" !in s) return s
         var t = s.replace(mirrored[0].first, mirrored[0].second)
         for ((a, b) in mirrored.drop(1)) t = t.split(' ').joinToString(" ") { if (it == a) b else if (it == "و$a") "و$b" else it }

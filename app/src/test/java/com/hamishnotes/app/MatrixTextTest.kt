@@ -112,4 +112,20 @@ class MatrixTextTest {
         val line = listOf(w(":(Digital", 0.3f), w("Transformation)", 0.42f), w("الرقمي", 0.6f), w("التحول", 0.75f))
         assertEquals("التحول الرقمي (Digital Transformation):", RichText.lineText(line, true))
     }
+
+    @Test
+    fun arabicLineMarksReturnToTheirPlace() {
+        fun line(s: String): String {
+            val ws = s.split(' ')
+            return RichText.lineText(ws.mapIndexed { i, t -> RichWord(t, 1000f - 50 * i - 40, 0f, 1000f - 50 * i, 20f, 0, 0) }, true)
+        }
+        assertEquals("(الوهيبي، 2021)", line("(الوهيبي، 2021 ("))
+        assertEquals("أولاً: معالجة البحث", line("أولا:ً معالجة البحث"))
+        assertEquals("في الجدول (5)", line("في الجدول 5) ("))
+        assertEquals("معلمي الرياضيات (164 معلمًا ومعلمة) بمدارس", line("معلمي الرياضيات )164 معلمًا ومعلمة) بمدارس"))
+        assertEquals("والتجهيزات (الوسائل والمرافق) في", line("والتجهيزات)الوسائل والمرافق) في"))
+        assertEquals("أ)البند الأول ب)البند الثاني", line("أ)البند الأول ب)البند الثاني"))
+        assertEquals("كما ورد (ص 5) في الكتاب (ط 2)", line("كما ورد (ص 5) في الكتاب (ط 2)"))
+        assertEquals("أ) البند الأول ب) البند الثاني", line("أ) البند الأول ب) البند الثاني"))
+    }
 }

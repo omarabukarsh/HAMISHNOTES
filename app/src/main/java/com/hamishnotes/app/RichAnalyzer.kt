@@ -295,7 +295,7 @@ internal class RichAnalyzer(private val nets: RichNets) {
             // بالخطوط الداكنة وحدها ثم مع الحدود الفاتحة؛ يُعتمد ما يفصل خلايا أكثر
             fun cells(ws: List<RichWord>) = ws.map { it.row to it.col }.distinct().size
             for (g in ruled(ink, null, h) + ruled(ink, clean, h)) {
-                val t = assign(g, lines) ?: continue
+                val t = assign(g, lines)?.let { sound(it, g.box, lines, h) } ?: continue
                 val same = tables.filter { it.first.inter(g.box) > 0.3f * min(g.box.area, it.first.area) }
                 if (same.isNotEmpty() && same.sumOf { cells(it.second) } >= cells(t)) continue
                 tables.removeAll(same)
@@ -416,6 +416,13 @@ internal class RichAnalyzer(private val nets: RichNets) {
                 a + RichArrows.find(RichArrows.ink(g), emptyList(), emptyList(), emptyList(), h)
             }
         }
+        // خط تحت رابط ليس سهمًا
+        .filterNot { a ->
+            typed && abs(a.y1 - a.y2) < 0.2f * h && lines.any { l ->
+                val y = (a.y1 + a.y2) / 2f
+                y > l.box.cy && y < l.box.b + 0.3f * h && l.words.sumOf { max(0f, min(it.r, max(a.x1, a.x2)) - max(it.l, min(a.x1, a.x2))).toDouble() } > 0.6 * abs(a.x1 - a.x2)
+            }
+        }
         // نقاط رسم بياني قُرئت حروفًا متفرقة
         val marks = lines.filter { it.words.size == 1 && it.text in setOf("x", "X", "×", "+", "*", "•") }
         if (!typed && marks.size >= 6) lines.removeAll(marks)
@@ -436,7 +443,7 @@ internal class RichAnalyzer(private val nets: RichNets) {
             lines.add(RLine(ws, Bx.of(ws.map { Bx(it.l, it.t, it.r, it.b) }), false))
         }
         lines.forEachIndexed { i, l -> l.id = i }
-        val prose = lines.filter { it.words.size >= 6 }.associateBy { it.id }
+        val prose = lines.filter { it.words.size >= 5 }.associateBy { it.id }
         val links = link(arrows, lines, boxes.map { it.second }, h, w)
             // سطران طويلان متتاليان في فقرة واحدة: بقايا حبر بينهما لا سهم
             .filterNot { k ->
@@ -707,6 +714,9 @@ internal class RichAnalyzer(private val nets: RichNets) {
     /** «certi» و«Je»: أحرف ملتصقة لا يذكرها الملف أصلًا، يدل عليها حبر ملاصق للكلمة بلا نص. لا يُقبل إلا ما يكمل الكلمة نفسها. */
     private fun ligatures(bgr: Mat, ink: Mat, base: List<RichWord>): List<RichWord> {
         fun latin(q: RichWord) = q.text.any { it in 'a'..'z' || it in 'A'..'Z' } && q.text.none { it.code >= 0x590 }
+        if (base.none(::latin)) return base
+        val wide = ink.cols()
+        val px = ByteArray(ink.rows() * wide).also { ink.get(0, 0, it) }
         val gone = HashSet<RichWord>()
         val made = HashMap<RichWord, RichWord>()
         var tries = 0
@@ -719,7 +729,7 @@ internal class RichAnalyzer(private val nets: RichNets) {
             val to = min(q.r + 1.3f * hh, next?.l ?: Float.MAX_VALUE)
             if (hh < 8f || to - q.r < 0.28f * hh || to >= ink.cols()) continue
             // عمود حبر في وسط ارتفاع السطر
-            fun dark(x: Int) = (0 until 24).any { k -> ink.get((q.t + hh * (0.22f + 0.5f * k / 24)).toInt().coerceIn(0, ink.rows() - 1), x)[0] > 0 }
+            fun dark(x: Int) = (0 until 24).any { k -> px[(q.t + hh * (0.22f + 0.5f * k / 24)).toInt().coerceIn(0, ink.rows() - 1) * wide + x].toInt() != 0 }
             val from = q.r.toInt() + 1
             if ((from..(q.r + 0.16f * hh).toInt()).none(::dark)) continue
             var end = from
@@ -737,6 +747,29 @@ internal class RichAnalyzer(private val nets: RichNets) {
             val m = Regex(Regex.escape(q.text) + "(" + tied + ")" + if (rest != null) Regex.escape(rest.text) else "").find(got) ?: continue
             made[q] = q.copy(text = q.text + m.groupValues[1] + (rest?.text ?: ""), r = bx.r)
             if (rest != null) gone.add(rest)
+        }
+        // «me» و«on»: الأحرف الساقطة في أول الكلمة («time»)
+        if (made.isNotEmpty() || tries < 10) for (row in base.groupBy { it.line }.values.map { g -> g.sortedBy { it.l } }) for ((i, q) in row.withIndex()) {
+            if (q in gone || q in made || !latin(q) || !q.text[0].isLowerCase() || q.text.any(::unknown)) continue
+            if (tries >= 20 && made.size * 3 < tries) break
+            val hh = q.b - q.t
+            val from = max(q.l - 1.3f * hh, row.getOrNull(i - 1)?.let { (made[it] ?: it).r } ?: 0f)
+            if (hh < 8f || q.l - from < 0.28f * hh || q.l >= ink.cols()) continue
+            fun dark(x: Int) = (0 until 24).any { k -> px[(q.t + hh * (0.22f + 0.5f * k / 24)).toInt().coerceIn(0, ink.rows() - 1) * wide + x].toInt() != 0 }
+            val near = q.l.toInt() - 1
+            if (((q.l - 0.16f * hh).toInt().coerceAtLeast(0)..near).none(::dark)) continue
+            var end = near
+            var blank = 0
+            var x = near
+            while (x > from.toInt() && blank < 0.16f * hh) {
+                if (dark(x)) { end = x; blank = 0 } else blank++
+                x--
+            }
+            if (q.l - end < 0.25f * hh || q.l - end > 1.15f * hh) continue
+            tries++
+            val got = nets.tight(ink, Bx(end.toFloat(), q.t, q.r, q.b).pad(hh * 0.1f, hh * 0.08f))?.let { nets.readLine(bgr, ink, it) }?.words?.joinToString("") { it.first } ?: continue
+            val m = Regex("^(" + tied + ")" + Regex.escape(q.text)).find(got) ?: continue
+            made[q] = q.copy(text = m.groupValues[1] + q.text, l = end.toFloat())
         }
         return if (made.isEmpty()) base else base.filter { it !in gone }.map { made[it] ?: it }
     }
@@ -1376,6 +1409,36 @@ internal class RichAnalyzer(private val nets: RichNets) {
         return if (rows <= 3 && full < 0.67f * rows * (out.maxOf { it.col } + 1)) null else out
     }
 
+    /** حدود مرسومة ناقصة (صفوف ملوّنة بلا خطوط): الرقم البعيد دخل خلية الاسم، أو صفان في صف. تُصحح بمواضع الكلمات. */
+    private fun sound(t: List<RichWord>, box: Bx, lines: List<RLine>, h: Float): List<RichWord>? {
+        fun torn(ws: List<RichWord>) = ws.groupBy { it.row to it.col }.values.count { c ->
+            c.groupBy { it.line }.values.any { l -> l.sortedBy { it.l }.zipWithNext().any { (p, q) -> q.l - p.r > 2.5f * h && q.text.any { it.isDigit() } } }
+        }
+        val bad = torn(t)
+        if (bad >= 2) {
+            val ws = lines.withIndex().flatMap { (i, l) -> l.words.filter { box.has(it.cx, it.cy) }.map { it.copy(line = i) } }
+            val geo = byPosition(ws, h)
+            if (geo != null && torn(geo) == 0 && geo.maxOf { it.row } >= 2) return geo
+        }
+        // صفان كاملان في صف واحد، وبقية الجدول سطر في كل صف
+        val rows = t.groupBy { it.row }
+        val cols = t.maxOf { it.col } + 1
+        fun levels(ws: List<RichWord>): List<Float> {
+            val out = ArrayList<Float>()
+            for (y in ws.map { it.cy }.sorted()) if (out.isEmpty() || y - out.last() > 0.6f * h) out.add(y)
+            return out
+        }
+        if (cols < 3 || rows.size < 3) return t
+        val twice = rows.filterValues { ws ->
+            val y = levels(ws)
+            y.size == 2 && (0 until cols).all { c -> levels(ws.filter { it.col == c }).let { it.size == 2 && abs(it[0] - y[0]) < 0.4f * h && abs(it[1] - y[1]) < 0.4f * h } }
+        }
+        if (twice.size != 1 || rows.any { (r, ws) -> r !in twice && levels(ws).size > 1 }) return t
+        val at = twice.keys.first()
+        val mid = levels(twice.getValue(at)).average()
+        return t.map { if (it.row > at || it.row == at && it.cy > mid) it.copy(row = it.row + 1) else it }
+    }
+
     /** فقرة شُدّت كلماتها إلى الحافتين: في كل خانة كلمة من جملة، وخانات كثيرة فارغة. */
     private fun prose(t: List<RichWord>): Boolean {
         val rows = t.maxOf { it.row } + 1
@@ -1453,10 +1516,20 @@ internal class RichAnalyzer(private val nets: RichNets) {
         var ri = -1
         var prevB = 0f
         val rtl = RichText.isRtl(ws)
+        val lead = if (rtl) cuts.size else 0
+        val gaps = rows.zipWithNext { a, b -> b.minOf { it.t } - a.maxOf { it.b } }.sorted()
+        var wide = false
         for (row in rows) {
             val cols = row.map { q -> cuts.count { q.cx > it } }
-            val lead = if (rtl) cuts.size else 0
             val gap = row.minOf { it.t } - prevB
+            // «Icebreaker Oden» سطر ثانٍ لاسم الصف نفسه: أقرب إلى ما فوقه من بعد الصفوف المعتاد
+            val more = wide && cols.all { it == lead } && gap < 0.65f * gaps[gaps.size / 2]
+            wide = cols.distinct().size > 1
+            if (more) {
+                row.forEachIndexed { i, q -> out.add(q.copy(row = ri, col = cols[i])) }
+                prevB = row.maxOf { it.b }
+                continue
+            }
             // صف بلا خلية أولى وقريب مما قبله: تكملة لخلية متعددة الأسطر
             if (ri < 0 || lead in cols || gap > 0.6f * h) ri++
             row.forEachIndexed { i, q -> out.add(q.copy(row = ri, col = cols[i])) }

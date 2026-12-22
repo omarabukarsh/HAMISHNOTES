@@ -71,12 +71,25 @@ object RichText {
         .let { polish(it, rtl) }
 
     /** علامات السطر العربي التي حفظها الملف في غير مكانها. */
-    private fun polish(s: String, rtl: Boolean): String =
-        if (!rtl) s else late.replace(if ('(' in s) shut.replace(after.replace(s, "$2$1"), "($1)") else s, "$1$3$2")
+    private fun polish(s: String, rtl: Boolean): String {
+        if (!rtl) return s
+        var t = s
+        if ('(' in t || ')' in t) {
+            t = shut.replace(after.replace(t, "$2$1"), "($1)")
+            t = turned.replace(lone.replace(t, "($1)")) { m -> (if (m.groupValues[1].isEmpty()) "" else " ") + "(" + m.groupValues[2] + ")" }
+        }
+        return late.replace(t, "$1$3$2")
+    }
 
     /** «:(Digital Transformation)»: العلامة المرسومة عن يسار القوس الإنجليزي هي بعده في السطر العربي. */
     /** «(الوهيبي، 2021 (»: قوس الإغلاق في كلمة وحده لم ينعكس. */
     private val shut = Regex("\\(([^()\\n]*[0-9]) \\((?=[\\s.،,؛:]|$)")
+
+    /** «الجدول 5) (»: القوسان بعد الرقم وهما حوله. */
+    private val lone = Regex("(?<![(\\p{Nd}.])(\\p{Nd}{1,4})\\) \\((?=[\\s.،,؛:]|$)")
+
+    /** «)164 معلمًا ومعلمة)»: لا قوس مفتوحًا قبله، فالأول هو الفاتح. */
+    private val turned = Regex("(?<![(][^()\\n]{0,90})(?:(?<=(\\p{L}{2}))|(?<!\\S))\\)(?=[\\p{L}\\p{Nd}])([^()\\n]{1,90})(?<!\\s[\\p{L}\\p{Nd}])\\)")
 
     /** «أولا:ً»: تشكيل الحرف جاء بعد علامة الترقيم. */
     private val late = Regex("([\u0621-\u064A])([:.،؛])([\u064B-\u0652])")

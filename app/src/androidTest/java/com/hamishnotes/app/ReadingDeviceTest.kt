@@ -164,6 +164,17 @@ class ReadingDeviceTest {
         android.os.SystemClock.sleep(1500)
         InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()?.let { b ->
             File(DeviceFiles.reportDir(), "reading/selection.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            // المظلَّل على الشاشة نفسها، لا النص وحده: في العمود الأيسر فقط
+            val soft = b.copy(Bitmap.Config.ARGB_8888, false)
+            fun tint(from: Float, to: Float) = (0 until soft.height step 2).sumOf { y ->
+                ((soft.width * from).toInt() until (soft.width * to).toInt() step 2).count { x ->
+                    val p = soft.getPixel(x, y)
+                    android.graphics.Color.red(p) in 180..200 && android.graphics.Color.green(p) in 200..218 && android.graphics.Color.blue(p) >= 244
+                }
+            }
+            val left = tint(0.1f, 0.45f)
+            val right = tint(0.55f, 0.9f)
+            assertTrue("مظلَّل يسارًا $left ويمينًا $right", left > 300 && right < left / 8)
         }
         rule.runOnUiThread {
             s.selection = TextSelection(0, from, to)

@@ -1463,6 +1463,7 @@ class DocSession(entry: DocEntry) {
             withContext(Dispatchers.IO) { store.put(key, res) }
         }
         if (!disposed && pdf?.pages?.getOrNull(page) === ref && richKey(page) == key) upgradeMarks(page)
+        readVersion++
     }
 
     private suspend fun analyzePage(ref: PageRef, page: Int, o: OcrPage, strokes: List<Ink>): RichPage? {
@@ -1598,8 +1599,14 @@ class DocSession(entry: DocEntry) {
         return order
     }
 
+    /** يتغيّر كلما انتهت قراءة صفحة: التحديد المرسوم قبلها يُعاد رسمه بترتيب أعمدتها. */
+    private var readVersion by androidx.compose.runtime.mutableIntStateOf(0)
+
     /** الكلمات المحددة بترتيب القراءة: من البداية إلى النهاية داخل العمود، لا عبر العمودين. */
-    fun selected(sel: TextSelection): List<Int> = TextSelect.between(readOrder(sel.page), sel.start, sel.end)
+    fun selected(sel: TextSelection): List<Int> {
+        readVersion
+        return TextSelect.between(readOrder(sel.page), sel.start, sel.end)
+    }
 
     /** تحديد كل كلمات الصفحة. */
     fun selectPage(page: Int) {

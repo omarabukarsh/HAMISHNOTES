@@ -189,6 +189,8 @@ object Summary {
     private const val DOTS = "•●▪◦■○‣➢➤❖✧◆♦►▶▸∙✓✔□☐❑❏❒▢☑"
     private val marked = Regex("^([$DOTS·*\\-–—→➔]|\\(?\\p{Nd}{1,3}[.)]|\\p{Nd}{1,2}-(?=\\s+\\p{L})|\\(?\\p{L}[.)])(?:\\s+(?=\\S)|(?<=\\d[.)])(?=\\p{L}{2})|(?<=[✓✔❖➢➤□☐❑❏❒▢☑])(?=\\p{L}))")
     private val dotted = Regex("^(?:[$DOTS]\\s|[✓✔❖➢➤□☐❑❏❒▢☑]\\p{L})")
+    /** «including: - Platelets»: أول بند جاء في سطر مقدمته. */
+    private val dash = Regex("(?<=[:：])\\s+[-–]\\s+(?=\\p{L})")
     private val inline = Regex("\\s+(?=[$DOTS]\\s|[✓✔❖➢➤□☐❑❏❒▢☑]\\p{L})")
     private val tag = Regex("(?:OSOS |Very )?HY", RegexOption.IGNORE_CASE)
     private val tailTag = Regex("\\s+((?:OSOS |Very )?HY)$")
@@ -271,7 +273,7 @@ object Summary {
         val body = if (mark == null) text else text.substring(mark.range.last + 1)
         val own = mark?.groupValues?.get(1) ?: ""
         val sub = level + if (mark == null) 0 else 1
-        val dots = body.split(inline)
+        val dots = body.replace(dash, " • ").split(inline)
         val out = ArrayList<Part>()
         for ((i, d) in dots.withIndex()) {
             val m = if (i == 0) null else marked.find(d)
@@ -355,9 +357,10 @@ object Summary {
         }
         return { m, i, p ->
             val k = key(p)
+            val own = p.part?.edge == true && k?.toIntOrNull() == m.page + 1
             val edge = p.part?.edge == true
             val last = edge || i == all.first { it.first === m }.second.lastIndex
-            k != null && ((pages[k]?.size ?: 0) >= (if (known(k)) 3 else if (last) many else Int.MAX_VALUE) ||
+            own || k != null && ((pages[k]?.size ?: 0) >= (if (known(k)) 3 else if (last) many else Int.MAX_VALUE) ||
                 k.length <= 4 && k.toIntOrNull()?.let { (shift[it - m.page]?.size ?: 0) >= 3 } == true ||
                 edge && counted(k, m.page).any { (pages[it]?.size ?: 0) >= 3 })
         }
@@ -456,7 +459,7 @@ object Summary {
                             }
                             // المعادلة في سطرها دائمًا
                             val joins = !p.verbatim && q.style == SStyle.TEXT || q.style == SStyle.LABEL && !q.text.endsWith(':')
-                            if (k == 0 && follows && joins && above is SPara && above.key !in flows && !q.flow &&
+                            if (k == 0 && follows && joins && above is SPara && (above.key !in flows || lowerStart(q.text) && words(q.text) >= 3 && above.text.last().isLetter()) && !q.flow &&
                                 (above.style == SStyle.ITEM || above.style == SStyle.TEXT && words(above.text) >= 3) && continues(above.text, q.text)
                             ) {
                                 append(out, seen, above, m, " ", q.text)

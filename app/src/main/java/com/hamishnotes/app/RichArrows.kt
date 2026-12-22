@@ -92,6 +92,126 @@ internal object RichArrows {
         return out
     }
 
+    /** مجموعات المربعات التي تصل بينها خطوط مرسومة (مخطط شجري بلا رؤوس أسهم مثلًا): فهارس [boxes]. */
+    fun joined(ink: Mat, words: List<Bx>, boxes: List<Pair<MatOfPoint, Bx>>, h: Float): List<Set<Int>> {
+        if (boxes.size < 3) return emptyList()
+        val m = ink.clone()
+        for (w in words) Imgproc.rectangle(m, Point(w.l.toDouble(), w.t.toDouble()), Point(w.r.toDouble(), w.b.toDouble()), Scalar(0.0), -1)
+        for ((c, _) in boxes) Imgproc.drawContours(m, listOf(c), 0, Scalar(0.0), max(5, (h * 0.3f).toInt()))
+        val lab = Mat()
+        val st = Mat()
+        val ce = Mat()
+        val n = Imgproc.connectedComponentsWithStats(m, lab, st, ce, 8, CvType.CV_32S)
+        val groups = ArrayList<MutableSet<Int>>()
+        for (i in 1 until n) {
+            val l = st.get(i, Imgproc.CC_STAT_LEFT)[0].toFloat()
+            val t = st.get(i, Imgproc.CC_STAT_TOP)[0].toFloat()
+            val r = l + st.get(i, Imgproc.CC_STAT_WIDTH)[0].toFloat()
+            val b = t + st.get(i, Imgproc.CC_STAT_HEIGHT)[0].toFloat()
+            if (max(r - l, b - t) < 0.4f * h || st.get(i, Imgproc.CC_STAT_AREA)[0] > 0.5 * (r - l) * (b - t) && min(r - l, b - t) > 0.6f * h) continue
+            // الخط نفسه يلامس المربع، لا مستطيله المحيط وحده
+            val touch = boxes.indices.filter { k ->
+                val g = boxes[k].second.grow(0.45f * h)
+                val x0 = max(l, g.l).toInt()
+                val y0 = max(t, g.t).toInt()
+                val x1 = min(r, g.r).toInt()
+                val y1 = min(b, g.b).toInt()
+                if (x1 <= x0 || y1 <= y0) return@filter false
+                val px = IntArray((x1 - x0) * (y1 - y0))
+                lab.submat(y0, y1, x0, x1).clone().get(0, 0, px)
+                px.any { it == i }
+            }.toMutableSet()
+            if (touch.size < 2) continue
+            val near = groups.filter { g -> g.any { it in touch } }
+            groups.removeAll(near)
+            near.forEach { touch += it }
+            groups.add(touch)
+        }
+        listOf(m, lab, st, ce).forEach { it.release() }
+        return groups
+    }
+
+    /**
+     * أسهم رأسية ملاصقة لكلمة أو مارة فوقها (↑PH)، فتُمسح مع السطر في [find]: خط أطول من أي حرف في السطر،
+     * وعند أحد طرفيه وحده ضلعان متماثلان. تُضاف إلى [known] ويُحذف منها ما كان جزءًا منها.
+     */
+    fun upright(ink: Mat, known: List<ArrowSeg>, lines: List<Bx>, skip: List<Bx>, h: Float): List<ArrowSeg> {
+        val bars = Mat()
+        Imgproc.morphologyEx(ink, bars, Imgproc.MORPH_OPEN, Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(1.0, 1.3 * h)))
+        val lab = Mat()
+        val st = Mat()
+        val ce = Mat()
+        val n = Imgproc.connectedComponentsWithStats(bars, lab, st, ce, 8, CvType.CV_32S)
+        val px = ByteArray(ink.rows() * ink.cols())
+        ink.get(0, 0, px)
+        fun on(x: Int, y: Int) = x >= 0 && y >= 0 && x < ink.cols() && y < ink.rows() && px[y * ink.cols() + x].toInt() != 0
+        val out = known.toMutableList()
+        for (i in 1 until n) {
+            val l = st.get(i, Imgproc.CC_STAT_LEFT)[0].toInt()
+            val t = st.get(i, Imgproc.CC_STAT_TOP)[0].toInt()
+            val w = st.get(i, Imgproc.CC_STAT_WIDTH)[0].toInt()
+            val hh = st.get(i, Imgproc.CC_STAT_HEIGHT)[0].toInt()
+            val x = l + (w - 1) / 2f
+            if (w > 0.45f * h || hh > 3f * h || hh < 3 * w || skip.any { it.has(x, t + hh / 2f) }) continue
+            // حرف في عنوان كبير: الخط كله داخل سطره
+            if (lines.any { x > it.l - 0.2f * h && x < it.r + 0.2f * h && t > it.t - 0.3f * it.h && t + hh < it.b + 0.3f * it.h }) continue
+            // فراغ بين حروف فاتحة على خلفية داكنة: حوله حبر من كل جهة
+            fun beside(q: Float) = (t until t + hh).count { y -> on(q.toInt(), y) } > 0.5f * hh
+            if (listOf(0.15f, 0.25f, 0.4f).any { k -> beside(l - k * h) || beside(l + w + k * h) }) continue
+            /** أفضل تطابق مع ضلعين يخرجان من الطرف: نسبة ما عليهما حبر في الأضعف منهما. */
+            fun arms(top: Boolean): Pair<Float, Int> {
+                // محور الخط وسماكته من جهة الذيل: عند الرأس قد يلتصق به حرف
+                val side = (if (top) t + hh * 3 / 4 until t + hh else t until t + hh / 4).map { y -> (l until l + w).filter { on(it, y) } }.filter { it.isNotEmpty() }
+                if (side.isEmpty()) return 0f to 0
+                val x = side.map { (it.first() + it.last()) / 2f }.sorted()[side.size / 2]
+                val w = side.map { it.last() - it.first() + 1 }.sorted()[side.size / 2]
+                var best = 0f
+                var at = 0
+                // الطرف قد يمر فوق حرف في السطر المجاور فيبدو الخط أطول من السهم
+                for (tip in -3..(if (hh > 1.7f * h) (0.4f * hh).toInt() else 3)) for (slope in listOf(0.4f, 0.55f, 0.7f, 0.85f, 1f)) {
+                    val y0 = if (top) t + tip else t + hh - 1 - tip
+                    // الضلع يبرز عن الخط بخُمس ارتفاع السطر على الأقل
+                    val reach = (w / 2f + 0.18f * h) / slope
+                    if (reach > 0.6f * hh) continue
+                    val m = reach.toInt()
+                    var a = 0
+                    var b = 0
+                    for (d in 1..m) {
+                        val y = if (top) y0 + d else y0 - d
+                        if (on((x - slope * d).toInt(), y)) a++
+                        if (on((x + slope * d + 0.5f).toInt(), y)) b++
+                    }
+                    val v = min(a, b) / m.toFloat()
+                    if (v <= best) continue
+                    // خط أفقي يعبر الطرف (تفرّع مخطط أو حرف T) يمتد أبعد من الضلعين في الجهتين
+                    val far = slope * m + 0.15f * h
+                    val rows = 0..m / 2
+                    val blank = max(rows.count { d -> !on((x - far).toInt(), if (top) y0 + d else y0 - d) }, rows.count { d -> !on((x + far).toInt(), if (top) y0 + d else y0 - d) })
+                    if (blank < 0.6f * (m / 2 + 1)) continue
+                    best = v
+                    at = max(0, tip)
+                }
+                return best to at
+            }
+            val (up, upAt) = arms(true)
+            val (down, downAt) = arms(false)
+            if (max(up, down) < 0.9f || min(up, down) > 0.8f) continue
+            val same = out.filter { a ->
+                val cx = (a.x1 + a.x2) / 2
+                val cy = (a.y1 + a.y2) / 2
+                abs(cx - x) < 0.6f * h && cy > t - 0.3f * h && cy < t + hh + 0.3f * h && abs(a.x1 - a.x2) < h
+            }
+            // ضلع رأس سهم مائل كبير، لا سهم وحده
+            val bar = Bx(l.toFloat(), t.toFloat(), (l + w).toFloat(), (t + hh).toFloat())
+            if (out.any { it !in same && abs(it.y1 - it.y2) > 0.4f * abs(it.x1 - it.x2) && min(bar.dist(it.x1, it.y1), bar.dist(it.x2, it.y2)) < 0.6f * h }) continue
+            if (same.any { abs(it.y1 - it.y2) > 0.8f * hh }) continue
+            out.removeAll(same)
+            out.add(ArrowSeg(x, (t + if (up > down) upAt else 0).toFloat(), x, (t + hh - 1 - if (down > up) downAt else 0).toFloat(), up > down, down > up))
+        }
+        listOf(bars, lab, st, ce).forEach { it.release() }
+        return out
+    }
+
     private fun geodesic(px: ByteArray, w: Int, h: Int, start: Int): IntArray {
         // مسافة 5 للجار المباشر و 7 للقطري (تقريب للمسافة الحقيقية ×5)
         val d = IntArray(px.size) { Int.MAX_VALUE }
@@ -187,7 +307,7 @@ internal object RichArrows {
         if (shaft.size < 3) return null
         val w0 = shaft.sorted()[shaft.size / 2]
         val headAt = if (atEnd) top else n - 1 - top
-        return if (w0 > 0.5 * th || wm < 1.7 * w0 || wm > 1.6 * th || n < 1.8 * wm || shaft.any { it > 1.35 * w0 || it < 0.6 * w0 } ||
+        return if (w0 > 0.75 * th || wm < 1.7 * w0 || wm > 1.6 * th || n < 1.7 * wm || shaft.any { it > 1.35 * w0 || it < 0.6 * w0 } ||
             headAt < n * 0.55 || headAt > n - 1 - 0.2 * wm || v(n - 2) > 0.6 * wm || abs((a[top] + b[top]) / 2) > 0.2 * wm
         ) null else {
             fun at(s: Double) = (mx + s * ux).toFloat() to (my + s * uy).toFloat()

@@ -1,5 +1,6 @@
 package com.hamishnotes.app
 
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -221,6 +222,7 @@ object RichText {
         val big = page.words.indices.filter { page.blocks[page.words[it].block] == RichKind.H }.groupBy { page.words[it].block }
             .mapValues { (_, l) -> size(l.map { page.words[it] }) }
         val title = big.values.maxOrNull() ?: 0f
+        val under = numberedUnder(page, big.keys)
 
         val all = page.words.indices.groupBy { page.words[it].block }
         val edges = edges(page)
@@ -244,7 +246,9 @@ object RichText {
                         val rtl = texts.all { t -> t.any { isArabic(it) } }
                         // في النص العربي السهم «←» هو الذي يشير بصريًا إلى الكلمة التالية
                         val arrow = if (f.both) " ↔ " else if (rtl) " ← " else " → "
-                        put(VERBATIM + texts.joinToString(arrow), 0, 0, 1, 'A')
+                        // بند في قائمة فيه سهم («• 5% → …»): يبقى بندًا بين إخوته
+                        val dot = if (flat(f) && f.nodes[0].any { l -> l in byLine && lineText(byLine.getValue(l).map { page.words[it] }, rtl).startsWith("• ") }) "• " else ""
+                        put(VERBATIM + dot + texts.joinToString(arrow), 0, 0, 1, 'A')
                     }
                 }
                 continue
@@ -277,7 +281,7 @@ object RichText {
                     }
                     val from = pos.getValue(rows[0][0])
                     when (kind) {
-                        RichKind.H -> put((if (big.getValue(bi) < 0.87f * title) "## " else "# ") + lines.joinToString(" "), from, last, block.size)
+                        RichKind.H -> put((if (big.getValue(bi) < 0.87f * title || bi in under) "## " else "# ") + lines.joinToString(" "), from, last, block.size)
                         RichKind.L -> put(VERBATIM + "  ".repeat(levels[bi] ?: 0) + joinLines(lines), from, last, block.size)
                         // فقرة فيها معادلة داخل السطر: لا تُغيَّر رموزها
                         else -> put(if (ws.any { it.formula }) VERBATIM + joinLines(lines) else withBreaks(rows, lines, block), from, last, block.size)
@@ -302,18 +306,44 @@ object RichText {
         return ((if (top.all(::small)) top else emptyList()) + foot.filter(::small)).map { it.i }.toSet()
     }
 
+    private val number = Regex("^\\(?(\\p{Nd}{1,2}|[A-Za-z])[.)-]")
+
+    /** عنوان مرقّم تحت عنوان آخر في الصفحة: مستوى ثانٍ، إلا إن كان ترقيمه يكمل ترقيم الأول. */
+    private fun numberedUnder(page: RichPage, heads: Set<Int>): Set<Int> {
+        val out = HashSet<Int>()
+        var main: String? = null
+        for (b in heads.sorted()) {
+            val ws = page.words.filter { it.block == b }
+            val top = ws.minOf { it.t }
+            val first = lineOrder(ws.filter { it.t < top + 0.6f * (it.b - it.t) }, isRtl(ws)).firstOrNull()?.text ?: continue
+            val n = number.find(first)?.groupValues?.get(1)
+            if (main == null) {
+                main = n ?: ""
+                continue
+            }
+            if (n == null) continue
+            val next = main.let { m -> m.toIntOrNull()?.let { it + 1 }?.toString() ?: m.singleOrNull()?.let { (it + 1).toString() } }
+            if (n == next) main = n else out.add(b)
+        }
+        return out
+    }
+
     private fun size(ws: List<RichWord>): Float = ws.map { it.b - it.t }.sorted().let { it[it.size / 2] }
 
     /** مستوى كل بند قائمة في الصفحة من إزاحة بدايته (0 = رئيسي). */
     private fun levels(page: RichPage): Map<Int, Int> {
         val out = HashMap<Int, Int>()
         val stack = ArrayList<Float>()
+        val counted = HashMap<String, Triple<Int, Int, Float>>() // شكل الترقيم ← آخر رقم ومستواه وموضعه
         var lastTop = -1f
         for ((bi, ws) in page.words.groupBy { it.block }.toSortedMap()) {
             val kind = page.blocks[bi]
             if (kind != RichKind.L) {
                 // سطر يكمل البند الذي قبله لا يقطع القائمة
-                if (kind != RichKind.P) stack.clear()
+                if (kind != RichKind.P) {
+                    stack.clear()
+                    counted.clear()
+                }
                 continue
             }
             val rtl = isRtl(ws)
@@ -322,10 +352,24 @@ object RichText {
             val top = first.minOf { it.t }
             val tol = 0.55f * size(first)
             // عمود جديد: قائمة جديدة
-            if (top < lastTop) stack.clear()
+            if (top < lastTop) {
+                stack.clear()
+                counted.clear()
+            }
             lastTop = top
             while (stack.isNotEmpty() && x < stack.last() - tol) stack.removeAt(stack.lastIndex)
             if (stack.isEmpty() || x > stack.last() + tol) stack.add(x)
+            // «2.» في مستوى «1.» وإن انزاحت قليلًا
+            val mark = lineOrder(first, rtl).first().text.let { t -> number.find(t)?.groupValues?.get(1) }
+            if (mark != null) {
+                val v = mark.toIntOrNull() ?: mark[0].code
+                val style = if (mark[0].isDigit()) "1" else if (mark[0].isUpperCase()) "A" else "a"
+                counted[style]?.takeIf { it.first == v - 1 && abs(it.third - x) < 3f * size(first) && it.second < stack.size }?.let {
+                    while (stack.size > it.second + 1) stack.removeAt(stack.lastIndex)
+                    stack[stack.lastIndex] = x
+                }
+                counted[style] = Triple(v, stack.size - 1, x)
+            }
             out[bi] = min(stack.size - 1, 3)
         }
         return out

@@ -26,12 +26,16 @@ internal object ArabicLayer {
         return t
     }
 
+    private fun joins(c: Char) = letter(c) || c in '\u064B'..'\u0652' || c == '\u0640'
+
     /** جزآن من كلمة واحدة: لا فراغ مرئيًا بينهما في السطر نفسه. */
     fun glued(right: OcrWord, left: OcrWord): Boolean {
         val gap = right.l - left.r
         val h = minOf(right.b - right.t, left.b - left.t)
-        return right.line == left.line && gap < 0.04f * h && gap > -0.35f * h && letters(right.text) > 0 && letters(left.text) > 0 &&
-            right.text.last().let { letter(it) || it in '\u064B'..'\u0652' } && left.text.first().let { letter(it) || it in '\u064B'..'\u0652' }
+        // حرف وحده: يكفي أن يكون الفراغ أضيق بكثير من فراغ الكلمات
+        val room = if (minOf(right.text.length, left.text.length) <= 2) 0.12f else 0.04f
+        return right.line == left.line && gap < room * h && gap > -0.35f * h && right.text.isNotEmpty() && left.text.isNotEmpty() &&
+            joins(right.text.last()) && joins(left.text.first())
     }
 
     /** خط تتلاصق فيه الكلمات كلها (نستعليق): الفراغ لا يدل على شيء. */
@@ -39,7 +43,7 @@ internal object ArabicLayer {
         val gaps = words.filter { letters(it.text) > 0 }.groupBy { it.line }.values.flatMap { l ->
             l.sortedBy { it.l }.zipWithNext { p, q -> (q.l - p.r) / (q.b - q.t).coerceAtLeast(1e-6f) }
         }.sorted()
-        return gaps.isNotEmpty() && gaps[gaps.size / 2] > 0.12f
+        return gaps.isNotEmpty() && gaps[gaps.size * 3 / 4] > 0.2f
     }
 
     /** يصل الكلمات المقطوعة، ويعيد الجمل المعكوسة. الصفحة السليمة تعود كما هي. */
@@ -52,7 +56,7 @@ internal object ArabicLayer {
             val out = ArrayList<OcrWord>()
             for (w in fixed.sortedByDescending { it.r }) {
                 val p = out.lastOrNull()
-                if (p != null && glued(p, w)) out[out.lastIndex] = p.copy(text = p.text + w.text, l = minOf(p.l, w.l), t = minOf(p.t, w.t), b = maxOf(p.b, w.b)) else out.add(w)
+                if (p != null && glued(p, w)) out[out.lastIndex] = p.copy(text = (p.text + w.text).replace("\u0640", ""), l = minOf(p.l, w.l), t = minOf(p.t, w.t), b = maxOf(p.b, w.b)) else out.add(w)
             }
             if (out.size == fixed.size) fixed else out.sortedBy { it.l }
         }

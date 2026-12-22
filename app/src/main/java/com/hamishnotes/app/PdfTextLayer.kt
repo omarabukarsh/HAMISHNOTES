@@ -174,7 +174,7 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
          * تُبنى الكلمة من أشكالها نفسها من اليمين إلى اليسار، ويبقى ترتيب الحروف داخل كل شكل.
          */
         private fun ligatures(word: String, ps: List<TextPosition>): String =
-            fixLigatures(word, ps.sortedBy { it.xDirAdj }.map { it.unicode ?: "" })
+            fixWord(word, ps.map { Triple(it.xDirAdj, it.widthDirAdj, it.unicode ?: "") })
 
         private fun emit(word: String, ps: List<TextPosition>) {
             if (word.isBlank() || ps.isEmpty()) return
@@ -215,11 +215,29 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
             // أشكال الحروف العربية المتصلة (Presentation Forms) تُعاد لحروفها الأصلية
             Normalizer.normalize(s, Normalizer.Form.NFKC).replace(' ', ' ')
 
+        /**
+         * «را» في خطوط مثل Simplified Arabic: ذيل الراء يمتد تحت الألف فتبدأ قبلها، فينقلب ترتيبهما («الدراسة» ← «الدارسة»).
+         * @param glyphs بداية كل شكل وعرضه ونصه.
+         */
+        internal fun fixWord(word: String, glyphs: List<Triple<Float, Float, String>>): String {
+            val s = glyphs.sortedBy { it.first }.toMutableList()
+            var kerned = false
+            for (i in 0 until s.size - 1) {
+                val a = normalize(s[i].third)
+                val b = normalize(s[i + 1].third)
+                if (a.length == 1 && a[0] in "رزو" && b.isNotEmpty() && b[0] in "اأإآ" && s[i + 1].first - s[i].first < 0.35f * s[i].second) {
+                    s[i] = s[i + 1].also { s[i + 1] = s[i] }
+                    kerned = true
+                }
+            }
+            return fixLigatures(word, s.map { it.third }, kerned)
+        }
+
         /** @param glyphs أشكال الكلمة من اليسار إلى اليمين كما تظهر. الشك (حروف لا تتطابق) يُبقي الكلمة كما هي. */
-        internal fun fixLigatures(word: String, glyphs: List<String>): String {
+        internal fun fixLigatures(word: String, glyphs: List<String>, always: Boolean = false): String {
             fun arabic(c: Char) = c in '\u0620'..'\u064A'
             val gs = glyphs.map { normalize(it) }
-            if (gs.none { g -> g.count(::arabic) >= 2 }) return word
+            if (!always && gs.none { g -> g.count(::arabic) >= 2 }) return word
             fun ltr(g: String) = g.any { it.isDigit() || it.isLetter() && it < '\u0590' }
             val out = StringBuilder()
             var i = gs.lastIndex

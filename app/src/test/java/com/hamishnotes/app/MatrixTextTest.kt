@@ -56,4 +56,13 @@ class MatrixTextTest {
         assertFalse(ArabicLayer.suspicious(ws(good)))
         assertTrue(ArabicLayer.damaged(ws(bad)))
     }
+
+    @Test
+    fun rehUnderAlefKeepsItsOrder() {
+        // من اليسار: ة س ثم الراء تبدأ قبل الألف التي فوق ذيلها
+        val g = listOf(Triple(0f, 4f, "ة"), Triple(4f, 7f, "س"), Triple(11f, 5f, "ر"), Triple(11.4f, 2f, "ا"))
+        assertEquals("راسة", PdfTextLayer.fixWord("ارسة", g))
+        // «دار»: ألف ثم راء حقيقية بلا تداخل
+        assertEquals("ار", PdfTextLayer.fixWord("ار", listOf(Triple(0f, 5f, "ر"), Triple(5f, 2f, "ا"))))
+    }
 }

@@ -95,6 +95,8 @@ internal class LineRead(val words: List<Pair<String, ClosedFloatingPointRange<Fl
 
 internal class Region(val label: String, val score: Float, val box: Bx)
 
+private val NUMBER = Regex("[\\d.,]+%?")
+
 internal class RichNets(private val m: RichModels) {
     private fun chw(src: Mat, mean: FloatArray, std: FloatArray, rgb: Boolean): FloatArray {
         val w = src.cols()
@@ -301,10 +303,11 @@ internal class RichNets(private val m: RichModels) {
     }
 
     private fun readPart(bgr: Mat, ink: Mat, line: Bx): LineRead {
-        val parts = chunks(ink, line, 6f, 0.2f).map { c ->
+        val cs = chunks(ink, line, 6f, 0.2f)
+        val parts = cs.mapTo(ArrayList()) { c ->
             val r = readChunk(bgr, c.pad(line.h * 0.08f, 0f))
             val mixed = r.arabic > 0 && r.latin > 0
-            if (r.conf >= 0.93f && !mixed) return@map r
+            if (r.conf >= 0.93f && !mixed) return@mapTo r
             var best = r
             tight(ink, c)?.let { t -> readChunk(bgr, t.pad(t.h * 0.1f, t.h * 0.05f)).let { if (it.conf > best.conf && it.size() >= best.size() * 0.7f) best = it } }
             if (mixed || best.conf < 0.85f) {
@@ -317,8 +320,22 @@ internal class RichNets(private val m: RichModels) {
             }
             best
         }
+        // رقم انقسم بين مقطعين («51» «8»): الفراغ حول 1 أضيق من فراغ بين كلمتين
+        for (i in 1 until parts.size) {
+            val a = parts[i - 1].words.lastOrNull() ?: continue
+            val b = parts[i].words.firstOrNull() ?: continue
+            if (!NUMBER.matches(a.first) || !NUMBER.matches(b.first)) continue
+            val gap = (tight(ink, cs[i])?.l ?: continue) - (tight(ink, cs[i - 1])?.r ?: continue)
+            if (gap > 0.4f * line.h) continue
+            parts[i - 1] = LineRead(parts[i - 1].words.dropLast(1), parts[i - 1].conf)
+            parts[i] = LineRead(listOf(a.first + b.first to a.second.start..b.second.endInclusive) + parts[i].words.drop(1), parts[i].conf)
+        }
         return LineRead.join(parts.filter { it.words.isNotEmpty() })
     }
+
+    /** قراءة مستقلة لرقم واحد بهامش أوسع، لحسم خلاف قراءتين. */
+    fun readNumber(bgr: Mat, ink: Mat, box: Bx): String =
+        (tight(ink, box) ?: box).let { t -> readChunk(bgr, t.pad(t.h * 0.35f, t.h * 0.18f)).words.joinToString("") { it.first } }
 
     private fun readChunk(bgr: Mat, box: Bx): LineRead {
         val rect = clip(bgr, box)

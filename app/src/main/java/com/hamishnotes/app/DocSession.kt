@@ -549,10 +549,6 @@ class DocSession(entry: DocEntry) {
             bookmarks = loaded.second.bookmarks
             ocr.putAll(loaded.third)
             rich = store
-            if (BuildConfig.TEST_APP) {
-                times = HashMap(withContext(Dispatchers.IO) { store.loadTimes() })
-                refreshTimes()
-            }
             status = SessionStatus.Ready
         } catch (e: FileNotFoundException) {
             status = SessionStatus.Failed(L("الملف غير موجود، ربما حُذف أو نُقل.", "File not found; it may have been deleted or moved."))
@@ -1166,7 +1162,7 @@ class DocSession(entry: DocEntry) {
     // ---------- القراءة الضوئية ----------
 
     /** إصدار قراءة الصفحة: يتغيّر مع كتابة المستخدم ولغة خط اليد ومصدر القراءة. */
-    private fun ocrVersion(strokes: List<Ink>): Int = (OcrEngine.versionOf(strokes) * 31 + 4) * 4 + PenPrefs.hwLang
+    private fun ocrVersion(strokes: List<Ink>): Int = (OcrEngine.versionOf(strokes) * 31 + 5) * 4 + PenPrefs.hwLang
 
     /** إصدار القراءة الاحتياطية (خط اليد داخل الصورة) حين لا تكون حزمة اللغة جاهزة. */
     private fun fallbackVersion(ver: Int): Int = ver xor 0x20000000
@@ -1276,7 +1272,6 @@ class DocSession(entry: DocEntry) {
         }
         if (result != null) {
             ocr[page] = result
-            if (refRead != null) noteTime("o", refRead, System.currentTimeMillis() - startedAt)
             withContext(Dispatchers.IO) { AppController.repo.saveOcrPage(id, page, result) }
         }
         return result
@@ -1433,14 +1428,12 @@ class DocSession(entry: DocEntry) {
         val key = richKey(page) ?: return
         if (store.has(key) || key in richFailed) return
         val strokes = annotations[page] ?: emptyList()
-        val at = System.currentTimeMillis()
         val res = withContext(Dispatchers.Default) { analyzePage(ref, page, o, strokes) }
         if (res == null) {
             richFailed.add(key)
         } else {
             withContext(Dispatchers.IO) { store.put(key, res) }
         }
-        noteTime("n", ref, System.currentTimeMillis() - at)
         if (!disposed && pdf?.pages?.getOrNull(page) === ref && richKey(page) == key) upgradeMarks(page)
     }
 
@@ -1490,11 +1483,10 @@ class DocSession(entry: DocEntry) {
      * وتنتظر أثناء الكتابة والتمرير، وعند انخفاض البطارية أو ارتفاع الحرارة.
      */
     fun startRich(stop: () -> Boolean = { false }): Job? {
-        if (richJob?.isActive == true || disposed || !(UiPrefs.summariesOn || BuildConfig.TEST_APP)) return richJob
+        if (richJob?.isActive == true || disposed || !UiPrefs.summariesOn) return richJob
         val store = rich ?: return null
         richJob = AppController.scope.launch {
             try {
-                refreshTimes()
                 ocrJob?.join()
                 while (isActive && !disposed && !RichReader.unavailable && !stop()) {
                     val count = pdf?.count ?: break
@@ -1504,9 +1496,7 @@ class DocSession(entry: DocEntry) {
                     richRunning = true
                     while (isActive && !disposed && (richMustWait() || RichReader.deviceBusy(AppController.appContext))) delay(300)
                     if (!isActive || disposed || stop()) break
-                    pageStartedAt = System.currentTimeMillis()
                     readRich(p)
-                    pageStartedAt = 0L
                     // تعذرت القراءة العادية لهذه الصفحة: لا تُعاد المحاولة بلا نهاية
                     if (richKey(p) == null) break
                 }
@@ -1515,7 +1505,6 @@ class DocSession(entry: DocEntry) {
                 if (isActive && !disposed && count > 0 && used.none { it == null }) withContext(Dispatchers.IO) { store.keepOnly(used.filterNotNull().toSet()) }
             } finally {
                 richRunning = false
-                pageStartedAt = 0L
             }
         }
         return richJob
@@ -1537,31 +1526,8 @@ class DocSession(entry: DocEntry) {
         }
     }
 
-    // ---------- مؤقت القراءة (نسخة TEST فقط) ----------
-
-    private var times = HashMap<String, Long>()
-    var readTimes by mutableStateOf<ReadTimes?>(null)
-        private set
-    var pageStartedAt by androidx.compose.runtime.mutableLongStateOf(0L)
-        private set
-
-    private fun noteTime(kind: String, ref: PageRef, ms: Long) {
-        if (!BuildConfig.TEST_APP || disposed) return
-        times["$kind|${ref.src}|${ref.index}"] = ms
-        refreshTimes()
-        val snap = HashMap(times)
-        AppController.scope.launch(Dispatchers.IO) { rich?.let { synchronized(it) { it.saveTimes(snap) } } }
-    }
-
-    private fun refreshTimes() {
-        if (!BuildConfig.TEST_APP) return
-        val refs = pdf?.pages ?: return
-        fun of(kind: String) = refs.indices.mapNotNull { i -> times["$kind|${refs[i].src}|${refs[i].index}"]?.let { i to it } }.toMap()
-        readTimes = ReadTimes(refs.size, of("o"), of("n"))
-    }
-
     /** يمسح القراءة المحفوظة ويعيد قراءة الملف كله. */
-    fun measureAgain() {
+    internal fun rereadAll() {
         val store = rich ?: return
         stopOcr()
         AppController.scope.launch {
@@ -1570,8 +1536,6 @@ class DocSession(entry: DocEntry) {
             richFailed.clear()
             baseWords.clear()
             ocr.clear()
-            times.clear()
-            refreshTimes()
             if (!disposed) {
                 startOcr()
                 startRich()

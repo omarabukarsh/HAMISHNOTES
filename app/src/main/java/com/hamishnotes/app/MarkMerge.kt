@@ -39,7 +39,7 @@ object MarkMerge {
     /** نص بلا علامات العناوين والجداول، ليُبرز كجزء مهم داخل نص أكبر. */
     fun flat(text: String): String =
         if (text.startsWith(RichText.VERBATIM) && '\n' !in text) text.drop(1)
-        else TextTidy.clean(text.replace("# ", "").replace(" | ", " ").replace(RichText.VERBATIM.toString(), ""))
+        else TextTidy.clean(text.replace(Regex("(?m)^#{1,2} "), "").replace(" | ", " ").replace(RichText.VERBATIM.toString(), ""))
 
     private fun addSame(
         existing: List<TextMark>,

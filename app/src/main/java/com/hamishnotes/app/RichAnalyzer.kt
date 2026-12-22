@@ -155,7 +155,7 @@ internal class RichAnalyzer(private val nets: RichNets) {
                 val s = l.words.sortedBy { it.l }
                 val out = ArrayList<Bx>()
                 var from = l.inkBox.l
-                for ((p, q) in s.zipWithNext()) if (q.l - p.r > 1.1f * h) {
+                for ((p, q) in s.zipWithNext()) if (q.l - p.r > (if (typed) 0.6f else 1.1f) * h) {
                     out.add(Bx(from, l.box.t, p.r, l.box.b))
                     from = q.l
                 }
@@ -302,8 +302,8 @@ internal class RichAnalyzer(private val nets: RichNets) {
             val seen = mine.map { base[it] }
             mine.forEach { used[it] = true }
             val words = when {
-                arabic -> r.words.map { (q, x) -> RichWord(latinFix(q, x, seen), x.start, bx.t, x.endInclusive, bx.b, 0, 0) }
-                seen.isNotEmpty() -> seen
+                arabic -> numbers(r.words.map { (q, x) -> RichWord(latinFix(q, x, seen), x.start, bx.t, x.endInclusive, bx.b, 0, 0) }, seen, img, text, false)
+                seen.isNotEmpty() -> numbers(seen, r.words.map { (q, x) -> RichWord(q, x.start, bx.t, x.endInclusive, bx.b, 0, 0) }, img, text, true)
                 r.conf >= 0.6f -> r.words.map { (q, x) -> RichWord(q, x.start, bx.t, x.endInclusive, bx.b, 0, 0) }
                 else -> emptyList()
             }
@@ -317,6 +317,31 @@ internal class RichAnalyzer(private val nets: RichNets) {
             val ws = g.map { base[it] }
             val bx = Bx.of(ws.map { Bx(it.l, it.t, it.r, it.b) })
             if (found.none { it.inter(bx) > 0.3f * bx.area }) out.add(RLine(ws, bx, false))
+        }
+    }
+
+    /**
+     * يقارن كل رقم في القراءة المعتمدة بالقراءة الأخرى للموضع نفسه («41» و«4.1»). عند الخلاف تحسم قراءة ثالثة مكبّرة،
+     * وإن لم توافق الأخرى حرفيًا يبقى الرقم كما قُرئ.
+     * @param split القراءة الأخرى تعرف الفراغ حول الشرطة: «16 - 12» ثلاث كلمات، فيصح اتجاه المدى في السطر العربي.
+     */
+    private fun numbers(main: List<RichWord>, other: List<RichWord>, img: Mat, ink: Mat, split: Boolean): List<RichWord> {
+        fun plain(s: String) = s.replace('–', '-').replace('−', '-').replace('،', ',').replace('٫', '.').trimEnd('.', ',', ':')
+        fun number(s: String) = s.any { it.isDigit() } && s.none { it.isLetter() }
+        return main.flatMap { w ->
+            if (!number(w.text)) return@flatMap listOf(w)
+            val same = other.filter { it.cx > w.l && it.cx < w.r }.sortedBy { it.l }
+            // كلمة أخرى تمتد خارج هذا الرقم ليست قراءة له
+            if (same.isEmpty() || same.any { q -> q.r - q.l > 1.3f * (w.r - w.l) || q.text.any { it.isLetter() } }) return@flatMap listOf(w)
+            val b = plain(same.joinToString("") { it.text })
+            val agree = b == plain(w.text)
+            if (!agree && (b.none { it.isDigit() } || plain(nets.readNumber(img, ink, Bx(w.l, w.t, w.r, w.b))) != b)) return@flatMap listOf(w)
+            when {
+                split && same.size == 3 && same[1].text in "-–−" && number(same[0].text) && number(same[2].text) ->
+                    same.map { it.copy(t = w.t, b = w.b, line = w.line) }
+                agree -> listOf(w)
+                else -> listOf(w.copy(text = b))
+            }
         }
     }
 
@@ -763,7 +788,9 @@ internal class RichAnalyzer(private val nets: RichNets) {
                 val px = x.coerceIn(l.box.l, l.box.r) - x
                 val py = y.coerceIn(l.box.t, l.box.b) - y
                 val back = px * (x - ox) + py * (y - oy) < 0
-                l.box.dist(x, y) + if (back) 1.5f * h else 0f
+                // السهم الأفقي يشير إلى ما في صفه، لا إلى سطر أقرب تحته
+                val off = abs(y - oy) < 0.15f * abs(x - ox) && (y < l.box.t - 0.2f * h || y > l.box.b + 0.2f * h)
+                l.box.dist(x, y) + (if (back) 1.5f * h else 0f) + if (off) 1.2f * h else 0f
             } ?: return null
             val ahead = (ln.box.cx - x) * (x - ox) + (ln.box.cy - y) * (y - oy) > 0
             if (ln.box.dist(x, y) > (if (ahead) 2.6f else 1.5f) * h) return null
@@ -871,11 +898,13 @@ internal class RichAnalyzer(private val nets: RichNets) {
     /** سهم رأسي قصير بجانب كلمة (↑CO2 أو HCL ↓): زيادة أو نقصان، وليس ربطًا بين سطرين. */
     private fun upDown(a: ArrowSeg, lines: List<RLine>, boxes: List<Bx>, h: Float): RLine? {
         val dy = abs(a.y1 - a.y2)
-        if (a.head1 == a.head2 || abs(a.x1 - a.x2) > 0.35f * dy || dy > 2.4f * h) return null
+        if (a.head1 == a.head2 || abs(a.x1 - a.x2) > 0.35f * dy || dy > 2.9f * h) return null
         val x = (a.x1 + a.x2) / 2
         val t = min(a.y1, a.y2)
         val b = max(a.y1, a.y2)
         if (boxes.any { it.dist(x, t) < 0.5f * h && it.dist(x, b) > 0.5f * h || it.dist(x, b) < 0.5f * h && it.dist(x, t) > 0.5f * h }) return null
+        // سهم أطول بين نصين فوقه وتحته: ربط، والكلمة بجانبه تسمية له
+        if (dy > 2.4f * h && lines.any { it.box.b <= t + 0.3f * h && it.box.dist(x, t) < h } && lines.any { it.box.t >= b - 0.3f * h && it.box.dist(x, b) < h }) return null
         val tail = if (a.head2) a.y1 else a.y2
         class Near(val line: RLine, val word: RichWord, val gap: Float, val cover: Float)
         val near = lines.flatMap { l -> l.words.filter { q -> q.text.any { it.isLetterOrDigit() } }.map { q ->

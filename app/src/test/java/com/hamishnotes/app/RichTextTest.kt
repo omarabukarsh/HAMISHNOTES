@@ -74,8 +74,8 @@ class RichTextTest {
     @Test
     fun summaryKeepsExactPartsUntouched() {
         val v = RichText.VERBATIM
-        val m = mark("a", "The energy is given by\n\n${v}e = mc²\n\n$v• first item\n\n$v• second item\n\nplain text continues")
-        val b = Summary.build(listOf(m), tidy = true).map { (it as SPara).text }
+        val m = mark("a", "The energy is given by\n\n${v}e = mc²\n\n$v• first item\n\n$v• second item\n\nPlain text follows here.")
+        val b = Summary.build(listOf(m), tidy = true).map { (it as SPara).full }
         assertEquals(listOf("e = mc²", "• first item", "• second item"), b.subList(1, 4))
         assertEquals(5, b.size)
         assertTrue(b.none { v in it })

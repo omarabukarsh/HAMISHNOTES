@@ -125,12 +125,19 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
             // المواضع بترتيب بصري؛ في العربية الكلمات المنطقية بالعكس
             val ordered = if (rtl) parts.reversed() else parts
             if (ordered.size == groups.size) {
-                groups.forEachIndexed { k, g -> emit(ordered[k], g) }
+                groups.forEachIndexed { k, g -> emit(if (rtl) ligatures(ordered[k], g) else ordered[k], g) }
             } else {
                 emit(parts.joinToString(" "), textPositions.filter { !(it.unicode ?: "").isBlank() })
             }
             lineHasWords = true
         }
+
+        /**
+         * «لا» كثيرًا ما تكون شكلًا واحدًا في الملف بحرفين، فتنعكس مع عكس الكلمة («العلاج» ← «العالج»).
+         * تُبنى الكلمة من أشكالها نفسها من اليمين إلى اليسار، ويبقى ترتيب الحروف داخل كل شكل.
+         */
+        private fun ligatures(word: String, ps: List<TextPosition>): String =
+            fixLigatures(word, ps.sortedBy { it.xDirAdj }.map { it.unicode ?: "" })
 
         private fun emit(word: String, ps: List<TextPosition>) {
             if (word.isBlank() || ps.isEmpty()) return
@@ -161,9 +168,36 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
             if (lineHasWords) line++
             lineHasWords = false
         }
+    }
 
+    companion object {
         private fun normalize(s: String): String =
             // أشكال الحروف العربية المتصلة (Presentation Forms) تُعاد لحروفها الأصلية
             Normalizer.normalize(s, Normalizer.Form.NFKC).replace(' ', ' ')
+
+        /** @param glyphs أشكال الكلمة من اليسار إلى اليمين كما تظهر. الشك (حروف لا تتطابق) يُبقي الكلمة كما هي. */
+        internal fun fixLigatures(word: String, glyphs: List<String>): String {
+            fun arabic(c: Char) = c in '\u0620'..'\u064A'
+            val gs = glyphs.map { normalize(it) }
+            if (gs.none { g -> g.count(::arabic) >= 2 }) return word
+            fun ltr(g: String) = g.any { it.isDigit() || it.isLetter() && it < '\u0590' }
+            val out = StringBuilder()
+            var i = gs.lastIndex
+            while (i >= 0) {
+                if (!ltr(gs[i])) {
+                    val g = gs[i--]
+                    // بعض الملفات تخزّن الشكل مقلوبًا أصلًا: الألف لا تتصل بما بعدها، فـ«ال» في شكل واحد هي «لا»
+                    out.append(if (g.length == 2 && g[1] == 'ل' && g[0] in "اأإآ") "ل" + g[0] else g)
+                    continue
+                }
+                // رقم أو كلمة لاتينية: من اليسار إلى اليمين
+                var j = i
+                while (j > 0 && ltr(gs[j - 1])) j--
+                for (k in j..i) out.append(gs[k])
+                i = j - 1
+            }
+            val s = out.toString()
+            return if (s.toList().sorted() == word.toList().sorted()) s else word
+        }
     }
 }

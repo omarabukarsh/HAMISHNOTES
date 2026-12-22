@@ -112,7 +112,7 @@ class ReadingDeviceTest {
         // تمييز قبل أن تُقرأ الصفحة: يظهر فورًا ثم يُستبدل نصه
         rule.runOnUiThread { s.undo() }
         assertTrue(rule.runOnUiThread { s.allMarks().isEmpty() })
-        rule.runOnUiThread { s.measureAgain() }
+        rule.runOnUiThread { s.rereadAll() }
         rule.waitUntil(30_000) { s.ocr[0] != null }
         markAll()
         out("e2e-first.txt", summary())

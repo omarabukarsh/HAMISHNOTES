@@ -160,28 +160,9 @@ class RichStore(private val dir: File) {
         }
     }
 
-    fun clear() {
-        keepOnly(emptySet())
-        File(dir, TIMES).delete()
-    }
-
-    // ---------- أزمنة القراءة (نسخة TEST فقط) ----------
-
-    fun loadTimes(): Map<String, Long> = try {
-        val o = JSONObject(File(dir, TIMES).readText())
-        o.keys().asSequence().associateWith { o.getLong(it) }
-    } catch (t: Throwable) {
-        emptyMap()
-    }
-
-    fun saveTimes(m: Map<String, Long>) {
-        dir.mkdirs()
-        runCatching { File(dir, TIMES).writeText(JSONObject(m).toString()) }
-    }
+    fun clear() = keepOnly(emptySet())
 
     companion object {
-        private const val TIMES = "times.txt"
-
         fun key(ref: PageRef, ocr: OcrPage): Long {
             var h = RichPage.READER * 1_000_003L + ref.src.hashCode()
             fun add(v: Int) { h = (h xor v.toLong()) * 1099511628211L; h = h xor (h ushr 32) }

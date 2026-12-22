@@ -16,30 +16,33 @@ object TextTidy {
         "e.g", "i.e", "etc", "vs", "dr", "mr", "mrs", "ms", "prof", "fig", "no", "vol", "approx", "al"
     )
 
-    /** ينظّف نصًا واحدًا ويعيده فقرة واحدة. */
-    fun clean(raw: String): String {
+    /**
+     * ينظّف نصًا واحدًا ويعيده فقرة واحدة.
+     * keepWords: للملخص؛ يصلح الأسطر والمسافات فقط ولا يحذف أي كلمة أو رمز.
+     */
+    fun clean(raw: String, keepWords: Boolean = false): String {
         var s = raw
             .replace('\r', '\n')
             .replace('\t', ' ')
             .replace(' ', ' ')
-            .replace(Regex("[\\u200B-\\u200D\\uFEFF]"), "")
+            .replace(Regex("[\\u200B-\\u200D\\uFEFF\\u2063]"), "")
         // كلمة مقسومة بشرطة في نهاية السطر: "exam-\nple" ← "example"
         s = s.replace(Regex("(\\p{L})[-‐‑]\\s*\\n\\s*(\\p{Ll})"), "$1$2")
         // دمج الأسطر
         s = s.split('\n').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
         // رموز شاردة تنتج عن القراءة الضوئية
-        s = s.split(' ').filterNot { it.matches(junk) }.joinToString(" ")
+        if (!keepWords) s = s.split(' ').filterNot { it.matches(junk) }.joinToString(" ")
         // المسافات حول الترقيم
-        s = s.replace(Regex("\\s+([,.;:!?،؛؟)\\]}…])"), "$1")
+        s = s.replace(Regex("\\s+([,.;:!?،؛؟)\\]}…])(?!\\d)"), "$1")
         s = s.replace(Regex("([(\\[{])\\s+"), "$1")
-        s = s.replace(Regex("([,;!?،؛؟])(?=[\\p{L}\\p{N}])"), "$1 ")
+        s = s.replace(Regex("(?<!\\d)([,;!?،؛؟])(?=[\\p{L}\\p{N}])|([,;!?،؛؟])(?=\\p{L})"), "$1$2 ")
         // نقطة أو نقطتان ملتصقتان بجملة تالية تبدأ بحرف كبير (لا تمس google.com)
         s = s.replace(Regex("(?<=\\p{L}{2})([.:])(?=\\p{Lu}\\p{Ll})"), "$1 ")
         // تكرار الترقيم
         s = s.replace(Regex("([,،;؛])\\1+"), "$1")
         s = s.replace(Regex("\\.{4,}"), "...")
         // كلمة مكررة مباشرة (شائعة في القراءة الضوئية)
-        s = s.replace(Regex("(?i)\\b(\\p{L}{3,})\\s+\\1\\b"), "$1")
+        if (!keepWords) s = s.replace(Regex("(?i)\\b(\\p{L}{3,})\\s+\\1\\b"), "$1")
         s = s.replace(Regex(" {2,}"), " ")
         return s.trim()
     }
@@ -112,4 +115,17 @@ object TextTidy {
 
     /** نص واحد مرتب كجمل، سطر لكل جملة. */
     fun tidy(raw: String): String = sentences(clean(raw)).joinToString("\n")
+
+    /** يقسم نصًا طويلًا عند المسافات إلى قطع لا تزيد عن max حرفًا، دون تغيير كلماته. */
+    fun pieces(text: String, max: Int): List<String> {
+        val out = ArrayList<String>()
+        var s = text
+        while (s.length > max) {
+            val cut = s.lastIndexOf(". ", max).takeIf { it > max / 2 }?.plus(1) ?: s.lastIndexOf(' ', max).takeIf { it > 0 } ?: max
+            out.add(s.substring(0, cut))
+            s = s.substring(cut).trimStart()
+        }
+        out.add(s)
+        return out
+    }
 }

@@ -29,4 +29,49 @@ class SummaryRulesTest {
         assertEquals(listOf("Penicillins inhibit the enzyme transpeptidase in the cell wall."), blocks.map { (it as SPara).text })
     }
 
+    private val v = RichText.VERBATIM
+    private fun paras(b: List<SBlock>) = b.filterIsInstance<SPara>()
+
+    @Test
+    fun tidyKeepsItemLevelsAndHeadings() {
+        val b = Summary.build(listOf(mark("a", "# Discharge\n\n## Definition\n\n${v}• Includes:\n\n${v}  • Deaths")), tidy = true)
+        assertEquals(listOf(1, 2), b.filterIsInstance<SHeading>().map { it.level })
+        assertEquals(listOf(0, 1), paras(b).map { it.level })
+        assertEquals(listOf("• Includes:", "• Deaths"), paras(b).map { it.full.trim() })
+    }
+
+    @Test
+    fun tidyNeverDropsRepeatedWordsOrAddsAny() {
+        val b = Summary.build(listOf(mark("a", "Compare\n${v}Compare health status between cities\n${v}Evaluate\n${v}Measure 1,000 cases")), tidy = true)
+        assertEquals("Compare Compare health status between cities Evaluate Measure 1,000 cases", paras(b).joinToString(" ") { it.full })
+    }
+
+    @Test
+    fun wrappedLetterIsNotAListMarker() {
+        val b = Summary.build(listOf(mark("a", "Some are poorly absorbed because of acid lability, such as Pen\nG. Food delays the absorption of some.")), tidy = true)
+        assertEquals("Some are poorly absorbed because of acid lability, such as Pen G. Food delays the absorption of some.", paras(b).single().full)
+    }
+
+    @Test
+    fun linkRepeatedInThreePagesIsHiddenButRepeatedFactIsNot() {
+        val marks = (0 until 40).map { p ->
+            val end = when { p in 5..7 -> "COX1 & COX2"; p in 10..12 -> "https://example.com/library"; p in 20..22 -> "جميع الحقوق محفوظة"; else -> "Last line $p" }
+            mark("m$p", "Text of page $p.\n\n$end", page = p)
+        }
+        val all = paras(Summary.build(marks, tidy = true)).map { it.full }
+        assertEquals(3, all.count { "COX1 & COX2" in it })
+        assertEquals(0, all.count { "example.com" in it || "الحقوق" in it })
+        assertEquals(37 - 3 - 3 + 0, all.count { "Last line" in it } )
+        assertEquals(3, paras(Summary.build(marks, tidy = false)).count { "example.com" in it.text })
+    }
+
+    @Test
+    fun lamAlefGlyphKeepsItsLetterOrder() {
+        // الأشكال من اليسار إلى اليمين كما تظهر، و«لا» شكل واحد بحرفين
+        assertEquals("العلاج", PdfTextLayer.fixLigatures("العالج", listOf("ج", "لا", "ع", "ل", "ا")))
+        assertEquals("لا", PdfTextLayer.fixLigatures("ال", listOf("لا")))
+        assertEquals("الأدوية", PdfTextLayer.fixLigatures("األدوية", listOf("ة", "ي", "و", "د", "لأ", "ا")))
+        // بلا شكل مدمج: لا تغيير
+        assertEquals("العالم", PdfTextLayer.fixLigatures("العالم", listOf("م", "ل", "ا", "ع", "ل", "ا")))
+    }
 }

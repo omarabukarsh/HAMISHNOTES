@@ -129,8 +129,73 @@ internal object RichArrows {
         return d
     }
 
+    /**
+     * سهم مستقيم برأس ممتلئ، أو مفرّغ بإطار (يُملأ داخله أولًا): عرض ثابت من الذيل، ثم رأس أعرض ينتهي بطرف مدبب.
+     * null إن لم يكن الشكل كذلك تمامًا.
+     */
+    private fun solid(px: ByteArray, w: Int, h: Int, th: Float): ArrowSeg? {
+        val outside = BooleanArray(px.size)
+        val q = ArrayDeque<Int>()
+        fun add(i: Int) { if (!outside[i] && px[i].toInt() == 0) { outside[i] = true; q.add(i) } }
+        for (x in 0 until w) { add(x); add((h - 1) * w + x) }
+        for (y in 0 until h) { add(y * w); add(y * w + w - 1) }
+        while (q.isNotEmpty()) {
+            val i = q.removeFirst()
+            val x = i % w
+            if (x > 0) add(i - 1)
+            if (x < w - 1) add(i + 1)
+            if (i >= w) add(i - w)
+            if (i < px.size - w) add(i + w)
+        }
+        val pts = px.indices.filter { !outside[it] }
+        val mx = pts.sumOf { it % w }.toDouble() / pts.size
+        val my = pts.sumOf { it / w }.toDouble() / pts.size
+        var xx = 0.0
+        var yy = 0.0
+        var xy = 0.0
+        for (i in pts) {
+            val dx = i % w - mx
+            val dy = i / w - my
+            xx += dx * dx; yy += dy * dy; xy += dx * dy
+        }
+        val ang = 0.5 * kotlin.math.atan2(2 * xy, xx - yy)
+        val ux = kotlin.math.cos(ang)
+        val uy = kotlin.math.sin(ang)
+        val along = pts.map { (it % w - mx) * ux + (it / w - my) * uy }
+        val lo = along.min()
+        val n = (along.max() - lo).toInt() + 1
+        if (n < max(0.7f * th, 12f)) return null
+        val a = DoubleArray(n) { Double.MAX_VALUE }
+        val b = DoubleArray(n) { -Double.MAX_VALUE }
+        for ((k, i) in pts.withIndex()) {
+            val s = (along[k] - lo).toInt().coerceIn(0, n - 1)
+            val c = -(i % w - mx) * uy + (i / w - my) * ux
+            a[s] = min(a[s], c)
+            b[s] = max(b[s], c)
+        }
+        val wide = DoubleArray(n) { if (a[it] > b[it]) 0.0 else b[it] - a[it] + 1 }
+        if (pts.size < 0.85 * wide.sum()) return null
+        val top = wide.indices.maxByOrNull { wide[it] }!!
+        val wm = wide[top]
+        val atEnd = top > n / 2
+        fun v(fromTail: Int) = if (atEnd) wide[fromTail] else wide[n - 1 - fromTail]
+        val shaft = (2 until (n * 0.45).toInt()).map { v(it) }
+        if (shaft.size < 3) return null
+        val w0 = shaft.sorted()[shaft.size / 2]
+        val headAt = if (atEnd) top else n - 1 - top
+        return if (w0 > 0.5 * th || wm < 1.7 * w0 || wm > 1.6 * th || n < 1.8 * wm || shaft.any { it > 1.35 * w0 || it < 0.6 * w0 } ||
+            headAt < n * 0.55 || headAt > n - 1 - 0.2 * wm || v(n - 2) > 0.6 * wm || abs((a[top] + b[top]) / 2) > 0.2 * wm
+        ) null else {
+            fun at(s: Double) = (mx + s * ux).toFloat() to (my + s * uy).toFloat()
+            val (x1, y1) = at(lo)
+            val (x2, y2) = at(lo + n - 1)
+            ArrowSeg(x1, y1, x2, y2, !atEnd, atEnd)
+        }
+    }
+
     private fun component(px: ByteArray, w: Int, h: Int, area: Int, th: Float): List<ArrowSeg>? {
         val first = px.indices.firstOrNull { px[it].toInt() != 0 } ?: return null
+        solid(px, w, h, th)?.let { return listOf(it) }
         fun far(d: IntArray): Int {
             var best = first
             for (i in d.indices) if (d[i] != Int.MAX_VALUE && d[i] > d[best]) best = i
@@ -230,8 +295,37 @@ internal object RichArrows {
         pairs.forEach { count[it.first]++; count[it.second]++ }
         if (tips.size % 2 == 0 && count.all { it == 1 }) return pairs.mapNotNull { (i, j) -> decide(i, j) }
         // ذيل واحد يتفرع إلى رأسين أو أكثر
-        val tails = tips.indices.filter { !head(it) }
+        // طرف خط سميك له كتلة رأس لكنه مقطوع لا مدبب
+        fun blunt(i: Int): Boolean {
+            val x = tips[i] % w
+            val y = tips[i] / w
+            val r = rad.toInt()
+            val near = ArrayList<Pair<Int, Int>>()
+            for (yy in max(0, y - r)..min(h - 1, y + r)) for (xx in max(0, x - r)..min(w - 1, x + r))
+                if (px[yy * w + xx].toInt() != 0 && hypot((xx - x).toFloat(), (yy - y).toFloat()) <= rad) near.add(xx - x to yy - y)
+            val mx = near.sumOf { it.first }.toDouble() / near.size
+            val my = near.sumOf { it.second }.toDouble() / near.size
+            val ang = 0.5 * kotlin.math.atan2(
+                2 * near.sumOf { (it.first - mx) * (it.second - my) },
+                near.sumOf { (it.first - mx) * (it.first - mx) } - near.sumOf { (it.second - my) * (it.second - my) }
+            )
+            // المحور من الطرف إلى الداخل
+            val sign = if (mx * kotlin.math.cos(ang) + my * kotlin.math.sin(ang) < 0) -1 else 1
+            val ux = sign * kotlin.math.cos(ang)
+            val uy = sign * kotlin.math.sin(ang)
+            val ps = near.map { (it.first * ux + it.second * uy) to (it.second * ux - it.first * uy) }
+            val lo = ps.minOf { it.first }
+            fun span(from: Double, to: Double): Double =
+                ps.filter { it.first - lo in from..to }.let { v -> if (v.isEmpty()) 0.0 else v.maxOf { it.second } - v.minOf { it.second } + 1 }
+            return span(0.0, 0.2 * rad) > 0.8 * span(0.2 * rad, rad.toDouble())
+        }
+        val tails = tips.indices.filter { !head(it) || blunt(it) }
         if (tails.size == 1) return tips.indices.filter { it != tails[0] }.mapNotNull { decide(tails[0], it) }
+        // خط يصب في وسط سهم: يبقى السهم المستقيم نفسه
+        val heads = tips.indices.filter { it !in tails }
+        if (heads.size == 1) return tails.filter { straight(it, heads[0]) }.takeIf { it.size == 1 }?.map { t ->
+            seg(t, heads[0]).let { ArrowSeg(it.x1, it.y1, it.x2, it.y2, false, true) }
+        }
         return null
     }
 }

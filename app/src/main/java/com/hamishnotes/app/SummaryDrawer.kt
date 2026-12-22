@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,6 +45,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -578,7 +582,7 @@ private fun BlockView(
                     // ضغط مطوّل في «كما التُقط»: اختيار عدة نصوص للخريطة
                     onLongClick = { if (!selecting && mapKey != null) onMapSelect() else if (selecting) onToggleSelect() else menu = true }
                 )
-                .padding(vertical = 5.dp)
+                .padding(vertical = if (b is SPara && b.style != SStyle.TEXT) 3.dp else 5.dp)
         ) {
             if (selecting && selectionIndex >= 0) {
                 Text(
@@ -593,14 +597,11 @@ private fun BlockView(
             when (b) {
                 is SHeading -> Text(
                     b.text, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp, lineHeight = 30.sp, color = Palette.NavyText,
-                    modifier = Modifier.padding(top = 10.dp)
+                    fontSize = if (b.level > 1) 17.sp else 20.sp, lineHeight = if (b.level > 1) 26.sp else 30.sp, color = Palette.NavyText,
+                    modifier = Modifier.padding(top = if (b.level > 1) 4.dp else 10.dp)
                 )
-                is SPara -> Text(
-                    emphasized(b.text, b.emphasis),
-                    fontSize = 15.sp, lineHeight = 25.sp, color = Palette.TextPrimary
-                )
-                is STable -> TableView(b.rows, b.header)
+                is SPara -> ParaView(b)
+                is STable -> TableView(b.rows, b.header, b.tidy)
             }
         }
         // تبويب صغير يظهر عند الضغط على الجزء
@@ -664,8 +665,40 @@ private fun MenuRow(label: String, icon: Int, color: Color = Palette.TextPrimary
     )
 }
 
+/** فقرة أو بند بعلامته ومستواه أو عنوان صغير أو شارة؛ الاتجاه من النص نفسه. */
 @Composable
-private fun TableView(rows: List<List<String>>, header: Boolean = true) {
+private fun ParaView(b: SPara) = ByText(b.text) {
+    when (b.style) {
+        SStyle.TAG -> Badge(b.text)
+        SStyle.ITEM -> Row(Modifier.padding(start = (22 * b.level).dp)) {
+            Text(
+                if (b.level > 0 && b.marker == "•") "–" else if (b.marker == "→" && RichText.isArabic(b.text.first())) "←" else b.marker,
+                fontSize = 15.sp, lineHeight = 25.sp, color = Palette.Gold, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(end = 8.dp).widthIn(min = 14.dp)
+            )
+            Text(emphasized(b.text, b.emphasis), fontSize = 15.sp, lineHeight = 25.sp, color = Palette.TextPrimary)
+        }
+        else -> Text(
+            emphasized(b.text, b.emphasis), fontSize = 15.sp, lineHeight = 25.sp, color = Palette.TextPrimary,
+            fontWeight = if (b.style == SStyle.LABEL) FontWeight.Bold else FontWeight.Normal
+        )
+    }
+}
+
+@Composable
+private fun ByText(text: String, content: @Composable () -> Unit) {
+    val dir = if (Summary.rtl(text)) LayoutDirection.Rtl else LayoutDirection.Ltr
+    CompositionLocalProvider(LocalLayoutDirection provides dir) { Box(Modifier.fillMaxWidth()) { content() } }
+}
+
+@Composable
+private fun Badge(text: String) = Text(
+    text, fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, color = Palette.Gold,
+    modifier = Modifier.border(1.dp, Palette.Gold, RoundedCornerShape(9.dp)).padding(horizontal = 8.dp, vertical = 1.dp)
+)
+
+@Composable
+private fun TableView(rows: List<List<String>>, header: Boolean = true, tidy: Boolean = false) {
     val cols = rows.maxOfOrNull { it.size } ?: 1
     val line = Palette.Divider
     Column(
@@ -683,12 +716,22 @@ private fun TableView(rows: List<List<String>>, header: Boolean = true) {
                             .border(0.5.dp, line)
                             .padding(horizontal = 6.dp, vertical = 5.dp)
                     ) {
-                        Text(
-                            row.getOrNull(ci) ?: "",
-                            fontSize = 12.sp, lineHeight = 17.sp,
-                            fontWeight = if (header && ri == 0) FontWeight.Bold else FontWeight.Normal,
-                            color = Palette.TextPrimary
-                        )
+                        val cell = row.getOrNull(ci) ?: ""
+                        val weight = if (header && (ri == 0 || tidy && ci == 0)) FontWeight.Bold else FontWeight.Normal
+                        val lines = if (tidy) Summary.cellLines(cell) else emptyList()
+                        if (lines.size < 2 && lines.none { it.tag || it.marker.isNotEmpty() }) {
+                            Text(cell, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = weight, color = Palette.TextPrimary)
+                        } else ByText(cell) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                for (q in lines) if (q.tag) Badge(q.text) else Row {
+                                    if (q.marker.isNotEmpty()) Text(
+                                        q.marker, fontSize = 12.sp, lineHeight = 17.sp, color = Palette.Gold, fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(end = 5.dp)
+                                    )
+                                    Text(q.text, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = weight, color = Palette.TextPrimary)
+                                }
+                            }
+                        }
                     }
                 }
             }

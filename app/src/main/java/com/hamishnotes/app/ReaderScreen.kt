@@ -315,7 +315,6 @@ private fun ReaderContent(s: DocSession) {
             }
             // نافذة الكتابة المكبّرة
             if (s.zoomBox != null && !c.focusMode) ZoomPanel(s, pdf)
-            if (BuildConfig.TEST_APP && !c.focusMode) ReadTimerCard(s)
         }
         if (c.focusMode) FocusOverlay(Modifier.align(Alignment.TopEnd).padding(14.dp))
         // مشغّل التسجيل الصوتي
@@ -4943,4 +4942,13 @@ private fun PhoneDock(s: DocSession, modifier: Modifier = Modifier) {
             onDismiss = { showPicker = false }
         )
     }
+}
+
+/** علامة «TEST» في الشريط العلوي. */
+@Composable
+private fun TestTag() {
+    Text(
+        "TEST", color = Palette.ChromeFg, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
+        modifier = Modifier.padding(horizontal = 4.dp).border(1.dp, Palette.ChromeFg, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp)
+    )
 }

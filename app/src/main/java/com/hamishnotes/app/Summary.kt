@@ -1,5 +1,6 @@
 package com.hamishnotes.app
 
+import kotlin.math.max
 import androidx.compose.ui.graphics.toArgb
 
 /**
@@ -13,23 +14,43 @@ sealed interface SBlock {
     val key: String
 }
 
-data class SHeading(val text: String, override val marks: List<TextMark>, override val key: String = "") : SBlock
+/** level: 1 عنوان، 2 عنوان فرعي. */
+data class SHeading(
+    val text: String, override val marks: List<TextMark>, override val key: String = "", val level: Int = 1
+) : SBlock
 
-/** فقرة؛ emphasis = أجزاء تظهر بخط عريض وتظليل (نص ظُلّل مرتين). */
+/** TEXT نص، ITEM بند قائمة، LABEL عنوان صغير يسبق شرحه، TAG شارة مثل «HY». */
+enum class SStyle { TEXT, ITEM, LABEL, TAG }
+
+/**
+ * فقرة؛ emphasis = أجزاء تظهر بخط عريض وتظليل (نص ظُلّل مرتين).
+ * marker = علامة البند (• أو 1. أو ←) ولا يحتويها text، و level مستواه.
+ */
 data class SPara(
     val text: String,
     val emphasis: List<String>,
     override val marks: List<TextMark>,
-    override val key: String = ""
-) : SBlock
+    override val key: String = "",
+    val style: SStyle = SStyle.TEXT,
+    val level: Int = 0,
+    val marker: String = ""
+) : SBlock {
+    /** النص كما يُنسخ: بعلامته ومستواه. */
+    val full: String get() = "    ".repeat(level) + (if (marker.isEmpty()) "" else "$marker ") + text
+}
 
 /** header = الصف الأول عناوين أعمدة. */
 data class STable(
     val rows: List<List<String>>,
     override val marks: List<TextMark>,
     override val key: String = "",
-    val header: Boolean = true
+    val header: Boolean = true,
+    /** «مرتّب»: نقاط الخلية كل واحدة في سطر، والعمود الأول عريض. */
+    val tidy: Boolean = false
 ) : SBlock
+
+/** سطر داخل خلية جدول. */
+class CellLine(val marker: String, val text: String, val tag: Boolean)
 
 /**
  * جدول من صنع المستخدم أو جدول عدّله.
@@ -68,10 +89,10 @@ object Summary {
     private const val TERMINAL = ".!?؟…"
 
     private sealed interface Piece
-    private class PHeading(val text: String) : Piece
+    private class PHeading(val text: String, val level: Int) : Piece
     private class PTable(val rows: List<List<String>>) : Piece
-    /** verbatim: معادلة أو أسهم أو بند قائمة؛ يظهر كما هو دون دمج ولا تنظيف. */
-    private class PPara(val text: String, val verbatim: Boolean = false) : Piece
+    /** verbatim: معادلة أو أسهم أو بند قائمة؛ يظهر كما هو دون دمج ولا تنظيف. level = مستوى البند. */
+    private class PPara(val text: String, val verbatim: Boolean = false, val level: Int = 0) : Piece
 
     /** يقرأ صيغة نص التمييز: فقرات بسطر فارغ، "# " عنوان، " | " بين خلايا الجدول. */
     private fun parse(text: String): List<Piece> {
@@ -80,13 +101,16 @@ object Summary {
             val lines = raw.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
             if (lines.isEmpty()) continue
             when {
-                lines[0][0] == RichText.VERBATIM -> out.add(PPara(lines.joinToString("\n").replace(RichText.VERBATIM.toString(), "").trim(), true))
-                lines[0].startsWith("# ") -> {
-                    out.add(PHeading(lines[0].removePrefix("# ").trim()))
+                lines[0][0] == RichText.VERBATIM -> {
+                    val pad = lines[0].drop(1).takeWhile { it == ' ' }.length
+                    out.add(PPara(lines.joinToString("\n").replace(RichText.VERBATIM.toString(), "").trim(), true, pad / 2))
+                }
+                lines[0].startsWith("# ") || lines[0].startsWith("## ") -> {
+                    out.add(PHeading(lines[0].trimStart('#').trim(), if (lines[0][1] == '#') 2 else 1))
                     if (lines.size > 1) out.add(PPara(lines.drop(1).joinToString("\n")))
                 }
                 lines.all { it.contains('|') } ->
-                    out.add(PTable(lines.map { l -> l.split('|').map { it.trim() } }))
+                    out.add(PTable(lines.map { l -> l.split('|').map { it.replace(RichText.VERBATIM.toString(), "").trim() } }))
                 else -> out.add(PPara(lines.joinToString("\n")))
             }
         }
@@ -95,76 +119,233 @@ object Summary {
 
     private fun norm(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 
-    /** هل الفقرة التالية تكمل السابقة؟ */
+    private fun words(s: String) = s.split(' ').count { w -> w.any { it.isLetterOrDigit() } }
+
+    private const val DOTS = "•●▪◦■○‣➢✓✔"
+    private val marked = Regex("^([$DOTS·*\\-–—→➔]|\\(?\\d{1,2}[.)]|\\(?\\p{L}[.)])(?:\\s+(?=\\S)|(?<=\\d[.)])(?=\\p{L}{2}))")
+    private val dotted = Regex("^[$DOTS]\\s")
+    private val inline = Regex("\\s+(?=[$DOTS]\\s)")
+    private val tag = Regex("(?:OSOS |Very )?HY", RegexOption.IGNORE_CASE)
+    private val tailTag = Regex("\\s+((?:OSOS |Very )?HY)$")
+    private val rights = Regex("(?i)حقوق.{0,12}(محفوظ|النشر)|©|copyright|all rights reserved")
+    private val link = Regex("(?i)(https?://|www\\.|\\b[\\w-]+\\.(com|net|org|edu|ly)\\b)")
+
+    /** كلمة لا تنتهي بها جملة: ما بعدها يكملها. */
+    private val open = setOf(
+        "a", "an", "the", "of", "to", "in", "for", "with", "and", "or", "by", "from", "at", "on", "as", "is", "are", "that", "which", "than", "into",
+        "من", "إلى", "على", "في", "عن", "أو", "التي", "الذي", "أن", "مع", "بين", "هو", "هي", "ثم"
+    )
+
+    /** يبدأ بحرف صغير من كلمة عادية (لا pH ولا mRNA). */
+    private fun lowerStart(s: String): Boolean {
+        val w = s.trimStart('(', '"', '“').substringBefore(' ')
+        return w.isNotEmpty() && w[0].isLowerCase() && w.drop(1).none { it.isUpperCase() || it.isDigit() } && !marked.containsMatchIn(s)
+    }
+
+    /** هل النص التالي بقية جملة السابق؟ الشك = لا، فيبقى كل منهما في سطره. */
     private fun continues(prev: String, next: String): Boolean {
-        val end = prev.trimEnd().lastOrNull() ?: return false
-        if (end == ':' || end == '：') return false
-        val startsLower = next.firstOrNull()?.isLowerCase() == true
-        return end !in TERMINAL || startsLower
+        val p = prev.trimEnd()
+        val end = p.lastOrNull() ?: return false
+        if (end in TERMINAL || end == ':' || end == '：' || marked.containsMatchIn(next)) return false
+        return lowerStart(next) || end == ',' || end == '،' || p.substringAfterLast(' ').lowercase() in open
     }
 
     private fun emphasisOf(m: TextMark, text: String): List<String> =
-        if (m.level >= 2) listOf(text) else m.emphasis
+        if (m.level >= 2) listOf(text) else m.emphasis.map { it.trim().replace(marked, "") }
+
+    /** اتجاه النص: عربي إن غلبت حروفه. */
+    fun rtl(text: String): Boolean {
+        val ar = text.count { RichText.isArabic(it) && it.isLetter() }
+        return ar > 0 && ar * 2 >= text.count { it.isLetter() && !RichText.isArabic(it) }
+    }
+
+    private class Part(val text: String, val style: SStyle, val level: Int = 0, val marker: String = "", val flow: Boolean = false)
+
+    /** بند قائمة: علامته، ونقاطه أو أسهمه الداخلية تحته. */
+    private fun item(text: String, level: Int): List<Part> {
+        val mark = marked.find(text)
+        val body = if (mark == null) text else text.substring(mark.range.last + 1)
+        val own = mark?.groupValues?.get(1) ?: ""
+        val sub = level + if (mark == null) 0 else 1
+        val dots = body.split(inline)
+        val out = ArrayList<Part>()
+        for ((i, d) in dots.withIndex()) {
+            val m = if (i == 0) null else marked.find(d)
+            val t = if (m == null) d else d.substring(m.range.last + 1)
+            val steps = t.split(Regex("\\s+→\\s+"))
+            // «مثل: → أ → ب»: الأسهم هنا نقاط تحت الجملة، لا تتابع
+            val list = steps.size > 1 && steps[0].endsWith(':')
+            val marker = if (i == 0) own else m?.groupValues?.get(1) ?: "•"
+            val lv = if (i == 0) level else sub
+            out.add(Part(if (list) steps[0] else t, if (marker.isEmpty()) SStyle.TEXT else SStyle.ITEM, lv, marker, marker.isEmpty() && steps.size > 1))
+            if (list) steps.drop(1).forEach { out.add(Part(it, SStyle.ITEM, lv + 1, "→")) }
+        }
+        return out
+    }
+
+    /** فقرة عادية إلى أجزائها: عناوين صغيرة وشرحها وبنودها. الأسطر المقطوعة تعود إلى جملتها. */
+    private fun parts(text: String): List<Part> {
+        val segs = ArrayList<String>()
+        val rows = text.split('\n').map { it.trimStart(RichText.VERBATIM).trim() }
+        // كل سطر قصير ويبدأ بحرف كبير: أسطر مستقلة لا جملة ملتفة
+        val list = rows.size >= 3 && rows.all { it.firstOrNull()?.isUpperCase() == true && words(it) <= 8 }
+        for (ln in text.split('\n')) {
+            val hard = ln.startsWith(RichText.VERBATIM)
+            val t = ln.replace(RichText.VERBATIM.toString(), "").trim()
+            if (t.isEmpty()) continue
+            val prev = segs.lastOrNull()
+            when {
+                prev == null || dotted.containsMatchIn(t) || tag.matches(t) || tag.matches(prev) -> segs.add(t)
+                prev.endsWith(':') && words(prev) <= 6 && '\n' !in prev -> segs.add(t)
+                (hard || list || t.endsWith(':') && words(t) <= 4 && t[0].isUpperCase()) && !continues(prev, t) -> segs.add(t)
+                else -> segs[segs.lastIndex] = "$prev\n$t"
+            }
+        }
+        val out = ArrayList<Part>()
+        for ((i, raw) in segs.withIndex()) {
+            val t = TextTidy.clean(raw, keepWords = true)
+            if (t.isEmpty()) continue
+            val n = words(t)
+            when {
+                tag.matches(t) -> out.add(Part(t, SStyle.TAG))
+                marked.containsMatchIn(t) -> out += item(t, 0)
+                t.endsWith(':') && n <= 6 && !lowerStart(t) -> out.add(Part(t, SStyle.LABEL))
+                i == 0 && segs.size > 1 && n in 1..5 && t.last().isLetterOrDigit() && !lowerStart(t) && '→' !in t -> out.add(Part(t, SStyle.LABEL))
+                else -> out += item(t, 0)
+            }
+        }
+        return out
+    }
+
+    /** أسطر خلية الجدول: كل نقطة في سطر، والشارة وحدها. */
+    fun cellLines(cell: String): List<CellLine> {
+        val t = tailTag.find(cell)
+        val body = if (t == null) cell else cell.substring(0, t.range.first)
+        val out = body.trim().split(inline).filter { it.isNotBlank() }.mapTo(ArrayList()) { s ->
+            val m = if (dotted.containsMatchIn(s)) marked.find(s) else null
+            if (m == null) CellLine("", s.trim(), tag.matches(s.trim())) else CellLine("•", s.substring(m.range.last + 1).trim(), false)
+        }
+        if (t != null) out.add(CellLine("", t.groupValues[1], true))
+        return out
+    }
+
+    /** تذييل الصفحات: رابط أو نص صغير في آخر التمييز يتكرر في ثلاث صفحات فأكثر، أو رقم الصفحة نفسه. */
+    private fun footers(all: List<Pair<TextMark, List<Piece>>>): (TextMark, Int, Piece) -> Boolean {
+        fun key(p: Piece): String? = (p as? PPara)?.takeIf { !it.verbatim && words(it.text) <= 8 }?.text?.trim()?.takeIf { !tag.matches(it) }
+        val pages = HashMap<String, HashSet<Int>>()
+        val shift = HashMap<Int, HashSet<Int>>()
+        // سطر أخير عادي يتكرر في صفحات قليلة قد يكون معلومة (تسمية في مخطط): لا يُخفى إلا إن كان في ربع الصفحات على الأقل
+        val many = max(3, (all.map { it.first.page }.distinct().size + 3) / 4)
+        fun known(k: String) = link.containsMatchIn(k) || rights.containsMatchIn(k)
+        for ((m, ps) in all) for ((i, p) in ps.withIndex()) {
+            val k = key(p) ?: continue
+            if (i == ps.lastIndex || known(k)) pages.getOrPut(k) { HashSet() }.add(m.page)
+            if (k.length <= 4) k.toIntOrNull()?.let { shift.getOrPut(it - m.page) { HashSet() }.add(m.page) }
+        }
+        return { m, i, p ->
+            val k = key(p)
+            val last = i == all.first { it.first === m }.second.lastIndex
+            k != null && ((pages[k]?.size ?: 0) >= (if (known(k)) 3 else if (last) many else Int.MAX_VALUE) ||
+                k.length <= 4 && k.toIntOrNull()?.let { (shift[it - m.page]?.size ?: 0) >= 3 } == true)
+        }
+    }
 
     /**
-     * @param tidy true = ترتيب: تنظيف، دمج المقاطع التي تكمل بعضها، وجمع المكرر كنص مهم.
+     * @param tidy true = مرتّب: عناوين وبنود بمستوياتها وجداول واضحة، والأسطر المقطوعة تعود إلى جملها، بكلمات الصفحة نفسها
+     *             (لا يُحذف إلا تذييل يتكرر في الصفحات، والمكرر بين تمييزين في الصفحة نفسها يُجمع كنص مهم).
      *             false = كما التُقط: كل تمييز كما هو (مع العناوين والجداول).
      */
     fun build(marksInOrder: List<TextMark>, tidy: Boolean): List<SBlock> {
-        val out = ArrayList<SBlock>()
-        val seen = HashMap<String, Int>() // نص مطبَّع ← موضع الفقرة في out
-        val exact = HashSet<String>() // مفاتيح الفقرات التي تبقى كما هي
-        val mode = if (tidy) "t" else "r"
-        for (m in marksInOrder) {
-            for ((pi, p) in parse(m.text).withIndex()) {
-                // مفتاح ثابت: الوضع + التمييز + رقم الجزء داخل نصه (لا يتغير بدمج أجزاء أخرى)
-                val key = "$mode:${m.id}#$pi"
-                when (p) {
-                    is PHeading -> {
-                        val t = if (tidy) TextTidy.clean(p.text) else p.text
-                        val last = out.lastOrNull()
-                        if (tidy && last is SHeading && norm(last.text) == norm(t)) continue
-                        out.add(SHeading(t, listOf(m), key))
-                    }
-                    is PTable -> out.add(STable(p.rows, listOf(m), key))
-                    is PPara -> {
-                        if (!tidy) {
-                            out.add(SPara(p.text.replace("\n", " ").trim(), emphasisOf(m, p.text.replace("\n", " ").trim()), listOf(m), key))
-                            continue
-                        }
-                        val c = if (p.verbatim) p.text else TextTidy.clean(p.text)
-                        if (c.isEmpty()) continue
-                        // رموز المعادلة جزء من معناها، فلا تُحذف عند البحث عن المكرر
-                        val key = if (p.verbatim) c else norm(c)
-                        // نفس النص ظُلّل في تمييز آخر: لا نكرره، بل نجعله مهمًا
-                        val dup = seen[key]
-                        if (dup != null) {
-                            val old = out[dup] as SPara
-                            out[dup] = old.copy(emphasis = (old.emphasis + c).distinct(), marks = old.marks + m)
-                            continue
-                        }
-                        val last = out.lastOrNull()
-                        if (!p.verbatim && last is SPara && last.key !in exact && continues(last.text, c)) {
-                            out[out.lastIndex] = SPara(
-                                "${last.text} $c",
-                                (last.emphasis + emphasisOf(m, c)).distinct(),
-                                last.marks + m,
-                                last.key
-                            )
-                        } else {
-                            out.add(SPara(c, emphasisOf(m, c), listOf(m), key))
-                            if (p.verbatim) exact.add(key)
-                        }
-                        seen[key] = out.lastIndex
-                    }
+        val parsed = marksInOrder.map { it to parse(it.text) }
+        return if (tidy) tidy(parsed) else raw(parsed)
+    }
+
+    // مفتاح ثابت: الوضع + التمييز + رقم الجزء داخل نصه (لا يتغير بدمج أجزاء أخرى)
+    private fun raw(parsed: List<Pair<TextMark, List<Piece>>>): List<SBlock> = parsed.flatMap { (m, pieces) ->
+        pieces.mapIndexed { pi, p ->
+            val key = "r:${m.id}#$pi"
+            when (p) {
+                is PHeading -> SHeading(p.text, listOf(m), key)
+                is PTable -> STable(p.rows, listOf(m), key)
+                is PPara -> p.text.replace(RichText.VERBATIM.toString(), "").replace("\n", " ").trim().let { t ->
+                    SPara(t, if (m.level >= 2) listOf(t) else m.emphasis, listOf(m), key)
                 }
             }
         }
-        if (!tidy) return out
-        // تنظيف نهائي للفقرات: جمل واضحة تبدأ بحرف كبير وتنتهي بنقطة
-        return out.map { b ->
-            if (b is SPara && b.key !in exact) b.copy(text = TextTidy.sentences(b.text).joinToString(" ")) else b
+    }
+
+    private fun tidy(parsed: List<Pair<TextMark, List<Piece>>>): List<SBlock> {
+        val out = ArrayList<SBlock>()
+        val seen = HashMap<String, Int>() // نص مطبَّع ← موضع الفقرة في out
+        val flows = HashSet<String>() // «أ → ب»: لا يُلصق بها ما بعدها
+        val footer = footers(parsed)
+        for ((m, pieces) in parsed) {
+            var fresh = true // أول جزء من هذا التمييز
+            for ((pi, p) in pieces.withIndex()) {
+                val key = "t:${m.id}#$pi"
+                if (footer(m, pi, p)) continue
+                when (p) {
+                    is PHeading -> {
+                        val t = TextTidy.clean(p.text, keepWords = true)
+                        val last = out.lastOrNull()
+                        if (last is SHeading && norm(last.text) == norm(t)) continue
+                        out.add(SHeading(t, listOf(m), key, p.level))
+                    }
+                    is PTable -> {
+                        // صف أول بخلية واحدة هو عنوان الجدول
+                        var rows = p.rows
+                        if (rows.size > 2 && rows[0].count { it.isNotBlank() } == 1 && rows[1].count { it.isNotBlank() } > 1) {
+                            out.add(SPara(rows[0].first { it.isNotBlank() }, emptyList(), listOf(m), "$key.c", SStyle.LABEL))
+                            rows = rows.drop(1)
+                        }
+                        out.add(STable(rows, listOf(m), key, tidy = true))
+                    }
+                    is PPara -> {
+                        val ps = if (p.verbatim) item(p.text, p.level) else parts(p.text)
+                        val next = pieces.getOrNull(pi + 1)
+                        for ((k, q) in ps.withIndex()) {
+                            val id = if (k == 0) key else "$key.$k"
+                            val last = out.lastOrNull()
+                            // سطر قصير تحت عنوان الصفحة مباشرة: عنوان فرعي
+                            if (!fresh && k == 0 && ps.size == 1 && q.style == SStyle.TEXT && !p.verbatim && next != null && last is SHeading && last.level == 1 &&
+                                words(q.text) in 1..6 && q.text.last().let { it.isLetterOrDigit() || it == ')' } && q.text.any { it.isLetter() } && !lowerStart(q.text)
+                            ) {
+                                out.add(SHeading(q.text, listOf(m), id, 2))
+                                continue
+                            }
+                            // نفس النص ظُلّل مرتين في الصفحة: لا نكرره، بل نجعله مهمًا (وفي صفحة أخرى له سياقه فيبقى)
+                            val same = q.marker + if (p.verbatim) q.text else norm(q.text)
+                            val dup = seen[same]?.let { out[it] as SPara }
+                            if (dup != null && (words(q.text) >= 4 || p.verbatim) && dup.marks.all { it.id != m.id && it.page == m.page }) {
+                                out[seen.getValue(same)] = dup.copy(emphasis = (dup.emphasis + q.text).distinct(), marks = dup.marks + m)
+                                continue
+                            }
+                            // المعادلة في سطرها دائمًا
+                            val joins = !p.verbatim && q.style == SStyle.TEXT || q.style == SStyle.LABEL && !q.text.endsWith(':')
+                            if (k == 0 && joins && last is SPara && last.key !in flows && !q.flow &&
+                                (last.style == SStyle.ITEM || last.style == SStyle.TEXT && words(last.text) >= 3) && continues(last.text, q.text)
+                            ) {
+                                out[out.lastIndex] = last.copy(
+                                    text = "${last.text} ${q.text}",
+                                    emphasis = (last.emphasis + emphasisOf(m, q.text)).distinct(),
+                                    marks = (last.marks + m).distinctBy { it.id }
+                                )
+                                seen.values.remove(out.lastIndex)
+                                continue
+                            }
+                            // سطر قصير قبل قائمة نقاطه: عنوانها
+                            val leads = ps.size == 1 && !p.verbatim && q.style == SStyle.TEXT && words(q.text) in 1..5 && q.text.last().isLetterOrDigit() &&
+                                q.text.any { it.isLetter() } && !lowerStart(q.text) && next is PPara && next.verbatim && marked.containsMatchIn(next.text)
+                            out.add(SPara(q.text, emphasisOf(m, q.text), listOf(m), id, if (leads) SStyle.LABEL else q.style, q.level, q.marker))
+                            if (q.flow || p.verbatim && q.marker.isEmpty()) flows.add(id)
+                            seen[same] = out.lastIndex
+                        }
+                    }
+                }
+                fresh = false
+            }
         }
+        return out
     }
 
     private fun withKey(b: SBlock, k: String): SBlock = when (b) {
@@ -321,7 +502,7 @@ object Summary {
             sb.append('\n')
             when (b) {
                 is SHeading -> sb.append(b.text).append('\n')
-                is SPara -> sb.append(b.text).append('\n')
+                is SPara -> sb.append(b.full).append('\n')
                 is STable -> b.rows.forEach { sb.append(it.joinToString(" | ")).append('\n') }
             }
         }

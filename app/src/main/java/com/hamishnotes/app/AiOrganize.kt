@@ -1067,77 +1067,160 @@ internal fun about(text: String, near: String): String {
     return hit.flatMap { listOf(it, it + 1) }.distinct().filter { it in ss.indices }.take(10).joinToString("\n") { ss[it] }
 }
 
+/** سطر ليس من المادة: رابط أو بريد أو حقوق نشر أو رقم صفحة. */
+private val notContent = Regex("(?i)https?://|www\\.|\\S+@\\S+\\.\\S+|\\b[\\w-]+\\.(?:com|org|net|edu)\\b|privacy.?policy|copyright|all rights reserved|©|(?:جميع )?الحقوق محفوظ|^[\\d\\s./-]+$")
+internal fun isContent(line: String) = !notContent.containsMatchIn(line)
+
+internal class ExplainSource(val title: String, val url: String, val text: String)
+
+internal fun explainSources(e: WebSearch.Evidence): List<ExplainSource> {
+    if (e.empty) return emptyList()
+    return e.text.split(Regex("\\n\\n(?=\\[\\d+\\])")).mapIndexedNotNull { i, part ->
+        val (title, url) = e.sources.getOrNull(i) ?: return@mapIndexedNotNull null
+        // النص مقصوص عند حد الطول: ينتهي عند آخر جملة كاملة
+        val ss = StudyGen.sentences(part.substringAfter('\n').trim())
+        val whole = if (ss.size > 1 && ss.last().last() !in ".!?؟…\"»)") ss.dropLast(1) else ss
+        whole.filter(::isContent).joinToString(" ").takeIf { it.isNotBlank() }?.let { ExplainSource(title, url, it) }
+    }
+}
+
+/** نقاط الشرح بلا روابط ولا تكرار. إن لم يكتب النموذج شيئًا: أول جمل المصدر الأول، فلا يبقى الشرح فارغًا. */
+internal fun explainPoints(made: List<String>, sources: List<ExplainSource>): List<String> {
+    val out = ArrayList<String>()
+    fun put(p: String) {
+        val t = p.trim().trimStart('•', '-', ' ')
+        val w = TrustedSources.terms(t).toSet()
+        if (w.size >= 2 && isContent(t) && out.none { TrustedSources.cover(w, it) > 0.8 }) out.add(t)
+    }
+    made.forEach(::put)
+    if (out.isEmpty()) sources.firstOrNull()?.let { s -> StudyGen.sentences(s.text).take(3).forEach(::put) }
+    return out.take(6)
+}
+
 /**
- * «اشرح» لنص محدد: شرح في نقاط يكتبه النموذج من الصفحة نفسها ومن المصادر المعتمدة، ثم نصوص المصادر مع روابطها.
+ * «اشرح» لنص محدد، في تبويبين: «الشرح» نقاط يكتبها النموذج من الصفحة ومن المصادر، و«المصادر» نصوصها وروابطها.
  * كل نقطة تُفحص مقابل النص الذي أُخذت منه، فلا يُكتب شيء من خارجه.
  */
 @Composable
 fun AiExplainDialog(text: String, near: String = "", onDismiss: () -> Unit) {
     var said by remember { mutableStateOf<List<String>?>(null) }
-    val none = remember { WebSearch.Evidence("", emptyList()) }
-    var ev by remember { mutableStateOf<WebSearch.Evidence?>(null) }
-    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    var found by remember { mutableStateOf<List<ExplainSource>?>(null) }
     val on = WebSearch.enabled
     androidx.compose.runtime.LaunchedEffect(text, on) {
-        if (on) ev = try {
-            WebSearch.evidence(text.split(Regex("\\s+")).take(14).joinToString(" "), 2600, pages = 2, claims = text)
-        } catch (e: CancellationException) { throw e } catch (t: Throwable) { none }
-        if (Ai.ready) said = try {
-            val gen = StudyGen { p, n -> Ai.ask(p, n) }
-            val web = ev?.text?.split(Regex("\\n\\n(?=\\[\\d+\\])"))?.take(2)?.joinToString("\n") { it.substringAfter('\n').trim() } ?: ""
-            (gen.points(web, 4) + gen.points(about(text, near), 3)).distinct()
+        said = null
+        found = if (!on) emptyList() else null
+        val src = if (!on) emptyList() else try {
+            explainSources(WebSearch.evidence(text.split(Regex("\\s+")).take(14).joinToString(" "), 2600, pages = 2, claims = text, explain = true))
         } catch (e: CancellationException) { throw e } catch (t: Throwable) { emptyList() }
+        found = src
+        val made = if (!Ai.ready) emptyList() else try {
+            val gen = StudyGen { p, n -> Ai.ask(p, n) }
+            val page = about(text, near.lines().filter(::isContent).joinToString("\n"))
+            gen.points(src.take(2).joinToString("\n") { it.text }, 4) + gen.points(page, 3)
+        } catch (e: CancellationException) { throw e } catch (t: Throwable) { emptyList() }
+        said = explainPoints(made, src)
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(L("✦ شرح", "✦ Explain")) },
-        text = {
-            Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
-                Text(text, fontSize = 12.sp, color = Palette.TextSecondary, maxLines = 4)
-                Spacer(Modifier.height(10.dp))
-                val e = ev
-                if (Ai.ready && (said == null || said!!.isNotEmpty())) {
-                    if (said == null) Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(18.dp), color = Palette.NavyText, strokeWidth = 2.dp)
-                        Spacer(Modifier.width(10.dp))
-                        Text(L("جارٍ كتابة الشرح…", "Writing the explanation…"), fontSize = 14.sp, color = Palette.TextPrimary)
-                    } else {
-                        said!!.forEach { p -> Text("•  $p", fontSize = 15.sp, lineHeight = 23.sp, color = Palette.TextPrimary, modifier = Modifier.padding(bottom = 6.dp)) }
-                        Text(L("كتبه النموذج من الصفحة والمصادر. راجعه قبل الاعتماد عليه.", "Written by the model from the page and sources. Review it before relying on it."), fontSize = 12.sp, color = Palette.TextSecondary)
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    if (on && e != null && !e.empty) Text(L("من المصادر", "From the sources"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText, modifier = Modifier.padding(bottom = 4.dp))
-                }
-                when {
-                    !on -> Text(
-                        L("لشرح أوسع: مصادر معتمدة على الإنترنت (مثل ويكيبيديا وMedlinePlus). تُرسل كلمات النص المحدد للبحث فقط، لا ملفاتك.",
-                            "For more: trusted internet sources (such as Wikipedia and MedlinePlus). Only the words of the selected text are sent to search, never your files."),
-                        fontSize = 14.sp, lineHeight = 21.sp, color = Palette.TextPrimary
+        containerColor = Palette.Surface,
+        title = { Text(L("✦ شرح", "✦ Explain"), color = Palette.TextPrimary) },
+        text = { ExplainBody(text, said, found, on) },
+        confirmButton = {
+            if (on) TextButton(onClick = onDismiss) { Text(L("إغلاق", "Close"), color = Palette.NavyText) }
+            else TextButton(onClick = { WebSearch.toggle(true) }) { Text(L("تشغيل البحث", "Turn on search"), color = Palette.NavyText) }
+        },
+        dismissButton = { if (!on) TextButton(onClick = onDismiss) { Text(L("إغلاق", "Close"), color = Palette.NavyText) } }
+    )
+}
+
+/** نص اتجاهه من لغته: العربي من اليمين والإنجليزي من اليسار، مهما كانت لغة الواجهة. */
+@Composable
+private fun OwnDirection(t: String, content: @Composable () -> Unit) {
+    val ar = t.count { it in '\u0600'..'\u06FF' } * 2 > t.count { it.isLetter() }
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalLayoutDirection provides if (ar) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr
+    ) { content() }
+}
+
+/** said أو found بقيمة null: ما زال يُجهَّز. */
+@Composable
+internal fun ExplainBody(text: String, said: List<String>?, found: List<ExplainSource>?, on: Boolean, first: Int = 0) {
+    var tab by remember { mutableStateOf(first) }
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    @Composable
+    fun waiting(t: String) = Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        CircularProgressIndicator(Modifier.size(18.dp), color = Palette.NavyText, strokeWidth = 2.dp)
+        Spacer(Modifier.width(10.dp))
+        Text(t, fontSize = 14.sp, color = Palette.TextPrimary)
+    }
+    Column(Modifier.fillMaxWidth()) {
+        OwnDirection(text) {
+            Text(
+                text.replace(Regex("\\s+"), " ").trim(), fontSize = 14.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary, maxLines = 3,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.NavySoft).padding(horizontal = 14.dp, vertical = 10.dp)
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, Palette.Divider, RoundedCornerShape(12.dp)).padding(4.dp)) {
+            val n = found?.size ?: 0
+            listOf(L("الشرح", "Explanation"), L("المصادر", "Sources") + if (n > 0) " ($n)" else "").forEachIndexed { i, name ->
+                Text(
+                    name, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    color = if (tab == i) Color.White else Palette.TextSecondary,
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(9.dp)).background(if (tab == i) Palette.Navy else Color.Transparent)
+                        .clickable { tab = i }.padding(vertical = 11.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        androidx.compose.runtime.key(tab) {
+            Column(Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 380.dp).verticalScroll(rememberScrollState())) {
+                if (tab == 0) when {
+                    said == null -> waiting(if (found == null) L("جارٍ البحث في المصادر…", "Searching the sources…") else L("جارٍ كتابة الشرح…", "Writing the explanation…"))
+                    said.isEmpty() -> Text(
+                        if (on) L("لم يُوجد شرح لهذا النص. جرّب تحديد المصطلح وحده.", "No explanation found for this text. Try selecting only the term.")
+                        else L("لا يوجد في الصفحة ما يكفي لشرحه. شغّل البحث لشرح من مصادر معتمدة.", "The page does not say enough about it. Turn on search for an explanation from trusted sources."),
+                        fontSize = 14.sp, lineHeight = 22.sp, color = Palette.TextPrimary
                     )
-                    e == null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(10.dp))
-                        Text(L("جارٍ البحث في المصادر…", "Searching the sources…"), fontSize = 14.sp)
+                    else -> {
+                        said.forEach { p ->
+                            OwnDirection(p) {
+                                Row(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                                    androidx.compose.foundation.layout.Box(Modifier.padding(top = 9.dp).size(6.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Palette.Navy))
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(p, fontSize = 15.sp, lineHeight = 24.sp, color = Palette.TextPrimary, modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                        Text(L("راجع الشرح قبل الاعتماد عليه.", "Review the explanation before relying on it."), fontSize = 12.sp, color = Palette.TextSecondary, modifier = Modifier.fillMaxWidth())
                     }
-                    e.empty -> Text(L("لم يُوجد شرح في المصادر، أو لا اتصال بالإنترنت.", "No explanation found in the sources, or no internet connection."), fontSize = 14.sp)
-                    else -> e.text.split(Regex("\\n\\n(?=\\[\\d+\\])")).forEachIndexed { i, part ->
-                        Text(part.substringAfter('\n').trim(), fontSize = 14.sp, lineHeight = 22.sp, color = Palette.TextPrimary)
-                        e.sources.getOrNull(i)?.let { (title, url) ->
-                            Text(
-                                title, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText,
-                                modifier = Modifier.clickable { try { uri.openUri(url) } catch (t: Throwable) {} }.padding(top = 4.dp, bottom = 14.dp)
-                            )
+                } else when {
+                    !on -> Text(
+                        L("مصادر معتمدة على الإنترنت (مثل ويكيبيديا وMedlinePlus). تُرسل كلمات النص المحدد للبحث فقط، لا ملفاتك.",
+                            "Trusted internet sources (such as Wikipedia and MedlinePlus). Only the words of the selected text are sent to search, never your files."),
+                        fontSize = 14.sp, lineHeight = 22.sp, color = Palette.TextPrimary
+                    )
+                    found == null -> waiting(L("جارٍ البحث في المصادر…", "Searching the sources…"))
+                    found.isEmpty() -> Text(L("لم يُوجد مصدر عن هذا النص، أو لا اتصال بالإنترنت.", "No source found for this text, or no internet connection."), fontSize = 14.sp, lineHeight = 22.sp, color = Palette.TextPrimary)
+                    else -> found.forEach { s ->
+                        OwnDirection(s.text) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, Palette.Divider, RoundedCornerShape(12.dp))
+                                    .clickable { try { uri.openUri(s.url) } catch (t: Throwable) {} }.padding(14.dp)
+                            ) {
+                                Text(s.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText, modifier = Modifier.fillMaxWidth())
+                                Spacer(Modifier.height(6.dp))
+                                Text(s.text, fontSize = 14.sp, lineHeight = 22.sp, color = Palette.TextPrimary, maxLines = 8, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
+                                Spacer(Modifier.height(8.dp))
+                                Text(L("افتح المصدر ↗", "Open source ↗"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
+                            }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            if (on) TextButton(onClick = onDismiss) { Text(L("إغلاق", "Close")) }
-            else TextButton(onClick = { WebSearch.toggle(true) }) { Text(L("تشغيل البحث", "Turn on search"), color = Palette.NavyText) }
-        },
-        dismissButton = { if (!on) TextButton(onClick = onDismiss) { Text(L("إغلاق", "Close")) } }
-    )
+        }
+    }
 }
 
 /** زر «✦ اصنعها بالذكاء» داخل البطاقات والخريطة. يعطل بلا تظليل. */

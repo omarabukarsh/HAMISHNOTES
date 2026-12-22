@@ -117,6 +117,18 @@ class TrustedSources(private val fetch: (String) -> String?) {
             return want.count { it in have || it.length >= 6 && it.take(5) in stems }.toDouble() / want.size
         }
 
+        /** اسم المقالة هو الموضوع نفسه، أو جزء منه («Epidemiology» لـ«Analytical Epidemiology»). */
+        fun sameTopic(title: String, q: String): Boolean {
+            val t = terms(title.substringBefore(" (")).toSet()
+            return t.isNotEmpty() && cover(t, q) == 1.0
+        }
+
+        /** المصدر يتحدث عن النص المحدد: فيه نصف كلماته المهمة على الأقل. يستبعد نتيجة بحث لا علاقة لها به. */
+        fun onTopic(source: String, q: String): Boolean {
+            val want = terms(q).filter { w -> w.length >= 3 && w.none { it.isDigit() } }.toSet()
+            return want.isEmpty() || cover(want, source) >= 0.5
+        }
+
         fun words(s: String) = s.split(' ', '\n').count { it.isNotEmpty() }
 
         private val marks = Regex("[\\u064B-\\u0652\\u0670\\u0640]")

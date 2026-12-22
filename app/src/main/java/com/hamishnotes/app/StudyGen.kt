@@ -121,7 +121,7 @@ class StudyGen(private val ask: suspend (prompt: String, maxChars: Int) -> Strin
         /** «أكمل الفراغ»: النقطة نفسها ورقمها محذوف. لنقطة تقوم وحدها وفيها رقم أو رقمان. */
         fun gap(line: String): Pair<String, String>? {
             val t = line.trim().replace("**", "").trimEnd('.', '؛', ' ')
-            if (words(t) !in 5..28 || vague.find(t)?.range?.first == 0) return null
+            if (words(t) !in 5..28 || t.first() in "([«" || vague.find(t)?.range?.first == 0) return null
             val all = gapNum.findAll(t).toList()
             // «October 14, 1806»: السنة أهم من اليوم
             val m = all.firstOrNull { it.value.trim().length == 4 && all.size == 2 && t.substring(all[0].range.last + 1, all[1].range.first).trim() == "," && it == all[1] } ?: all.firstOrNull() ?: return null

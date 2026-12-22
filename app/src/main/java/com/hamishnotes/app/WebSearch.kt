@@ -164,10 +164,10 @@ object WebSearch {
      * أدلة للسؤال: مقاطع من مصادر معتمدة مرقّمة. تُخزَّن بحسب النص فلا يتكرر الطلب.
      * تعيد أدلة فارغة إن لم يُفعَّل البحث أو لا اتصال أو لم يُوجد شيء.
      */
-    suspend fun evidence(query: String, maxChars: Int = 1600, pages: Int = 1, topic: String = "", claims: String = ""): Evidence {
+    suspend fun evidence(query: String, maxChars: Int = 1600, pages: Int = 1, topic: String = "", claims: String = "", explain: Boolean = false): Evidence {
         val q = query.replace(Regex("\\s+"), " ").trim().take(160)
         if (!enabled || q.count { it.isLetter() } < 3) return Evidence("", emptyList())
-        val f = File(dir(), AiStructure.hash("2|$q|$maxChars|$pages|$claims") + ".json")
+        val f = File(dir(), AiStructure.hash("3|$q|$maxChars|$pages|$claims|$explain") + ".json")
         withContext(Dispatchers.IO) {
             try {
                 if (f.exists() && System.currentTimeMillis() - f.lastModified() < 7L * 24 * 3600 * 1000) {
@@ -189,8 +189,16 @@ object WebSearch {
             } catch (t: Throwable) {
             }
             val exact = hits.size
-            hits.addAll(wikipedia(if (ar) "ar" else "en", q).filter { w -> hits.none { it.title == w.title } })
-            if (hits.size == exact) hits.addAll(wikipedia(if (ar) "en" else "ar", q))
+            val wiki = wikipedia(if (ar) "ar" else "en", q)
+            if (explain) {
+                // الشرح يبدأ بتعريف الموضوع: مقدمة المقالة التي اسمها هو النص المحدد، قبل الجمل المتفرقة
+                val main = wiki.filter { TrustedSources.sameTopic(it.title.substringBefore(" — "), q) }.take(1)
+                hits.removeAll { h -> main.any { it.title == h.title } }
+                hits.addAll(0, main)
+            }
+            hits.addAll(wiki.filter { w -> hits.none { it.title == w.title } })
+            // اللغة الأخرى فقط إن لم يوجد شيء بلغة النص
+            if (hits.isEmpty() || !explain && hits.size == exact) hits.addAll(wikipedia(if (ar) "en" else "ar", q))
             val engine = brave(q).ifEmpty { duck(q) }
             val ranked = engine.filter { rank(it.url) > 0 && hits.none { h -> host(h.url) == host(it.url) } }.sortedByDescending { rank(it.url) }
             var fetched = 0
@@ -201,6 +209,7 @@ object WebSearch {
                 val txt = t.ifBlank { h.text }
                 if (txt.length >= 60) hits.add(Hit(h.title, h.url, txt))
             }
+            if (explain) hits.removeAll { !TrustedSources.onTopic(it.title + " " + it.text, q) }
             val sb = StringBuilder()
             val src = ArrayList<Pair<String, String>>()
             for (h in hits) {

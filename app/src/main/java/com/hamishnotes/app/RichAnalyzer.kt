@@ -1671,11 +1671,13 @@ internal class RichAnalyzer(private val nets: RichNets) {
         val inline = ArrayList<Triple<RLine, RLine, ArrowSeg?>>()
         for (a in arrows) {
             if (max(a.x1, a.x2) < 0.012f * w || min(a.x1, a.x2) > 0.988f * w) continue // حافة الصفحة
-            upDown(a, lines, inner, h)?.let { ln ->
+            val mark = upDown(a, lines, inner, h)
+            if (mark != null) {
                 // العلامة في وسط سطر قُسم عندها: يعود سطرًا واحدًا
-                val prev = lines.filter { it !== ln && abs(it.box.cy - ln.box.cy) < 0.4f * h && ln.box.l - it.box.r in 0f..2.2f * h }.maxByOrNull { it.box.r }
-                if (prev != null && !ln.rtl && ln.words.minByOrNull { it.l }!!.text in setOf("↑", "↓")) inline.add(Triple(prev, ln, null))
-            }?.let { continue }
+                val prev = lines.filter { it !== mark && abs(it.box.cy - mark.box.cy) < 0.4f * h && mark.box.l - it.box.r in 0f..2.2f * h }.maxByOrNull { it.box.r }
+                if (prev != null && !mark.rtl && mark.words.minByOrNull { it.l }!!.text in setOf("↑", "↓")) inline.add(Triple(prev, mark, null))
+                continue
+            }
             if (alongText(a, lines, h)) continue
             val boxed = inner.any { it.dist(a.x1, a.y1) < 1.2f * h || it.dist(a.x2, a.y2) < 1.2f * h }
             if (!boxed && hypot(a.x1 - a.x2, a.y1 - a.y2) < 1.1f * h) continue

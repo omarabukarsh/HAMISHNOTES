@@ -408,7 +408,8 @@ object Summary {
         var prev: MarkPart? = null // موضع آخر جزء كُتب
         var prevOf: TextMark? = null
         for ((m, pieces) in parsed) {
-            imageOf(m, "t")?.let { out.add(it); prev = null; prevOf = null; continue }
+            val image = imageOf(m, "t")
+            if (image != null) { out.add(image); prev = null; prevOf = null; continue }
             var fresh = true // أول جزء من هذا التمييز
             for ((pi, p) in pieces.withIndex()) {
                 val key = "t:${m.id}#$pi"

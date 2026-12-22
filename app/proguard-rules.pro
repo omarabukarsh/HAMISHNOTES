@@ -50,3 +50,7 @@
 -dontwarn ai.onnxruntime.**
 -keep class org.opencv.** { *; }
 -dontwarn org.opencv.**
+
+# النموذج اللغوي: مكتبته تنادي أصنافها من الكود الأصلي (JNI) بأسمائها
+-keep class com.google.ai.edge.litertlm.** { *; }
+-dontwarn com.google.ai.edge.litertlm.**

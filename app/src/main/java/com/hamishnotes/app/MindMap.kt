@@ -254,6 +254,18 @@ object MindMap {
         return place(withText, allItems(marks, withText), listOf(key), target) to key
     }
 
+    /** يضيف كل فكرة رئيسية فرعًا وأفكارها الفرعية تحتها، نصوصًا حرة يعدّلها المستخدم كغيرها. فرع أُضيف من قبل لا يتكرر. */
+    fun addTopics(edits: MapEdits, marks: List<TextMark>, topics: List<StudyTopic>, newId: () -> String): MapEdits {
+        var e = edits
+        for (t in topics) {
+            val old = build("", marks, e).branches.firstOrNull { it.text == t.title }
+            val branch = if (old != null) old.key else addFree(e, marks, t.title, MapTarget(null, null), newId()).let { (n, k) -> e = n; k } ?: continue
+            val have = old?.children?.map { it.text }?.toSet().orEmpty()
+            for (p in t.points) if (p !in have && p != t.title) e = addFree(e, marks, p, MapTarget(branch, null), newId()).first
+        }
+        return e
+    }
+
     /** وصف قصير لاسم عقدة داخل جملة شرح (لا يغيّر نصها في الخريطة). */
     fun quote(text: String, words: Int = 5): String {
         val w = text.trim().split(Regex("\\s+"))

@@ -57,7 +57,9 @@ private val ossItems = listOf(
     OssItem("PaddleOCR and PaddleX models (PP-OCRv5 text detection, PP-OCRv5 Arabic, SLANet_plus, PP-DocLayout-S)", "PaddlePaddle Authors", "Apache License 2.0", "apache-2.0.txt"),
     OssItem("OpenCV", "OpenCV team and contributors", "Apache License 2.0", "apache-2.0.txt"),
     OssItem("ONNX Runtime", "Microsoft Corporation", "MIT License", "mit-onnxruntime.txt"),
-    OssItem("Pix2Text MFR 1.5 (formula model)", "Breezedeus", "MIT License", "mit-pix2text.txt")
+    OssItem("Pix2Text MFR 1.5 (formula model)", "Breezedeus", "MIT License", "mit-pix2text.txt"),
+    OssItem("LiteRT-LM", "Google LLC", "Apache License 2.0", "apache-2.0.txt"),
+    OssItem("Gemma 3 270M, modified (Smart review model), and its training data", "Google LLC; modified by Hamish Studio", "Gemma Terms of Use (not open source; free to use); data: Apache 2.0, MIT, CC BY 4.0", "gemma-terms.txt")
 )
 
 /** «تراخيص المكتبات المفتوحة»: قائمة بالمكوّنات وتراخيصها مع النص الكامل للترخيص. */
@@ -284,7 +286,7 @@ fun termsText(): String = L(
 إن سجّلت محاضرة أو حديثًا فأنت مسؤول عن الحصول على إذن من تسجّل لهم، وعن الالتزام بأنظمة جامعتك وقوانين بلدك.
 
 5. الميزات التلقائية
-الترجمة، وقراءة النص من الصفحات، وتحويل الكتابة اليدوية إلى نص، والملخصات تُنتج تلقائيًا وقد تحتوي أخطاء. لا تعتمد عليها وحدها في معلومات مهمة، وهي ليست استشارة مهنية أو طبية أو قانونية؛ راجع دائمًا المصدر الأصلي.
+الترجمة، وقراءة النص من الصفحات، وتحويل الكتابة اليدوية إلى نص، والملخصات، و«مراجعة ذكية» تُنتج تلقائيًا وقد تحتوي أخطاء. لا تعتمد عليها وحدها في معلومات مهمة، وهي ليست استشارة مهنية أو طبية أو قانونية؛ راجع دائمًا المصدر الأصلي.
 
 6. الحفظ والنسخ الاحتياطي
 ملفاتك وملاحظاتك محفوظة على جهازك. أنت مسؤول عن عمل نسخ احتياطية منها؛ قد تضيع عند حذف التطبيق أو تعطل الجهاز.
@@ -308,7 +310,7 @@ fun termsText(): String = L(
 يمكنك حذف حسابك في أي وقت من الإعدادات ← الحساب ← حذف حسابي. حذف الحساب يلغي تجديد اشتراكك أيضًا.
 
 11. مكوّنات الأطراف الأخرى
-يستخدم التطبيق مكوّنات مفتوحة المصدر وخدمات Google ML Kit وفق تراخيصها وشروطها (انظر «تراخيص المكتبات المفتوحة» في التطبيق). وتسري شروط Google Play على المشتريات.
+يستخدم التطبيق مكوّنات مفتوحة المصدر وخدمات Google ML Kit وفق تراخيصها وشروطها (انظر «تراخيص المكتبات المفتوحة» في التطبيق). وتسري شروط Google Play على المشتريات. تعمل «مراجعة ذكية» بنموذج Gemma معدَّل على جهازك. Gemma is provided under and subject to the Gemma Terms of Use found at gemma.ai/resources/terms. لا يجوز استخدامها في أي استخدام تمنعه سياسة الاستخدام المحظور لـ Gemma (gemma.ai/resources/prohibited-use) ولا بما يخالف القوانين؛ وهذه القيود جزء ملزم من هذه الشروط.
 
 12. المسؤولية
 في حدود ما يسمح به القانون، لا يتحمل المطوّر مسؤولية الخسائر غير المباشرة أو فقدان البيانات الناتج عن استخدام التطبيق. ولا يستثني هذا أي مسؤولية لا يجوز استثناؤها قانونًا.
@@ -339,7 +341,7 @@ You are responsible for the files you open in the app and for your right to use 
 If you record a lecture or conversation, you are responsible for getting permission from the people you record and for following your university's rules and the law in your country.
 
 5. Automatic features
-Translation, page text reading, handwriting-to-text and summaries are produced automatically and may contain errors. Do not rely on them alone for important information, and they are not professional, medical or legal advice; always check the original source.
+Translation, page text reading, handwriting-to-text, summaries and Smart review are produced automatically and may contain errors. Do not rely on them alone for important information, and they are not professional, medical or legal advice; always check the original source.
 
 6. Storage and backup
 Your files and notes are stored on your device. You are responsible for backing them up; they may be lost if the app is uninstalled or the device fails.
@@ -363,7 +365,7 @@ The app, its name, logo and design belong to the developer. What you write and a
 You can delete your account anytime in Settings → Account → Delete my account. Deleting your account also cancels your subscription renewal.
 
 11. Third-party components
-The app uses open-source components and Google ML Kit under their licenses and terms (see "Open-source licenses" in the app). Google Play's terms apply to purchases.
+The app uses open-source components and Google ML Kit under their licenses and terms (see "Open-source licenses" in the app). Google Play's terms apply to purchases. "Smart review" runs a modified Gemma model on your device. Gemma is provided under and subject to the Gemma Terms of Use found at gemma.ai/resources/terms. You must not use Smart review for any use restricted by the Gemma Prohibited Use Policy (gemma.ai/resources/prohibited-use) or in violation of applicable laws; these restrictions are a binding part of these terms.
 
 12. Liability
 To the extent permitted by law, the developer is not liable for indirect loss or data loss resulting from use of the app. This does not exclude any liability that cannot be excluded by law.

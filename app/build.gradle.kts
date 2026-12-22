@@ -151,6 +151,12 @@ android {
     androidResources { noCompress += "onnx" }
     // المكتبتان تحملان نسخة من مكتبة C++ نفسها
     packaging { jniLibs { pickFirsts += "**/libc++_shared.so" } }
+    // النموذج اللغوي: في نسخة المتجر (AAB) حزمة install-time يثبّتها Google Play مع التطبيق.
+    // ملف APK لا يحمل الحزم، فتوضع ملفاتها نفسها داخله (نسخ التجربة والمعاينة).
+    assetPacks += ":studymodel"
+    if (gradle.startParameter.taskNames.none { it.contains("bundle", ignoreCase = true) }) {
+        sourceSets.getByName("main").assets.srcDir(rootProject.file("studymodel/src/main/assets"))
+    }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -163,6 +169,9 @@ android {
         getByName("androidTest").assets.srcDir("src/sharedTest/assets")
     }
 }
+
+// اختبارات الحاسوب تشغّل النموذج بنسخة الحاسوب من المكتبة نفسها
+configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach { exclude("com.google.ai.edge.litertlm", "litertlm-android") }
 
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
 
@@ -203,11 +212,14 @@ dependencies {
     // القراءة المحسّنة للملخصات: مشغّل النماذج (MIT) ومعالجة الصور (Apache 2.0). النماذج في assets/rich.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     implementation("org.opencv:opencv:4.12.0")
+    // مشغّل النموذج اللغوي على الجهاز (Apache 2.0). 0.16.1 آخر إصدار مبني بـ Kotlin 2.2
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.16.1")
 
     testImplementation("junit:junit:4.13.2")
     // نفس المكتبتين لنظام الحاسوب: اختبار جودة القراءة دون جهاز
     testImplementation("com.microsoft.onnxruntime:onnxruntime:1.32.0")
     testImplementation("org.openpnp:opencv:4.9.0-0")
+    testImplementation("com.google.ai.edge.litertlm:litertlm-jvm:0.16.1")
     // اختبارات الواجهة على الحاسوب (سحب العناصر من النافذة إلى الصفحة) بلا جهاز
     testImplementation("org.robolectric:robolectric:4.14.1") {
         // مكتبة الرسم الأصلية (≈160MB) غير لازمة: الاختبارات تقيس المواضع لا البكسلات

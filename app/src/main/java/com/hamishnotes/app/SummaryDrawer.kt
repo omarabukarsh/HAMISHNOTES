@@ -127,6 +127,9 @@ fun SummaryDrawer(
 
     // الخريطة الذهنية: تُبنى من «كما التُقط»
     var mapOpen by remember { mutableStateOf(false) }
+    // «مراجعة ذكية»: تظهر فقط إن وصل النموذج مع التطبيق وكان الجهاز يكفيه
+    var smartOpen by remember { mutableStateOf(false) }
+    val smart = remember { StudyModel.available(context) }
     var selectForMap by remember { mutableStateOf(false) }
     // نصوص تُوضع الآن: تفتح الخريطة لاختيار مكانها
     var placeKeys by remember { mutableStateOf<List<String>?>(null) }
@@ -226,6 +229,9 @@ fun SummaryDrawer(
                 TextButton(enabled = blocks.isNotEmpty(), onClick = {
                     copy(context, Summary.plainText(s.title, blocks))
                 }) { Text(L("نسخ الكل", "Copy all"), fontSize = 13.sp) }
+                if (smart) TextButton(enabled = blocks.isNotEmpty(), onClick = { smartOpen = true }) {
+                    Text(L("مراجعة ذكية", "Smart review"), fontSize = 13.sp, color = Palette.GoldDeep, fontWeight = FontWeight.Bold)
+                }
                 TextButton(enabled = blocks.isNotEmpty(), onClick = onExport) {
                     Text("PDF", fontSize = 13.sp)
                 }
@@ -481,6 +487,8 @@ fun SummaryDrawer(
 
     if (studying) StudyDialog(s, cards, onDismiss = { studying = false })
 
+    if (smartOpen) StudyAiDialog(s, blocks, onDismiss = { smartOpen = false })
+
     if (mapOpen) MindMapDialog(s, onJump = { m -> mapOpen = false; onJump(m) }, onDismiss = { mapOpen = false })
 
     val pk = placeKeys
@@ -546,6 +554,8 @@ fun SummaryDrawer(
         )
     }
 }
+
+internal fun copyStudy(context: Context, text: String) = copy(context, text)
 
 private fun copy(context: Context, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

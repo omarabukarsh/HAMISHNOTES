@@ -259,6 +259,18 @@ class DocSession(entry: DocEntry) {
         AppController.say(MsgKind.DONE, L("أُضيفت البطاقة", "Card added"))
     }
 
+    /** بطاقات من «مراجعة ذكية» دفعة واحدة، دون ما هو موجود. */
+    fun addStudyCards(cards: List<StudyCard>) {
+        val have = customCards.map { it.front.trim() to it.back.trim() }.toSet()
+        val add = cards.filter { (it.front to it.back) !in have }.map { Card("u:" + UUID.randomUUID().toString(), it.front, it.back) }
+        if (add.isNotEmpty()) {
+            customCards = customCards + add
+            persist()
+            Widgets.refresh(AppController.appContext, Widgets.Group.CARDS)
+        }
+        AppController.say(MsgKind.DONE, if (add.isEmpty()) L("هذه البطاقات موجودة بالفعل", "These cards are already added") else L("أُضيفت البطاقات: ${add.size}", "Cards added: ${add.size}"))
+    }
+
     fun updateCustomCard(cardId: String, front: String, back: String) {
         val f = front.trim()
         val b = back.trim()
@@ -1902,6 +1914,12 @@ class DocSession(entry: DocEntry) {
     /** يضيف نصًا حرًا في الخريطة (غير مرتبط بالملخص). */
     fun mapAddFree(text: String, target: MapTarget) =
         changeMap { MindMap.addFree(it, allMarks(), text, target, UUID.randomUUID().toString()).first }
+
+    /** أفكار «مراجعة ذكية» فروعًا ونقاطًا في الخريطة (خطوة تراجع واحدة). */
+    fun addStudyMap(topics: List<StudyTopic>) {
+        changeMap { MindMap.addTopics(it, allMarks(), topics) { UUID.randomUUID().toString() } }
+        AppController.say(MsgKind.DONE, L("أُضيفت الأفكار إلى الخريطة", "Ideas added to the map"))
+    }
 
     /** يضع النصوص (بترتيبها) في المكان المختار على الخريطة. */
     fun mapPlace(keys: List<String>, target: MapTarget) = changeMap { MindMap.place(it, mapItems(), keys, target) }

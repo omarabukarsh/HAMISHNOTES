@@ -21,7 +21,7 @@ If you record a lecture or conversation, you are responsible for getting permiss
 
 ## 5. Automatic features
 
-Translation, page text reading, handwriting-to-text and summaries are produced automatically and may contain errors. Do not rely on them alone for important information, and they are not professional, medical or legal advice; always check the original source.
+Translation, page text reading, handwriting-to-text, summaries and Smart review are produced automatically and may contain errors. Do not rely on them alone for important information, and they are not professional, medical or legal advice; always check the original source.
 
 ## 6. Storage and backup
 
@@ -51,7 +51,7 @@ You can delete your account anytime in Settings → Account → Delete my accoun
 
 ## 11. Third-party components
 
-The app uses open-source components and Google ML Kit under their licenses and terms (see "Open-source licenses" in the app). Google Play's terms apply to purchases.
+The app uses open-source components and Google ML Kit under their licenses and terms (see "Open-source licenses" in the app). Google Play's terms apply to purchases. "Smart review" runs a modified Gemma model on your device. Gemma is provided under and subject to the Gemma Terms of Use found at gemma.ai/resources/terms. You must not use Smart review for any use restricted by the Gemma Prohibited Use Policy (gemma.ai/resources/prohibited-use) or in violation of applicable laws; these restrictions are a binding part of these terms.
 
 ## 12. Liability
 
@@ -96,7 +96,7 @@ Web version: https://omarabukarsh.github.io/hamishnotes-site/terms/
 
 ## 5. الميزات التلقائية
 
-الترجمة، وقراءة النص من الصفحات، وتحويل الكتابة اليدوية إلى نص، والملخصات تُنتج تلقائيًا وقد تحتوي أخطاء. لا تعتمد عليها وحدها في معلومات مهمة، وهي ليست استشارة مهنية أو طبية أو قانونية؛ راجع دائمًا المصدر الأصلي.
+الترجمة، وقراءة النص من الصفحات، وتحويل الكتابة اليدوية إلى نص، والملخصات، و«مراجعة ذكية» تُنتج تلقائيًا وقد تحتوي أخطاء. لا تعتمد عليها وحدها في معلومات مهمة، وهي ليست استشارة مهنية أو طبية أو قانونية؛ راجع دائمًا المصدر الأصلي.
 
 ## 6. الحفظ والنسخ الاحتياطي
 
@@ -126,7 +126,7 @@ Web version: https://omarabukarsh.github.io/hamishnotes-site/terms/
 
 ## 11. مكوّنات الأطراف الأخرى
 
-يستخدم التطبيق مكوّنات مفتوحة المصدر وخدمات Google ML Kit وفق تراخيصها وشروطها (انظر «تراخيص المكتبات المفتوحة» في التطبيق). وتسري شروط Google Play على المشتريات.
+يستخدم التطبيق مكوّنات مفتوحة المصدر وخدمات Google ML Kit وفق تراخيصها وشروطها (انظر «تراخيص المكتبات المفتوحة» في التطبيق). وتسري شروط Google Play على المشتريات. تعمل «مراجعة ذكية» بنموذج Gemma معدَّل على جهازك. Gemma is provided under and subject to the Gemma Terms of Use found at gemma.ai/resources/terms. لا يجوز استخدامها في أي استخدام تمنعه سياسة الاستخدام المحظور لـ Gemma (gemma.ai/resources/prohibited-use) ولا بما يخالف القوانين؛ وهذه القيود جزء ملزم من هذه الشروط.
 
 ## 12. المسؤولية
 

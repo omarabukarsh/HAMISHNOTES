@@ -44,7 +44,7 @@ class RichQualityTest {
                 a.lastCheck = ""
                 a.lastNumbers = ""
                 val t = System.nanoTime()
-                val page = a.read(img, words, typed, emptyList(), null, 1)
+                val page = a.read(img, words, typed && words.size >= 3, emptyList(), null, 1) // كما يفعل التطبيق: صفحة بلا نص تُقرأ من صورتها
                 val ms = (System.nanoTime() - t) / 1_000_000
                 log.append("$name typed=$typed $ms ms ${a.times} ${a.lastTable} ${if (a.lastCheck != "") "check=" + a.lastCheck else ""} ${if (a.lastNumbers != "") "numbers=" + a.lastNumbers else ""} links=${page.links.size}\n")
                 File(dir, "$name.${if (typed) "typed" else "image"}.new.txt").writeText(RichText.buildAll(page))

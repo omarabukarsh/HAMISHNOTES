@@ -622,7 +622,7 @@ internal class RichAnalyzer(private val nets: RichNets) {
             mine.forEach { used[it] = true }
             var words = when {
                 arabic && exact -> placed(r.words.map { (q, x) -> RichWord(ArabicLayer.whole(q), x.start, bx.t, x.endInclusive, bx.b, 0, 0) }, seen)
-                arabic -> numbers(r.words.map { (q, x) -> RichWord(latinFix(q, x, seen), x.start, bx.t, x.endInclusive, bx.b, 0, 0) }, seen, img, text, false)
+                arabic -> numbers(r.words.map { (q, x) -> RichWord(ArabicLayer.whole(latinFix(q, x, seen)), x.start, bx.t, x.endInclusive, bx.b, 0, 0) }, seen, img, text, false)
                 seen.isNotEmpty() -> numbers(seen, r.words.map { (q, x) -> RichWord(q, x.start, bx.t, x.endInclusive, bx.b, 0, 0) }, img, text, true)
                 r.conf >= 0.6f -> r.words.map { (q, x) -> RichWord(q, x.start, bx.t, x.endInclusive, bx.b, 0, 0) }
                 else -> emptyList()
@@ -1071,6 +1071,8 @@ internal class RichAnalyzer(private val nets: RichNets) {
             ln.words = ln.words - first
             return ln.words.isNotEmpty()
         }
+        // «a low hill»: أداة التنكير في أول السطر شكل صغير يشبه النقطة
+        if (first.text == "a") return false
         // أول شكل من جهة بداية السطر (قد يقع داخل مستطيل السطر أو قبله)
         val edge = if (ln.rtl) ln.inkBox.r else ln.inkBox.l
         val x0 = if (ln.rtl) edge - 1.6f * h else edge - 2f * h

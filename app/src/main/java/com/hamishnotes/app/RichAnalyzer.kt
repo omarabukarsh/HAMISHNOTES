@@ -58,9 +58,41 @@ internal class RichAnalyzer(private val nets: RichNets) {
         if (timed("scan") { misplaced(input, printed) }) return readPage(input, printed, false, extra, inkOnly, version)
         val fixed = timed("numbers") { numbers(input, ArabicLayer.repair(printed)) }
         // نص عربي تالف في الملف: تُقرأ الصفحة من صورتها، ويبقى من نص الملف إنجليزيه وأرقامه
+        val seen = timed("layout") { nets.layout(input) }
+        // ما في الملف صحيح لكنه ناقص: يبقى كله، ويُقرأ الباقي من الصورة
+        if (timed("missing") { missing(input, fixed, seen) }) return readPage(input, fixed.filter { it.text[0] != RichText.DOUBT }, false, extra, inkOnly, version, true)
         val broken = !ArabicLayer.urdu(fixed) && (ArabicLayer.damaged(fixed) || ArabicLayer.suspicious(fixed) && timed("check") { !agrees(input, fixed) })
         return if (broken) readPage(input, fixed.filter { ArabicLayer.exact(it.text) && it.text[0] != RichText.DOUBT }, false, extra, inkOnly, version, true)
-        else readPage(input, fixed.map { w -> ArabicLayer.whole(w.text).let { if (it == w.text) w else w.copy(text = it) } }, true, extra, inkOnly, version)
+        else readPage(input, fixed.map { w -> ArabicLayer.whole(w.text).let { if (it == w.text) w else w.copy(text = it) } }, true, extra, inkOnly, version, seen = seen)
+    }
+
+    /** أغلب كلام الصفحة المطبوع غائب عن نص الملف (خطه بلا جدول حروف): لا يكفي ما في الملف. */
+    private fun missing(input: Mat, words: List<OcrWord>, seen: List<Region>): Boolean {
+        val w = input.cols().toFloat()
+        val boxes = words.map { Bx(it.l * w, it.t * w, it.r * w, it.b * w) }
+        // نظرة سريعة: أشرطة حبر بشكل أسطر، لا نص فوقها
+        val gray = Mat()
+        Imgproc.cvtColor(input, gray, Imgproc.COLOR_BGR2GRAY)
+        val ink = RichArrows.ink(gray)
+        for (b in boxes) b.grow(0.15f * b.h).let { Imgproc.rectangle(ink, Point(it.l.toDouble(), it.t.toDouble()), Point(it.r.toDouble(), it.b.toDouble()), Scalar(0.0), -1) }
+        val kernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(max(3.0, 0.014 * w), 1.0))
+        Imgproc.dilate(ink, ink, kernel)
+        val stats = Mat()
+        val lab = Mat()
+        val ce = Mat()
+        val n = Imgproc.connectedComponentsWithStats(ink, lab, stats, ce, 8, CvType.CV_32S)
+        val bands = (1 until n).count { i ->
+            val bw = stats.get(i, 2)[0]
+            val bh = stats.get(i, 3)[0]
+            bh in 0.008 * w..0.05 * w && bw > 5 * bh && stats.get(i, 4)[0] > 0.3 * bw * bh
+        }
+        listOf(gray, ink, kernel, stats, lab, ce).forEach { it.release() }
+        if (bands < 4) return false
+        // ثم يُتأكد بأسطر مكتوبة فعلًا خارج الصور، وهي أكثر من نص الملف
+        val pictures = seen.filter { it.score >= 0.5f && it.label in setOf("image", "chart", "seal", "header_image", "footer_image") }.map { it.box }
+        val rows = nets.detect(input).map { it.first }.filter { b -> b.w > 5 * b.h && pictures.none { it.inter(b) > 0.6f * b.area } }
+        val bare = rows.filter { b -> boxes.none { it.inter(b) > 0.2f * it.area } }
+        return bare.size >= 4 && bare.sumOf { it.w.toDouble() } > 0.5 * rows.sumOf { it.w.toDouble() }
     }
 
     private fun dark(gray: ByteArray, mean: ByteArray, at: Int) = (gray[at].toInt() and 255) < (mean[at].toInt() and 255) - 25
@@ -201,7 +233,7 @@ internal class RichAnalyzer(private val nets: RichNets) {
 
     var lastCheck = ""
 
-    private fun readPage(input: Mat, printed: List<OcrWord>, typed: Boolean, extra: List<OcrWord>, inkOnly: Mat?, version: Int, exact: Boolean = false): RichPage {
+    private fun readPage(input: Mat, printed: List<OcrWord>, typed: Boolean, extra: List<OcrWord>, inkOnly: Mat?, version: Int, exact: Boolean = false, seen: List<Region>? = null): RichPage {
         val w = input.cols().toFloat()
         var bgr = input
         var base = printed.map { RichWord(it.text.removePrefix(RichText.DOUBT.toString()), it.l * w, it.t * w, it.r * w, it.b * w, it.line, 0, doubt = it.text.startsWith(RichText.DOUBT)) }
@@ -230,6 +262,7 @@ internal class RichAnalyzer(private val nets: RichNets) {
                 else -> it
             }
         }
+        if (typed) base = spelled(timed("ligatures") { ligatures(bgr, ink, base) })
         if (typed && base.isNotEmpty()) timed("matrix") {
             base = RichMatrix.fold(ink, base, base.map { it.b - it.t }.sorted().let { it[it.size / 2] })
         }
@@ -248,7 +281,7 @@ internal class RichAnalyzer(private val nets: RichNets) {
         val h = usual { it.box.h } ?: (w * 0.02f)
         inkH = usual { it.inkBox.h } ?: h
         long = lines.filter { it.words.size >= 6 }.map { it.box.h }
-        val regions = timed("layout") { nets.layout(clean) }
+        val regions = seen ?: timed("layout") { nets.layout(clean) }
 
         // ---------- الجداول ----------
         val tables = ArrayList<Pair<Bx, List<RichWord>>>()
@@ -562,7 +595,7 @@ internal class RichAnalyzer(private val nets: RichNets) {
         for (bx in boxes) {
             val t = nets.tight(text, bx) ?: continue
             if (t.h < 0.2f * h) continue
-            val r = nets.readLine(img, text, t)
+            val r = nets.readLine(img, text, t).let { LineRead(decimals(it.words, t.h), it.conf) }
             val mine = base.indices.filter { !used[it] && bx.has(base[it].cx, base[it].cy) }
             val arabic = r.arabic >= 1 && r.conf >= 0.55f && r.arabic * 3 >= r.latin
             val seen = mine.map { base[it] }
@@ -585,6 +618,22 @@ internal class RichAnalyzer(private val nets: RichNets) {
             val bx = Bx.of(ws.map { Bx(it.l, it.t, it.r, it.b) })
             if (found.none { it.inter(bx) > 0.3f * bx.area }) out.add(RLine(ws, bx, false))
         }
+    }
+
+    /** «1» و«.» و«5» قُرئت منفصلة: عدد عشري واحد، وإلا انقلب ترتيبها في السطر العربي. */
+    private fun decimals(words: List<Pair<String, ClosedFloatingPointRange<Float>>>, h: Float): List<Pair<String, ClosedFloatingPointRange<Float>>> {
+        val s = words.sortedBy { it.second.start }.toMutableList()
+        fun near(a: Int) = s[a + 1].second.start - s[a].second.endInclusive < 0.3f * h
+        var i = 0
+        while (i + 2 < s.size) {
+            val (a, b, c) = s.subList(i, i + 3).map { it.first }
+            if ((b == "." || b == ",") && a.isNotEmpty() && a.all { it in '0'..'9' } && c.isNotEmpty() && c.all { it in '0'..'9' } && near(i) && near(i + 1)) {
+                s[i] = a + b + c to s[i].second.start..s[i + 2].second.endInclusive
+                s.removeAt(i + 2)
+                s.removeAt(i + 1)
+            } else i++
+        }
+        return if (s.size == words.size) words else s
     }
 
     /** أرقام الملف وإنجليزيّه مكان ما قُرئ في مواضعها من السطر العربي. */
@@ -627,6 +676,66 @@ internal class RichAnalyzer(private val nets: RichNets) {
         val m = shape.find(got) ?: return t.filterNot(::unknown)
         var k = 0
         return buildString { for (c in t) append(if (unknown(c)) m.groupValues[++k] else c) }
+    }
+
+    private val tied = "ffi|ffl|ff|fi|fl|ft|tt|ti|tf|ty|fy|tty|Th"
+
+    /** «certi» و«Je»: أحرف ملتصقة لا يذكرها الملف أصلًا، يدل عليها حبر ملاصق للكلمة بلا نص. لا يُقبل إلا ما يكمل الكلمة نفسها. */
+    private fun ligatures(bgr: Mat, ink: Mat, base: List<RichWord>): List<RichWord> {
+        fun latin(q: RichWord) = q.text.any { it in 'a'..'z' || it in 'A'..'Z' } && q.text.none { it.code >= 0x590 }
+        val gone = HashSet<RichWord>()
+        val made = HashMap<RichWord, RichWord>()
+        for (row in base.groupBy { it.line }.values.map { g -> g.sortedBy { it.l } }) for ((i, q) in row.withIndex()) {
+            if (q in gone || !latin(q) || !q.text.last().isLetter()) continue
+            val hh = q.b - q.t
+            val next = row.getOrNull(i + 1)
+            val to = min(q.r + 1.3f * hh, next?.l ?: Float.MAX_VALUE)
+            if (hh < 8f || to - q.r < 0.28f * hh || to >= ink.cols()) continue
+            // عمود حبر في وسط ارتفاع السطر
+            fun dark(x: Int) = (0 until 24).any { k -> ink.get((q.t + hh * (0.22f + 0.5f * k / 24)).toInt().coerceIn(0, ink.rows() - 1), x)[0] > 0 }
+            val from = q.r.toInt() + 1
+            if ((from..(q.r + 0.16f * hh).toInt()).none(::dark)) continue
+            var end = from
+            var blank = 0
+            var x = from
+            while (x < to.toInt() && blank < 0.16f * hh) {
+                if (dark(x)) { end = x; blank = 0 } else blank++
+                x++
+            }
+            if (end - q.r < 0.25f * hh || end - q.r > 1.15f * hh) continue
+            val rest = next?.takeIf { it.l - end < 0.16f * hh && latin(it) && it.text[0].isLowerCase() }
+            val bx = Bx(q.l, q.t, rest?.r ?: end.toFloat(), q.b)
+            val got = nets.tight(ink, bx.pad(hh * 0.1f, hh * 0.08f))?.let { nets.readLine(bgr, ink, it) }?.words?.joinToString("") { it.first } ?: continue
+            val m = Regex(Regex.escape(q.text) + "(" + tied + ")" + if (rest != null) Regex.escape(rest.text) else "").find(got) ?: continue
+            made[q] = q.copy(text = q.text + m.groupValues[1] + (rest?.text ?: ""), r = bx.r)
+            if (rest != null) gone.add(rest)
+        }
+        return if (made.isEmpty()) base else base.filter { it !in gone }.map { made[it] ?: it }
+    }
+
+    /** «1 4 T H   M A R C H»: حروف متباعدة للزينة تعود كلمات. */
+    private fun spelled(base: List<RichWord>): List<RichWord> {
+        var out = base
+        for (row in base.groupBy { it.line }.values.map { g -> g.sortedBy { it.l } }) {
+            var i = 0
+            while (i < row.size) {
+                var j = i
+                while (j + 1 < row.size && row[j].text.length == 1 && row[j + 1].text.length == 1 && row[j + 1].l - row[j].r < 1.6f * (row[j].b - row[j].t)) j++
+                val run = row.subList(i, j + 1)
+                if (run.size >= 7 && (run.count { it.text[0].isLetter() } >= 4 || run.size >= 9 && run.any { it.text == ":" }) && run.none { RichText.isArabic(it.text[0]) }) {
+                    val gaps = run.zipWithNext { p, q -> q.l - p.r }
+                    val usual = gaps.sorted()[gaps.size / 2]
+                    val parts = arrayListOf(arrayListOf(run[0]))
+                    for ((k, q) in run.drop(1).withIndex()) {
+                        if (gaps[k] > usual * 1.5f + 0.08f * (q.b - q.t)) parts.add(arrayListOf())
+                        parts.last().add(q)
+                    }
+                    if (parts.any { it.size >= 3 }) out = out - run.toSet() + parts.map { p -> p[0].copy(text = p.joinToString("") { it.text }, r = p.last().r, t = p.minOf { it.t }, b = p.maxOf { it.b }) }
+                }
+                i = j + 1
+            }
+        }
+        return out
     }
 
     /** أرقام صفحات الفهرس في طرف السطر، بعيدة عن عناوينها: تعود كل واحدة إلى سطرها. */
@@ -806,11 +915,11 @@ internal class RichAnalyzer(private val nets: RichNets) {
             return near >= 2 && base.none { x > it.l && x < it.r && abs(it.cy - y) < 4f * hh }
         }
         // فراغ واسع وسط سطر، وكلمات السطرين المجاورين تعبر مكانه: سطر مشدود لا عمودان
-        fun crossed(l: Float, r: Float, y: Float, hh: Float): Boolean {
+        fun crossed(l: Float, r: Float, y: Float, hh: Float, even: Boolean): Boolean {
             val x = (l + r) / 2f
             if (r - l > 3.2f * hh || wide.any { x > it.l && x < it.r && abs(it.y - y) < 4f * hh && abs(it.y - y) > 0.5f * hh }) return false
             val over = base.filter { x > it.l && x < it.r && abs(it.cy - y) < 3.4f * hh && abs(it.cy - y) > 0.5f * hh && it.text.any { c -> c.isLetter() } }
-            return over.map { it.line }.distinct().size >= 2 && (over.any { it.cy < y } && over.any { it.cy > y } || over.size >= 3)
+            return over.map { it.line }.distinct().size >= 2 && (over.any { it.cy < y } && over.any { it.cy > y } || over.size >= 3) || even && over.any { abs(it.cy - y) < 1.9f * hh }
         }
         // العمودان المتقابلان أولًا، كي يُنظر إلى سطر كل عمود وحده
         val segs = rows.flatMap { s ->
@@ -839,20 +948,24 @@ internal class RichAnalyzer(private val nets: RichNets) {
             val l = s.first().l
             val r = s.maxOf { it.r }
             val y = s.map { it.cy }.average().toFloat()
-            return solid.any { abs(it.cy - y) in 0.5f * hh..2.6f * hh && abs(it.r - r) < 0.5f * hh && it.l < l + 0.5f * hh && it.l > l - 3f * hh }
+            // كلمات كثيرة بفراغ واحد تمامًا: يكفي أن حافتيها حافتا الفقرات القريبة
+            val reach = if (s.size >= 4 && gaps.max() < 1.15f * gaps.min()) 9f else 2.6f
+            return solid.any { abs(it.cy - y) in 0.5f * hh..reach * hh && abs(it.r - r) < 0.5f * hh && it.l < l + 0.5f * hh && it.l > l - 3f * hh }
         }
         for (s in segs) {
             if (stretched(s)) {
                 out.add(RLine(s, Bx.of(s.map { Bx(it.l, it.t, it.r, it.b) }), RichText.isRtl(s)))
                 continue
             }
+            // فراغات كثيرة متساوية: سطر مشدود، ويكفيه سطر مجاور واحد يعبرها
+            val even = s.size >= 4 && s.zipWithNext { p, q -> q.l - p.r }.let { g -> g.min() > 0f && g.max() < 1.35f * g.min() } && s.count { q -> q.text.count { it.isLetter() } >= 2 } >= s.size - 1
             var cur = arrayListOf(s[0])
             fun flush() = out.add(RLine(cur, Bx.of(cur.map { Bx(it.l, it.t, it.r, it.b) }), RichText.isRtl(cur)))
             for (q in s.drop(1)) {
                 val p = cur.maxByOrNull { it.r }!!
                 val hh = min(q.b - q.t, p.b - p.t)
                 val gap = q.l - p.r
-                if (gap > 1.1f * hh && !crossed(p.r, q.l, q.cy, hh)) {
+                if (gap > 1.1f * hh && !crossed(p.r, q.l, q.cy, hh, even)) {
                     flush()
                     cur = arrayListOf()
                 }
@@ -1591,6 +1704,10 @@ internal class RichAnalyzer(private val nets: RichNets) {
                         k == RichKind.L && ln.id in titled && frameOf[ln.id] == null && ordered.subList(at + 1, min(ordered.size, at + 9)).count { n -> n.line?.let { firstWord(it) }?.let { OPTION.containsMatchIn(it.text) } == true } < 3 -> RichKind.H
                         // عنوان التفّ على سطرين
                         k == RichKind.P && before != null && kinds.last() == RichKind.H && wraps(before, ln, h) -> RichKind.H
+                        // سطر العنوان الأول العريض أو المنتهي بفاصلة، وتحته بقيته بحجمه نفسه
+                        k == RichKind.P && ln.box.h >= 1.25f * h && frameOf[ln.id] == null && ln.words.size <= 12 && ln.text.trimEnd().last() !in ".:؛;" && ordered.getOrNull(at + 1)?.line?.let { n ->
+                            abs(n.box.h - ln.box.h) < 0.06f * ln.box.h && n.box.t - ln.box.b in -0.4f * ln.box.h..0.6f * ln.box.h && min(n.box.r, ln.box.r) > max(n.box.l, ln.box.l) && kindOf(n, regions, h, w) == RichKind.H
+                        } == true -> RichKind.H
                         else -> k
                     }
                 }
@@ -1601,7 +1718,7 @@ internal class RichAnalyzer(private val nets: RichNets) {
                     // مربع في مخطط: كلامه كله جزء واحد، إلا بنود قائمة فيه
                     frame === frameOf[p.id] && kind == RichKind.P && (kinds.last() == RichKind.P || kinds.last() == RichKind.L)
                 } else when (kinds.last()) {
-                    RichKind.H -> kind == RichKind.H && !(firstWord(ln)?.let { numbered.matches(it.text) || glued.matches(it.text) } ?: false) && abs(p.box.h - ln.box.h) < 0.2f * p.box.h && ln.box.t - p.box.b < 0.8f * h && ln.box.t - p.box.b > -0.6f * p.box.h
+                    RichKind.H -> kind == RichKind.H && !(firstWord(ln)?.let { numbered.matches(it.text) || glued.matches(it.text) } ?: false) && abs(p.box.h - ln.box.h) < 0.2f * p.box.h && (ln.box.t - p.box.b < 0.8f * h || rest(p, ln)) && ln.box.t - p.box.b > -0.6f * p.box.h
                     RichKind.T, RichKind.F -> false
                     else -> kind == RichKind.P && !newParagraph(p, fo, ln, kinds.last(), leading, h)
                 }
@@ -1705,6 +1822,10 @@ internal class RichAnalyzer(private val nets: RichNets) {
             (open || p.text.trimEnd().endsWith('-') || t.first() == '(' || t.first().isLowerCase()) && min(p.box.r, n.box.r) > max(p.box.l, n.box.l)
     }
 
+    /** بقية عنوان كبير التفّ على سطرين متباعدين قليلًا. */
+    private fun rest(p: RLine, n: RLine) = abs(p.box.h - n.box.h) < 0.06f * p.box.h && p.text.trimEnd().last() !in ".:?!؟" && p.words.size >= 3 &&
+        n.box.t - p.box.b < (if (firstWord(n)?.text?.first()?.isLowerCase() == true) 0.9f else 0.75f) * p.box.h
+
     private fun isDot(s: String) = s.length == 1 && (s[0] in DOTS || s[0] in "·-–")
 
     private fun stuck(s: String) = s.length > 2 && (s[0] in DOTS || s[0] in KEPT) && s[1].isLetterOrDigit() ||
@@ -1761,9 +1882,26 @@ internal class RichAnalyzer(private val nets: RichNets) {
         return Triple(top, items.filter { it !in top && it !in foot }, foot)
     }
 
+    /** سطر قصير وحيد بجانب عمود متصل (تعليق صورة): يُقرأ بعد العمود، لا في وسط جملته. */
+    private fun aside(items: List<Item>, rtl: Boolean, h: Float): Item? {
+        if (items.size < 6) return null
+        val alone = items.filter { x ->
+            x.line != null && x.line.words.size in 1..6 && x.box.h < 1.6f * h && x.line.text.any { it.isLetter() } && run {
+                val side = items.filter { it !== x && if (rtl) it.box.l > x.box.r + 2f * h else it.box.r < x.box.l - 2f * h }
+                val near = side.filter { it.line != null && abs(it.box.cy - x.box.cy) < 3.2f * h }.sortedBy { it.box.t }
+                // لا شيء تحته ولا فوقه قريبًا في جهته، والعمود بجانبه أسطر متلاحقة
+                items.none { it !== x && it !in side && abs(it.box.cy - x.box.cy) < 5f * h } && near.size >= 3 &&
+                    near.first().box.cy < x.box.cy - 0.5f * h && near.last().box.cy > x.box.cy + 0.5f * h &&
+                    near.zipWithNext().all { (a, b) -> b.box.t - a.box.b in -0.5f * h..1.1f * h } && near.count { it.line!!.words.size >= 2 } >= 3
+            }
+        }
+        return alone.singleOrNull()
+    }
+
     /** ترتيب القراءة: يفصل الأعمدة أينما وُجد فراغ رأسي بين مجموعتين، والعنوان العريض فوقها يبقى قبلها. */
     private fun order(items: List<Item>, rtl: Boolean, h: Float, w: Float, depth: Int): List<Item> {
         if (items.size < 2 || depth > 8) return items
+        aside(items, rtl, h)?.let { a -> return order(items.filter { it !== a }, rtl, h, w, depth + 1) + a }
         // شرائح أفقية لا يقطع حدودها أي عنصر
         val strips = ArrayList<MutableList<Item>>()
         var bottom = -1f

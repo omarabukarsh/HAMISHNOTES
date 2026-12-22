@@ -86,13 +86,19 @@ internal class RichAnalyzer(private val nets: RichNets) {
             val bh = stats.get(i, 3)[0]
             bh in 0.008 * w..0.05 * w && bw > 5 * bh && stats.get(i, 4)[0] > 0.3 * bw * bh
         }
-        listOf(gray, ink, kernel, stats, lab, ce).forEach { it.release() }
-        if (bands < 4) return false
+        listOf(ink, kernel, stats, lab, ce).forEach { it.release() }
+        if (bands < 4) return false.also { gray.release() }
         // ثم يُتأكد بأسطر مكتوبة فعلًا خارج الصور، وهي أكثر من نص الملف
         val pictures = seen.filter { it.score >= 0.5f && it.label in setOf("image", "chart", "seal", "header_image", "footer_image") }.map { it.box }
         val rows = nets.detect(input).map { it.first }.filter { b -> b.w > 5 * b.h && pictures.none { it.inter(b) > 0.6f * b.area } }
         val bare = rows.filter { b -> boxes.none { it.inter(b) > 0.2f * it.area } }
-        return bare.size >= 4 && bare.sumOf { it.w.toDouble() } > 0.5 * rows.sumOf { it.w.toDouble() }
+        if (bare.size < 4 || bare.sumOf { it.w.toDouble() } <= 0.5 * rows.sumOf { it.w.toDouble() }) return false.also { gray.release() }
+        // صورة كود أو شاشة مُلصقة ليست نصًا ناقصًا: المقصود كلام عربي بخط لا يُنسخ
+        val full = RichArrows.ink(gray)
+        val some = listOf(1, 3, 5).map { bare.sortedBy { b -> b.t }[it * bare.size / 6] }
+        val arabic = some.count { b -> nets.readLine(input, full, nets.tight(full, b) ?: b).let { it.arabic >= 6 && it.arabic > it.latin } }
+        listOf(gray, full).forEach { it.release() }
+        return arabic >= 2
     }
 
     private fun dark(gray: ByteArray, mean: ByteArray, at: Int) = (gray[at].toInt() and 255) < (mean[at].toInt() and 255) - 25

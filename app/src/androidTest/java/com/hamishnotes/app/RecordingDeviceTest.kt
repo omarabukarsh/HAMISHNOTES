@@ -51,6 +51,7 @@ class RecordingDeviceTest {
             AudioNotes.stop()
             AudioNotes.stopPlayback()
             c.stopPomodoro()
+            Premium.endTest()
             I18n.english = english
             ThemeState.theme = theme
             c.library.firstOrNull { it.id == opened }?.let { c.delete(it) }
@@ -72,7 +73,8 @@ class RecordingDeviceTest {
     }
 
     private fun open(): DocSession {
-        rule.runOnUiThread { c.skipLogin(); I18n.english = true }
+        // التسجيل من مزايا Premium، والمجاني لا يتسع لملف رابع بعد الاختبارات الأخرى
+        rule.runOnUiThread { c.skipLogin(); Premium.activateTest(); I18n.english = true }
         rule.waitUntil(20_000) { c.libraryLoaded }
         val f = File(DeviceFiles.target.cacheDir, "recording.pdf").also { DeviceFiles.pdf().copyTo(it, overwrite = true) }
         val before = rule.runOnUiThread { c.library.map { it.id }.toSet() }

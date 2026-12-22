@@ -393,6 +393,7 @@ class LibraryRepository(context: Context) {
         File(partsRoot, entry.id).deleteRecursively()
         File(extrasRoot, entry.id).deleteRecursively()
         File(srsDir, "${entry.id}.json").delete()
+        File(root, "study/${entry.id}.json").delete()
         if (entry.coverImage.isNotEmpty()) CoverImages.delete(entry.coverImage)
         thumbCache.remove(entry.id)
         PageCache.removePrefix("${entry.id}:")

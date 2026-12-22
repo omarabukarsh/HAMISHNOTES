@@ -59,7 +59,7 @@ private val ossItems = listOf(
     OssItem("ONNX Runtime", "Microsoft Corporation", "MIT License", "mit-onnxruntime.txt"),
     OssItem("Pix2Text MFR 1.5 (formula model)", "Breezedeus", "MIT License", "mit-pix2text.txt"),
     OssItem("LiteRT-LM", "Google LLC", "Apache License 2.0", "apache-2.0.txt"),
-    OssItem("Gemma 3 270M, modified (Smart review model), and its training data", "Google LLC; modified by Hamish Studio", "Gemma Terms of Use (not open source; free to use); data: Apache 2.0, MIT, CC BY 4.0", "gemma-terms.txt")
+    OssItem("Gemma 3 270M, modified (Smart review model), and its training data", "Google LLC; modified by Hamish Studio", "Gemma Terms of Use (not open source; free to use); data: Apache 2.0, MIT, CC BY 4.0, CC BY-SA 3.0", "gemma-terms.txt")
 )
 
 /** «تراخيص المكتبات المفتوحة»: قائمة بالمكوّنات وتراخيصها مع النص الكامل للترخيص. */
@@ -117,7 +117,7 @@ fun LicensesDialog(onDismiss: () -> Unit) {
 fun privacyText(): String = L(
     """سياسة الخصوصية — Special notebook
 
-آخر تحديث: 9 ديسمبر 2026
+آخر تحديث: 22 ديسمبر 2026
 التطبيق: Special notebook (com.hamishnotes.app) · المطوّر: Hamish Studio · للتواصل: studio.hamish@gmail.com
 
 الخلاصة
@@ -147,6 +147,7 @@ fun privacyText(): String = L(
 • RevenueCat (الولايات المتحدة): يدير الاشتراك نيابة عنا. يصله معرّف حسابك (نفس المعرّف العشوائي في خادمنا، لا بريدك)، وسجلات شرائك من Google Play، ومعلومات تقنية عن الجهاز والتطبيق (مثل طراز الجهاز وإصدار النظام والتطبيق والبلد ومعرّف التثبيت)، للتحقق من الاشتراك ومتابعته. سياسة خصوصيته: https://www.revenuecat.com/privacy
 • Google ML Kit: قراءة النص والترجمة وتحويل الكتابة إلى نص تعمل على جهازك، ولا يُرسل محتوى ملفاتك. تُنزَّل حزم اللغات من Google مرة واحدة، وترسل المكتبة إلى Google بيانات تشخيصية تقنية لا تتضمن اسمك ولا محتواك (https://developers.google.com/ml-kit/android-data-disclosure).
 • مكتبة الخطوط: عند تنزيل خط يجلبه التطبيق من مكتبة Google Fonts العامة عبر GitHub (raw.githubusercontent.com) أو jsDelivr (cdn.jsdelivr.net). يصلهما عنوان IP ووقت الطلب كأي تنزيل، ولا نرسل شيئًا آخر.
+• مراجعة ذكية: تعمل على جهازك ولا تُرسل نصك. إن فعّلت «التحقق من الإنترنت» أو «شرح من المصادر» (مطفأ افتراضيًا)، تُرسل كلمات بحث مأخوذة من نقاطك أو من النص الذي حددته إلى MedlinePlus وopenFDA (الولايات المتحدة) وEurope PMC (EMBL-EBI) وويكيبيديا (مؤسسة ويكيميديا). يصلها أيضًا عنوان IP ووقت الطلب، ولا نرسل اسمك ولا بريدك ولا ملفك. يمكنك إيقافه من إعدادات المراجعة الذكية.
 • تطبيقات تختارها: عند مشاركة ملف أو تصديره أو تحويل ملف باوربوينت، يذهب الملف إلى التطبيق الذي تختاره، وفق سياسته.
 يعالج هؤلاء المزوّدون البيانات فقط لتقديم خدمتهم. لا نبيع بياناتك ولا نشاركها مع المعلنين أو غيرهم، إلا إذا ألزمنا القانون بذلك.
 
@@ -155,7 +156,7 @@ fun privacyText(): String = L(
 • الإشعارات: فقط لتذكير المذاكرة اليومي الاختياري.
 • الصور: لا إذن للصور؛ تُختار الصور بأداة اختيار الصور في Android.
 • البصمة أو قفل الجهاز: يتحقق منها نظام Android عند فتح مستند مقفل، ولا نحصل على بصمتك. الرمز السري محفوظ مشفّرًا على جهازك.
-• الإنترنت: فقط للحساب والاشتراك وحزم اللغات والخطوط.
+• الإنترنت: فقط للحساب والاشتراك وحزم اللغات والخطوط، وللتحقق من المصادر إن فعّلته.
 
 6. مدة الحفظ والحذف
 • بيانات الحساب والاشتراك (في خادمنا ولدى RevenueCat): حتى تحذف حسابك.
@@ -185,7 +186,7 @@ Special notebook أداة دراسة عامة، غير موجّهة للأطفا
 Hamish Studio · studio.hamish@gmail.com""",
     """Privacy Policy — Special notebook
 
-Last updated: December 9, 2026
+Last updated: December 22, 2026
 App: Special notebook (com.hamishnotes.app) · Developer: Hamish Studio · Contact: studio.hamish@gmail.com
 
 Summary
@@ -215,6 +216,7 @@ Performing what you ask for (your account and subscription), our legitimate inte
 • RevenueCat (United States): manages the subscription for us. It receives your account identifier (the same random ID as on our server, not your email), your Google Play purchase records, and technical device and app information (such as device model, OS and app version, country and an install identifier), to verify and track the subscription. Privacy policy: https://www.revenuecat.com/privacy
 • Google ML Kit: page text reading, translation and handwriting-to-text run on your device; the content of your files is not sent. Language packs are downloaded from Google once, and the library sends Google technical diagnostics that do not include your name or content (https://developers.google.com/ml-kit/android-data-disclosure).
 • Font library: when you download a font, the app fetches it from the public Google Fonts library through GitHub (raw.githubusercontent.com) or jsDelivr (cdn.jsdelivr.net). They receive your IP address and the request time like any download; we send nothing else.
+• Smart review: runs on your device and does not send your text. If you turn on "Check online" or "Explain from sources" (off by default), search words taken from your points or from the text you select are sent to MedlinePlus and openFDA (United States), Europe PMC (EMBL-EBI) and Wikipedia (Wikimedia Foundation). They also receive your IP address and the request time; we do not send your name, email or file. You can turn it off in the Smart review settings.
 • Apps you choose: when you share, export or convert a PowerPoint file, the file goes to the app you pick, under that app's policy.
 These providers process data only to provide their service. We do not sell your data or share it with advertisers or anyone else, except where the law requires it.
 
@@ -223,7 +225,7 @@ These providers process data only to provide their service. We do not sell your 
 • Notifications: only for the optional daily study reminder.
 • Photos: no photo permission; photos are chosen with the Android photo picker.
 • Fingerprint or device lock: Android verifies you when you open a locked document; the app never receives your fingerprint. The PIN is stored hashed on your device.
-• Internet: only for your account, subscription, language packs and fonts.
+• Internet: only for your account, subscription, language packs and fonts, and for checking sources if you turn it on.
 
 6. Retention and deletion
 • Account and subscription data (on our server and at RevenueCat): until you delete your account.
@@ -270,7 +272,7 @@ fun PrivacyDialog(onDismiss: () -> Unit) {
 fun termsText(): String = L(
     """شروط الاستخدام — Special notebook
 
-آخر تحديث: 9 ديسمبر 2026
+آخر تحديث: 22 ديسمبر 2026
 التطبيق: Special notebook (com.hamishnotes.app) · المطوّر: Hamish Studio · للتواصل: studio.hamish@gmail.com
 
 1. القبول
@@ -325,7 +327,7 @@ fun termsText(): String = L(
 Hamish Studio · studio.hamish@gmail.com""",
     """Terms of Use — Special notebook
 
-Last updated: December 9, 2026
+Last updated: December 22, 2026
 App: Special notebook (com.hamishnotes.app) · Developer: Hamish Studio · Contact: studio.hamish@gmail.com
 
 1. Acceptance
@@ -398,7 +400,7 @@ fun TermsDialog(onDismiss: () -> Unit) {
  * التثبيت الجديد يحفظ النسخة الحالية دون تنبيه.
  */
 object PolicyNotice {
-    const val VERSION = "2026-12-09"
+    const val VERSION = "2026-12-22"
     var pending by mutableStateOf(false); private set
     private var sp: android.content.SharedPreferences? = null
 

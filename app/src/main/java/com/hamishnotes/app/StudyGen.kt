@@ -8,7 +8,11 @@ interface StudyLm {
 data class StudyCard(val front: String, val back: String)
 
 /** فرع في الخريطة: فكرة رئيسية وأفكارها الفرعية (وهي نفسها نقاط المراجعة). */
-data class StudyTopic(val title: String, val points: List<String>, val cards: List<StudyCard>)
+data class StudyTopic(
+    val title: String, val points: List<String>, val cards: List<StudyCard>,
+    /** كل ما في الجزء كما ظُلّل («كل النقاط» في الخريطة). */
+    val all: List<String> = points
+)
 
 /**
  * يحوّل النص المظلل وحده إلى نقاط وبطاقات وأفكار. النموذج يقترح، والكود يتحقق:
@@ -19,7 +23,7 @@ class StudyGen(private val lm: StudyLm) {
     /** قسم: عنوانه من المستند إن وُجد، وجمله أو بنوده. */
     class Section(val heading: String?, val units: List<String>)
 
-    fun run(sections: List<Section>, stop: () -> Boolean = { false }, onTopic: (StudyTopic, Float) -> Unit): List<StudyTopic> {
+    fun run(sections: List<Section>, stop: () -> Boolean = { false }, onStep: (List<StudyTopic>, Float) -> Unit): List<StudyTopic> {
         val jobs = sections.flatMap { s -> chunks(s.units).map { s.heading to it } }
         val out = ArrayList<StudyTopic>()
         for ((i, j) in jobs.withIndex()) {
@@ -29,9 +33,9 @@ class StudyGen(private val lm: StudyLm) {
             val t = topic(j.first, j.second, stop)
             if (merge && out.isNotEmpty()) {
                 val p = out.removeAt(out.lastIndex)
-                out.add(StudyTopic(p.title, (p.points + t.points).distinctBy { norm(it) }, (p.cards + t.cards).distinctBy { norm(it.front) }))
+                out.add(StudyTopic(p.title, (p.points + t.points).distinctBy { norm(it) }, (p.cards + t.cards).distinctBy { norm(it.front) }, p.all + t.all))
             } else out.add(t)
-            onTopic(out.last(), (i + 1f) / jobs.size)
+            onStep(out.toList(), (i + 1f) / jobs.size)
         }
         return out
     }
@@ -49,7 +53,7 @@ class StudyGen(private val lm: StudyLm) {
             val at = units.indices.maxByOrNull { overlap(p, units[it]) } ?: continue
             card(units, at)?.let { c -> if (cards.none { norm(it.front) == norm(c.front) }) cards.add(c) }
         }
-        return StudyTopic(title, points, cards)
+        return StudyTopic(title, points, cards, units.map { tidy(it) })
     }
 
     private fun title(text: String): String? =
@@ -103,6 +107,9 @@ class StudyGen(private val lm: StudyLm) {
                 "the a an of in on to and or for is are was were by with as at from that this it its be what who when where which how"
         ).split(' ').toSet()
         private val prefixes = listOf("وال", "بال", "كال", "فال", "ال", "لل")
+
+        /** الكلمات المهمة بترتيبها. */
+        fun terms(s: String): List<String> = content(s)
 
         private fun content(s: String): List<String> = norm(s).split(' ').filter { it.length > 1 && it !in common }.map { w ->
             prefixes.firstOrNull { w.startsWith(it) && w.length - it.length >= 3 }?.let { w.substring(it.length) } ?: w

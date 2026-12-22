@@ -487,7 +487,7 @@ fun SummaryDrawer(
 
     if (studying) StudyDialog(s, cards, onDismiss = { studying = false })
 
-    if (smartOpen) StudyAiDialog(s, blocks, onDismiss = { smartOpen = false })
+    if (smartOpen) StudyAiDialog(s, onDismiss = { smartOpen = false })
 
     if (mapOpen) MindMapDialog(s, onJump = { m -> mapOpen = false; onJump(m) }, onDismiss = { mapOpen = false })
 

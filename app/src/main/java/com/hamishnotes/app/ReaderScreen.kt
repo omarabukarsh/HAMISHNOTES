@@ -269,6 +269,14 @@ private fun ReaderContent(s: DocSession) {
     LaunchedEffect(s) {
         s.listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) s.activePage = -1 }
     }
+    // «مراجعة ذكية» التلقائية (باختيار المستخدم): بعد توقف قصير عن التظليل والكتابة حتى لا يبطئ القلم
+    LaunchedEffect(s.marks, StudyAi.auto) {
+        if (!StudyAi.auto || s.marks.isEmpty() || !StudyModel.available(context)) return@LaunchedEffect
+        delay(20_000)
+        while (System.currentTimeMillis() - c.lastInkAt < 5_000 || StudyAi.runningDoc != null) delay(3_000)
+        val sections = StudyAi.sections(s)
+        if (StudyAi.result(s.id)?.key != StudyAi.keyOf(sections)) StudyAi.start(s, sections, quiet = true)
+    }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().background(Palette.ReaderDesk)) {
             if (!c.focusMode) {
@@ -2417,6 +2425,8 @@ private fun SelectionBar(s: DocSession) {
     var cardBack by remember { mutableStateOf<String?>(null) }
     var translateText by remember { mutableStateOf<String?>(null) }
     translateText?.let { t -> TranslateDialog(t) { translateText = null } }
+    var explain by remember { mutableStateOf<String?>(null) }
+    explain?.let { t -> ExplainDialog(t) { explain = null } }
     cardBack?.let { back ->
         AddCardDialog(
             initialFront = "",
@@ -2448,6 +2458,20 @@ private fun SelectionBar(s: DocSession) {
             if (text.isNotEmpty() && Premium.require(PremiumFeature.TRANSLATE)) translateText = TextTidy.clean(text)
         }
         CtxMore { close ->
+            CtxItem(L("شرح من المصادر", "Explain from sources")) {
+                close()
+                val text = s.selectionText()
+                if (text.isNotEmpty()) explain = TextTidy.clean(text)
+            }
+            CtxItem(L("إلى الخريطة الذهنية", "To mind map")) {
+                close()
+                val text = s.selectionText()
+                if (text.isNotEmpty()) {
+                    s.mapAddFree(TextTidy.clean(text), MapTarget(null, null))
+                    s.selection = null
+                    AppController.say(MsgKind.DONE, L("أُضيف إلى الخريطة الذهنية", "Added to the mind map"))
+                }
+            }
             CtxItem(L("تحديد كل الصفحة", "Select whole page")) {
                 close()
                 s.selectPage(sel.page)

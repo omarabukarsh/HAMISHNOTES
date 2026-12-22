@@ -11,7 +11,7 @@ R=rouge_scorer.RougeScorer(['rouge1','rouge2','rougeL'],tokenizer=Tk())
 def picks(n,seed=3):
     D=[json.loads(l) for l in open('test.jsonl')]; random.Random(seed).shuffle(D); g=collections.defaultdict(list)
     for e in D:
-        k=(e['task'],e['lang'])
+        k=(e['task'],e['lang']+('-'+e['src'] if e['task']=='check' else ''))
         if len(g[k])<n and len(sp.encode(e['inp']))<480: g[k].append(e)
     return g
 def score(t,e,o):
@@ -22,6 +22,7 @@ def score(t,e,o):
         d['q_ground']=ground(q,e['inp']); d['q_chrf']=sacrebleu.sentence_chrf(q,[rq]).score/100; d['a_f1']=R.score(ra,a)['rouge1'].fmeasure
         d['usable']=float(d['fmt'] and d['ans_in_sent'] and not d['ans_leak'] and d['q_ground']>=.7)
     elif t=='title': d=dict(r1=R.score(r,o)['rouge1'].fmeasure,chrf=sacrebleu.sentence_chrf(o,[r]).score/100,ground=ground(o,e['text']),exact=float(norm(o)==norm(r)),short=float(nw(o)<=9))
+    elif t=='check': d=dict(acc=float(o.strip()==r),false_no=float(o.strip()=='no' and r!='no'),no_hit=float(o.strip()=='no' and r=='no')/max(1e-9,1),said_no=float(o.strip()=='no'))
     else:
         L=[x.lstrip('- ') for x in o.split('\n') if x.strip()]; s=R.score(r.replace('- ',''),' '.join(L)); d=dict(r1=s['rouge1'].fmeasure,r2=s['rouge2'].fmeasure,ground=min([ground(x,e['text']) for x in L] or [0]),n=len(L),ratio=nw(' '.join(L))/nw(e['text']))
     return d
@@ -38,7 +39,7 @@ if __name__=='__main__':
         for i in range(0,len(es),16):
             b=es[i:i+16]; P=[[2,105]+sp.encode('user\n'+e['inp'])+[106]+NL+[105]+sp.encode('model\n') for e in b]; L=max(map(len,P))
             ids=torch.tensor([[0]*(L-len(p))+p for p in P]); am=(ids!=0).long()
-            with torch.no_grad(): g=m.generate(input_ids=ids,attention_mask=am,max_new_tokens={'title':24,'card':90,'points':200}[k[0]],do_sample=False)
+            with torch.no_grad(): g=m.generate(input_ids=ids,attention_mask=am,max_new_tokens={'title':24,'check':4,'card':90,'points':200}[k[0]],do_sample=False)
             for e,x in zip(b,g):
                 x=x[L:].tolist(); x=[t for t in x if t not in(0,)]; 
                 for q in(106,1): 

@@ -11,7 +11,7 @@ D=[json.loads(l) for l in open(a.data)]
 w={'points':a.wp}; X=[]
 for e in D:
     p,o=enc(e)
-    if len(p)+len(o)<=520: X+= [(p,o)]*w.get(e['task'],1)
+    if len(p)+len(o)<=520: X+= [(p,o,6. if e['task']=='check' else 1.)]*w.get(e['task'],1)
 def batches():
     while True:
         random.shuffle(X)
@@ -23,7 +23,7 @@ def batches():
                 b.append(x);m=max(m,l)
             if b: bs.append(b)
             random.shuffle(bs); yield from bs
-print('examples',len(X),'tokens/ep',sum(len(p)+len(o) for p,o in X),flush=True)
+print('examples',len(X),'tokens/ep',sum(len(p)+len(o) for p,o,_ in X),flush=True)
 m=Gemma3ForCausalLM.from_pretrained(a.base,dtype=torch.bfloat16,attn_implementation='sdpa')
 if a.resume: m=PeftModel.from_pretrained(m,a.resume,is_trainable=True)
 else: m=get_peft_model(m,LoraConfig(r=a.r,lora_alpha=a.r*2,lora_dropout=0.0,target_modules=['q_proj','k_proj','v_proj','o_proj','gate_proj','up_proj','down_proj']))
@@ -34,12 +34,12 @@ t0=time.time();tl=0;tn=0;tk=0
 for st,b in enumerate(batches()):
     if st>=a.steps: break
     for g in opt.param_groups: g['lr']=a.lr*min(1,(st+1)/60)*(0.5+0.5*math.cos(math.pi*st/a.steps)*0.95+0.0)
-    L=-(-max(len(p)+len(o) for p,o in b)//16)*16; ids=torch.zeros(len(b),L,dtype=torch.long); lab=torch.full((len(b),L),-100); am=torch.zeros(len(b),L,dtype=torch.long)
-    for i,(p,o) in enumerate(b): s=p+o; ids[i,:len(s)]=torch.tensor(s); lab[i,len(p):len(s)]=torch.tensor(o); am[i,:len(s)]=1
+    L=-(-max(len(p)+len(o) for p,o,_ in b)//16)*16; ids=torch.zeros(len(b),L,dtype=torch.long); lab=torch.full((len(b),L),-100); wt=torch.ones(len(b),L)
+    for i,(p,o,ww) in enumerate(b): s=p+o; ids[i,:len(s)]=torch.tensor(s); lab[i,len(p):len(s)]=torch.tensor(o); wt[i]=ww
     with torch.autocast('cpu',dtype=torch.bfloat16):
         h=base.model(input_ids=ids,use_cache=False).last_hidden_state[:,:-1]; y=lab[:,1:]; k=y!=-100
         lg=base.lm_head(h[k])
-    loss=torch.nn.functional.cross_entropy(lg.float(),y[k]); loss.backward(); torch.nn.utils.clip_grad_norm_(P,1.0); opt.step(); opt.zero_grad()
+    ws=wt[:,1:][k]; loss=(torch.nn.functional.cross_entropy(lg.float(),y[k],reduction='none')*ws).sum()/ws.sum(); loss.backward(); torch.nn.utils.clip_grad_norm_(P,1.0); opt.step(); opt.zero_grad()
     tl+=loss.item();tn+=1;tk+=ids.numel()
     if (st+1)%(5 if a.bench else 25)==0: print(f'step {st+1}/{a.steps} loss {tl/tn:.3f} {tk/(time.time()-t0):.0f} tok/s {time.time()-t0:.0f}s',flush=True);tl=tn=0
     if (st+1)%250==0 and not a.bench: m.save_pretrained(a.out+'-ck')

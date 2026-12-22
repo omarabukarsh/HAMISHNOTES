@@ -1,6 +1,6 @@
 # Terms of Use — Special notebook
 
-Last updated: December 9, 2026  
+Last updated: December 22, 2026  
 App: Special notebook (com.hamishnotes.app) · Developer: Hamish Studio · Contact: studio.hamish@gmail.com  
 
 ## 1. Acceptance
@@ -75,7 +75,7 @@ Web version: https://omarabukarsh.github.io/hamishnotes-site/terms/
 
 # شروط الاستخدام — Special notebook
 
-آخر تحديث: 9 ديسمبر 2026  
+آخر تحديث: 22 ديسمبر 2026  
 التطبيق: Special notebook (com.hamishnotes.app) · المطوّر: Hamish Studio · للتواصل: studio.hamish@gmail.com  
 
 ## 1. القبول

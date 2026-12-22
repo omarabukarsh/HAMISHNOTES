@@ -425,6 +425,8 @@ fun LibraryScreen() {
         }
         // نافذة مؤقت الدراسة العائمة تبقى ظاهرة في المكتبة ما دام المؤقت يعمل
         if (!searchOpen) FloatingTimerWindow(startAtBottom = true)
+        // والتسجيل كذلك: يُنهى من أي مكان
+        if (!searchOpen) FloatingRecordingWindow(startAtBottom = true)
         if (searchOpen) LibrarySearchPage(onClose = { searchOpen = false })
     }
 

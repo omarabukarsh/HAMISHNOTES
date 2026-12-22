@@ -102,7 +102,7 @@ class ReadingDeviceTest {
             s.selection = TextSelection(0, 0, s.ocr[0]!!.words.lastIndex)
             s.markSelection(Color(0xFFFFEB3B))
         }
-        fun summary() = rule.runOnUiThread { Summary.view(s.allMarks(), true, s.summaryEdits).joinToString("\n") { b -> when (b) { is SHeading -> "# " + b.text; is SPara -> b.text; is STable -> b.rows.joinToString("\n") { it.joinToString(" | ") } } } }
+        fun summary() = rule.runOnUiThread { Summary.view(s.allMarks(), true, s.summaryEdits).joinToString("\n") { b -> when (b) { is SHeading -> "# " + b.text; is SPara -> b.text; is STable -> b.rows.joinToString("\n") { it.joinToString(" | ") }; is SImage -> "" } } }
         markAll()
         val ready = summary()
         out("e2e-ready.txt", ready)
@@ -169,7 +169,7 @@ class ReadingDeviceTest {
             s.selection = TextSelection(0, from, to)
             s.markSelection(Color(0xFFFFEB3B))
         }
-        val text = rule.runOnUiThread { Summary.view(s.allMarks(), true, s.summaryEdits).joinToString("\n") { b -> when (b) { is SHeading -> b.text; is SPara -> b.text; is STable -> "TABLE" } } }
+        val text = rule.runOnUiThread { Summary.view(s.allMarks(), true, s.summaryEdits).joinToString("\n") { b -> when (b) { is SHeading -> b.text; is SPara -> b.text; is STable -> "TABLE"; is SImage -> "" } } }
         out("selection-summary.txt", text)
         assertTrue(text, "Q2." in text && "Q6" !in text && "bias" !in text && "TABLE" !in text)
     }

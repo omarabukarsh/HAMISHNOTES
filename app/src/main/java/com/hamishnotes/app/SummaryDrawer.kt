@@ -61,6 +61,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -90,6 +92,8 @@ fun SummaryDrawer(
     val blocks = remember(all, tidy, edits, colorFilter, byColor) {
         Summary.display(all, tidy, edits, colorFilter, byColor) { c.labelOf(it) }
     }
+    // الصورة الضيقة تبدأ من جهة نص الملخص
+    val docRtl = remember(blocks) { blocks.firstOrNull { it is SPara || it is SHeading }?.let { Summary.rtl(if (it is SPara) it.text else (it as SHeading).text) } ?: false }
     // الألوان المستخدمة في هذا المستند (للتصفية)
     val usedColors = remember(all) {
         val m = LinkedHashMap<Int, Color>()
@@ -308,6 +312,7 @@ fun SummaryDrawer(
                                         is STable -> b.rows
                                         is SHeading -> listOf(listOf(b.text))
                                         is SPara -> listOf(b.text.split('|').map { it.trim() })
+                                        is SImage -> emptyList()
                                     }
                                 }
                                 s.addToTable(target, selected, newRows)
@@ -379,13 +384,13 @@ fun SummaryDrawer(
                                         if (cr != null) {
                                             // لمسة على نص مختار تبدّل دوره
                                             if (role != null) cardRoles = cr + (b.key to !role)
-                                        } else if (b.key != tableTarget && (!selectForMap || MindMap.nodeKey(b.key) != null)) {
+                                        } else if (b !is SImage && b.key != tableTarget && (!selectForMap || MindMap.nodeKey(b.key) != null)) {
                                             selected = if (isSel) selected - b.key else selected + b.key
                                         }
                                     },
                                     selectable = if (cr != null) role != null
-                                    else !(selecting && b.key == tableTarget) && !(selecting && selectForMap && MindMap.nodeKey(b.key) == null),
-                                    mapKey = if (tidy) null else MindMap.nodeKey(b.key),
+                                    else !(selecting && b is SImage) && !(selecting && b.key == tableTarget) && !(selecting && selectForMap && MindMap.nodeKey(b.key) == null),
+                                    mapKey = if (tidy || b is SImage) null else MindMap.nodeKey(b.key),
                                     onMapPlace = { k -> placeKeys = listOf(k) },
                                     onMapSelect = {
                                         selecting = true
@@ -410,7 +415,8 @@ fun SummaryDrawer(
                                     onMakeCard = { cardFrom = it },
                                     onJump = onJump,
                                     onEdit = { editing = it },
-                                    isTableTarget = tableTarget != null && b.key == tableTarget
+                                    isTableTarget = tableTarget != null && b.key == tableTarget,
+                                    rtl = docRtl
                                 )
                                 if (cr != null && role != null) {
                                     CardRoleChips(
@@ -565,7 +571,8 @@ private fun BlockView(
     mapKey: String? = null,
     onMapPlace: (String) -> Unit = {},
     onMapSelect: () -> Unit = {},
-    isTableTarget: Boolean = false
+    isTableTarget: Boolean = false,
+    rtl: Boolean = false
 ) {
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
@@ -602,6 +609,7 @@ private fun BlockView(
                 )
                 is SPara -> ParaView(b)
                 is STable -> TableView(b.rows, b.header, b.tidy)
+                is SImage -> ImageView(s, b, rtl)
             }
         }
         // تبويب صغير يظهر عند الضغط على الجزء
@@ -618,6 +626,7 @@ private fun BlockView(
             when (b) {
                 is SHeading -> MenuRow(L("نص عادي", "Plain text"), R.drawable.ph_text) { menu = false; s.setBlockKind(b.key, "p") }
                 is SPara -> MenuRow(L("اجعله عنوانًا", "Make heading"), R.drawable.ph_text) { menu = false; s.setBlockKind(b.key, "h") }
+                is SImage -> {}
                 is STable -> if (!userTable) {
                     MenuRow(L("تحويل إلى نص", "Convert to text"), R.drawable.ph_text) { menu = false; s.setBlockKind(b.key, "p") }
                 }
@@ -628,7 +637,7 @@ private fun BlockView(
             }
             if (userTable) {
                 MenuRow(L("فك الجدول", "Unmake table"), R.drawable.ph_close) { menu = false; s.removeTable(b.key) }
-            } else if (b !is STable) {
+            } else if (b !is STable && b !is SImage) {
                 MenuRow(L("ضعه في جدول…", "Put in a table…"), R.drawable.ph_pages) { menu = false; onStartTable() }
             }
             if (pos > 0) MenuRow(L("تحريك لأعلى", "Move up"), R.drawable.ph_caret_up) { menu = false; s.moveBlock(shownKeys, b.key, -1) }
@@ -640,15 +649,15 @@ private fun BlockView(
             }
             Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(Palette.Divider))
             if (first != null) {
-                MenuRow(L("انتقال إلى الموضع", "Go to location"), R.drawable.ph_search) { menu = false; onJump(first) }
-                MenuRow(L("تعديل النص", "Edit text"), R.drawable.ph_note) { menu = false; onEdit(first) }
+                if (first.image?.gone != true) MenuRow(L("انتقال إلى الموضع", "Go to location"), R.drawable.ph_search) { menu = false; onJump(first) }
+                if (b !is SImage) MenuRow(L("تعديل النص", "Edit text"), R.drawable.ph_note) { menu = false; onEdit(first) }
             }
-            MenuRow(L("اجعله بطاقة", "Make it a card"), R.drawable.ph_cards) { menu = false; onMakeCard(b) }
+            if (b !is SImage) MenuRow(L("اجعله بطاقة", "Make it a card"), R.drawable.ph_cards) { menu = false; onMakeCard(b) }
             MenuRow(L("نسخ", "Copy"), R.drawable.ph_copy) {
                 menu = false
-                copy(context, Summary.plainText("", listOf(b)).trim())
+                if (b is SImage) s.copySummaryImage(context, b) else copy(context, Summary.plainText("", listOf(b)).trim())
             }
-            MenuRow(L("حذف التمييز", "Delete highlight"), R.drawable.ph_trash, Palette.Danger) {
+            MenuRow(if (b is SImage) L("حذف الصورة", "Delete image") else L("حذف التمييز", "Delete highlight"), R.drawable.ph_trash, Palette.Danger) {
                 menu = false
                 b.marks.forEach { s.deleteMark(it.id) }
             }
@@ -682,6 +691,29 @@ private fun ParaView(b: SPara) = ByText(b.text) {
             emphasized(b.text, b.emphasis), fontSize = 15.sp, lineHeight = 25.sp, color = Palette.TextPrimary,
             fontWeight = if (b.style == SStyle.LABEL) FontWeight.Bold else FontWeight.Normal
         )
+    }
+}
+
+/** صورة من الصفحة: تُقرأ من الملف مصغّرة عند ظهورها فقط. المستطيلة بإطار رفيع، والحرة بشكلها. */
+@Composable
+private fun ImageView(s: DocSession, b: SImage, rtl: Boolean) {
+    val path = AppController.repo.imageFile(s.id, b.file).absolutePath
+    val bmp by androidx.compose.runtime.produceState(ImageCache.get("$path#s"), path) {
+        if (value == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            AreaImage.load(java.io.File(path), 700)?.also { ImageCache.put("$path#s", it) }
+        }
+    }
+    val shape = RoundedCornerShape(if (b.free) 0.dp else 8.dp)
+    CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+        Box(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+            Box(
+                // الصورة الطويلة لا تتجاوز ارتفاع الدرج
+                Modifier.fillMaxWidth(minOf(AreaImage.widthOf(b), 1.3f * b.aspect)).aspectRatio(b.aspect)
+                    .then(if (b.free) Modifier else Modifier.clip(shape).border(1.dp, Palette.Divider, shape))
+            ) {
+                bmp?.let { androidx.compose.foundation.Image(it.asImageBitmap(), L("صورة من الصفحة", "Image from the page"), Modifier.fillMaxSize()) }
+            }
+        }
     }
 }
 

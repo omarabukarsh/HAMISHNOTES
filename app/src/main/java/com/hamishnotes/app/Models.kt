@@ -135,8 +135,24 @@ data class TextMark(
     /** مستطيلات الأجزاء المظللة مرة ثانية (تظليل أقوى على الصفحة). */
     val strongRects: List<MarkRect> = emptyList(),
     /** false = تمييز على الصفحة فقط، لا يظهر في الملخصات. */
-    val inSummary: Boolean = true
-)
+    val inSummary: Boolean = true,
+    /** صورة مقصوصة من الصفحة بدل النص (rects فارغة: لا يُرسم شيء على الصفحة). */
+    val image: MarkImage? = null
+) {
+    /** موضع البداية على الصفحة (لترتيب الملخص والانتقال إليه). */
+    val top: Float get() = image?.box?.t ?: rects.minOfOrNull { it.t } ?: 0f
+    val left: Float get() = image?.box?.l ?: rects.minOfOrNull { it.l } ?: 0f
+}
+
+/**
+ * صورة في الملخص: اسم ملفها في صور المستند، وموضعها من الصفحة، ونسبة العرض إلى الارتفاع.
+ * free = شكل حر (بلا إطار). بعد حذف صفحتها تبقى في الملخص مكانها (box.t ≥ GONE).
+ */
+data class MarkImage(val file: String, val box: MarkRect, val aspect: Float, val free: Boolean) {
+    val gone: Boolean get() = box.t >= GONE
+
+    companion object { const val GONE = 100f }
+}
 
 /*
  * صيغة نص التمييز (قابلة للتعديل من الملخصات):

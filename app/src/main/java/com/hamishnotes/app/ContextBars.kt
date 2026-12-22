@@ -142,10 +142,10 @@ internal fun CtxBtn(
 
 /** «⋯»: بقية الأوامر في قائمة صغيرة. */
 @Composable
-internal fun CtxMore(content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
+internal fun CtxMore(label: String = "⋯", mark: Boolean = false, content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        CtxBtn("⋯") { open = true }
+        Box(if (mark && open) Modifier.clip(CtxBtnShape).background(Palette.NavySoft) else Modifier) { CtxBtn(label) { open = true } }
         DropdownMenu(
             expanded = open, onDismissRequest = { open = false },
             shape = RoundedCornerShape(14.dp), containerColor = Palette.Surface, shadowElevation = 12.dp
@@ -258,6 +258,8 @@ internal fun DocSession.lassoRect(): Rect? {
     val bb = lassoBounds() ?: return null
     return Rect(bb[0], bb[1], bb[2], bb[3])
 }
+
+internal fun LassoArea.rect() = Rect(l, t, r, b)
 
 /** حدود النص المحدد في صفحة PDF. */
 internal fun DocSession.selectionBounds(): Rect? {

@@ -619,11 +619,14 @@ object Exporter {
     // ---------------------------------------------------------------- الملخصات
 
     /** يحفظ الملخص بنفس شكل الدرج: عناوين، فقرات (المهم بخط عريض وتظليل)، وجداول. */
-    fun exportSummary(context: Context, title: String, blocks: List<SBlock>, uri: Uri): Int =
-        exportSummarySections(context, title, listOf("" to blocks), uri)
+    fun exportSummary(context: Context, title: String, docId: String, blocks: List<SBlock>, uri: Uri): Int =
+        exportSummarySections(context, title, listOf(Section("", docId, blocks)), uri)
+
+    /** ملخص مستند واحد؛ docId لقراءة صوره. */
+    class Section(val title: String, val docId: String, val blocks: List<SBlock>)
 
     /** عدة أقسام (مستند لكل قسم) في ملف واحد؛ القسم بعنوان فارغ لا يُطبع عنوانه. */
-    fun exportSummarySections(context: Context, title: String, sections: List<Pair<String, List<SBlock>>>, uri: Uri): Int {
+    fun exportSummarySections(context: Context, title: String, sections: List<Section>, uri: Uri): Int {
         val pageW = PDF_W
         val pageH = 842
         val margin = 50f
@@ -662,8 +665,12 @@ object Exporter {
         var page: PdfDocument.Page? = null
         var y = 0f
 
+        // صور الصفحة الحالية: تُحرَّر بعد إنهائها كي لا تجتمع كلها في الذاكرة
+        val drawn = ArrayList<Bitmap>()
         fun newPage() {
             page?.let { out.finishPage(it) }
+            drawn.forEach { it.recycle() }
+            drawn.clear()
             pageNo++
             val p = out.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageNo).create())
             p.canvas.drawColor(bg)
@@ -701,7 +708,10 @@ object Exporter {
             put(layoutOf(title, titlePaint, contentW, 1.2f), 0f, 6f)
             page!!.canvas.drawLine(margin, y, pageW - margin, y, rule)
             y += 14f
-            for ((secTitle, blocks) in sections) {
+            for (sec in sections) {
+            val secTitle = sec.title
+            val blocks = sec.blocks
+            val docRtl = blocks.firstOrNull { it is SPara || it is SHeading }?.let { Summary.rtl(if (it is SPara) it.text else (it as SHeading).text) } ?: false
             if (secTitle.isNotEmpty()) {
                 put(layoutOf(secTitle, sectionPaint, contentW, 1.2f), 18f, 4f)
                 page!!.canvas.drawLine(margin, y, margin + 60f, y, rule)
@@ -778,11 +788,27 @@ object Exporter {
                         }
                         y += 8f
                     }
+                    is SImage -> AreaImage.load(AppController.repo.imageFile(sec.docId, b.file), 1100)?.let { bmp ->
+                        var iw = contentW * AreaImage.widthOf(b)
+                        var ih = iw / b.aspect
+                        val room = pageH - 2 * margin - 16f
+                        if (ih > room) { iw *= room / ih; ih = room }
+                        ensure(ih + 14f)
+                        y += 4f
+                        val x = if (docRtl) margin + contentW - iw else margin
+                        val c = page!!.canvas
+                        val at = RectF(x, y, x + iw, y + ih)
+                        c.drawBitmap(bmp, null, at, Paint(Paint.FILTER_BITMAP_FLAG))
+                        if (!b.free) c.drawRect(at, grid)
+                        drawn.add(bmp)
+                        y += ih + 10f
+                    }
                 }
             }
             }
             page?.let { out.finishPage(it) }
             page = null
+            drawn.forEach { it.recycle() }
             val os = context.contentResolver.openOutputStream(uri, "wt") ?: throw IllegalStateException("output")
             os.use { out.writeTo(it) }
             return pageNo

@@ -583,13 +583,22 @@ class DocSession(entry: DocEntry) {
 
     // ---------- التحديد الحر (لاسو) ----------
 
-    var lassoSel by mutableStateOf<LassoSel?>(null)
+    private var lassoState by mutableStateOf<LassoSel?>(null)
+    var lassoSel: LassoSel?
+        get() = lassoState
+        set(v) {
+            lassoState = v
+            lassoArea = null
+        }
+
+    /** المساحة المحددة كما رُسمت (لقصها صورة)؛ وحدها إن لم يكن فيها إلا محتوى الصفحة المطبوع. */
+    var lassoArea by mutableStateOf<LassoArea?>(null)
 
     /** نافذة الكتابة المكبّرة (null = مغلقة). */
     var zoomBox by mutableStateOf<ZoomBox?>(null)
 
     /** يحدد الخطوط التي يقع معظمها داخل المضلع (إحداثيات الصفحة). */
-    fun lassoSelect(page: Int, poly: List<Pt>) {
+    fun lassoSelect(page: Int, poly: List<Pt>, free: Boolean = true) {
         barHidden = false
         val list = annotations[page] ?: emptyList()
         if (poly.size < 3) {
@@ -619,7 +628,9 @@ class DocSession(entry: DocEntry) {
         }.map { it.id }
         val sel = LassoSel(page, picked, imgs, txts)
         lassoSel = if (sel.isEmpty()) null else sel
-        if (sel.isEmpty()) AppController.say(MsgKind.ERROR, L("لم تحدد أي شيء", "Nothing selected"))
+        val area = LassoArea(page, poly, free)
+        if (area.usable()) lassoArea = area
+        else if (sel.isEmpty()) AppController.say(MsgKind.ERROR, L("لم تحدد أي شيء", "Nothing selected"))
     }
 
     /**
@@ -716,6 +727,7 @@ class DocSession(entry: DocEntry) {
     /** يحرّك صور ومربعات نص التحديد فقط (عناصر خفيفة تتحرك مباشرة أثناء السحب). */
     fun lassoMoveObjects(dx: Float, dy: Float, k: Float = 1f, px: Float = 0f, py: Float = 0f) {
         val sel = lassoSel ?: return
+        lassoArea = null
         if (sel.imageIds.isNotEmpty()) {
             val list = images[sel.page] ?: emptyList()
             images = images + (sel.page to list.map { im ->
@@ -735,12 +747,14 @@ class DocSession(entry: DocEntry) {
 
     fun lassoRecolor(color: Color) {
         val sel = lassoSel ?: return
+        val area = lassoArea
         beginEdit()
         if (sel.textIds.isNotEmpty()) {
             texts = texts + (sel.page to (texts[sel.page] ?: emptyList()).map { if (it.id in sel.textIds && !it.sticky) it.copy(color = color) else it })
         }
         lassoReplace { it.copy(color = color) }
         endEdit()
+        lassoArea = area // اللون لا يغيّر الشكل المحدد
     }
 
     fun lassoDelete() {
@@ -1042,6 +1056,16 @@ class DocSession(entry: DocEntry) {
             tapes[oi]?.let { l -> nTapes[ni] = l.map { it.copy(page = ni, id = newId(it.id)) } }
             if (oi in bookmarks) nBm.add(ni)
             ocr[oi]?.let { nOcr[ni] = it }
+        }
+        // صور الملخص من صفحة محذوفة تبقى في الملخص بعد آخر صفحة باقية قبلها
+        for (oi in marks.keys.filter { it !in seen }.sorted()) {
+            val kept = marks[oi].orEmpty().filter { it.image != null }
+            if (kept.isEmpty()) continue
+            val ni = (oi - 1 downTo 0).firstOrNull { it in seen }?.let { order.lastIndexOf(it) } ?: 0
+            nMarks[ni] = nMarks[ni].orEmpty() + kept.map { m ->
+                val g = m.image!!
+                m.copy(page = ni, image = if (g.gone) g else g.copy(box = g.box.copy(t = MarkImage.GONE + oi + g.box.t / 100f)))
+            }
         }
         annotations = nAnn
         images = nImg
@@ -1692,6 +1716,23 @@ class DocSession(entry: DocEntry) {
         endEdit()
     }
 
+    fun addImageMark(m: TextMark) {
+        beginEdit()
+        marks = marks + (m.page to (marks[m.page] ?: emptyList()) + m)
+        endEdit()
+    }
+
+    /** ملفات صور الملخص والمنسوخة التي لم يعد يستعملها شيء (بعد انتهاء التراجع). */
+    private fun sweepImages() {
+        val used = HashSet<String>()
+        images.values.forEach { l -> l.forEach { used.add(it.file) } }
+        marks.values.forEach { l -> l.forEach { m -> m.image?.let { used.add(it.file) } } }
+        PageClipboard.clip?.takeIf { it.docId == id }?.images?.forEach { used.add(it.file) }
+        AppController.repo.imagesDir(id).listFiles()?.forEach { f ->
+            if ((f.name.startsWith(AreaImage.SUMMARY) || f.name.startsWith(AreaImage.CLIP)) && f.name !in used) f.delete()
+        }
+    }
+
     fun deleteMark(markId: String) {
         val page = marks.entries.firstOrNull { e -> e.value.any { it.id == markId } }?.key ?: return
         beginEdit()
@@ -2062,6 +2103,7 @@ class DocSession(entry: DocEntry) {
     fun dispose() {
         finishInlineEdit()
         flushPersist()
+        if (!disposed && status is SessionStatus.Ready) runCatching { sweepImages() }
         disposed = true
         ocrJob?.cancel()
         inkReadJob?.cancel()

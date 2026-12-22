@@ -170,6 +170,6 @@ object MarkMerge {
     /** كل التمييزات مرتبة حسب الصفحة ثم موضعها في الصفحة. */
     fun readingOrder(marks: Collection<List<TextMark>>): List<TextMark> =
         marks.flatten().sortedWith(
-            compareBy<TextMark>({ it.page }, { m -> m.rects.minOfOrNull { it.t } ?: 0f }, { m -> m.rects.minOfOrNull { it.l } ?: 0f })
+            compareBy<TextMark>({ it.page }, { it.top }, { it.left })
         )
 }

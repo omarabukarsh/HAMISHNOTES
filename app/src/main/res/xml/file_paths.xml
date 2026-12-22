@@ -4,4 +4,6 @@
     <cache-path name="convert" path="convert/" />
     <!-- ملفات PDF مؤقتة للمشاركة (تلغرام، واتساب…) -->
     <cache-path name="share" path="share/" />
+    <!-- صورة نُسخت من الصفحة لتُلصق في برنامج آخر -->
+    <cache-path name="clips" path="clips/" />
 </paths>

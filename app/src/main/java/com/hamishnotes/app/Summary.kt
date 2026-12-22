@@ -49,6 +49,12 @@ data class STable(
     val tidy: Boolean = false
 ) : SBlock
 
+/** صورة قُصت من الصفحة. width = ما أخذته من عرض الصفحة (0..1). */
+data class SImage(
+    val file: String, val aspect: Float, val width: Float, val free: Boolean,
+    override val marks: List<TextMark>, override val key: String = ""
+) : SBlock
+
 /** سطر داخل خلية جدول. */
 class CellLine(val marker: String, val text: String, val tag: Boolean)
 
@@ -261,8 +267,11 @@ object Summary {
     }
 
     // مفتاح ثابت: الوضع + التمييز + رقم الجزء داخل نصه (لا يتغير بدمج أجزاء أخرى)
+    private fun imageOf(m: TextMark, mode: String): SImage? =
+        m.image?.let { SImage(it.file, it.aspect, it.box.r - it.box.l, it.free, listOf(m), "i:$mode:${m.id}") }
+
     private fun raw(parsed: List<Pair<TextMark, List<Piece>>>): List<SBlock> = parsed.flatMap { (m, pieces) ->
-        pieces.mapIndexed { pi, p ->
+        imageOf(m, "r")?.let { listOf(it) } ?: pieces.mapIndexed { pi, p ->
             val key = "r:${m.id}#$pi"
             when (p) {
                 is PHeading -> SHeading(p.text, listOf(m), key)
@@ -280,6 +289,7 @@ object Summary {
         val flows = HashSet<String>() // «أ → ب»: لا يُلصق بها ما بعدها
         val footer = footers(parsed)
         for ((m, pieces) in parsed) {
+            imageOf(m, "t")?.let { out.add(it); continue }
             var fresh = true // أول جزء من هذا التمييز
             for ((pi, p) in pieces.withIndex()) {
                 val key = "t:${m.id}#$pi"
@@ -352,6 +362,7 @@ object Summary {
         is SHeading -> b.copy(key = k)
         is SPara -> b.copy(key = k)
         is STable -> b.copy(key = k)
+        is SImage -> b.copy(key = k)
     }
 
     private fun tableText(t: STable): String =
@@ -398,6 +409,7 @@ object Summary {
                         is STable -> rows.addAll(m.rows)
                         is SHeading -> texts.add(m.text)
                         is SPara -> texts.add(m.text)
+                        is SImage -> {}
                     }
                 }
                 when {
@@ -504,6 +516,7 @@ object Summary {
                 is SHeading -> sb.append(b.text).append('\n')
                 is SPara -> sb.append(b.full).append('\n')
                 is STable -> b.rows.forEach { sb.append(it.joinToString(" | ")).append('\n') }
+                is SImage -> sb.append(L("[صورة]", "[Image]")).append('\n')
             }
         }
         return sb.toString().trimEnd()

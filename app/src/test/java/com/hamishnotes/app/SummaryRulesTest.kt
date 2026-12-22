@@ -74,4 +74,17 @@ class SummaryRulesTest {
         // بلا شكل مدمج: لا تغيير
         assertEquals("العالم", PdfTextLayer.fixLigatures("العالم", listOf("م", "ل", "ا", "ع", "ل", "ا")))
     }
+
+    @Test
+    fun imageKeepsItsPlaceAndNeverJoinsText() {
+        val img = TextMark("i", 0, emptyList(), Color(0xFFFFEB3B), "", 2L, image = MarkImage("sum-1.webp", MarkRect(0.1f, 0.2f, 0.6f, 0.4f), 2f, true))
+        val list = MarkMerge.readingOrder(listOf(listOf(mark("b", "goes on after the image.", top = 0.5f), img, mark("a", "The first part of a sentence that", top = 0.1f))))
+        for (tidy in listOf(true, false)) {
+            val b = Summary.build(list, tidy)
+            assertEquals(listOf("a", "i", "b"), b.map { it.marks.single().id })
+            assertEquals(0.5f, (b[1] as SImage).width, 1e-4f)
+            assertEquals(true, L("[صورة]", "[Image]") in Summary.plainText("", b))
+        }
+        assertEquals(2, MindMap.items(list).size)
+    }
 }

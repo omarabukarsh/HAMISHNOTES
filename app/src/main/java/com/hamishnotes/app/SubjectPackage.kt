@@ -113,7 +113,12 @@ object SubjectPackage {
         if (!parts.highlights) { o.remove("marks"); o.remove("summary") }
         if (!parts.summaries) {
             o.remove("summary")
-            o.optJSONArray("marks")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.put("sum", false) }
+            o.optJSONArray("marks")?.let { a ->
+                // صور الملخص لا معنى لها دونه
+                val kept = org.json.JSONArray()
+                for (i in 0 until a.length()) a.optJSONObject(i)?.takeIf { !it.has("img") }?.let { kept.put(it.put("sum", false)) }
+                o.put("marks", kept)
+            }
         }
         if (!parts.cards) { o.remove("cards"); o.remove("starred") }
         o.toString().toByteArray(Charsets.UTF_8)
@@ -135,6 +140,9 @@ object SubjectPackage {
         if (parts.writing) {
             out.addAll(dirItems(p + "images/", repo.imagesDir(e.id)))
             out.addAll(dirItems(p + "extras/", repo.extrasDir(e.id)))
+        } else if (parts.ann && parts.highlights && parts.summaries) {
+            // الملخص دون الكتابة: صوره فقط
+            out.addAll(dirItems(p + "images/", repo.imagesDir(e.id)).filter { it.zipName.substringAfterLast('/').startsWith(AreaImage.SUMMARY) })
         }
         return out
     }

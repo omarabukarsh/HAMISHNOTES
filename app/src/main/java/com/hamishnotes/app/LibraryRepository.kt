@@ -566,7 +566,16 @@ class LibraryRepository(context: Context) {
                                 level = o.optInt("lv", 1),
                                 emphasis = if (em == null) emptyList() else (0 until em.length()).map { em.getString(it) },
                                 strongRects = strong,
-                                inSummary = o.optBoolean("sum", true)
+                                inSummary = o.optBoolean("sum", true),
+                                image = o.optJSONObject("img")?.let { g ->
+                                    val b = g.getJSONArray("b")
+                                    MarkImage(
+                                        // اسم فقط: ملف مستورد لا يصل إلى خارج مجلد صور المستند
+                                        File(g.getString("f")).name,
+                                        MarkRect(b.getDouble(0).toFloat(), b.getDouble(1).toFloat(), b.getDouble(2).toFloat(), b.getDouble(3).toFloat()),
+                                        g.optDouble("a", 1.0).toFloat().takeIf { it > 0f } ?: 1f, g.optBoolean("free")
+                                    )
+                                }
                             )
                         )
                     } catch (e: Throwable) {
@@ -735,6 +744,13 @@ class LibraryRepository(context: Context) {
                                     put(it.l.toDouble()); put(it.t.toDouble()); put(it.r.toDouble()); put(it.b.toDouble())
                                 }
                             })
+                            .apply {
+                                m.image?.let { g ->
+                                    put("img", JSONObject().put("f", g.file).put("a", g.aspect.toDouble()).put("free", g.free).put("b", JSONArray().apply {
+                                        put(g.box.l.toDouble()); put(g.box.t.toDouble()); put(g.box.r.toDouble()); put(g.box.b.toDouble())
+                                    }))
+                                }
+                            }
                     )
                 }
             }

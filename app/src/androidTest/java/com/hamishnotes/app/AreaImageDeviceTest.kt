@@ -102,17 +102,21 @@ class AreaImageDeviceTest {
         rule.runOnUiThread { s.zoomHook!!.invoke(3f) }
         rule.waitForIdle()
         rule.runOnUiThread { s.panX = 0f }
-        var gliding = false
+        // اللمسات تُرسل بعد انتهاء كل كتلة، فالانزلاق يُقرأ بينهما والساعة متوقفة
+        rule.mainClock.autoAdvance = false
         rule.onRoot().performTouchInput {
             down(Offset(width * 0.6f, height * 0.75f))
             repeat(5) { moveBy(Offset(0f, -height * 0.05f), 10) }
             up()
-            advanceEventTime(40)
-            gliding = s.listState.isScrollInProgress
+        }
+        rule.mainClock.advanceTimeBy(48)
+        val gliding = rule.runOnUiThread { s.listState.isScrollInProgress }
+        rule.onRoot().performTouchInput {
             down(Offset(width * 0.7f, height * 0.5f))
             repeat(10) { moveBy(Offset(-width * 0.04f, 0f), 16) }
             up()
         }
+        rule.mainClock.autoAdvance = true
         rule.waitForIdle()
         File(dir, "pan.txt").writeText("gliding=$gliding panX=${s.panX}")
         assertTrue("gliding", gliding)

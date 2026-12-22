@@ -59,6 +59,12 @@ private val RecRed: Color get() = if (ThemeState.light) Color(0xFFB0413E) else C
 /** أرقام بعرض ثابت كي لا يهتز الوقت، ومن اليسار إلى اليمين دائمًا. */
 private val Digits = TextStyle(fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr)
 
+/** اتجاه نافذة التسجيل وتنبيهها من لغة البرنامج، لا من لغة الجهاز. */
+@Composable
+private fun UiDirection(content: @Composable () -> Unit) = CompositionLocalProvider(
+    LocalLayoutDirection provides if (I18n.english) LayoutDirection.Ltr else LayoutDirection.Rtl, content = content
+)
+
 /** موضع نافذة التسجيل وطيّها ما دام التطبيق يعمل. */
 internal object RecordingWindowState : FloatingWindowState {
     override var pos by mutableStateOf<Offset?>(null)
@@ -98,7 +104,7 @@ internal fun rememberRecordStarter(docId: String): () -> Unit {
 }
 
 @Composable
-internal fun RecordNoticeDialog(onStart: () -> Unit, onDismiss: () -> Unit) {
+internal fun RecordNoticeDialog(onStart: () -> Unit, onDismiss: () -> Unit) = UiDirection {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val shape = RoundedCornerShape(26.dp)
         Column(
@@ -143,7 +149,7 @@ internal fun RecordNoticeDialog(onStart: () -> Unit, onDismiss: () -> Unit) {
 @Composable
 fun BoxScope.FloatingRecordingWindow(startAtBottom: Boolean = false) {
     val docId = AudioNotes.recordingDoc ?: return
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val rtl = !I18n.english
     val timer = if (AppController.pomoPhase != 0) TimerWindowState.placed else Rect.Zero
     FloatingWindow(
         RecordingWindowState, RecRed,
@@ -157,8 +163,8 @@ fun BoxScope.FloatingRecordingWindow(startAtBottom: Boolean = false) {
             if (!timer.isEmpty && timer.overlaps(here)) y = if (startAtBottom) timer.top - gap - w.height else timer.bottom + gap
             Offset(x, y)
         },
-        chip = { RecordingChip() },
-        panel = { RecordingPanel(AppController.library.firstOrNull { it.id == docId }?.name ?: "") }
+        chip = { UiDirection { RecordingChip() } },
+        panel = { UiDirection { RecordingPanel(AppController.library.firstOrNull { it.id == docId }?.name ?: "") } }
     )
 }
 

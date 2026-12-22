@@ -42,7 +42,10 @@ class RecordingDeviceTest {
     @Before
     fun grant() {
         InstrumentationRegistry.getInstrumentation().uiAutomation
-            .grantRuntimePermission(DeviceFiles.target.packageName, Manifest.permission.RECORD_AUDIO)
+            .apply {
+                grantRuntimePermission(DeviceFiles.target.packageName, Manifest.permission.RECORD_AUDIO)
+                grantRuntimePermission(DeviceFiles.target.packageName, Manifest.permission.POST_NOTIFICATIONS)
+            }
     }
 
     @After

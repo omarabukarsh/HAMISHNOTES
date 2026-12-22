@@ -55,10 +55,11 @@ internal object ArabicLayer {
 
     /** خط تتلاصق فيه الكلمات كلها (نستعليق): الفراغ لا يدل على شيء. */
     fun spaced(words: List<OcrWord>): Boolean {
+        if (urdu(words)) return false
         val gaps = words.filter { letters(it.text) > 0 }.groupBy { it.line }.values.flatMap { l ->
             l.sortedBy { it.l }.zipWithNext { p, q -> (q.l - p.r) / (q.b - q.t).coerceAtLeast(1e-6f) }
         }.sorted()
-        return gaps.isNotEmpty() && gaps[gaps.size * 3 / 4] > 0.2f
+        return gaps.isNotEmpty() && gaps[gaps.size * 3 / 4] > 0.15f
     }
 
     /** يصل الكلمات المقطوعة، ويعيد الجمل المعكوسة. الصفحة السليمة تعود كما هي. */
@@ -81,7 +82,9 @@ internal object ArabicLayer {
     fun damaged(words: List<OcrWord>): Boolean {
         val ar = words.filter { letters(it.text) > 0 }
         return ar.size >= 12 && ar.count { odd.containsMatchIn(it.text) } > 0.05f * ar.size ||
-            ar.size >= 40 && ar.count { hole.containsMatchIn(it.text) } > 0.025f * ar.size
+            ar.size >= 40 && (ar.count { hole.containsMatchIn(it.text) } > 0.025f * ar.size ||
+            // «في» كلها «ف»: الياء الأخيرة ساقطة من خط الملف
+            ar.count { it.text == "ف" } >= 2 && ar.none { it.text == "في" })
     }
 
     /** هل يستحق نص الصفحة العربي مقارنته بصورتها؟ (كلمات موصولة مسبقًا) */

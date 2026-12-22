@@ -76,6 +76,18 @@ class MatrixTextTest {
         assertEquals("(نص", PdfTextLayer.brackets(")نص", g("صن)")))
         assertEquals("(2001)،", PdfTextLayer.brackets(")2001(،", g("،)2001(")))
         assertEquals("جدول(1)", PdfTextLayer.brackets("جدول(1)", g("(1)لودج")))
+        assertEquals(".(Deep", PdfTextLayer.brackets(".(Deep", g(".(Deep")))
+    }
+
+    @Test
+    fun mixedLineWordsKeepTheirPlaces() {
+        // من اليسار: «35 (Embedded Payments) المدمجة 4.2» والنص المنطقي معكوس بالكامل
+        val shapes = listOf("35", "(Embedded", "Payments)", "ةجمدملا", "4.2")
+        val words = listOf("المدمجة", "4.2", "Payments(", ")Embedded", "35")
+        assertEquals(listOf(4, 3, 2, 0, 1), PdfTextLayer.match(words, shapes))
+        assertEquals(listOf(0, 1), PdfTextLayer.match(listOf("نص", "أول"), listOf("صن", "لوأ")))
+        assertEquals("المدمج", PdfTextLayer.fixLigatures("املدمج", listOf("ج", "م", "د", "مل", "ا")))
+        assertEquals("حامل", PdfTextLayer.fixLigatures("حامل", listOf("مل", "ا", "ح")))
     }
 
     @Test

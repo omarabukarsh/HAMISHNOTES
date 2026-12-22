@@ -130,7 +130,8 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
             // المواضع بترتيب بصري؛ في العربية الكلمات المنطقية بالعكس
             val ordered = if (rtl) parts.reversed() else parts
             if (ordered.size == groups.size) {
-                groups.forEachIndexed { k, g -> emit(if (rtl) ligatures(ordered[k], g) else ordered[k], g) }
+                val own = if (rtl) match(ordered, groups.map { g -> g.joinToString("") { it.unicode ?: "" } }) else ordered.indices.toList()
+                groups.forEachIndexed { k, g -> emit(if (rtl) ligatures(ordered[own[k]], g) else ordered[k], g) }
             } else {
                 emit(parts.joinToString(" "), textPositions.filter { !(it.unicode ?: "").isBlank() })
             }
@@ -139,7 +140,7 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
 
         private fun size(p: TextPosition) = kotlin.math.abs(p.textMatrix.scalingFactorY).takeIf { it > 0f } ?: p.fontSizeInPt
 
-        private fun piece(p: TextPosition) = (p.unicode ?: "").let { u -> u.isNotEmpty() && u.all(::bracketPiece) }
+        private fun piece(p: TextPosition) = (p.unicode ?: "").let { u -> u.isNotEmpty() && u.all(::bracketPiece) || tallBracket.matches(u) }
 
         /** المصفوفات: قطع القوس الكبير وأرقام من صفوف مختلفة تأتي ملتصقة في كلمة واحدة. */
         private fun scattered(groups: List<List<TextPosition>>): Boolean =
@@ -211,9 +212,32 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
         /** قطع الأقواس الكبيرة كما تخزّنها خطوط الرياضيات: رسم لا نص. */
         internal fun bracketPiece(c: Char) = c in '\u239B'..'\u23AE' || c in '\uF8E6'..'\uF8FE'
 
+        /** قوس بارتفاع عدة أسطر تكتبه خطوط LaTeX الحديثة قوسًا عاديًا بعده علامة حجم. */
+        internal val tallBracket = Regex("[(){}\\[\\]|⟨⟩][\\uFE03-\\uFE0F]|[\\u20D2\\u20D3][\\uFE00-\\uFE0F]?")
+        private val start = Regex("[وفبك]?ا?")
+        private val sizes = Regex("[\\uFE00-\\uFE0F]")
+
+        /**
+         * في سطر يجمع العربية والإنجليزية لا ينعكس ترتيب الكلمات كله: كل كلمة لموضع أشكالها هي.
+         * @param shapes حروف كل موضع من اليسار إلى اليمين كما في الملف.
+         * @return رقم الكلمة لكل موضع.
+         */
+        internal fun match(words: List<String>, shapes: List<String>): List<Int> {
+            fun key(s: String) = String(normalize(s).replace(')', '(').replace(']', '[').toCharArray().apply { sort() })
+            val w = words.map(::key)
+            val g = shapes.map(::key)
+            if (w == g) return words.indices.toList()
+            val free = words.indices.toMutableList()
+            val out = arrayOfNulls<Int>(shapes.size)
+            for (k in g.indices) if (w[k] == g[k]) out[k] = k.also { free.remove(k) }
+            for (k in g.indices) if (out[k] == null) free.firstOrNull { w[it] == g[k] }?.let { out[k] = it; free.remove(it) }
+            for (k in g.indices) if (out[k] == null) out[k] = free.minByOrNull { kotlin.math.abs(it - k) }!!.also { free.remove(it) }
+            return out.map { it!! }
+        }
+
         private fun normalize(s: String): String =
             // أشكال الحروف العربية المتصلة (Presentation Forms) تُعاد لحروفها الأصلية
-            Normalizer.normalize(s, Normalizer.Form.NFKC).replace(' ', ' ')
+            Normalizer.normalize(s, Normalizer.Form.NFKC).replace(' ', ' ').replace(sizes, "")
 
         /**
          * «را» في خطوط مثل Simplified Arabic: ذيل الراء يمتد تحت الألف فتبدأ قبلها، فينقلب ترتيبهما («الدراسة» ← «الدارسة»).
@@ -259,6 +283,8 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
             var k = 0
             val seen = g.map { if (it in "()") shape[k++] else it }.joinToString("")
             // الفاصلة على اليسار تأتي بعد الكلمة في السطر العربي
+            // أما «.(Deep Learning)» فالنقطة لما بعد آخر الجملة الإنجليزية لا لكلمتها الأولى
+            if (shape == "(") return seen
             val tail = seen.takeWhile { it in ".،,:؛;" }
             return seen.drop(tail.length) + tail.reversed()
         }
@@ -275,7 +301,9 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
                 if (!ltr(gs[i])) {
                     val g = gs[i--]
                     // بعض الملفات تخزّن الشكل مقلوبًا أصلًا: الألف لا تتصل بما بعدها، فـ«ال» في شكل واحد هي «لا»
-                    out.append(if (g.length == 2 && g[1] == 'ل' && g[0] in "اأإآ") "ل" + g[0] else g)
+                    // وكذلك «لم» و«لج» و«لح» بعد «ا» التعريف أو أول الكلمة؛ لا في آخرها («حامل»)
+                    val head = out.length < 3 && start.matches(out)
+                    out.append(if (g.length == 2 && g[1] == 'ل' && (g[0] in "اأإآ" || head && g[0] in "مجحخ")) "ل" + g[0] else g)
                     continue
                 }
                 // رقم أو كلمة لاتينية: من اليسار إلى اليمين

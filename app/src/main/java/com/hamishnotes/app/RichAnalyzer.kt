@@ -1119,7 +1119,7 @@ internal class RichAnalyzer(private val nets: RichNets) {
         val cells = t.groupBy { it.row to it.col }.values
         if (rows < 3 || cols < 3 || cells.size > (if (cols < 5) 0.5f else 0.65f) * rows * cols) return false
         val low = t.count { it.text.first().isLowerCase() }
-        return cells.count { it.size <= (if (cols < 5) 2 else 1) } > 0.8f * cells.size && low > 0.5f * t.size && t.count { it.text.any { c -> c.isDigit() } } < 0.15f * t.size
+        return cells.count { it.size <= (if (cols < 5) 2 else 1) } > 0.8f * cells.size && low > 0.3f * t.size && t.count { it.text.any { c -> c.isDigit() } } < 0.15f * t.size
     }
 
     var lastTable = ""
@@ -1589,7 +1589,7 @@ internal class RichAnalyzer(private val nets: RichNets) {
         val short = ln.words.size <= 12 && txt.lastOrNull() !in listOf('.', '،', ',', '؛', ';', ':')
         if (!short || txt.none { it.isLetter() }) return RichKind.P
         // قطعة من معادلة لم تُقرأ كاملة
-        if (txt.any { it in "(){}=,+" } && !Regex("\\p{L}{3}").containsMatchIn(txt)) return RichKind.P
+        if (txt.any { it in "(){}=,+≡←→↔⇒⇔≤≥" } && !Regex("\\p{L}{3}").containsMatchIn(txt)) return RichKind.P
         val hinted = regions.any { r -> (r.label == "paragraph_title" || r.label == "doc_title") && r.score >= 0.4f && r.box.inter(ln.inkBox) > 0.5f * ln.inkBox.area && r.box.h < 2.2f * ln.box.h }
         // حجم الخط من الحبر نفسه ومن المستطيل معًا: الأصغر منهما، كي لا يصير سطر فيه حرف طويل عنوانًا
         val ratio = ln.box.h / h
@@ -1658,7 +1658,7 @@ internal class RichAnalyzer(private val nets: RichNets) {
                 if (cut != null && cut.second > 0.5f * h) {
                     val (a, b) = s.subList(0, cut.first) to s.subList(cut.first, s.size)
                     for (g in if (rtl) listOf(b, a) else listOf(a, b)) out += if (g.size == 1) g else order(g, rtl, h, w, depth + 1)
-                } else out += if (rtl) s.sortedByDescending { it.box.r } else s
+                } else out += rows(s, rtl)
                 i++
             } else {
                 val (a, b) = best
@@ -1670,6 +1670,16 @@ internal class RichAnalyzer(private val nets: RichNets) {
             }
         }
         return out
+    }
+
+    /** أسطر متقاربة تتداخل مربعاتها قليلًا تبقى من أعلى إلى أسفل، وما في السطر الواحد باتجاه القراءة. */
+    private fun rows(items: List<Item>, rtl: Boolean): List<Item> {
+        val out = ArrayList<MutableList<Item>>()
+        for (i in items.sortedBy { it.box.cy }) {
+            val a = out.lastOrNull()?.first()?.box
+            if (a != null && min(a.b, i.box.b) - max(a.t, i.box.t) > 0.5f * min(a.h, i.box.h)) out.last().add(i) else out.add(mutableListOf(i))
+        }
+        return out.flatMap { l -> if (rtl) l.sortedByDescending { it.box.r } else l.sortedBy { it.box.l } }
     }
 
     /** أوسع فراغ رأسي يقسم العناصر إلى عمودين حقيقيين (سطران فأكثر في كل جهة، متقابلان رأسيًا). */

@@ -406,6 +406,8 @@ internal class RichNets(private val m: RichModels) {
     private fun logical(chars: List<String>): String {
         val s = chars.joinToString("")
         if (s.none { RichText.isArabic(it) }) return s
+        // «GI» قُرئت «Gا»: ألف بين حروف لاتينية وحدها هي I
+        if (s.any { it in 'A'..'Z' || it in 'a'..'z' } && s.all { !RichText.isArabic(it) || it == 'ا' }) return s.replace('ا', 'I')
         val parts = ArrayList<String>()
         val run = StringBuilder()
         for (c in chars) {

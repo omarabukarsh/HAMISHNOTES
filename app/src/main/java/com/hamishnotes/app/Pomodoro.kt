@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.launch
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -135,141 +136,30 @@ private val TimerGreen: Color get() = if (ThemeState.light) Color(0xFF22C55E) el
  */
 @Composable
 fun BoxScope.FloatingTimerWindow(startAtBottom: Boolean = false) {
-    val c = AppController
-    if (c.pomoPhase == 0) return
-    val density = LocalDensity.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var size by remember { mutableStateOf(IntSize.Zero) }
-    // أثناء السحب: النافذة تتبع الإصبع وقد يخرج جزء منها من الشاشة
-    var dragging by remember { mutableStateOf(false) }
-    var finger by remember { mutableStateOf(Offset.Zero) }      // موضع الإصبع داخل النافذة
-    var shrinkTarget by remember { mutableStateOf(1f) }
-    val shrink by androidx.compose.animation.core.animateFloatAsState(
-        shrinkTarget, androidx.compose.animation.core.spring(stiffness = 520f), label = "edgeShrink"
+    if (AppController.pomoPhase == 0) return
+    // موضعه الأول: أعلى الصفحة في المحرر، وأسفلها في المكتبة كي لا يغطي أزرار الرأس
+    FloatingWindow(
+        TimerWindowState, timerAccent(),
+        start = { area, w ->
+            val margin = 16.dp.toPx()
+            Offset(area.width - w.width - margin, if (startAtBottom) area.height - w.height - margin else margin)
+        },
+        onPlaced = { TimerWindowState.placed = it },
+        chip = { TimerChip() }, panel = { TimerPanel() }
     )
-    val fold = rememberFoldAnimation()
-    BoxWithConstraints(Modifier.matchParentSize()) {
-        val maxW = constraints.maxWidth.toFloat()
-        val maxH = constraints.maxHeight.toFloat()
-        val margin = with(density) { 16.dp.toPx() }
-        fun clamp(p: Offset) = Offset(
-            p.x.coerceIn(0f, (maxW - size.width).coerceAtLeast(0f)),
-            p.y.coerceIn(0f, (maxH - size.height).coerceAtLeast(0f))
-        )
-        // موضعه الأول: أعلى الصفحة في المحرر، وأسفلها في المكتبة كي لا يغطي أزرار الرأس
-        val raw = c.pomoWindowPos ?: Offset(maxW - size.width - margin, if (startAtBottom) maxH - size.height - margin else margin)
-        val pos = if (dragging) raw else clamp(raw)
-        val rightSide = pos.x + size.width / 2f > maxW / 2f
-        val shape = RoundedCornerShape(if (c.pomoCollapsed) 20.dp else 22.dp)
-        Box(
-            Modifier.align(AbsoluteAlignment.TopLeft)
-                .absoluteOffset { IntOffset(pos.x.roundToInt(), pos.y.roundToInt()) }
-                .onSizeChanged { n ->
-                    // فتح الشريحة أو طيّ النافذة: تبقى ملتصقة بالحافة القريبة منها (اليمنى تحتفظ بحافتها اليمنى)
-                    val old = size
-                    if (old != IntSize.Zero && n.width != old.width && c.pomoWindowPos != null && pos.x + old.width / 2f > maxW / 2f) {
-                        c.pomoWindowPos = Offset(pos.x + old.width - n.width, pos.y)
-                    }
-                    size = n
-                }
-                .pointerInput(maxW, maxH, size) {
-                    detectDragGestures(
-                        onDragStart = { at -> dragging = true; finger = at; c.pomoWindowPos = pos },
-                        onDragEnd = {
-                            dragging = false
-                            shrinkTarget = 1f
-                            val cur = c.pomoWindowPos ?: pos
-                            val fx = cur.x + finger.x
-                            val fy = cur.y + finger.y
-                            val near = 36.dp.toPx()
-                            if (fx <= near || fx >= maxW - near) {
-                                // الإصبع لمس الحافة: تنطوي في مكانه (بارتفاع الإصبع)، والشريحة لا تخرج من الشاشة
-                                val right = fx >= maxW - near
-                                val chipH = 40.dp.toPx()
-                                c.pomoWindowPos = Offset(if (right) maxW - size.width else 0f, (fy - chipH / 2f).coerceIn(0f, maxH - chipH))
-                                c.pomoCollapsed = true
-                            } else {
-                                // بعيدًا عن الحافة: تلتصق بأقرب حافة وهي كاملة داخل الشاشة
-                                val y = cur.y.coerceIn(0f, (maxH - size.height).coerceAtLeast(0f))
-                                val startX = cur.x
-                                val destX = if (fx > maxW / 2f) (maxW - size.width - margin).coerceAtLeast(0f) else margin.coerceAtMost((maxW - size.width).coerceAtLeast(0f))
-                                scope.launch {
-                                    androidx.compose.animation.core.animate(startX, destX, animationSpec = androidx.compose.animation.core.tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { v, _ ->
-                                        c.pomoWindowPos = Offset(v, y)
-                                    }
-                                }
-                            }
-                        },
-                        onDragCancel = { dragging = false; shrinkTarget = 1f }
-                    ) { ch, d ->
-                        ch.consume()
-                        finger = ch.position
-                        val cur = (c.pomoWindowPos ?: pos) + d
-                        c.pomoWindowPos = cur
-                        shrinkTarget = edgeShrinkTarget(edgeDistance(cur.x + ch.position.x, maxW), density.density)
-                    }
-                }
-                .graphicsLayer {
-                    val sc = shrink
-                    scaleX = sc; scaleY = sc
-                    transformOrigin = if (dragging && size.width > 0 && size.height > 0)
-                        TransformOrigin((finger.x / size.width).coerceIn(0f, 1f), (finger.y / size.height).coerceIn(0f, 1f))
-                    else TransformOrigin(if (rightSide) 1f else 0f, 0.5f)
-                }
-                .shadow(10.dp, shape)
-                .background(Palette.BarBg, shape)
-                .border(if (c.pomoCollapsed) 2.dp else 1.dp, if (c.pomoCollapsed) timerAccent() else Palette.BarLine, shape)
-                .clip(shape)
-                .animateContentSize(foldSizeSpec(), if (rightSide) AbsoluteAlignment.TopRight else AbsoluteAlignment.TopLeft)
-        ) {
-            Box(
-                Modifier
-                    .wrapContentSize(if (rightSide) AbsoluteAlignment.TopRight else AbsoluteAlignment.TopLeft, unbounded = true)
-                    .graphicsLayer { alpha = fold.content.value }
-            ) {
-                if (c.pomoCollapsed) TimerChip() else TimerPanel()
-            }
-        }
-    }
 }
 
-/** بُعد الإصبع عن أقرب حافة جانبية للشاشة. */
-internal fun edgeDistance(x: Float, width: Float): Float = minOf(x, width - x)
+/** موضع نافذة المؤقت وطيّها محفوظان في [AppController] (تقرؤهما أيضًا النافذة خارج التطبيق). */
+internal object TimerWindowState : FloatingWindowState {
+    override var pos: Offset?
+        get() = AppController.pomoWindowPos
+        set(v) { AppController.pomoWindowPos = v }
+    override var collapsed: Boolean
+        get() = AppController.pomoCollapsed
+        set(v) { AppController.pomoCollapsed = v }
 
-/** تصغير النافذة كلما اقترب الإصبع من الحافة: يبدأ على بعد 150dp ويبلغ 80% عند 36dp. */
-internal fun edgeShrinkTarget(dist: Float, density: Float): Float {
-    val far = 150f * density
-    val near = 36f * density
-    val t = ((far - dist) / (far - near)).coerceIn(0f, 1f)
-    return 1f - 0.2f * t
-}
-
-/**
- * حركة الفتح والإغلاق: حجم البطاقة نفسه يتمدد من الشريحة إلى النافذة (أو ينكمش إليها) بنابض خفيف،
- * والمحتوى الجديد يظهر تدريجيًا: عند الفتح بعد أن يكاد التمدد ينتهي، وعند الإغلاق أثناء الانكماش. لا نبضة بعد الإغلاق.
- */
-internal class FoldAnimation {
-    val content = androidx.compose.animation.core.Animatable(1f)
-}
-
-/** نابض تمدد البطاقة وانكماشها (نحو ثلث ثانية مع تجاوز خفيف). */
-internal fun <T> foldSizeSpec() = androidx.compose.animation.core.spring<T>(dampingRatio = 0.72f, stiffness = 380f)
-
-@Composable
-internal fun rememberFoldAnimation(): FoldAnimation {
-    val c = AppController
-    val f = remember { FoldAnimation() }
-    var first by remember { mutableStateOf(true) }
-    androidx.compose.runtime.LaunchedEffect(c.pomoCollapsed) {
-        if (first) { first = false; return@LaunchedEffect }
-        f.content.snapTo(0f)
-        if (!c.pomoCollapsed) {
-            f.content.animateTo(1f, androidx.compose.animation.core.tween(200))
-        } else {
-            f.content.animateTo(1f, androidx.compose.animation.core.tween(200))
-        }
-    }
-    return f
+    /** مكان النافذة الآن، كي لا تبدأ نافذة التسجيل فوقها. */
+    var placed by mutableStateOf(Rect.Zero)
 }
 
 private fun timerText(ms: Long): String { val s = ms / 1000; return "%02d:%02d".format(s / 60, s % 60) }

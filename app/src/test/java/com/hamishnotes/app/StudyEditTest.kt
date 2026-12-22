@@ -87,6 +87,37 @@ class StudyEditTest {
     }
 
     @Test
+    fun definitionsAndNumbersMakeCardsWithoutTheModel() {
+        assertEquals("ما هو القلب؟" to "عضلة تضخ الدم إلى الجسم", StudyGen.definition("القلب هو عضلة تضخ الدم إلى الجسم، ويقع في الصدر"))
+        assertEquals("What is oral poetry?" to "a form of poetry composed without writing", StudyGen.definition("Oral poetry is a form of poetry composed without writing.")?.let { it.first.replace("Oral", "oral") to it.second })
+        for (x in listOf("هذا هو السبب الرئيسي للمرض", "ومن أعراضه هو ارتفاع الحرارة الشديد", "It is a common disease in children", "The drug is given orally", "الجهاز الذي يضخ الدم هو القلب وحده")) assertNull(x, StudyGen.definition(x))
+        assertEquals("أكمل: يبلغ قطر المريخ حوالي _____ كم" to "6792", StudyGen.gap("يبلغ قطر المريخ حوالي 6792 كم."))
+        assertEquals("Complete: The original bridge opened in _____ after two years" to "1806", StudyGen.gap("The original bridge opened in 1806 after two years"))
+        for (x in listOf("يقع القلب في الصدر", "It lasted for 10 days in most people", "Values 1, 2, 3 and 4 were used here", "الفيتامين B12 مهم لصحة الدم والأعصاب")) assertNull(x, StudyGen.gap(x))
+    }
+
+    @Test
+    fun rulesKeepListsYearsAndWholeSentences() = runBlocking {
+        assertEquals("What is thermal physics?" to "the combined study of thermodynamics, statistical mechanics, and kinetic theory", StudyGen.definition("Thermal physics is the combined study of thermodynamics, statistical mechanics, and kinetic theory.", "In thermal physics heat matters"))
+        assertNull(StudyGen.definition("كل زمرة هي أيضًا مجموعة، لذلك تمثل كائنًا"))
+        assertEquals("ما هو التاريخ؟" to "دراسة الماضي كما هو موصوف في الوثائق المكتوبة", StudyGen.definition("التاريخ هو دراسة الماضي كما هو موصوف في الوثائق المكتوبة."))
+        assertEquals("1806", StudyGen.gap("The original wooden bridge opened on October 14, 1806")?.second)
+        val line = "It is maintained by the Delaware River Joint Toll Bridge Commission, despite not being a toll bridge in the area"
+        assertEquals(listOf(line), StudyGen { _, _ -> "- It is maintained by the Delaware River Joint Toll Bridge Commission\n- Despite not being a toll bridge in the area" }.split(line))
+        val two = "The old bridge could not carry the heavy trolley cars, and a new structure was erected near the river in 1895"
+        assertEquals(2, StudyGen { _, _ -> "- The old bridge could not carry the heavy trolley cars\n- A new structure was erected near the river in 1895" }.split(two).size)
+        val s = "Oral poetry differs from oral literature in most cases"
+        assertEquals(listOf(s), StudyGen { _, _ -> "- Oral literature differs from oral poetry" }.points("$s.", 5))
+    }
+
+    @Test
+    fun answerTypeFitsTheQuestion() {
+        assertTrue(StudyGen.fits("متى فُتح الجدار؟", "9 نوفمبر 1989") && StudyGen.fits("How long is the course?", "ten days") && StudyGen.fits("Where is it found?", "in the liver"))
+        assertTrue(!(StudyGen.fits("متى فُتح الجدار؟", "برلين") || StudyGen.fits("How many types are there?", "the liver") || StudyGen.fits("What is the value of a good?", "in economics") ||
+            StudyGen.fits("ما هو المزارع العيشي الذي يزرع الأرض؟", "المزارع العيشية") || StudyGen.fits("ما هي الزمرة؟", "مجموعة أيضًا، لذلك تمثل كائنًا")))
+    }
+
+    @Test
     fun explanationComesFromTheText() = runBlocking {
         val src = "Insulin lowers blood sugar. It is made in the pancreas. It is not a steroid."
         assertEquals(listOf("Insulin lowers blood sugar"), gen("- Insulin lowers blood sugar\n- Insulin was discovered in 1921\n- It is a steroid").points(src, 5))

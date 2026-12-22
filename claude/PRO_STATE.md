@@ -167,3 +167,5 @@ Decision (user, 2026-10-23): standalone copy on its own branch, does not touch t
 - ai-eval does NOT exercise enhanced reading (it works from extracted words); python new_fallback mirrors the bullet/indent change.
 - huggingface.co WAS reachable from the cloud session on this date, so the real model can be run locally (pip litert-lm).
 - UNVERIFIED on the MatePad: speed, memory, reading quality.
+- Build APK #646 (run 50995068864, commit 1aebfcc) SUCCESS, artifact MyNotes-Pro id 17520726547 (165 MB zip). The CI APK itself was not inspected; a local build of the same code was (package, label, cert, 4 ABIs OK).
+- AI summary eval #20 (run 50995068525) SUCCESS. Old V3 → V5 over 14 sets: summary 253→121 s, invented words 17→6, negations lost 1→0, wrong section 13→0, fallbacks 8→6, broken-sentence bullets 12→8. Against the last V4 results (results.md, another run): invented 7→6, fallbacks 8→6, broken bullets 6→8, mind-map points >7 words 8→12; so about the same without enhanced reading. Outputs read: Arabic/English sets correct; leftovers are cut highlights («very unlikely.», «Estate.») and jumbled figure text in antibiotics random.

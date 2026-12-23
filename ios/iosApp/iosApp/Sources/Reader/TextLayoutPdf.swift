@@ -72,7 +72,7 @@ extension TextLayout {
                 words.append(OcrWord(text: text, l: b.minX / W, t: b.minY / W, r: b.maxX / W, b: b.maxY / W, line: line))
             }
         }
-        return words
+        return untangled(words)
     }
 
     /// فراغ أفقي أوسع مما بين كلمات سطر واحد (ولو كان مضبوط الطرفين).

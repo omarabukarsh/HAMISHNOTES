@@ -41,64 +41,68 @@ final class CardImportTests: XCTestCase {
         XCTAssertTrue(CardImport.prompt().contains("|"))
     }
 
-    /// كلمات ملف حقيقي: كل كلمة كاملة في مكانها، والعربية بترتيب القراءة.
+    /// كلمات ملفات حقيقية: كل كلمة كاملة في مكانها، والعربية بترتيب القراءة.
     func testPdfWordsAreWholeAndInPlace() throws {
-        let lines = ["Reversible injury is marked by swelling", "of the cell and fatty change. When", "يقوم المستثمر بدراسة السوق قبل", "القرار، ثم يحدد حجم المال", "Repair starts early 37.5% with growth"]
-        let font = UIFont.systemFont(ofSize: 16)
-        let data = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 600, height: 400)).pdfData { c in
-            c.beginPage()
-            for (i, l) in lines.enumerated() { (l as NSString).draw(at: CGPoint(x: 40, y: 40 + 40 * i), withAttributes: [.font: font]) }
-        }
-        let page = try XCTUnwrap(PDFDocument(data: data)?.page(at: 0))
-        let ws = TextLayout.pdfWords(page)
-        for (i, l) in lines.enumerated() {
-            let top = CGFloat(35 + 40 * i), rtl = i == 2 || i == 3
-            var own: [OcrWord] = []
-            for w in ws {
-                let mid: CGFloat = (w.t + w.b) / 2 * 600
-                if mid > top && mid < top + 32 { own.append(w) }
+        let lines = ["Reversible office injury is marked by", "يقوم المستثمر الأول بدراسة السوق قبل", "القرار، ثم لا يحدد حجم المال", "Repair starts early 37.5% with growth"]
+        for name in ["ArialMT", "GeezaPro", "TimesNewRomanPSMT"] {
+            let font = try XCTUnwrap(UIFont(name: name, size: 16))
+            let data = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 600, height: 400)).pdfData { c in
+                c.beginPage()
+                for (i, l) in lines.enumerated() { (l as NSString).draw(at: CGPoint(x: 40, y: 40 + 40 * i), withAttributes: [.font: font]) }
             }
-            own.sort { (a: OcrWord, b: OcrWord) -> Bool in rtl ? a.r > b.r : a.l < b.l }
-            XCTAssertEqual(own.map { $0.text }, l.components(separatedBy: " "))
-            XCTAssertEqual(Set(own.map { $0.line }).count, 1)
-            // بلا تداخل أفقي، وبعرض الكلمة نفسها
-            for w in own {
-                let width: CGFloat = (w.text as NSString).size(withAttributes: [.font: font]).width
-                XCTAssertEqual((w.r - w.l) * 600, width, accuracy: 6, w.text)
+            let page = try XCTUnwrap(PDFDocument(data: data)?.page(at: 0))
+            let ws = TextLayout.pdfWords(page)
+            for (i, l) in lines.enumerated() {
+                let top = CGFloat(35 + 40 * i), rtl = i == 1 || i == 2
+                var own: [OcrWord] = []
+                for w in ws {
+                    let mid: CGFloat = (w.t + w.b) / 2 * 600
+                    if mid > top && mid < top + 32 { own.append(w) }
+                }
+                own.sort { (a: OcrWord, b: OcrWord) -> Bool in rtl ? a.r > b.r : a.l < b.l }
+                XCTAssertEqual(own.map { $0.text }, l.components(separatedBy: " "), name)
+                XCTAssertEqual(Set(own.map { $0.line }).count, 1, name)
+                for w in own {
+                    let width: CGFloat = (w.text as NSString).size(withAttributes: [.font: font]).width
+                    XCTAssertEqual((w.r - w.l) * 600, width, accuracy: 6, name + " " + w.text)
+                }
             }
         }
     }
 
-    func testDumpWords() throws {
-        let b = Bundle(for: CardImportTests.self)
-        var docs: [(String, PDFDocument, [Int])] = []
-        for n in ["arabic-office", "reading"] {
-            let d = try XCTUnwrap(b.url(forResource: n, withExtension: "pdf").flatMap { PDFDocument(url: $0) })
-            docs.append((n, d, n == "reading" ? [2] : [0]))
+    /// ملف من برنامج مكتبي فيه «لا» شكلًا واحدًا وسطر يخلط اللغتين: لا كلمة تغطي جارتها.
+    func testOfficePdfWords() throws {
+        let url = try XCTUnwrap(Bundle(for: CardImportTests.self).url(forResource: "arabic-office", withExtension: "pdf"))
+        let page = try XCTUnwrap(PDFDocument(url: url)?.page(at: 0))
+        let ws = TextLayout.pdfWords(page), W: CGFloat = 595.3
+        func at(_ text: String) -> OcrWord? { ws.first { $0.text == text } }
+        for t in ["الالتهابات", "والأمراض", "العلاج", "الأثر", "الأولى", "efficient", "office", "Amoxicillin"] { XCTAssertNotNil(at(t), t) }
+        // المواضع كما يعطيها قارئ مستقل (pdftotext)
+        for (t, l, r) in [("لمدة", 203.6, 226.7), ("من", 299.6, 315.1), ("ساعة", 318.9, 346.2), ("37.5", 410.8, 437.4)] as [(String, CGFloat, CGFloat)] {
+            let w = try XCTUnwrap(at(t))
+            XCTAssertEqual(w.l * W, l, accuracy: 5, t)
+            XCTAssertEqual(w.r * W, r, accuracy: 5, t)
         }
-        for name in ["system", "ArialMT", "GeezaPro", "TimesNewRomanPSMT"] {
-            let font = name == "system" ? UIFont.systemFont(ofSize: 16) : try XCTUnwrap(UIFont(name: name, size: 16))
-            let data = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 600, height: 400)).pdfData { c in
-                c.beginPage()
-                for (i, l) in ["Reversible office injury", "يقوم الأول بدراسة السوق", "القرار، ثم لا يحدد", "Repair 37.5% with growth"].enumerated() { (l as NSString).draw(at: CGPoint(x: 40, y: 40 + 40 * i), withAttributes: [.font: font]) }
-            }
-            docs.append((name, try XCTUnwrap(PDFDocument(data: data)), [0]))
-        }
-        func f(_ r: CGRect) -> String { r.isNull || r.isInfinite ? "-" : "\(Int(r.minX.rounded())),\(Int(r.minY.rounded())),\(Int(r.width.rounded())),\(Int(r.height.rounded()))" }
-        for (n, d, pages) in docs {
-            for p in pages {
-                let page = try XCTUnwrap(d.page(at: p))
-                let u = Array((page.string ?? "").utf16)
-                print("DUMP \(n) \(p) len \(u.count) n \(page.numberOfCharacters) att \(page.attributedString?.length ?? -1)")
-                for (r, row) in TextLayout.wordRanges(u) {
-                    let sel = page.selection(for: r)
-                    let w = String(utf16CodeUnits: Array(u[r.location..<r.location + r.length]), count: r.length)
-                    let font = page.attributedString?.attribute(.font, at: r.location, effectiveRange: nil) as? UIFont
-                    print("DUMPW \(n) \(r.location) row \(row) [\(w)] sel [\(sel?.string ?? "nil")] @ \(sel.map { f($0.bounds(for: page)) } ?? "nil") font \(font?.pointSize ?? 0)")
-                }
-                if n == "system" || n == "arabic-office" { print("DUMPC \(n) " + u.indices.map { String(format: "%04x", u[$0]) + "@" + f(page.characterBounds(at: $0)) }.joined(separator: " ")) }
-            }
-        }
+    }
+
+    /// صفحة ممسوحة: لا يُؤخذ منها نص يضيفه النظام.
+    func testScannedPageHasNoLayer() throws {
+        let url = try XCTUnwrap(Bundle(for: CardImportTests.self).url(forResource: "reading", withExtension: "pdf"))
+        let d = try XCTUnwrap(PDFDocument(url: url))
+        XCTAssertTrue(TextLayout.hasFonts(try XCTUnwrap(d.page(at: 0))))
+        let scan = try XCTUnwrap(d.page(at: 3))
+        XCTAssertFalse(TextLayout.hasFonts(scan))
+        XCTAssertTrue(TextLayout.pdfWords(scan).isEmpty)
+    }
+
+    func testWordBoxesAreUntangled() {
+        func w(_ t: String, _ l: CGFloat, _ r: CGFloat) -> OcrWord { OcrWord(text: t, l: l, t: 100, r: r, b: 114, line: 0) }
+        let out = TextLayout.untangled([w("لمدة", 189, 251), w("Amoxicillin", 230, 295), w("7", 192, 200), w("ساعة", 319, 346), w("من", 296, 334)])
+        XCTAssertEqual(out[0].l, 200)
+        XCTAssertEqual(out[0].r, 230)
+        XCTAssertEqual(out[1].l, 230)
+        XCTAssertEqual(out[4].r, 319)
+        XCTAssertEqual(out[3].l, 319)
     }
 
     func testPlainForms() {

@@ -358,6 +358,25 @@ enum TextLayout {
         return out
     }
 
+    /// سطر يجمع العربية والإنجليزية: قد يمتد مربع كلمة إلى مسافة بعيدة فيغطي جارتها. الأوسع لكل حرف هو المخطئ، فيُقص.
+    static func untangled(_ words: [OcrWord]) -> [OcrWord] {
+        var out = words
+        func wide(_ w: OcrWord) -> CGFloat { (w.r - w.l) / CGFloat(max(1, w.text.unicodeScalars.count)) }
+        let order = words.indices.sorted { words[$0].l < words[$1].l }
+        for (k, i) in order.enumerated() {
+            for j in order[(k + 1)...] {
+                if words[j].l >= words[i].r { break }
+                let a = out[i], b = out[j], h = min(a.b - a.t, b.b - b.t)
+                guard abs((a.t + a.b) - (b.t + b.b)) < 0.6 * h, min(a.r, b.r) - max(a.l, b.l) > 0.15 * h else { continue }
+                let (x, y) = wide(a) > wide(b) ? (i, j) : (j, i)
+                let left = out[y].l - out[x].l, right = out[x].r - out[y].r
+                if max(left, right) < 0.2 * h { continue }
+                if left > right { out[x].r = out[y].l } else { out[x].l = out[y].r }
+            }
+        }
+        return out
+    }
+
     /// أشكال العرض العربية ووصلات اللاتينية («ﻹ» و«ﬁ») حروفًا عادية، ليعثر عليها البحث.
     static func plainForms(_ s: String) -> String {
         func form(_ v: UInt32) -> Bool { (0xFB00...0xFDFF).contains(v) || (0xFE70...0xFEFC).contains(v) }

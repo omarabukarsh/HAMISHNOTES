@@ -147,13 +147,15 @@ extension Demo {
     private static func read(_ s: DocSession, _ p: Int, pdf: Bool) {
         guard let pid = s.pageId(p) else { return }
         let t0 = Date()
-        waitFor({ !s.words(p).isEmpty }, 40) {
-            let ws = s.words(p)
+        waitFor({ !s.words(p).isEmpty || s.richPage(pid) != nil }, 120) {
+            let ws = s.markable(p)
+            NSLog("DEMO fonts \(s.pdf?.page(at: p).map { TextLayout.hasFonts($0) } ?? false), words: \(ws.prefix(40).map { $0.text })")
             s.markWords(p, Array(ws.indices), color: 0xFFFFEB3B, inSummary: true)
             NSLog("DEMO page \(p): \(ws.count) words, waiting \(s.rich.waiting.count), first text: \(s.data.marks.first?.text ?? "")")
             waitFor({ s.richPage(pid) != nil && s.rich.waiting.isEmpty }, 100) {
                 let took = Int(Date().timeIntervalSince(t0))
                 NSLog("DEMO read after \(took)s, rich \(s.richPage(pid) != nil), failed \(s.rich.failed.count), waiting \(s.rich.waiting.count)")
+                NSLog("DEMO typed page, all of it:")
                 for line in (s.data.marks.first?.text ?? "").split(separator: "\n") { NSLog("DEMO | \(line)") }
                 s.summaryOpen = true
                 guard pdf else { return }

@@ -47,20 +47,26 @@ extension TextLayout {
             cur = ""
             rect = .null
         }
-        for i in 0..<min(n, chars.count) {
+        // مواضع الحروف في PDFKit لا تعدّ نهايات الأسطر التي يضيفها هو إلى النص
+        let boxes = (0..<n).map { page.characterBounds(at: $0) }
+        let skips = skipsBreaks(chars, boxes)
+        var breaks = 0
+        for i in 0..<chars.count {
             let u = chars[i]
             let s = String(utf16CodeUnits: [u], count: 1)
             if u == 10 || u == 13 {
                 flush()
                 line += 1
                 lastMidY = nil
+                if skips { breaks += 1 }
                 continue
             }
             if s.trimmingCharacters(in: .whitespaces).isEmpty {
                 flush()
                 continue
             }
-            let raw = page.characterBounds(at: i)
+            guard boxes.indices.contains(i - breaks) else { break }
+            let raw = boxes[i - breaks]
             if raw.isEmpty || raw.width <= 0 { cur += s; continue }
             // بإحداثيات العرض: الصفحة المدوَّرة تُلتقط كلماتها في مكانها الصحيح
             let b = displayRect(raw, page: page)
@@ -75,6 +81,36 @@ extension TextLayout {
         }
         flush()
         return words
+    }
+
+    /// في الصفحة خطوط، أي نص حقيقي. الصفحة الممسوحة قد يعطي النظام نصًا لها قرأه من صورتها، وليس فيها خط واحد.
+    static func hasFonts(_ page: PDFPage) -> Bool {
+        guard let d = page.pageRef?.dictionary else { return true }
+        func search(_ res: CGPDFDictionaryRef, _ depth: Int) -> Bool {
+            var fonts: CGPDFDictionaryRef?
+            if CGPDFDictionaryGetDictionary(res, "Font", &fonts), let f = fonts, CGPDFDictionaryGetCount(f) > 0 { return true }
+            var forms: CGPDFDictionaryRef?
+            guard depth < 4, CGPDFDictionaryGetDictionary(res, "XObject", &forms), let x = forms else { return false }
+            var hit = false
+            CGPDFDictionaryApplyBlock(x, { _, obj, _ in
+                var st: CGPDFStreamRef?
+                guard CGPDFObjectGetValue(obj, .stream, &st), let s = st, let sd = CGPDFStreamGetDictionary(s) else { return true }
+                var inner: CGPDFDictionaryRef?
+                if CGPDFDictionaryGetDictionary(sd, "Resources", &inner), let r = inner, search(r, depth + 1) { hit = true }
+                return !hit
+            }, nil)
+            return hit
+        }
+        // الموارد قد تكون موروثة من مجموعة الصفحات
+        var node: CGPDFDictionaryRef? = d
+        for _ in 0..<20 {
+            guard let n = node else { break }
+            var res: CGPDFDictionaryRef?
+            if CGPDFDictionaryGetDictionary(n, "Resources", &res), let r = res { return search(r, 0) }
+            var up: CGPDFDictionaryRef?
+            node = CGPDFDictionaryGetDictionary(n, "Parent", &up) ? up : nil
+        }
+        return false
     }
 
     /// كلمات صورة الصفحة بالقراءة الضوئية (Vision)، بإحداثيات نسبية لعرض الصفحة.

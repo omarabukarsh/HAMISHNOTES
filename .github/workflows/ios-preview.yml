@@ -235,9 +235,9 @@ jobs:
           WAIT=60 shot 149-read-arabic read-0 -hamishLight
           WAIT=60 shot 150-read-diagram read-1 -hamishLight
           WAIT=60 shot 151-read-formula read-2 -hamishLight
-          WAIT=70 shot 152-read-scan-arabic read-3 -hamishLight
-          WAIT=70 shot 153-read-scan-diagram read-4 -hamishDark
-          WAIT=70 shot 154-read-scan-formula read-5 -hamishLight
+          WAIT=110 shot 152-read-scan-arabic read-3 -hamishLight
+          WAIT=110 shot 153-read-scan-diagram read-4 -hamishDark
+          WAIT=110 shot 154-read-scan-formula read-5 -hamishLight
           WAIT=60 shot 155-summary-pdf readpdf-0 -hamishLight
           # الأدوات على الشاشة الرئيسية الحقيقية: تُلتقط الشاشة الرئيسية ثم تُعرض الأدوات فوقها بمقاساتها
           if [ "$SHOTS" = "true" ] || [[ " $SHOTS " == *" 129 "* ]] || [[ " $SHOTS " == *" 133 "* ]]; then

@@ -142,8 +142,8 @@ extension DocSession {
         let all = words(i)
         let blank = isBlank(i)
         let layer = blank ? [] : TextLayout.pdfWords(page)
-        let typed = layer.count >= 3
-        let printed = typed ? layer : blank ? [] : ocr[pid] ?? layer
+        let typed = layer.count >= 3 && TextLayout.hasFonts(page)
+        let printed = layer.count >= 3 ? layer : blank ? [] : ocr[pid] ?? layer
         // آخر الكلمات خط اليد وما جُمّل منه
         let hand = Array(all.suffix(handCount(pid)))
         let pen = penStrokes(pid)

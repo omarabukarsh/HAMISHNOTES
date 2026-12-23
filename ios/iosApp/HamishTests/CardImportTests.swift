@@ -39,6 +39,20 @@ final class CardImportTests: XCTestCase {
         XCTAssertTrue(CardImport.prompt().contains("|"))
     }
 
+    /// مواضع لا تعدّ نهايات الأسطر (PDFKit في الجهاز) ومواضع تعدّها: كلاهما يُعرف من الصفحة نفسها.
+    func testCharacterBoxesThatSkipLineBreaks() {
+        let text = "one two\nthree four\nfive six\nseven"
+        func boxes(counting: Bool) -> [CGRect] {
+            var out: [CGRect] = [], x: CGFloat = 0, y: CGFloat = 700
+            for ch in text {
+                if ch == "\n" { if counting { out.append(.zero) }; x = 0; y -= 20 } else { out.append(CGRect(x: x, y: y, width: 6, height: 12)); x += 6 }
+            }
+            return out
+        }
+        XCTAssertTrue(TextLayout.skipsBreaks(Array(text.utf16), boxes(counting: false)))
+        XCTAssertFalse(TextLayout.skipsBreaks(Array(text.utf16), boxes(counting: true)))
+    }
+
     func testSelectionLinesJoinSmallGaps() {
         let words = [
             OcrWord(text: "a", l: 0.1, t: 0.10, r: 0.2, b: 0.12, line: 0),

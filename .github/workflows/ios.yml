@@ -21,6 +21,7 @@ jobs:
         working-directory: ios/iosApp
         run: |
           brew install xcodegen
+          Packages/OrtRunner/fetch.sh
           xcodegen generate
           # Google ML Kit (قراءة خط اليد من حركة القلم)
           pod install --repo-update

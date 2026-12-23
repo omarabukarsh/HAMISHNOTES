@@ -14,3 +14,4 @@ supabase/.branches/
 *.jks
 *.keystore
 signing.properties
+/ios/iosApp/Packages/OrtRunner/onnxruntime.xcframework/

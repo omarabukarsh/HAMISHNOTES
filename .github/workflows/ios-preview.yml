@@ -27,6 +27,7 @@ jobs:
         working-directory: ios/iosApp
         run: |
           brew install xcodegen
+          Packages/OrtRunner/fetch.sh
           xcodegen generate
       - name: Build app for the simulator
         working-directory: ios/iosApp

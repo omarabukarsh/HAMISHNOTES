@@ -54,5 +54,5 @@
   - `Screens/`: الإعدادات، Premium، الإحصاءات، البطاقات، الخريطة الذهنية.
 - `tools/gen_assets.py`: يحوّل أيقونات أندرويد (`app/src/main/res/drawable`) وملصقات الأغلفة إلى SVG في `Assets.xcassets`. شغّله بعد إضافة أيقونة.
 - الخطوط وشعار التطبيق ونصوص الرخص تُقرأ مباشرة من موارد أندرويد (انظر `iosApp/project.yml`).
-- البناء يحتاج macOS وXcode: `cd ios/iosApp && xcodegen generate`، ثم افتح `Hamish.xcodeproj`. انظر `.github/workflows/ios.yml`.
+- البناء يحتاج macOS وXcode: `cd ios/iosApp && Packages/OrtRunner/fetch.sh && xcodegen generate`، ثم افتح `Hamish.xcodeproj`. انظر `.github/workflows/ios.yml`.
 - لنسخة App Store احذف `TEST_PREMIUM` من `SWIFT_ACTIVE_COMPILATION_CONDITIONS` في `project.yml`، وأنشئ اشتراكًا سنويًا بالمعرّف `hamish_premium` مع تجربة مجانية 7 أيام.

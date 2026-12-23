@@ -45,7 +45,7 @@ final class CardImportTests: XCTestCase {
             OcrWord(text: "b", l: 0.22, t: 0.10, r: 0.3, b: 0.12, line: 0),
             OcrWord(text: "c", l: 0.1, t: 0.13, r: 0.25, b: 0.15, line: 1),
         ]
-        let lines = PageOverlayView.joinLines(PageOverlayView.wordLines(words))
+        let lines = TextSelect.lines(words, [0, 1, 2])
         XCTAssertEqual(lines.count, 2)
         XCTAssertEqual(lines[0].r, 0.3, accuracy: 1e-6)
         XCTAssertEqual(lines[0].b, lines[1].t, accuracy: 1e-6)

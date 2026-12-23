@@ -387,7 +387,6 @@ private struct ReaderTopBar: View {
     @ObservedObject var session: DocSession
     @EnvironmentObject var app: AppController
     @ObservedObject var pm = Premium.shared
-    @ObservedObject var audio = AudioNotes.shared
     @ObservedObject var af = AutoFont.shared
     @Binding var sheet: ReaderSheet?
     @State private var settingsFor: String? = nil

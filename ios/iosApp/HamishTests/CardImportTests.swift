@@ -122,6 +122,24 @@ final class CardImportTests: XCTestCase {
         XCTAssertEqual(RichAnalyzer.joined(out, 20), out)
     }
 
+    /// صفحة ممسوحة بعمودين غير متحاذيين: لا يعبر التظليل الفراغ بينهما، ولا تتداخل سطوره.
+    func testHighlightStaysInItsColumn() {
+        var ws: [OcrWord] = []
+        for k in 0..<4 {
+            let t = 0.1 + CGFloat(k) * 0.031
+            ws.append(OcrWord(text: "left", l: 0.1, t: t, r: 0.25, b: t + 0.028, line: k))
+            ws.append(OcrWord(text: "words", l: 0.26, t: t, r: 0.45, b: t + 0.028, line: k))
+            ws.append(OcrWord(text: "right", l: 0.5, t: t + 0.01, r: 0.7, b: t + 0.038, line: 10 + k))
+        }
+        let rects = TextLayout.rectsFor(ws, Array(ws.indices))
+        XCTAssertEqual(rects.count, 8)
+        XCTAssertFalse(rects.contains { $0.l < 0.45 && $0.r > 0.5 })
+        for a in rects { for b in rects where a != b {
+            XCTAssertFalse(min(a.r, b.r) > max(a.l, b.l) && min(a.b, b.b) - max(a.t, b.t) > 1e-6)
+        } }
+        XCTAssertEqual(TextLayout.wordsInside(ws, rects).count, ws.count)
+    }
+
     func testPlainForms() {
         XCTAssertEqual(TextLayout.plainForms("ا\u{FEF7}رباح"), "الأرباح")
         XCTAssertEqual(TextLayout.plainForms("\u{FB01}ltered"), "filtered")

@@ -120,12 +120,16 @@ enum TextLayout {
 
     /// مستطيل لكل مقطع متصل في كل صف مرئي (الفراغ الكبير بين خلايا جدول لا يُظلَّل).
     static func rectsFor(_ words: [OcrWord], _ idx: [Int]) -> [MarkRect] {
-        visualRows(words, idx).flatMap { row -> [MarkRect] in
+        apart(visualRows(words, idx).flatMap { row -> [MarkRect] in
             let ws = row.map { words[$0] }.sorted { $0.l < $1.l }
             let hh = median(ws.map { $0.b - $0.t })
             var segs: [[OcrWord]] = []
+            // سطرا عمودين متجاورين غير متحاذيين: ليسا سطرًا واحدًا وإن تقاربا
+            func step(_ a: OcrWord, _ b: OcrWord) -> Bool {
+                !a.hand && !b.hand && a.line != b.line && b.l - a.r > 0.6 * hh && abs((a.t + a.b) - (b.t + b.b)) / 2 > 0.2 * hh
+            }
             for w in ws {
-                if let last = segs.last?.last, w.l - last.r <= cellGap(last, w) * hh { segs[segs.count - 1].append(w) } else { segs.append([w]) }
+                if let last = segs.last?.last, w.l - last.r <= cellGap(last, w) * hh, !step(last, w) { segs[segs.count - 1].append(w) } else { segs.append([w]) }
             }
             return segs.map { seg in
                 let l = seg.map { $0.l }.min()!, r = seg.map { $0.r }.max()!
@@ -138,7 +142,20 @@ enum TextLayout {
                 let padY = (b - t) * 0.12, padX = (b - t) * 0.10
                 return MarkRect(l: l - padX, t: t - padY, r: r + padX, b: b + padY)
             }
-        }
+        })
+    }
+
+    /// سطران متتاليان تداخل مستطيلاهما قليلًا: يلتقيان في المنتصف، فلا يظهر بينهما شريط داكن.
+    private static func apart(_ rects: [MarkRect]) -> [MarkRect] {
+        var out = rects
+        for i in out.indices { for j in out.indices where i != j {
+            let a = out[i], b = out[j]
+            let over = a.b - b.t
+            if a.t >= b.t || a.b >= b.b || over <= 0 || min(a.r, b.r) <= max(a.l, b.l) || over > 0.45 * min(a.b - a.t, b.b - b.t) { continue }
+            out[i].b = a.b - over / 2
+            out[j].t = a.b - over / 2
+        } }
+        return out
     }
 
     /// الكلمات التي تقع مراكزها داخل مستطيلات تمييز.

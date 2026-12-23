@@ -1,65 +1,5 @@
-import OnnxRuntimeBindings
 import PDFKit
 import UIKit
-
-/// يشغّل النماذج المرفقة بالتطبيق (Resources/rich) على المعالج، دون إنترنت. يُفتح كل نموذج عند أول حاجة إليه.
-final class OrtRunner: RichRunner {
-    private let env: ORTEnv
-    private var open: [String: (session: ORTSession, outputs: [String])] = [:]
-
-    init() throws { env = try ORTEnv(loggingLevel: .error) }
-
-    private func file(_ name: String, _ ext: String) throws -> URL {
-        guard let u = Bundle.main.url(forResource: name, withExtension: ext, subdirectory: "rich") else { throw CocoaError(.fileNoSuchFile) }
-        return u
-    }
-
-    func text(_ f: String) throws -> String {
-        try String(contentsOf: file((f as NSString).deletingPathExtension, (f as NSString).pathExtension), encoding: .utf8)
-    }
-
-    private func session(_ name: String) throws -> (session: ORTSession, outputs: [String]) {
-        if let s = open[name] { return s }
-        let o = try ORTSessionOptions()
-        try o.setIntraOpNumThreads(Int32(min(4, max(1, ProcessInfo.processInfo.activeProcessorCount / 2))))
-        // دون هذا تبقى الخيوط تدور في الانتظار وتستهلك البطارية
-        try o.addConfigEntry(withKey: "session.intra_op.allow_spinning", value: "0")
-        let s = try ORTSession(env: env, modelPath: file(name, "onnx").path, sessionOptions: o)
-        let r = (session: s, outputs: try s.outputNames())
-        open[name] = r
-        return r
-    }
-
-    private func value<T>(_ a: [T], _ type: ORTTensorElementDataType, _ shape: [Int]) throws -> ORTValue {
-        let d = a.withUnsafeBytes { NSMutableData(bytes: $0.baseAddress, length: $0.count) }
-        return try ORTValue(tensorData: d, elementType: type, shape: shape.map { NSNumber(value: $0) })
-    }
-
-    func run(_ model: String, _ floats: [String: Tensor], ids: (name: String, values: [Int64])?) throws -> [Tensor] {
-        let s = try session(model)
-        var x: [String: ORTValue] = [:]
-        for (k, t) in floats { x[k] = try value(t.data, .float, t.shape) }
-        if let i = ids { x[i.name] = try value(i.values, .int64, [1, i.values.count]) }
-        let out = try s.session.run(withInputs: x, outputNames: Set(s.outputs), runOptions: nil)
-        return try s.outputs.map { name in
-            guard let v = out[name] else { throw CocoaError(.coderInvalidValue) }
-            let info = try v.tensorTypeAndShapeInfo()
-            let d = try v.tensorData() as Data
-            let n = d.count / 4
-            let data = [Float](unsafeUninitializedCapacity: n) { p, count in
-                d.withUnsafeBytes { raw in
-                    if info.elementType == .int32 {
-                        for k in 0..<n { p[k] = Float(raw.loadUnaligned(fromByteOffset: k * 4, as: Int32.self)) }
-                    } else {
-                        UnsafeMutableRawBufferPointer(p).copyMemory(from: UnsafeRawBufferPointer(rebasing: raw[0..<(n * 4)]))
-                    }
-                }
-                count = n
-            }
-            return Tensor(data: data, shape: info.shape.map { $0.intValue })
-        }
-    }
-}
 
 /// القراءة المحسّنة على الجهاز: صفحة واحدة في كل مرة، وتُغلق النماذج بعد التوقف عن القراءة حتى لا تبقى في الذاكرة.
 actor RichReader {
@@ -84,7 +24,8 @@ actor RichReader {
         closing?.cancel()
         defer { closeLater() }
         do {
-            let a = try analyzer ?? RichAnalyzer(RichNets(OrtRunner()))
+            guard let dir = Bundle.main.resourceURL?.appendingPathComponent("rich", isDirectory: true) else { return nil }
+            let a = try analyzer ?? RichAnalyzer(RichNets(OrtRunner(dir)))
             analyzer = a
             let ratio = min(5, max(0.2, job.size.height / max(1, job.size.width)))
             let h = max(1, Int(CGFloat(RichReader.width) * ratio))
@@ -104,6 +45,7 @@ actor RichReader {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
+            NSLog("rich read failed: \(error)")
             return nil
         }
     }

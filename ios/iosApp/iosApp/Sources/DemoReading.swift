@@ -65,7 +65,7 @@ extension Demo {
                     return CGPoint(x: W * (0.5 + 0.35 * cos(a)), y: W * (0.33 + 0.14 * sin(a)))
                 }
             }
-            c.selectTool(.lasso)
+            c.lassoActive = true
             s.lassoArea = LassoArea(pageId: pid, poly: poly, free: screen == "areafree")
             if screen == "areasum" {
                 after(1) {

@@ -1,5 +1,6 @@
 import Foundation
 import PDFKit
+import UIKit
 import Vision
 
 // كلمات صفحة PDF: من طبقة النص، أو بالقراءة الضوئية للصفحات الممسوحة.
@@ -30,56 +31,46 @@ extension TextLayout {
         return CGRect(x: min(a.x, c.x), y: min(a.y, c.y), width: abs(a.x - c.x), height: abs(a.y - c.y))
     }
 
+    /// الكلمات من تحديد كل كلمة كاملة: مواضع الحروف المفردة في PDFKit لا توافق ترتيب النص (لا تعدّ نهايات الأسطر،
+    /// وهي في العربية بترتيب الرسم لا القراءة)، أما موضع مدى من الحروف فصحيح.
     static func pdfWords(_ page: PDFPage) -> [OcrWord] {
-        let n = page.numberOfCharacters
-        guard n > 0, let str = page.string else { return [] }
+        guard page.numberOfCharacters > 0, let str = page.string else { return [] }
         let chars = Array(str.utf16)
         let W = max(1, displaySize(page).width)
+        let styled = page.attributedString
+        var glyphs: [CGRect]?
+        /// خطوط الرياضيات وبعض الخطوط المضمّنة ارتفاع سطرها مبالغ فيه فتتداخل الصفوف: يُحصر بحجم الخط حول الحروف.
+        func fit(_ r: CGRect, _ size: CGFloat) -> CGRect {
+            guard size > 0, r.height > 1.25 * size else { return r }
+            let all = glyphs ?? (0..<page.numberOfCharacters).map { page.characterBounds(at: $0) }
+            glyphs = all
+            let own = all.filter { !$0.isNull && $0.width > 0 && $0.height > 0 && r.contains(CGPoint(x: $0.midX, y: $0.midY)) }
+            guard let top = own.map({ $0.maxY }).max(), let low = own.map({ $0.minY }).min(), top - low <= 1.4 * size else { return r }
+            return CGRect(x: r.minX, y: (top + low - size) / 2, width: r.width, height: size)
+        }
         var words: [OcrWord] = []
-        var cur = ""
-        var rect = CGRect.null
-        var line = 0
-        var lastMidY: CGFloat? = nil
-        func flush() {
-            if !cur.trimmingCharacters(in: .whitespaces).isEmpty && !rect.isNull {
-                words.append(OcrWord(text: cur, l: rect.minX / W, t: rect.minY / W, r: rect.maxX / W, b: rect.maxY / W, line: line))
+        var line = 0, from = -1
+        var lastMidY: CGFloat?
+        for (range, row) in wordRanges(chars) {
+            guard let sel = page.selection(for: range) else { continue }
+            if row != from { if from >= 0 { line += 1 }; from = row; lastMidY = nil }
+            var size: CGFloat = 0
+            if let a = styled, range.location < a.length, let f = a.attribute(.font, at: range.location, effectiveRange: nil) as? UIFont { size = f.pointSize }
+            var parts = [(plainForms(String(utf16CodeUnits: Array(chars[range.location..<range.location + range.length]), count: range.length)), sel.bounds(for: page))]
+            // كلمة ملتصقة من سطرين (بلا مسافة ولا سطر جديد في النص)
+            if size > 0, parts[0].1.height > 1.9 * size {
+                let rows = sel.selectionsByLine()
+                if rows.count > 1 { parts = rows.map { (plainForms(($0.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)), $0.bounds(for: page)) } }
             }
-            cur = ""
-            rect = .null
+            for (text, raw) in parts where !text.isEmpty && !raw.isNull && raw.width > 0 && raw.height > 0 {
+                // بإحداثيات العرض: الصفحة المدوَّرة تُلتقط كلماتها في مكانها الصحيح
+                let b = displayRect(fit(raw, size), page: page)
+                // قفزة رأسية كبيرة دون سطر جديد في النص = سطر آخر
+                if let m = lastMidY, abs(b.midY - m) > b.height * 0.8 { line += 1 }
+                lastMidY = b.midY
+                words.append(OcrWord(text: text, l: b.minX / W, t: b.minY / W, r: b.maxX / W, b: b.maxY / W, line: line))
+            }
         }
-        // مواضع الحروف في PDFKit لا تعدّ نهايات الأسطر التي يضيفها هو إلى النص
-        let boxes = (0..<n).map { page.characterBounds(at: $0) }
-        let skips = skipsBreaks(chars, boxes)
-        var breaks = 0
-        for i in 0..<chars.count {
-            let u = chars[i]
-            let s = String(utf16CodeUnits: [u], count: 1)
-            if u == 10 || u == 13 {
-                flush()
-                line += 1
-                lastMidY = nil
-                if skips { breaks += 1 }
-                continue
-            }
-            if s.trimmingCharacters(in: .whitespaces).isEmpty {
-                flush()
-                continue
-            }
-            guard boxes.indices.contains(i - breaks) else { break }
-            let raw = boxes[i - breaks]
-            if raw.isEmpty || raw.width <= 0 { cur += s; continue }
-            // بإحداثيات العرض: الصفحة المدوَّرة تُلتقط كلماتها في مكانها الصحيح
-            let b = displayRect(raw, page: page)
-            // قفزة رأسية كبيرة دون سطر جديد في النص = سطر آخر
-            if let m = lastMidY, abs(b.midY - m) > b.height * 0.8 {
-                flush()
-                line += 1
-            }
-            lastMidY = b.midY
-            cur += s
-            rect = rect.union(b)
-        }
-        flush()
         return words
     }
 
@@ -112,6 +103,9 @@ extension TextLayout {
         }
         return false
     }
+
+    /// القراءة الضوئية في الخلفية: صفحة بعد صفحة لكل المستندات المفتوحة، فلا تتزاحم.
+    static let ocrQueue = DispatchQueue(label: "hamish.ocr", qos: .utility)
 
     /// كلمات صورة الصفحة بالقراءة الضوئية (Vision)، بإحداثيات نسبية لعرض الصفحة.
     static func ocrWords(_ page: PDFPage) -> [OcrWord] {

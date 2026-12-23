@@ -340,28 +340,28 @@ enum TextLayout {
         return s
     }
 
-    /// هل مواضع الحروف (boxes) لا تعدّ نهايات الأسطر؟ يُجرَّب الاحتمالان: الصحيح هو الذي يقع فيه الانتقال إلى سطر
-    /// آخر عند نهاية السطر نفسها، لا قبلها أو بعدها بحرف. (الخطأ فيه يقسم كل كلمة تأتي بعد أول سطر)
-    static func skipsBreaks(_ chars: [UInt16], _ boxes: [CGRect]) -> Bool {
-        func isBreak(_ u: UInt16) -> Bool { u == 10 || u == 13 }
-        func isSpace(_ u: UInt16) -> Bool { isBreak(u) || u == 32 || u == 9 || u == 0xA0 }
-        func score(_ step: Int) -> Int {
-            func box(_ i: Int, _ breaks: Int) -> CGRect? {
-                let k = i - breaks * step
-                guard boxes.indices.contains(k), !boxes[k].isNull, boxes[k].width > 0, boxes[k].height > 0 else { return nil }
-                return boxes[k]
+    /// مدى كل كلمة في نص الصفحة (بوحدات UTF-16)، ورقم سطرها.
+    static func wordRanges(_ chars: [UInt16]) -> [(range: NSRange, row: Int)] {
+        var out: [(range: NSRange, row: Int)] = []
+        var start: Int?
+        var row = 0
+        for i in 0...chars.count {
+            let u = i < chars.count ? chars[i] : 10
+            let brk = u == 10 || u == 13 || u == 0x2028 || u == 0x2029
+            guard brk || u <= 32 || u == 0xA0 || (0x2000...0x200A).contains(u) || u == 0x202F || u == 0x3000 else {
+                if start == nil { start = i }
+                continue
             }
-            func apart(_ a: CGRect, _ b: CGRect) -> Bool { abs(a.midY - b.midY) > 0.6 * max(a.height, b.height) }
-            var n = 0, breaks = 0
-            for i in chars.indices where isBreak(chars[i]) {
-                breaks += 1
-                // حرفان قبل النهاية وحرفان بعدها
-                guard i >= 2, i + 2 < chars.count, !isSpace(chars[i - 1]), !isSpace(chars[i - 2]), !isSpace(chars[i + 1]), !isSpace(chars[i + 2]),
-                      let a = box(i - 2, breaks - 1), let b = box(i - 1, breaks - 1), let c = box(i + 1, breaks), let d = box(i + 2, breaks) else { continue }
-                if apart(b, c) && !apart(a, b) && !apart(c, d) { n += 1 }
-            }
-            return n
+            if let s = start { out.append((NSRange(location: s, length: i - s), row)); start = nil }
+            if brk { row += 1 }
         }
-        return score(1) > score(0)
+        return out
+    }
+
+    /// أشكال العرض العربية ووصلات اللاتينية («ﻹ» و«ﬁ») حروفًا عادية، ليعثر عليها البحث.
+    static func plainForms(_ s: String) -> String {
+        func form(_ v: UInt32) -> Bool { (0xFB00...0xFDFF).contains(v) || (0xFE70...0xFEFC).contains(v) }
+        guard s.unicodeScalars.contains(where: { form($0.value) }) else { return s }
+        return s.unicodeScalars.map { form($0.value) ? String($0).precomposedStringWithCompatibilityMapping : String($0) }.joined()
     }
 }

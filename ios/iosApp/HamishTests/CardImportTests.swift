@@ -1,4 +1,6 @@
 import XCTest
+import UIKit
+import PDFKit
 @testable import Hamish
 
 /// استيراد البطاقات (نفس CardImport.kt في أندرويد) وأسطر تحديد النص المتصلة.
@@ -39,18 +41,32 @@ final class CardImportTests: XCTestCase {
         XCTAssertTrue(CardImport.prompt().contains("|"))
     }
 
-    /// مواضع لا تعدّ نهايات الأسطر (PDFKit في الجهاز) ومواضع تعدّها: كلاهما يُعرف من الصفحة نفسها.
-    func testCharacterBoxesThatSkipLineBreaks() {
-        let text = "one two\nthree four\nfive six\nseven"
-        func boxes(counting: Bool) -> [CGRect] {
-            var out: [CGRect] = [], x: CGFloat = 0, y: CGFloat = 700
-            for ch in text {
-                if ch == "\n" { if counting { out.append(.zero) }; x = 0; y -= 20 } else { out.append(CGRect(x: x, y: y, width: 6, height: 12)); x += 6 }
-            }
-            return out
+    /// كلمات ملف حقيقي: كل كلمة كاملة في مكانها، والعربية بترتيب القراءة.
+    func testPdfWordsAreWholeAndInPlace() throws {
+        let lines = ["Reversible injury is marked by swelling", "of the cell and fatty change. When", "يقوم المستثمر بدراسة السوق قبل", "القرار، ثم يحدد حجم المال", "Repair starts early 37.5% with growth"]
+        let font = UIFont.systemFont(ofSize: 16)
+        let data = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 600, height: 400)).pdfData { c in
+            c.beginPage()
+            for (i, l) in lines.enumerated() { (l as NSString).draw(at: CGPoint(x: 40, y: 40 + 40 * i), withAttributes: [.font: font]) }
         }
-        XCTAssertTrue(TextLayout.skipsBreaks(Array(text.utf16), boxes(counting: false)))
-        XCTAssertFalse(TextLayout.skipsBreaks(Array(text.utf16), boxes(counting: true)))
+        let page = try XCTUnwrap(PDFDocument(data: data)?.page(at: 0))
+        let ws = TextLayout.pdfWords(page)
+        for (i, l) in lines.enumerated() {
+            let own = ws.filter { $0.cy * 600 > CGFloat(40 + 40 * i - 5) && $0.cy * 600 < CGFloat(40 + 40 * i + 27) }
+            let rtl = i == 2 || i == 3
+            XCTAssertEqual(own.sorted { rtl ? $0.r > $1.r : $0.l < $1.l }.map { $0.text }, l.components(separatedBy: " "))
+            XCTAssertEqual(Set(own.map { $0.line }).count, 1)
+            // بلا تداخل أفقي، وبعرض الكلمة نفسها
+            for w in own {
+                XCTAssertEqual((w.r - w.l) * 600, (w.text as NSString).size(withAttributes: [.font: font]).width, accuracy: 6, w.text)
+            }
+        }
+    }
+
+    func testPlainForms() {
+        XCTAssertEqual(TextLayout.plainForms("ا\u{FEF7}رباح"), "الأرباح")
+        XCTAssertEqual(TextLayout.plainForms("\u{FB01}ltered"), "filtered")
+        XCTAssertEqual(TextLayout.plainForms("x² ½"), "x² ½")
     }
 
     func testSelectionLinesJoinSmallGaps() {

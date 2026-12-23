@@ -1403,30 +1403,41 @@ final class DocSession: ObservableObject, Identifiable {
 
     private var autoReading = false
 
+    /// يقرأ صفحة ضوئيًا بدورها في الخلفية، ما لم تكن قُرئت حين يأتي دورها.
+    func quietOcr(_ pid: String, _ page: PDFPage, then: @escaping () -> Void) {
+        TextLayout.ocrQueue.async { [weak self] in
+            let need = DispatchQueue.main.sync { self.map { $0.index(of: pid) != nil && $0.ocr[pid] == nil } ?? false }
+            let ws = need ? TextLayout.ocrWords(page) : []
+            DispatchQueue.main.async {
+                if need, let s = self, s.index(of: pid) != nil, s.ocr[pid] == nil {
+                    s.ocr[pid] = ws
+                    s.wordCache.removeValue(forKey: pid)
+                }
+                then()
+            }
+        }
+    }
+
     /// قراءة هادئة في الخلفية لصفحات بلا نص (بعد الاستيراد): بلا شريط تقدم ولا رسائل.
     private func autoRead() {
         guard let doc = pdf, !ocrRunning, !autoReading else { return }
         autoReading = true
         let done = Set(ocr.keys)
-        let pages: [(String, PDFPage)] = data.pages.enumerated().compactMap { i, info in doc.page(at: i).map { (info.id, $0) } }
+        let pages: [(String, PDFPage)] = data.pages.enumerated().compactMap { i, info in doc.page(at: i).map { (info.id, $0) } }.filter { !done.contains($0.0) }
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            for (pid, page) in pages where !done.contains(pid) {
-                guard let self = self, !self.ocrRunning else { break }
-                if (page.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).count > 20 { continue }
-                let ws = TextLayout.ocrWords(page)
-                DispatchQueue.main.async {
-                    guard self.index(of: pid) != nil else { return }
-                    self.ocr[pid] = ws
-                    self.wordCache.removeValue(forKey: pid)
-                }
-            }
-            DispatchQueue.main.async {
-                guard let self = self else { return }
-                self.autoReading = false
-                self.saveOcr()
-                self.startRich()
-            }
+            let bare = pages.filter { ($0.1.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).count <= 20 }
+            DispatchQueue.main.async { self?.autoRead(bare[...]) }
         }
+    }
+
+    private func autoRead(_ left: ArraySlice<(String, PDFPage)>) {
+        guard !ocrRunning, let (pid, page) = left.first else {
+            autoReading = false
+            saveOcr()
+            startRich()
+            return
+        }
+        quietOcr(pid, page) { [weak self] in self?.autoRead(left.dropFirst()) }
     }
 
     /// يقرأ صفحة واحدة ضوئيًا عند الحاجة (تحديد نص في صفحة ممسوحة).

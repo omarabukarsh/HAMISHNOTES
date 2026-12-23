@@ -135,8 +135,8 @@ extension DocSession {
     @MainActor private func readRich(_ pid: String) async {
         guard let i0 = index(of: pid), let page = pdf?.page(at: i0) else { return }
         if unread(i0) && Premium.shared.active {
-            let ws = await Task.detached(priority: .utility) { TextLayout.ocrWords(page) }.value
-            if ocr[pid] == nil { ocrDone(pid, ws) }
+            await withCheckedContinuation { c in quietOcr(pid, page) { c.resume() } }
+            if let ws = ocr[pid] { ocrDone(pid, ws) }
         }
         guard let i = index(of: pid), let key = richKey(i), !rich.store.has(key), !rich.failed.contains(key) else { return }
         let all = words(i)

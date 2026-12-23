@@ -34,7 +34,8 @@ extension TextLayout {
     /// الكلمات من تحديد كل كلمة كاملة: مواضع الحروف المفردة في PDFKit لا توافق ترتيب النص (لا تعدّ نهايات الأسطر،
     /// وهي في العربية بترتيب الرسم لا القراءة)، أما موضع مدى من الحروف فصحيح.
     static func pdfWords(_ page: PDFPage) -> [OcrWord] {
-        guard page.numberOfCharacters > 0, let str = page.string else { return [] }
+        // نص يضيفه النظام لصفحة ممسوحة أثناء عرضها: طلب مواضعه يُسقط التطبيق
+        guard hasFonts(page), page.numberOfCharacters > 0, let str = page.string else { return [] }
         let chars = Array(str.utf16)
         let W = max(1, displaySize(page).width)
         let styled = page.attributedString
@@ -50,10 +51,10 @@ extension TextLayout {
         }
         var words: [OcrWord] = []
         var line = 0, from = -1
-        var lastMidY: CGFloat?
+        var last: CGRect?
         for (range, row) in wordRanges(chars) {
             guard let sel = page.selection(for: range) else { continue }
-            if row != from { if from >= 0 { line += 1 }; from = row; lastMidY = nil }
+            if row != from { if from >= 0 { line += 1 }; from = row; last = nil }
             var size: CGFloat = 0
             if let a = styled, range.location < a.length, let f = a.attribute(.font, at: range.location, effectiveRange: nil) as? UIFont { size = f.pointSize }
             var parts = [(plainForms(String(utf16CodeUnits: Array(chars[range.location..<range.location + range.length]), count: range.length)), sel.bounds(for: page))]
@@ -65,13 +66,21 @@ extension TextLayout {
             for (text, raw) in parts where !text.isEmpty && !raw.isNull && raw.width > 0 && raw.height > 0 {
                 // بإحداثيات العرض: الصفحة المدوَّرة تُلتقط كلماتها في مكانها الصحيح
                 let b = displayRect(fit(raw, size), page: page)
-                // قفزة رأسية كبيرة دون سطر جديد في النص = سطر آخر
-                if let m = lastMidY, abs(b.midY - m) > b.height * 0.8 { line += 1 }
-                lastMidY = b.midY
+                // قفزة رأسية كبيرة دون سطر جديد في النص = سطر آخر، وفراغ واسع = خلية أو عمود آخر
+                if let q = last, abs(b.midY - q.midY) > b.height * 0.8 || wideGap(q, b) { line += 1 }
+                last = b
                 words.append(OcrWord(text: text, l: b.minX / W, t: b.minY / W, r: b.maxX / W, b: b.maxY / W, line: line))
             }
         }
         return words
+    }
+
+    /// فراغ أفقي أوسع مما بين كلمات سطر واحد (ولو كان مضبوط الطرفين).
+    static func wideGap(_ a: CGRect, _ b: CGRect) -> Bool { max(b.minX - a.maxX, a.minX - b.maxX) > 2.2 * max(a.height, b.height) }
+
+    /// في الصفحة نص حقيقي من الملف (لا قراءة النظام لصورتها).
+    static func hasText(_ page: PDFPage) -> Bool {
+        hasFonts(page) && (page.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).count > 20
     }
 
     /// في الصفحة خطوط، أي نص حقيقي. الصفحة الممسوحة قد يعطي النظام نصًا لها قرأه من صورتها، وليس فيها خط واحد.
@@ -121,7 +130,10 @@ extension TextLayout {
         try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
         let aspect = b.height / max(1, b.width)
         var out: [OcrWord] = []
-        for (li, o) in (req.results ?? []).enumerated() {
+        var li = -1
+        for o in req.results ?? [] {
+            li += 1
+            var last: CGRect?
             guard let cand = o.topCandidates(1).first else { continue }
             let s = cand.string
             var idx = s.startIndex
@@ -129,7 +141,11 @@ extension TextLayout {
                 guard let range = s.range(of: part, range: idx..<s.endIndex) else { continue }
                 idx = range.upperBound
                 let box = (try? cand.boundingBox(for: range))?.boundingBox ?? o.boundingBox
-                out.append(OcrWord(text: String(part), l: box.minX, t: (1 - box.maxY) * aspect, r: box.maxX, b: (1 - box.minY) * aspect, line: li))
+                let r = CGRect(x: box.minX, y: (1 - box.maxY) * aspect, width: box.width, height: box.height * aspect)
+                // قد يجمع القارئ سطري عمودين متجاورين في سطر واحد
+                if let q = last, wideGap(q, r) { li += 1 }
+                last = r
+                out.append(OcrWord(text: String(part), l: r.minX, t: r.minY, r: r.maxX, b: r.maxY, line: li))
             }
         }
         return out

@@ -175,7 +175,7 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
             }.store(in: &bag)
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
-            self.go(self.session.currentPage, animated: false)
+            self.place(20)
             self.scaleChanged()
             self.applyScrolling()
         }
@@ -287,8 +287,22 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
 
     // ---------- التنقل والتكبير ----------
 
+    /// ظهر العارض على صفحته الأولى المطلوبة. قبل ذلك يبلّغ PDFKit عن الصفحة الأولى دائمًا فتضيع آخر صفحة.
+    private var placed = false
+
+    private func place(_ tries: Int) {
+        guard let v = pdfView else { return }
+        if tries > 0 && (v.bounds.width < 1 || v.document == nil) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.place(tries - 1) }
+            return
+        }
+        go(session.currentPage, animated: false)
+        placed = true
+    }
+
     private func pageChanged() {
         session.geo.tick &+= 1
+        guard placed else { return }
         guard let v = pdfView, let p = v.currentPage, let doc = v.document else { return }
         session.setCurrent(doc.index(for: p))
     }

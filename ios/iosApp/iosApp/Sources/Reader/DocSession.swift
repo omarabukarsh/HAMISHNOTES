@@ -1263,7 +1263,7 @@ final class DocSession: ObservableObject, Identifiable {
         let tokens = q.split(separator: " ").map(String.init)
         for (i, info) in data.pages.enumerated() {
             let w = pageSize(i).width
-            let words = (handWords[info.id] ?? []) + ((doc.page(at: i)?.string ?? "").count > 20 ? [] : (ocr[info.id] ?? []))
+            let words = (handWords[info.id] ?? []) + (doc.page(at: i).map(TextLayout.hasText) == true ? [] : (ocr[info.id] ?? []))
             for line in Dictionary(grouping: words, by: { $0.line }).values {
                 let sorted = line.sorted { $0.l < $1.l }
                 let text = sorted.map { $0.text }.joined(separator: " ")
@@ -1279,7 +1279,8 @@ final class DocSession: ObservableObject, Identifiable {
             DispatchQueue.main.async {
                 guard let self = self, let doc = doc, self.findToken == token, !self.searchQuery.isEmpty else { return }
                 let textHits: [SearchHit] = sels.compactMap { sel in
-                    guard let p = sel.pages.first else { return nil }
+                    // الصفحة الممسوحة نتائجها من قراءتنا لها (أعلاه)
+                    guard let p = sel.pages.first, TextLayout.hasFonts(p) else { return nil }
                     return SearchHit(page: doc.index(for: p), sel: sel, rect: nil)
                 }
                 self.showHits(textHits + inkHits, navigate: navigate)
@@ -1343,7 +1344,7 @@ final class DocSession: ObservableObject, Identifiable {
         if digitalCache == nil, let doc = pdf {
             var set = Set<String>()
             for i in 0..<doc.pageCount {
-                if let pid = pageId(i), (doc.page(at: i)?.string ?? "").count > 20 { set.insert(pid) }
+                if let pid = pageId(i), let p = doc.page(at: i), TextLayout.hasText(p) { set.insert(pid) }
             }
             digitalCache = set
         }
@@ -1371,7 +1372,7 @@ final class DocSession: ObservableObject, Identifiable {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             for (i, pid, page) in pages {
                 guard let self = self, self.ocrRunning else { break }
-                if (page.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).count > 20 { continue }
+                if DispatchQueue.main.sync(execute: { TextLayout.hasText(page) }) { continue }
                 let ws = TextLayout.ocrWords(page)
                 DispatchQueue.main.async {
                     guard self.index(of: pid) != nil else { return }
@@ -1424,10 +1425,7 @@ final class DocSession: ObservableObject, Identifiable {
         autoReading = true
         let done = Set(ocr.keys)
         let pages: [(String, PDFPage)] = data.pages.enumerated().compactMap { i, info in doc.page(at: i).map { (info.id, $0) } }.filter { !done.contains($0.0) }
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            let bare = pages.filter { ($0.1.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).count <= 20 }
-            DispatchQueue.main.async { self?.autoRead(bare[...]) }
-        }
+        autoRead(pages[...])
     }
 
     private func autoRead(_ left: ArraySlice<(String, PDFPage)>) {
@@ -1437,7 +1435,9 @@ final class DocSession: ObservableObject, Identifiable {
             startRich()
             return
         }
-        quietOcr(pid, page) { [weak self] in self?.autoRead(left.dropFirst()) }
+        let next = { [weak self] in self?.autoRead(left.dropFirst()) ?? () }
+        // صفحة لها نص: التي بعدها في دورة لاحقة كي لا تتأخر الواجهة
+        if TextLayout.hasText(page) { DispatchQueue.main.async(execute: next) } else { quietOcr(pid, page, then: next) }
     }
 
     /// يقرأ صفحة واحدة ضوئيًا عند الحاجة (تحديد نص في صفحة ممسوحة).

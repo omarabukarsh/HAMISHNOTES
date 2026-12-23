@@ -1201,9 +1201,9 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
             wordAnchor = nil
             // مكان فارغ (لا نص تحت الإصبع): فقاعة «لصق» / إضافة سريعة فوق الإصبع
             if let idx = s.index(of: pageId) {
-                let onPdfWord = page.selectionForWord(at: pt).map { !($0.string ?? "").trimmingCharacters(in: .whitespaces).isEmpty } ?? false
+                let onPdfWord = pdfWord(page, pt).map { !($0.string ?? "").trimmingCharacters(in: .whitespaces).isEmpty } ?? false
                 let onReadWord = PageOverlayView.wordAt(s.words(idx), rel) != nil
-                let known = s.ocr[pageId] != nil || (page.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).count > 20
+                let known = s.ocr[pageId] != nil || TextLayout.hasText(page)
                 if !onPdfWord && !onReadWord && (PageClipboard.shared.clip != nil || known) {
                     selAnchor = nil
                     s.textSel = nil; s.wordSel = nil
@@ -1216,7 +1216,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
             if let idx = s.index(of: pageId), PageOverlayView.wordAt(s.words(idx), rel) != nil {
                 selAnchor = nil
                 beginWordSel(rel)
-            } else if let sel = page.selectionForWord(at: pt), !(sel.string ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
+            } else if let sel = pdfWord(page, pt), !(sel.string ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
                 s.wordSel = nil
                 s.textSel = sel
             } else {
@@ -1241,6 +1241,11 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
 
     private var wordAnchor: Int?
 
+    /// كلمة من نص الملف نفسه (لا مما يقرؤه النظام من صورة صفحة ممسوحة).
+    private func pdfWord(_ page: PDFPage, _ pt: CGPoint) -> PDFSelection? {
+        TextLayout.hasFonts(page) ? page.selectionForWord(at: pt) : nil
+    }
+
     /// صفحة بلا نص رقمي: التحديد على الكلمات المقروءة ضوئيًا (تُقرأ الصفحة عند الحاجة) وخط اليد.
     private func beginWordSel(_ rel: RelPt) {
         guard let s = session, let idx = s.index(of: pageId) else { return }
@@ -1251,7 +1256,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
             s.wordSel = s.wordSelection(idx, i, i)
             return
         }
-        guard s.ocr[pageId] == nil, (page?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).count <= 20 else { return }
+        guard s.ocr[pageId] == nil, page.map(TextLayout.hasText) != true else { return }
         AppController.shared.message(L("جارٍ قراءة الصفحة…", "Reading page…"))
         s.ocrPage(idx) { [weak self] in
             guard let self = self, let s = self.session else { return }

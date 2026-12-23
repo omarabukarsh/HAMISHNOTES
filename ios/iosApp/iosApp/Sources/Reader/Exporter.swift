@@ -74,7 +74,9 @@ enum Exporter {
         // البيانات الأصلية من أندرويد تحمل كل شيء: لا تُضاف مع التصفية
         let raw = filter != nil ? nil : (try? Data(contentsOf: repo.dir(docId).appendingPathComponent(EditablePDF.androidRaw))).flatMap { AJSON.parse($0) }
         let media = repo.mediaDir(docId)
-        let ex = AndroidSchema.export(data, widths: widths, ink: { withInk ? repo.loadInk(docId, page: $0) : InkDrawing() }, raw: raw) { item in
+        let ex = AndroidSchema.export(data, widths: widths, ink: { withInk ? repo.loadInk(docId, page: $0) : InkDrawing() }, raw: raw, media: { name in
+            Repository.safeName(name) ? try? Data(contentsOf: media.appendingPathComponent(name)) : nil
+        }) { item in
             if item.file.hasPrefix("sticker:") { return image(docId, item)?.pngData() }
             guard Repository.safeName(item.file) else { return nil }
             return try? Data(contentsOf: media.appendingPathComponent(item.file))
@@ -172,101 +174,33 @@ enum Exporter {
     /// أجزاء ملخص مستند من ملفه المحفوظ (بلا فتحه في جلسة).
     static func summaryBlocks(_ docId: String, tidy: Bool) -> [SBlock] {
         let data = Repository.shared.loadData(docId)
-        var order: [String: Int] = [:]
-        for (i, p) in data.pages.enumerated() { order[p.id] = i }
-        let marks = data.marks.filter { $0.inSummary && !$0.free }.sorted { a, b in
-            let ia = order[a.page] ?? 0, ib = order[b.page] ?? 0
-            if ia != ib { return ia < ib }
-            let ta = a.rects.map { $0.t }.min() ?? 0, tb = b.rects.map { $0.t }.min() ?? 0
-            if ta != tb { return ta < tb }
-            return (a.rects.map { $0.l }.min() ?? 0) < (b.rects.map { $0.l }.min() ?? 0)
-        }
-        return Summary.view(marks, tidy: tidy, edits: data.summaryEdits ?? SummaryEdits())
+        let pages = data.pages.map { $0.id }
+        return Summary.view(MarkMerge.inOrder(data.marks, pages), tidy: tidy, edits: data.summaryEdits ?? SummaryEdits(), pages: pages)
     }
 
     /// ملخص مستند محفوظ (للمشاركة من المكتبة). يُستدعى على الخيط الرئيسي.
     static func summaryPDF(docId: String, name: String) -> URL? {
         let blocks = summaryBlocks(docId, tidy: AppController.shared.summaryTidy)
         guard !blocks.isEmpty else { return nil }
-        return renderHTML("<h1>\(esc(name))</h1>" + html(blocks), name: L("ملخص ", "Summary ") + safeFileName(name))
+        return save(name, [SummaryPdf.Section(title: "", docId: docId, blocks: blocks)], as: L("ملخص ", "Summary ") + safeFileName(name))
     }
 
     /// ملخص مادة كاملة: كل مستنداتها بالترتيب. (المستندات المفتوحة تُحفظ أولًا.)
     static func folderSummary(_ folder: String) -> URL? {
         let app = AppController.shared
         app.tabs.forEach { $0.flush() }
-        var body = "<h1>\(esc(L("ملخص مادة", "Subject summary"))): \(esc(folder))</h1>"
-        var any = false
+        var parts: [SummaryPdf.Section] = []
         for e in app.library.filter({ inFolder($0.folder, folder) && !$0.isMap && !$0.locked }).sorted(by: { $0.name < $1.name }) {
             let blocks = summaryBlocks(e.id, tidy: app.summaryTidy)
-            if blocks.isEmpty { continue }
-            any = true
-            body += "<h2>\(esc(e.name))</h2>" + html(blocks)
+            if !blocks.isEmpty { parts.append(SummaryPdf.Section(title: e.name, docId: e.id, blocks: blocks)) }
         }
-        guard any else { return nil }
-        return renderHTML(body, name: L("ملخص مادة ", "Subject summary ") + safeFileName(folder))
+        guard !parts.isEmpty else { return nil }
+        return save(L("ملخص مادة", "Subject summary") + ": " + folder, parts, as: L("ملخص مادة ", "Subject summary ") + safeFileName(folder))
     }
 
-    private static func html(_ blocks: [SBlock]) -> String {
-        blocks.map { b -> String in
-            switch b {
-            case .heading(let t, _, _): return "<h3>\(esc(t))</h3>"
-            case .para(let t, let e, _, _):
-                var out = ""
-                var i = t.startIndex
-                for r in Summary.emphasisRanges(t, e) where r.lowerBound >= i {
-                    out += esc(String(t[i..<r.lowerBound])) + "<b class='em'>" + esc(String(t[r])) + "</b>"
-                    i = r.upperBound
-                }
-                out += esc(String(t[i...]))
-                return "<p>\(out)</p>"
-            case .table(let rows, _, _, let header):
-                let cols = rows.map { $0.count }.max() ?? 1
-                let trs = rows.enumerated().map { ri, r -> String in
-                    let tag = header && ri == 0 ? "th" : "td"
-                    return "<tr>" + (0..<cols).map { "<\(tag)>\(esc($0 < r.count ? r[$0] : ""))</\(tag)>" }.joined() + "</tr>"
-                }.joined()
-                return "<table>\(trs)</table>"
-            }
-        }.joined()
-    }
-
-    private static func esc(_ s: String) -> String {
-        s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
-    }
-
-    private static func renderHTML(_ body: String, name: String) -> URL? {
-        let dir = I18n.english ? "ltr" : "rtl"
-        let html = """
-        <html dir='\(dir)'><head><meta charset='utf-8'><style>
-        body { font-family: 'Almarai', -apple-system; font-size: 13pt; color: #1A2230; line-height: 1.7; }
-        h1 { color: #1B365D; font-size: 22pt; border-bottom: 2px solid #C9A44C; padding-bottom: 6px; }
-        h2 { color: #1B365D; font-size: 17pt; margin-top: 22px; }
-        h3 { color: #1B365D; font-size: 15pt; }
-        .pg { color: #8C6A1F; font-size: 10pt; margin-top: 16px; }
-        p { margin: 8px 0; }
-        b.em { font-weight: 800; background: #F4E9CB; }
-        table { border-collapse: collapse; width: 100%; margin: 6px 0; font-size: 10pt; }
-        th, td { border: 0.5px solid #E4DFD3; padding: 4px 6px; vertical-align: top; }
-        th { background: #E8EDF5; }
-        </style></head><body>\(body)</body></html>
-        """
-        let fmt = UIMarkupTextPrintFormatter(markupText: html)
-        let r = UIPrintPageRenderer()
-        r.addPrintFormatter(fmt, startingAtPageAt: 0)
-        let pageRect = CGRect(x: 0, y: 0, width: 595, height: 842)
-        r.setValue(pageRect, forKey: "paperRect")
-        r.setValue(pageRect.insetBy(dx: 44, dy: 50), forKey: "printableRect")
-        let data = NSMutableData()
-        UIGraphicsBeginPDFContextToData(data, pageRect, nil)
-        r.prepare(forDrawingPages: NSRange(location: 0, length: r.numberOfPages))
-        for i in 0..<r.numberOfPages {
-            UIGraphicsBeginPDFPage()
-            r.drawPage(at: i, in: UIGraphicsGetPDFContextBounds())
-        }
-        UIGraphicsEndPDFContext()
+    private static func save(_ title: String, _ sections: [SummaryPdf.Section], as name: String) -> URL? {
         let url = outDir.appendingPathComponent(name + ".pdf")
-        do { try data.write(to: url) } catch { return nil }
+        do { try SummaryPdf.data(title, sections).write(to: url) } catch { return nil }
         return url
     }
 }

@@ -23,7 +23,7 @@ enum AndroidSchema {
     /// widths = عرض كل صفحة بالنقاط؛ ink = حبر الصفحة بمعرّفها؛ raw = ملف أندرويد الخام إن كان المستند مستوردًا منه؛
     /// image = محتوى صورة أو ملصق (PNG/JPEG).
     static func export(_ data: DocData, widths: [CGFloat], ink: (String) -> InkDrawing,
-                       raw: [String: Any]? = nil, image: (ImageItem) -> Data?) -> Exported {
+                       raw: [String: Any]? = nil, media: (String) -> Data? = { _ in nil }, image: (ImageItem) -> Data?) -> Exported {
         var index: [String: Int] = [:]
         for (i, p) in data.pages.enumerated() where i < widths.count { index[p.id] = i }
         func w(_ i: Int) -> CGFloat { max(1, widths[i]) }
@@ -54,8 +54,18 @@ enum AndroidSchema {
         // التمييز الحر (رسم بالهايلايتر) حبر في الصفحة، فلا يُكتب تمييزًا ملتقطًا
         for m in data.marks where !m.free {
             guard let i = index[m.page] else { continue }
-            marks.append(["id": m.id, "page": i, "c": AJSON.signed(m.color), "t": m.text, "at": m.createdAt,
-                          "r": flat(m.rects), "lv": m.level, "sum": m.inSummary, "em": m.emphasis, "sr": flat(m.strongRects)])
+            var o: [String: Any] = ["id": m.id, "page": i, "c": AJSON.signed(m.color), "t": m.text, "at": m.createdAt,
+                          "r": flat(m.rects), "lv": m.level, "sum": m.inSummary, "em": m.emphasis, "sr": flat(m.strongRects)]
+            if let s = m.source { o["src"] = s.ints }
+            if let g = m.image {
+                let name = safeName(g.file)
+                if !files.contains(where: { $0.name == name }) {
+                    guard let d = media(g.file) else { continue }
+                    files.append((name, d))
+                }
+                o["img"] = ["f": name, "a": Double(g.aspect), "free": g.free, "b": flat([g.box])] as [String: Any]
+            }
+            marks.append(o)
         }
 
         var texts: [[String: Any]] = []
@@ -188,7 +198,8 @@ enum AndroidSchema {
             data.marks.append(TextMark(id: id, page: pages[i].id, rects: rects(o["r"]), color: AJSON.color(o["c"]) ?? 0xFFFFE27A,
                                        text: AJSON.string(o["t"]), createdAt: AJSON.int(o["at"]) ?? 0,
                                        level: Int(AJSON.int(o["lv"]) ?? 1), inSummary: (o["sum"] as? NSNumber)?.boolValue ?? true,
-                                       emphasis: o["em"] as? [String] ?? [], strongRects: rects(o["sr"])))
+                                       emphasis: o["em"] as? [String] ?? [], strongRects: rects(o["sr"]), image: markImage(o["img"]),
+                                       source: (o["src"] as? [Any]).flatMap { MarkSource($0.map { Int(AJSON.double($0)) }) }))
         }
 
         for o in root["texts"] as? [[String: Any]] ?? [] {
@@ -246,6 +257,12 @@ enum AndroidSchema {
             if !e.isEmpty { data.summaryEdits = e }
         }
         return Imported(data: data, ink: ink)
+    }
+
+    private static func markImage(_ v: Any?) -> MarkImage? {
+        guard let g = v as? [String: Any], let f = g["f"] as? String, let b = rects(g["b"]).first else { return nil }
+        let a = CGFloat(AJSON.double(g["a"] ?? 1))
+        return MarkImage(file: safeName(f), box: b, aspect: a > 0 ? a : 1, free: AJSON.bool(g["free"]))
     }
 
     private static func rects(_ v: Any?) -> [MarkRect] {

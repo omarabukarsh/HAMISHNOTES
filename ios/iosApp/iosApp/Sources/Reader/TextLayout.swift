@@ -30,8 +30,6 @@ struct OcrWord: Codable, Equatable {
 /// نقطة على الصفحة (نسبية لعرضها).
 struct RelPt { var x: CGFloat; var y: CGFloat }
 
-private let TERMINAL: Set<Character> = [".", "!", "?", "؟", "…"]
-
 private func median(_ v: [CGFloat]) -> CGFloat { let s = v.sorted(); return s[s.count / 2] }
 
 enum TextLayout {
@@ -340,114 +338,5 @@ enum TextLayout {
             }
         }
         return s
-    }
-}
-
-/// إضافة تمييز ملتقط ودمجه مع تمييزات الصفحة (نقل MarkMerge.kt).
-enum MarkMerge {
-    struct Result { let marks: [TextMark]; let message: String? }
-
-    private static func flat(_ s: String) -> String {
-        TextTidy.clean(s.replacingOccurrences(of: "# ", with: "").replacingOccurrences(of: " | ", with: " "))
-    }
-
-    private static func dedup<T: Equatable>(_ a: [T]) -> [T] {
-        var out: [T] = []
-        for x in a where !out.contains(x) { out.append(x) }
-        return out
-    }
-
-    static func add(existing: [TextMark], page: String, words: [OcrWord], idx: [Int], color: UInt32, now: Int64, inSummary: Bool) -> Result? {
-        let others = existing.filter { $0.inSummary != inSummary || $0.free }
-        let same = existing.filter { $0.inSummary == inSummary && !$0.free }
-        guard let res = addSame(same, page, words, idx, color, now, inSummary) else { return nil }
-        return Result(marks: others + res.marks, message: res.message)
-    }
-
-    private static func addSame(_ existing: [TextMark], _ page: String, _ words: [OcrWord], _ idx: [Int], _ color: UInt32, _ now: Int64, _ inSummary: Bool) -> Result? {
-        let text = TextLayout.buildText(words, idx).trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.isEmpty { return nil }
-        let rects = TextLayout.rectsFor(words, idx)
-        let newArea = max(1e-9, TextLayout.area(rects))
-        var next: [TextMark]? = nil
-        var message: String? = nil
-        func addStrong(_ list: [MarkRect], _ add: [MarkRect]) -> [MarkRect] {
-            TextLayout.overlap(add, list) / newArea >= 0.6 ? list : list + add
-        }
-        // 1) نفس المساحة أو جزء داخل تمييز قديم
-        for old in existing {
-            let ov = TextLayout.overlap(rects, old.rects)
-            if ov <= 0 { continue }
-            let oldArea = max(1e-9, TextLayout.area(old.rects))
-            let ofNew = ov / newArea, ofOld = ov / oldArea
-            if ofNew >= 0.6 && ofOld >= 0.6 {
-                next = existing.map { m in var x = m; if m.id == old.id { x.level = 2; x.strongRects = m.rects }; return x }
-                message = L("ظُلّل النص مرة ثانية، فصار مهمًا في الملخص", "Highlighted twice, so it is now important in the summary")
-                break
-            }
-            if ofNew >= 0.6 {
-                let f = flat(text)
-                next = existing.map { m in
-                    var x = m
-                    if m.id == old.id {
-                        x.emphasis = dedup(m.emphasis + [f])
-                        x.strongRects = m.level >= 2 ? m.strongRects : addStrong(m.strongRects, rects)
-                    }
-                    return x
-                }
-                message = L("أُبرز هذا الجزء كمهم في الملخص", "This part is now marked important in the summary")
-                break
-            }
-        }
-        // 2) تمييز أكبر يحتوي تمييزات قديمة
-        if next == nil {
-            let contained = existing.filter { old in
-                TextLayout.overlap(rects, old.rects) / max(1e-9, TextLayout.area(old.rects)) >= 0.6
-            }
-            if !contained.isEmpty {
-                var emphasis: [String] = []
-                var strong: [MarkRect] = []
-                for old in contained {
-                    emphasis += old.level >= 2 ? [flat(old.text)] : old.emphasis
-                    strong += old.level >= 2 ? old.rects : old.strongRects
-                }
-                let merged = TextMark(id: UUID().uuidString, page: page, rects: rects, color: color, text: text,
-                                      createdAt: contained.map { $0.createdAt }.min()!, inSummary: inSummary,
-                                      emphasis: dedup(emphasis), strongRects: dedup(strong))
-                let ids = Set(contained.map { $0.id })
-                next = existing.filter { !ids.contains($0.id) } + [merged]
-            }
-        }
-        // 3) تمييز ملاصق لتمييز سابق: يُدمجان في تمييز واحد بترتيب القراءة الصحيح
-        if next == nil {
-            let order = TextLayout.visualRows(words, Array(words.indices)).flatMap { $0 }
-            var pos = Array(repeating: 0, count: words.count)
-            for (k, i) in order.enumerated() { pos[i] = k }
-            func wordsIn(_ m: TextMark) -> [Int] { TextLayout.wordsInside(words, m.rects) }
-            let newMin = idx.map { pos[$0] }.min()!, newMax = idx.map { pos[$0] }.max()!
-            func touches(_ old: TextMark) -> Bool {
-                if old.color != color { return false }
-                let o = wordsIn(old)
-                if o.isEmpty { return false }
-                let oMin = o.map { pos[$0] }.min()!, oMax = o.map { pos[$0] }.max()!
-                return oMax + 1 >= newMin && newMax + 1 >= oMin
-            }
-            let adjacent = existing.filter(touches)
-            if !adjacent.isEmpty {
-                var union = Set(idx)
-                for old in adjacent { wordsIn(old).forEach { union.insert($0) } }
-                let first = adjacent.min { $0.createdAt < $1.createdAt }!
-                let u = Array(union)
-                let merged = TextMark(id: UUID().uuidString, page: page, rects: TextLayout.rectsFor(words, u), color: first.color,
-                                      text: TextLayout.buildText(words, u).trimmingCharacters(in: .whitespacesAndNewlines),
-                                      createdAt: first.createdAt, inSummary: inSummary,
-                                      emphasis: dedup(adjacent.flatMap { $0.level >= 2 ? [flat($0.text)] : $0.emphasis }),
-                                      strongRects: dedup(adjacent.flatMap { $0.level >= 2 ? $0.rects : $0.strongRects }))
-                let ids = Set(adjacent.map { $0.id })
-                next = existing.filter { !ids.contains($0.id) } + [merged]
-            }
-        }
-        let list = next ?? (existing + [TextMark(id: UUID().uuidString, page: page, rects: rects, color: color, text: text, createdAt: now, inSummary: inSummary)])
-        return Result(marks: list, message: message)
     }
 }

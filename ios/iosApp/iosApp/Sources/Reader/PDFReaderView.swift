@@ -141,6 +141,8 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
             .sink { [weak self] _ in self?.overlays.values.forEach { $0.showInsert() } }.store(in: &bag)
         session.$lassoSel.receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.overlays.values.forEach { $0.refreshLasso() } }.store(in: &bag)
+        session.$lassoArea.receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.overlays.values.forEach { $0.refreshLasso() } }.store(in: &bag)
         session.$selectedImage.dropFirst().receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.overlays.values.forEach { $0.reloadItems() } }.store(in: &bag)
         // تحديد نص الكتاب يظهر في العارض

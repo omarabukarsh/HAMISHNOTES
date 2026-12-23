@@ -875,7 +875,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
     func showTextSel() {
         guard let s = session, let sel = s.textSel, let pg = page else { textSelLayer.path = nil; updateKnobs(); return }
         textSelLayer.frame = marksView.bounds
-        textSelLayer.path = selPath(PageOverlayView.joinLines(s.selectionRects(sel, page: pg)))
+        textSelLayer.path = selPath(pdfLines(sel, pg))
         updateKnobs()
     }
 
@@ -883,7 +883,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
     func showWordSel() {
         guard let s = session, let sel = s.wordSel, s.index(of: pageId) == sel.page else { wordSelLayer.path = nil; updateKnobs(); return }
         wordSelLayer.frame = marksView.bounds
-        wordSelLayer.path = selPath(PageOverlayView.joinLines(PageOverlayView.wordLines(sel.words)))
+        wordSelLayer.path = selPath(sel.lines)
         updateKnobs()
     }
 
@@ -903,37 +903,16 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         return m.isFinite && m > 0.05 ? m : 1
     }
 
-    /// كلمات كل سطر في مستطيل واحد (بنسبة عرض الصفحة).
-    static func wordLines(_ words: [OcrWord]) -> [MarkRect] {
-        var out: [MarkRect] = []
-        var cur = Int.min
-        for w in words {
-            if var last = out.last, w.line == cur, w.l >= last.l - (w.b - w.t) {
-                last.l = min(last.l, w.l); last.t = min(last.t, w.t); last.r = max(last.r, w.r); last.b = max(last.b, w.b)
-                out[out.count - 1] = last
-            } else {
-                out.append(MarkRect(l: w.l, t: w.t, r: w.r, b: w.b))
-                cur = w.line
-            }
-        }
+    /// أسطر تحديد PDF (نص لم يُقرأ كلمات) متلاصقة.
+    private func pdfLines(_ sel: PDFSelection, _ pg: PDFPage) -> [TextSelect.Line] {
+        guard let s = session else { return [] }
+        let rtl = RichText.hasArabic(sel.string ?? "")
+        var out = s.selectionRects(sel, page: pg).map { TextSelect.Line(l: $0.l, t: $0.t, r: $0.r, b: $0.b, rtl: rtl) }
+        TextSelect.join(&out)
         return out
     }
 
-    /// الأسطر المتتالية تتلاصق (الفجوة الصغيرة بينها تُقسم نصفين)، فيظهر التحديد كتلة واحدة.
-    static func joinLines(_ rs: [MarkRect]) -> [MarkRect] {
-        var out = rs
-        guard out.count > 1 else { return out }
-        for i in 0..<(out.count - 1) {
-            let gap = out[i + 1].t - out[i].b
-            if gap > 0 && gap < (out[i].b - out[i].t) * 0.9 {
-                let mid = (out[i].b + out[i + 1].t) / 2
-                out[i].b = mid; out[i + 1].t = mid
-            }
-        }
-        return out
-    }
-
-    private func selPath(_ lines: [MarkRect]) -> CGPath? {
+    private func selPath(_ lines: [TextSelect.Line]) -> CGPath? {
         let W = pageSize.width * k
         let m = screenMag
         let pad = 1.5 / m
@@ -946,41 +925,39 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
     }
 
     /// أسطر التحديد الظاهر على هذه الصفحة (نص الكتاب أو الكلمات المقروءة).
-    private func currentSelLines() -> [MarkRect] {
+    private func currentSelLines() -> [TextSelect.Line] {
         guard let s = session else { return [] }
-        if let sel = s.textSel, let pg = page, sel.pages.first == pg { return PageOverlayView.joinLines(s.selectionRects(sel, page: pg)) }
-        if let ws = s.wordSel, s.index(of: pageId) == ws.page { return PageOverlayView.joinLines(PageOverlayView.wordLines(ws.words)) }
+        if let sel = s.textSel, let pg = page, sel.pages.first == pg { return pdfLines(sel, pg) }
+        if let ws = s.wordSel, s.index(of: pageId) == ws.page { return ws.lines }
         return []
     }
 
-    /// مركزا المقبضين بإحداثيات الصفحة: البداية أسفل يسار السطر الأول، والنهاية أسفل يمين الأخير.
-    private func knobCenters() -> (CGPoint, CGPoint)? {
-        let lines = currentSelLines()
-        guard let f = lines.first, let l = lines.last else { return nil }
-        let W = pageSize.width * k
-        let m = screenMag
+    /// موضع مقبض: الخط على طرف التحديد، والدائرة تحته خارج النص.
+    private func knobSpot(_ q: TextSelect.Knob) -> (x: CGFloat, center: CGPoint) {
+        let W = pageSize.width * k, m = screenMag
         let hr = PageOverlayView.knobR / m, pad = 1.5 / m
-        return (CGPoint(x: f.l * W - pad - hr, y: f.b * W + hr), CGPoint(x: l.r * W + pad + hr, y: l.b * W + hr))
+        let x = q.x * W + (q.left ? -pad : pad)
+        return (x, CGPoint(x: x + (q.left ? -hr : hr), y: q.b * W + hr))
+    }
+
+    /// مركزا المقبضين بإحداثيات الصفحة: البداية يمين السطر العربي ويسار الإنجليزي، والنهاية بعكسها.
+    private func knobCenters() -> (CGPoint, CGPoint)? {
+        TextSelect.knobs(currentSelLines()).map { (knobSpot($0.0).center, knobSpot($0.1).center) }
     }
 
     private func updateKnobs() {
         knobLayer.frame = marksView.bounds
-        let lines = currentSelLines()
-        guard let f = lines.first, let l = lines.last else { knobLayer.path = nil; return }
-        let W = pageSize.width * k
-        let m = screenMag
-        let hr = PageOverlayView.knobR / m, pad = 1.5 / m
+        guard let ks = TextSelect.knobs(currentSelLines()) else { knobLayer.path = nil; return }
+        let W = pageSize.width * k, m = screenMag
+        let hr = PageOverlayView.knobR / m
         let p = UIBezierPath()
-        let sx = f.l * W - pad, ex = l.r * W + pad
         // خط رفيع على طرف التحديد، وتحته قطرة: دائرة بزاوية حادة نحو الخط
-        p.append(UIBezierPath(rect: CGRect(x: sx - 1 / m, y: f.t * W, width: 2 / m, height: (f.b - f.t) * W)))
-        p.append(UIBezierPath(rect: CGRect(x: ex - 1 / m, y: l.t * W, width: 2 / m, height: (l.b - l.t) * W)))
-        let sc = CGPoint(x: sx - hr, y: f.b * W + hr)
-        p.append(UIBezierPath(arcCenter: sc, radius: hr, startAngle: 0, endAngle: .pi * 2, clockwise: true))
-        p.append(UIBezierPath(rect: CGRect(x: sc.x, y: sc.y - hr, width: hr, height: hr)))
-        let ec = CGPoint(x: ex + hr, y: l.b * W + hr)
-        p.append(UIBezierPath(arcCenter: ec, radius: hr, startAngle: 0, endAngle: .pi * 2, clockwise: true))
-        p.append(UIBezierPath(rect: CGRect(x: ec.x - hr, y: ec.y - hr, width: hr, height: hr)))
+        for q in [ks.0, ks.1] {
+            let (x, c) = knobSpot(q)
+            p.append(UIBezierPath(rect: CGRect(x: x - 1 / m, y: q.t * W, width: 2 / m, height: (q.b - q.t) * W)))
+            p.append(UIBezierPath(arcCenter: c, radius: hr, startAngle: 0, endAngle: .pi * 2, clockwise: true))
+            p.append(UIBezierPath(rect: CGRect(x: q.left ? c.x : c.x - hr, y: c.y - hr, width: hr, height: hr)))
+        }
         knobLayer.lineWidth = 0
         knobLayer.path = p.cgPath
     }
@@ -1006,17 +983,16 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         switch g.state {
         case .began:
             let lines = currentSelLines()
-            guard let f = lines.first, let l = lines.last else { return }
+            guard let f = lines.first, let l = lines.last, let ks = TextSelect.knobs(lines) else { return }
             knobWhich = g.which
             knobAnchorPdf = nil; knobAnchorWord = nil
             if s.textSel != nil {
                 // الطرف الثابت: بداية السطر الأول أو نهاية الأخير
-                let a = g.which == 0 ? CGPoint(x: l.r * W - 1, y: (l.t + l.b) / 2 * W) : CGPoint(x: f.l * W + 1, y: (f.t + f.b) / 2 * W)
+                let a = g.which == 0 ? CGPoint(x: ks.1.x * W + (ks.1.left ? 1 : -1), y: (l.t + l.b) / 2 * W)
+                    : CGPoint(x: ks.0.x * W + (ks.0.left ? 1 : -1), y: (f.t + f.b) / 2 * W)
                 knobAnchorPdf = toPdf(a)
             } else if let ws = s.wordSel, let idx = s.index(of: pageId) {
-                let all = s.words(idx)
-                let fixed = g.which == 0 ? ws.words.last : ws.words.first
-                knobAnchorWord = fixed.flatMap { w in all.firstIndex(of: w) }
+                if ws.all == s.words(idx) { knobAnchorWord = g.which == 0 ? ws.idx.last : ws.idx.first }
             }
             s.selecting = true
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -1027,7 +1003,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
             } else if let a = knobAnchorWord, let idx = s.index(of: pageId) {
                 let ws = s.words(idx)
                 if let j = PageOverlayView.nearestWord(ws, RelPt(x: fp.x / W, y: fp.y / W)), a < ws.count {
-                    s.wordSel = WordSel(page: idx, words: Array(ws[min(a, j)...max(a, j)]))
+                    s.wordSel = s.wordSelection(idx, a, j)
                 }
             }
         default:
@@ -1236,7 +1212,11 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
                     return
                 }
             }
-            if let sel = page.selectionForWord(at: pt), !(sel.string ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
+            // الكلمات المقروءة أولًا: التحديد عليها يتبع الأعمدة واتجاه السطر، وتحديد PDF لما لم يُقرأ
+            if let idx = s.index(of: pageId), PageOverlayView.wordAt(s.words(idx), rel) != nil {
+                selAnchor = nil
+                beginWordSel(rel)
+            } else if let sel = page.selectionForWord(at: pt), !(sel.string ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
                 s.wordSel = nil
                 s.textSel = sel
             } else {
@@ -1247,7 +1227,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
             if let a = wordAnchor, let idx = s.index(of: pageId) {
                 let ws = s.words(idx)
                 if let j = PageOverlayView.nearestWord(ws, rel), a < ws.count {
-                    s.wordSel = WordSel(page: idx, words: Array(ws[min(a, j)...max(a, j)]))
+                    s.wordSel = s.wordSelection(idx, a, j)
                 }
                 return
             }
@@ -1268,7 +1248,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         if let i = PageOverlayView.wordAt(ws, rel) {
             wordAnchor = i
             s.textSel = nil
-            s.wordSel = WordSel(page: idx, words: [ws[i]])
+            s.wordSel = s.wordSelection(idx, i, i)
             return
         }
         guard s.ocr[pageId] == nil, (page?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).count <= 20 else { return }
@@ -1276,7 +1256,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         s.ocrPage(idx) { [weak self] in
             guard let self = self, let s = self.session else { return }
             let ws = s.words(idx)
-            if let i = PageOverlayView.wordAt(ws, rel) { s.wordSel = WordSel(page: idx, words: [ws[i]]) }
+            if let i = PageOverlayView.wordAt(ws, rel) { s.wordSel = s.wordSelection(idx, i, i) }
         }
     }
 

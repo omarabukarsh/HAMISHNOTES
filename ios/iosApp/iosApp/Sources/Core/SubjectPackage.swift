@@ -101,6 +101,8 @@ enum SubjectPackage {
         if !parts.highlights { d.marks = []; d.summaryEdits = nil }
         if !parts.summaries {
             d.summaryEdits = nil
+            // صور الملخص لا معنى لها دونه
+            d.marks.removeAll { $0.image != nil }
             for i in d.marks.indices { d.marks[i].inSummary = false }
         }
         d.recordings = []

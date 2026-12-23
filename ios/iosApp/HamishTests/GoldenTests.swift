@@ -131,20 +131,17 @@ enum Pipeline {
             marks[s.page] = res.marks
         }
         let ordered = marks.keys.sorted().flatMap { p in
-            (marks[p] ?? []).filter { $0.inSummary && !$0.free }.sorted { a, b in
-                let ta = a.rects.map { $0.t }.min() ?? 0, tb = b.rects.map { $0.t }.min() ?? 0
-                if abs(ta - tb) > 0.0001 { return ta < tb }
-                return (a.rects.map { $0.l }.min() ?? 0) < (b.rects.map { $0.l }.min() ?? 0)
-            }
+            MarkMerge.readingOrder((marks[p] ?? []).filter { $0.inSummary && !$0.free })
         }
-        return (ordered, Summary.view(ordered, tidy: true, edits: SummaryEdits()))
+        return (ordered, Summary.view(ordered, tidy: true, edits: SummaryEdits(), pages: words.keys.sorted().map(String.init)))
     }
 
     static func render(_ b: SBlock) -> String {
         switch b {
-        case let .heading(t, _, _): return "H: " + t
-        case let .para(t, _, _, _): return "P: " + t
-        case let .table(rows, _, _, _): return "T: " + rows.map { $0.joined(separator: " | ") }.joined(separator: " || ")
+        case .heading(let h): return "H: " + h.text
+        case .para(let p): return "P: " + p.full
+        case .image: return "I"
+        case .table(let t): return "T: " + t.rows.map { $0.joined(separator: " | ") }.joined(separator: " || ")
         }
     }
 

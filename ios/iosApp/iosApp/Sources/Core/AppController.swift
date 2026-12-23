@@ -1335,6 +1335,7 @@ final class AppController: ObservableObject {
         guard let i = tabs.firstIndex(where: { $0.id == id }) else { return }
         tabs[i].finishInlineEdit()
         tabs[i].flush()
+        tabs[i].closed()
         tabs.remove(at: i)
         if splitId == id { splitId = nil }
         if activeId == id {

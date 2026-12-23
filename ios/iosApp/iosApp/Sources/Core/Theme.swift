@@ -108,6 +108,8 @@ enum Palette {
     static var onInkMuted: Color { ThemeState.light ? Scheme.onDeepMuted : Color(hex: 0xFF9A9A9A) }
 
     static let danger = Color(hex: 0xFFB3261E)
+    /// الخط المنقّط تحت رقم مشكوك في قراءته.
+    static var doubt: Color { ThemeState.light ? Color(hex: 0xFFB45309) : Color(hex: 0xFFF5B041) }
     /// الحذف على الأشرطة العائمة: الأحمر الداكن لا يُقرأ على الفحمي، فيُفتَّح في الداكن.
     static var ctxDanger: Color { ThemeState.light ? danger : Color(hex: 0xFFFF8A80) }
 

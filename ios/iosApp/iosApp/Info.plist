@@ -73,6 +73,8 @@
 	<string>لفتح المستندات المقفلة.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>لتصوير المستندات وإضافتها إلى مكتبتك.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>لحفظ ما تقصه من الصفحة في صورك.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>لإضافة صور إلى صفحاتك.</string>
 	<!-- فتح ملفات PDF من «الملفات» والتطبيقات الأخرى -->

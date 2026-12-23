@@ -68,7 +68,7 @@ struct ReaderKeyCommands: View {
     private func escape() {
         let s = session
         if s.searchOpen { s.closeSearch() }
-        else if s.lassoSel != nil { s.lassoSel = nil }
+        else if s.lassoSel != nil || s.lassoArea != nil { s.lassoSel = nil; s.lassoArea = nil }
         else if s.textSel != nil || s.wordSel != nil { s.textSel = nil; s.wordSel = nil }
         else if s.drawerOpen || s.summaryOpen || s.pageMenuOpen { s.drawerOpen = false; s.summaryOpen = false; s.pageMenuOpen = false }
     }

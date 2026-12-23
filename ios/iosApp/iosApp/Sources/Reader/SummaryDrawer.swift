@@ -32,7 +32,9 @@ struct SummaryDrawer: View {
     var body: some View {
         let s = session
         let all = s.allMarks()
-        let blocks = Summary.display(all, tidy: app.summaryTidy, edits: s.summaryEdits, filter: colorFilter, byColor: app.summaryByColor) { app.labelOf($0) }
+        let blocks = Summary.display(all, tidy: app.summaryTidy, edits: s.summaryEdits, filter: colorFilter, byColor: app.summaryByColor, pages: s.data.pages.map { $0.id }) { app.labelOf($0) }
+        // جهة الصور من اتجاه أول نص في الملخص
+        let docRtl = blocks.first { $0.para != nil || $0.heading != nil }.map { Summary.rtl($0.plain) } ?? false
         var used: [UInt32] = []
         for m in all where !used.contains(m.color) { used.append(m.color) }
         let docCards = app.cards.filter { $0.docId == s.id }
@@ -123,7 +125,7 @@ struct SummaryDrawer: View {
                             UnevenRoundedRectangle(topLeadingRadius: 8, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: 8)
                                 .fill(Palette.ivory).frame(height: 18).shadow(color: .black.opacity(0.08), radius: 1, y: -1)
                             ForEach(Array(blocks.enumerated()), id: \.offset) { _, b in
-                                blockRow(b, shown: blocks.map { $0.key })
+                                blockRow(b, shown: blocks.map { $0.key }, rtl: docRtl)
                                     .background(RoundedRectangle(cornerRadius: 8).fill(flashKey == b.key ? Palette.goldSoft : .clear))
                                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(Palette.gold.opacity(flashKey == b.key ? 1 : 0), lineWidth: 1.5))
                                     .animation(.easeOut(duration: 0.25), value: flashKey)
@@ -200,9 +202,10 @@ struct SummaryDrawer: View {
                     Button(L("إضافة إلى الجدول", "Add to table")) {
                         let rows: [[String]] = selected.compactMap { k in blocks.first { $0.key == k } }.flatMap { b -> [[String]] in
                             switch b {
-                            case .table(let r, _, _, _): return r
-                            case .heading(let t, _, _): return [[t]]
-                            case .para(let t, _, _, _): return [t.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }]
+                            case .table(let t): return t.rows
+                            case .heading(let h): return [[h.text]]
+                            case .para(let p): return [p.full.trimmingCharacters(in: .whitespaces).components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }]
+                            case .image: return []
                             }
                         }
                         session.addToTable(t, keys: selected, newRows: rows)
@@ -320,9 +323,11 @@ struct SummaryDrawer: View {
     // ---------- جزء من الملخص ----------
 
     @ViewBuilder
-    private func blockRow(_ b: SBlock, shown: [String]) -> some View {
+    private func blockRow(_ b: SBlock, shown: [String], rtl: Bool) -> some View {
         let isSel = selected.contains(b.key)
         let selIndex = selected.firstIndex(of: b.key)
+        // أثناء اختيار النصوص تبقى الضغطة للاختيار
+        let onDoubt: ((Doubt) -> Void)? = selecting ? nil : { session.clearDoubt($0) }
         let content = VStack(alignment: .leading, spacing: 2) {
             if selecting, let i = selIndex {
                 Text("\(i + 1)").font(Fonts.sans(11, .bold)).foregroundColor(.white)
@@ -332,16 +337,18 @@ struct SummaryDrawer: View {
                 Text(L("الجدول الذي تضم إليه", "Table you are adding to")).font(Fonts.sans(11)).foregroundColor(Palette.goldDeep)
             }
             switch b {
-            case .heading(let t, _, _):
-                Text(t).font(Fonts.display(20)).foregroundColor(Palette.navy).lineSpacing(10).padding(.top, 10)
-            case .para(let t, let e, _, _):
-                Text(emphasized(t, e)).font(Fonts.sans(15)).foregroundColor(Palette.textPrimary).lineSpacing(10)
-            case .table(let rows, _, _, let header):
-                TableView(rows: rows, header: header)
+            case .heading(let h):
+                ByText(text: h.text) {
+                    DoubtText(text: h.text, doubts: h.doubts, onDoubt: onDoubt, font: Fonts.display(h.level > 1 ? 17 : 20), color: Palette.navyText)
+                        .lineSpacing(h.level > 1 ? 7 : 10).padding(.top, h.level > 1 ? 4 : 10)
+                }
+            case .para(let p): ParaView(b: p, onDoubt: onDoubt)
+            case .table(let t): TableView(t: t, onDoubt: onDoubt)
+            case .image(let i): SummaryImageView(doc: session.id, b: i, rtl: rtl)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 5)
+        .padding(.vertical, b.para.map { $0.style != .text } == true ? 3 : 5)
         .padding(.horizontal, 6)
         let role = cardRoles?[b.key]
         let inCard = cardRoles != nil
@@ -363,7 +370,7 @@ struct SummaryDrawer: View {
                     if let r = cr[b.key] { cr[b.key] = !r; cardRoles = cr }
                     return
                 }
-                guard b.key != tableTarget else { return }
+                guard b.key != tableTarget, b.image == nil else { return }
                 if selectForMap && MindMap.nodeKey(b.key) == nil { return }
                 if isSel { selected.removeAll { $0 == b.key } } else { selected.append(b.key) }
             }
@@ -424,7 +431,6 @@ struct SummaryDrawer: View {
         let overridden = userTable || edits.kinds[b.key] != nil || edits.order.contains(b.key)
         let pos = shown.firstIndex(of: b.key) ?? -1
         let first = b.marks.first
-        let isTable: Bool = { if case .table = b { return true } else { return false } }()
         if let mk = MindMap.nodeKey(b.key) {
             Section(L("الخريطة الذهنية", "Mind map")) {
                 Button { s.mapPlacing = [mk]; s.mapOpen = true } label: { Label { Text(L("ضعه في الخريطة…", "Place on the map…")) } icon: { Image("ph_mindmap") } }
@@ -437,14 +443,15 @@ struct SummaryDrawer: View {
             case .para: Button { s.setBlockKind(b.key, "h") } label: { Label { Text(L("اجعله عنوانًا", "Make heading")) } icon: { Image("ph_text") } }
             case .table:
                 if !userTable { Button { s.setBlockKind(b.key, "p") } label: { Label { Text(L("تحويل إلى نص", "Convert to text")) } icon: { Image("ph_text") } } }
+            case .image: EmptyView()
             }
-            if case let .table(rows, _, _, header) = b {
-                Button { editingTable = TableEdit(key: b.key, rows: rows, header: header) } label: { Label { Text(L("تحرير الجدول", "Edit table")) } icon: { Image("ph_sliders") } }
+            if let t = b.table {
+                Button { editingTable = TableEdit(key: b.key, rows: t.rows, header: t.header) } label: { Label { Text(L("تحرير الجدول", "Edit table")) } icon: { Image("ph_sliders") } }
                 Button { selecting = true; tableTarget = b.key; selected = [] } label: { Label { Text(L("ضم نصوص إلى هذا الجدول", "Add texts to this table")) } icon: { Image("ph_plus") } }
             }
             if userTable {
                 Button { s.removeTable(b.key) } label: { Label { Text(L("فك الجدول", "Unmake table")) } icon: { Image("ph_close") } }
-            } else if !isTable {
+            } else if b.table == nil && b.image == nil {
                 Button { selecting = true; tableTarget = nil; selected = [b.key] } label: { Label { Text(L("ضعه في جدول…", "Put in a table…")) } icon: { Image("ph_pages") } }
             }
             if pos > 0 { Button { s.moveBlock(shown, b.key, -1) } label: { Label { Text(L("تحريك لأعلى", "Move up")) } icon: { Image("ph_caret_up") } } }
@@ -453,60 +460,22 @@ struct SummaryDrawer: View {
         }
         Section {
             if let f = first {
-                Button { if let i = s.index(of: f.page) { s.goTo(page: i) } } label: { Label { Text(L("انتقال إلى الموضع", "Go to location")) } icon: { Image("ph_search") } }
-                Button { editing = f } label: { Label { Text(L("تعديل النص", "Edit text")) } icon: { Image("ph_note") } }
+                if f.image?.gone != true { Button { if let i = s.index(of: f.page) { s.goTo(page: i) } } label: { Label { Text(L("انتقال إلى الموضع", "Go to location")) } icon: { Image("ph_search") } } }
+                if b.image == nil { Button { editing = f } label: { Label { Text(L("تعديل النص", "Edit text")) } icon: { Image("ph_note") } } }
             }
-            Button {
+            if b.image == nil { Button {
                 if Premium.shared.require(.cards) {
                     let body = Summary.plainText("", [b]).trimmingCharacters(in: .whitespacesAndNewlines)
-                    if case let .heading(t, _, _) = b { cardFrom = CardDraft(front: t, back: "") } else { cardFrom = CardDraft(front: "", back: body) }
+                    if let h = b.heading { cardFrom = CardDraft(front: h.text, back: "") } else { cardFrom = CardDraft(front: "", back: body) }
                 }
-            } label: { Label { Text(L("اجعله بطاقة", "Make it a card")) } icon: { Image("ph_cards") } }
+            } label: { Label { Text(L("اجعله بطاقة", "Make it a card")) } icon: { Image("ph_cards") } } }
             Button {
+                if let im = b.image { s.copySummaryImage(im); return }
                 UIPasteboard.general.string = Summary.plainText("", [b]).trimmingCharacters(in: .whitespacesAndNewlines)
                 app.say(.done, L("تم النسخ", "Copied"))
             } label: { Label { Text(L("نسخ", "Copy")) } icon: { Image("ph_copy") } }
-            Button(role: .destructive) { b.marks.forEach { s.deleteMark($0.id) } } label: { Label { Text(L("حذف التمييز", "Delete highlight")) } icon: { Image("ph_trash") } }
+            Button(role: .destructive) { b.marks.forEach { s.deleteMark($0.id) } } label: { Label { Text(b.image != nil ? L("حذف الصورة", "Delete image") : L("حذف التمييز", "Delete highlight")) } icon: { Image("ph_trash") } }
         }
-    }
-
-    /// نص الفقرة مع إبراز الأجزاء المهمة بخط عريض وتظليل ذهبي فاتح.
-    private func emphasized(_ text: String, _ emphasis: [String]) -> AttributedString {
-        var a = AttributedString(text)
-        for r in Summary.emphasisRanges(text, emphasis) {
-            guard let lo = AttributedString.Index(r.lowerBound, within: a), let hi = AttributedString.Index(r.upperBound, within: a) else { continue }
-            a[lo..<hi].font = Fonts.sans(15, .heavy)
-            a[lo..<hi].backgroundColor = Palette.goldSoft
-        }
-        return a
-    }
-}
-
-/// جدول في الملخص.
-struct TableView: View {
-    let rows: [[String]]
-    var header = true
-    var body: some View {
-        let cols = rows.map { $0.count }.max() ?? 1
-        VStack(spacing: 0) {
-            ForEach(0..<rows.count, id: \.self) { ri in
-                HStack(spacing: 0) {
-                    ForEach(0..<cols, id: \.self) { ci in
-                        Text(ci < rows[ri].count ? rows[ri][ci] : "")
-                            .font(Fonts.sans(12, header && ri == 0 ? .bold : .regular))
-                            .foregroundColor(Palette.textPrimary).lineSpacing(5)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                            .padding(.horizontal, 6).padding(.vertical, 5)
-                            .border(Palette.divider, width: 0.5)
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .background(header && ri == 0 ? Palette.navySoft : Color.clear)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Palette.divider, lineWidth: 1))
-        .padding(.vertical, 4)
     }
 }
 

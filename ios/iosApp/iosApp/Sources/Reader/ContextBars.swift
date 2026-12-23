@@ -119,10 +119,11 @@ struct CtxBtn: View {
 
 /// «⋯»: بقية الأوامر في نافذة صغيرة.
 struct CtxMore<Content: View>: View {
+    var label = "⋯"
     @ViewBuilder let content: (_ close: @escaping () -> Void) -> Content
     @State private var open = false
     var body: some View {
-        CtxBtn(label: "⋯") { open = true }
+        CtxBtn(label: label) { open = true }
             .popover(isPresented: $open) {
                 VStack(alignment: .leading, spacing: 0) { content { open = false } }
                     .padding(.vertical, 6)

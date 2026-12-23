@@ -13,32 +13,13 @@ enum EditStep {
 /// كلمات محددة في صفحة (بترتيب القراءة).
 struct WordSel: Equatable {
     var page: Int
-    var words: [OcrWord]
-    var text: String {
-        var out = ""
-        var line: Int? = nil
-        for w in words {
-            if !out.isEmpty { out += w.line == line ? " " : "\n" }
-            out += w.text
-            line = w.line
-        }
-        return out
-    }
-    /// مستطيل لكل سطر (نسبي لعرض الصفحة).
-    var rects: [MarkRect] {
-        var out: [MarkRect] = []
-        var line: Int? = nil
-        for w in words {
-            if w.line == line, var r = out.popLast() {
-                r.l = min(r.l, w.l); r.t = min(r.t, w.t); r.r = max(r.r, w.r); r.b = max(r.b, w.b)
-                out.append(r)
-            } else {
-                out.append(MarkRect(l: w.l, t: w.t, r: w.r, b: w.b))
-            }
-            line = w.line
-        }
-        return out
-    }
+    /// كلمات الصفحة كلها، والمحدد منها بترتيب القراءة.
+    var all: [OcrWord]
+    var idx: [Int]
+    var words: [OcrWord] { idx.filter { all.indices.contains($0) }.map { all[$0] } }
+    var text: String { TextSelect.text(all, idx) }
+    /// مستطيل لكل سطر (نسبي لعرض الصفحة) مع اتجاهه.
+    var lines: [TextSelect.Line] { TextSelect.lines(all, idx) }
 }
 
 /// منطقة نافذة الكتابة المكبّرة على صفحة (بنقاط الصفحة).
@@ -123,7 +104,9 @@ final class DocSession: ObservableObject, Identifiable {
     /// نافذة الكتابة المكبّرة: المنطقة المعروضة من الصفحة (بنقاط الصفحة).
     @Published var zoomBox: ZoomBox? = nil
     /// ما حدده التحديد الحر في صفحة.
-    @Published var lassoSel: LassoSel? = nil
+    @Published var lassoSel: LassoSel? = nil { didSet { if lassoArea != nil { lassoArea = nil } } }
+    /// المساحة المحددة كما رُسمت (لقصها صورة)؛ وحدها إن لم يكن فيها إلا محتوى الصفحة المطبوع.
+    @Published var lassoArea: LassoArea? = nil
 
     // ---------- التراجع ----------
     @Published private(set) var undoStack: [EditStep] = []
@@ -391,7 +374,7 @@ final class DocSession: ObservableObject, Identifiable {
         guard let pid = pageId(page) else { return }
         let oldInk = drawing(for: pid)
         let before = data
-        data.marks.removeAll { $0.page == pid }
+        data.marks.removeAll { $0.page == pid && $0.image == nil }
         data.boxes.removeAll { $0.page == pid }
         data.notes.removeAll { $0.page == pid }
         data.images.removeAll { $0.page == pid }
@@ -433,19 +416,12 @@ final class DocSession: ObservableObject, Identifiable {
         }
     }
 
-    func allMarks() -> [TextMark] {
-        data.marks.filter { $0.inSummary && !$0.free }.sorted { a, b in
-            let ia = index(of: a.page) ?? 0, ib = index(of: b.page) ?? 0
-            if ia != ib { return ia < ib }
-            let ta = a.rects.map { $0.t }.min() ?? 0, tb = b.rects.map { $0.t }.min() ?? 0
-            if ta != tb { return ta < tb }
-            return (a.rects.map { $0.l }.min() ?? 0) < (b.rects.map { $0.l }.min() ?? 0)
-        }
-    }
+    func allMarks() -> [TextMark] { MarkMerge.inOrder(data.marks, data.pages.map { $0.id }) }
 
     // ---------- كلمات الصفحة والتقاط النص ----------
 
     var wordCache: [String: [OcrWord]] = [:]
+    private var readOrders: [String: (words: [OcrWord], rich: Bool, order: [Int])] = [:]
     var handWords: [String: [OcrWord]] = [:]
     private var handKeys: [String: String] = [:]
     private var handWork: [String: DispatchWorkItem] = [:]
@@ -528,13 +504,41 @@ final class DocSession: ObservableObject, Identifiable {
         let idx = TextLayout.wordsUnder(ws, pts, band: band)
         guard !idx.isEmpty else { return false }
         let c = AppController.shared
-        let existing = marks(onPage: pid)
-        guard let res = MarkMerge.add(existing: existing, page: pid, words: ws, idx: idx, color: color, now: nowMs(),
-                                      inSummary: c.highlightToSummary && c.summariesOn) else { return false }
+        return markWords(index, idx, color: color, inSummary: c.highlightToSummary && c.summariesOn)
+    }
+
+    /// يضيف كلمات من الصفحة تمييزًا واحدًا (بالهايلايتر أو من شريط النص المحدد)، ويدمجه مع ما يجاوره.
+    @discardableResult
+    func markWords(_ index: Int, _ idx: [Int], color: UInt32, inSummary: Bool) -> Bool {
+        guard let pid = pageId(index), !idx.isEmpty else { return false }
+        guard let res = MarkMerge.add(existing: marks(onPage: pid), page: pid, words: words(index), idx: idx, color: color, now: nowMs(),
+                                      inSummary: inSummary, rich: richPage(pid)) else { return false }
         edit { d in d.marks = d.marks.filter { $0.page != pid } + res.marks }
-        if let m = res.message { c.message(m) }
+        if let m = res.message { AppController.shared.message(m) }
         return true
     }
+
+    // ---------- ترتيب القراءة للتحديد ----------
+
+    /// فهارس كلمات الصفحة كما تُقرأ: عمودًا بعد عمود (بعد القراءة المحسّنة)، والسطر العربي من يمينه.
+    func readOrder(_ index: Int) -> [Int] {
+        guard let pid = pageId(index) else { return [] }
+        let ws = words(index), r = richPage(pid)
+        if let o = readOrders[pid], o.rich == (r != nil), o.words == ws { return o.order }
+        let order = TextSelect.order(r, ws)
+        readOrders[pid] = (ws, r != nil, order)
+        return order
+    }
+
+    /// التحديد من كلمة إلى أخرى داخل العمود، لا عبر العمودين.
+    func wordSelection(_ index: Int, _ a: Int, _ b: Int) -> WordSel? {
+        let ws = words(index)
+        guard ws.indices.contains(a), ws.indices.contains(b) else { return nil }
+        let idx = TextSelect.between(readOrder(index), a, b)
+        return idx.isEmpty ? nil : WordSel(page: index, all: ws, idx: idx)
+    }
+
+    func selectPageWords(_ index: Int) -> WordSel { WordSel(page: index, all: words(index), idx: readOrder(index)) }
 
     // ---------- تحرير الملخص (نقل DocSession.kt) ----------
 
@@ -650,6 +654,18 @@ final class DocSession: ObservableObject, Identifiable {
             x.tables = e.tables.filter { "g:" + $0.id != key }.map { g in var y = g; y.keys = g.keys.filter { $0 != key }; return y }.filter { !$0.keys.isEmpty }
             return x
         }
+    }
+
+    /// راجع المستخدم رقمًا مشكوكًا فيه: يزول الخط من تحته ولا يعود (والتراجع يعيده).
+    func clearDoubt(_ d: Doubt) {
+        guard let text = data.marks.first(where: { $0.id == d.mark })?.text else { return }
+        var n = -1
+        var out = String.UnicodeScalarView()
+        for u in text.unicodeScalars {
+            if String(u) == RichText.doubt { n += 1; if n == d.n { continue } }
+            out.append(u)
+        }
+        updateMarkText(d.mark, String(out))
     }
 
     func updateMarkText(_ id: String, _ text: String) { updateMark(id) { $0.text = text } }
@@ -827,6 +843,14 @@ final class DocSession: ObservableObject, Identifiable {
             let old = d.pages
             d.pages.remove(at: index)
             self.remapOutline(&d, from: old)
+            // صور الملخص من صفحة محذوفة تبقى فيه بعد آخر صفحة قبلها
+            let home = old[index > 0 ? index - 1 : 1].id
+            for i in d.marks.indices where d.marks[i].page == gone {
+                guard var g = d.marks[i].image else { continue }
+                if !g.gone { g.box.t = MarkImage.goneTop + CGFloat(index) + g.box.t / 100 }
+                d.marks[i].image = g
+                d.marks[i].page = home
+            }
             d.marks.removeAll { $0.page == gone }
             d.boxes.removeAll { $0.page == gone }
             d.images.removeAll { $0.page == gone }
@@ -1072,6 +1096,9 @@ final class DocSession: ObservableObject, Identifiable {
     }
 
     /// يحفظ ما تغيّر. الكتابة على القرص في طابور خلفي؛ wait = ننتظرها (قبل التصدير والإغلاق والنسخ).
+    /// بعد إغلاق التبويب: لا قراءة بعده، وتُحذف صور لم يعد يستعملها شيء.
+    func closed() { sweepImages() }
+
     func flush(wait: Bool = true) {
         saveWork?.cancel()
         commitInlineText()

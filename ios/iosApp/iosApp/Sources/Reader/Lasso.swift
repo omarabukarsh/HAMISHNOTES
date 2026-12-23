@@ -51,7 +51,7 @@ extension DocSession {
     }
 
     /// يختار ما داخل المضلع (بنقاط الصفحة).
-    func lassoSelect(pageId: String, poly: [CGPoint]) {
+    func lassoSelect(pageId: String, poly: [CGPoint], free: Bool = true) {
         barHidden = false
         guard poly.count >= 3 else { lassoSel = nil; return }
         func inside(_ p: CGPoint) -> Bool { InkErase.inside(p, polygon: poly) }
@@ -65,7 +65,9 @@ extension DocSession {
         let notes = !app.lassoStickies ? [] : data.notes.filter { $0.page == pageId && inside(CGPoint(x: $0.x + $0.w / 2, y: $0.y + $0.h / 2)) }.map { $0.id }
         let sel = LassoSel(pageId: pageId, strokes: picked, images: imgs, boxes: boxes, notes: notes)
         lassoSel = sel.isEmpty ? nil : sel
-        if sel.isEmpty { AppController.shared.say(.error, L("لم يُحدَّد شيء", "Nothing selected")) }
+        let area = LassoArea(pageId: pageId, poly: poly, free: free)
+        if area.usable(pageSize(index(of: pageId) ?? 0).width) { lassoArea = area }
+        else if sel.isEmpty { AppController.shared.say(.error, L("لم يُحدَّد شيء", "Nothing selected")) }
     }
 
     /// نقرة على خط أو شكل (بنقاط الصفحة): يُحدَّد وحده. false = لا شيء تحت النقرة.
@@ -180,6 +182,9 @@ extension DocSession {
     }
 
     func lassoRecolor(_ argb: UInt32) {
+        // اللون لا يغيّر الشكل المحدد
+        let area = lassoArea
+        defer { lassoArea = area }
         lassoChange(strokes: { st in
             var s = st
             s.color = argb | 0xFF000000
@@ -435,9 +440,19 @@ final class LassoView: UIView {
         return CGRect(x: r.minX * k, y: r.minY * k, width: r.width * k, height: r.height * k)
     }
 
+    private func areaPath() -> CGPath? {
+        guard let a = session?.lassoArea, a.pageId == pageId, mode != 0 || path.isEmpty, let f = a.poly.first else { return nil }
+        let p = CGMutablePath()
+        p.move(to: CGPoint(x: f.x * k, y: f.y * k))
+        for q in a.poly.dropFirst() { p.addLine(to: CGPoint(x: q.x * k, y: q.y * k)) }
+        p.closeSubpath()
+        return p
+    }
+
     func refresh() {
         guard let b = selBounds() else {
-            boxLayer.path = nil
+            // مساحة ليس فيها إلا المطبوع: يبقى شكلها ظاهرًا
+            boxLayer.path = areaPath()
             handle.isHidden = true
             return
         }
@@ -473,6 +488,7 @@ final class LassoView: UIView {
         guard accept(t) else { mode = -1; return }
         mode = 0
         session?.lassoSel = nil
+        session?.lassoArea = nil
         path = [p]
         refresh()
     }
@@ -514,10 +530,10 @@ final class LassoView: UIView {
             poly = poly.map { CGPoint(x: $0.x / k, y: $0.y / k) }
             // نقرة (لا إحاطة): تحدد الخط أو الشكل تحتها وحده
             if hypot(livePt.x - startPt.x, livePt.y - startPt.y) < 8 {
-                if !s.lassoTap(pageId: pageId, at: CGPoint(x: startPt.x / k, y: startPt.y / k), tolerance: 8 / max(0.01, k)) { s.lassoSel = nil }
+                if !s.lassoTap(pageId: pageId, at: CGPoint(x: startPt.x / k, y: startPt.y / k), tolerance: 8 / max(0.01, k)) { s.lassoSel = nil; s.lassoArea = nil }
                 return
             }
-            s.lassoSelect(pageId: pageId, poly: poly)
+            s.lassoSelect(pageId: pageId, poly: poly, free: !rect)
         case 1:
             let dx = (livePt.x - startPt.x) / k, dy = (livePt.y - startPt.y) / k
             if abs(dx) + abs(dy) > 0.5 { s.lassoTransform(dx: dx, dy: dy) }
@@ -551,6 +567,7 @@ struct LassoBar: View {
             CtxBtn(label: "Aa " + L("تغيير الخط", "Change font"), primary: true) { if pm.require(.toText) { sheet = .changeFont } }
             CtxBtn(label: L("إلى نص", "To text")) { if pm.require(.toText) { sheet = .lassoToText } }
             CtxBtn(label: L("نسخ", "Copy")) { session.lassoCopy() }
+            AsImageBtn(session: session)
             CtxBtn(label: L("حذف", "Delete"), color: Palette.ctxDanger) { session.lassoDelete() }
             CtxMore { close in
                 CtxItem(label: L("تكرار", "Duplicate")) { close(); session.lassoDuplicate() }

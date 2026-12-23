@@ -66,11 +66,11 @@ final class ParityTests: XCTestCase {
         let ws = [OcrWord(text: "one", l: 0.1, t: 0.1, r: 0.2, b: 0.12, line: 0),
                   OcrWord(text: "two", l: 0.22, t: 0.1, r: 0.3, b: 0.125, line: 0),
                   OcrWord(text: "three", l: 0.1, t: 0.15, r: 0.25, b: 0.17, line: 1)]
-        let sel = WordSel(page: 0, words: ws)
+        let sel = WordSel(page: 0, all: ws, idx: [0, 1, 2])
         XCTAssertEqual(sel.text, "one two\nthree")
-        XCTAssertEqual(sel.rects.count, 2)
-        XCTAssertEqual(sel.rects[0].l, 0.1, accuracy: 0.0001)
-        XCTAssertEqual(sel.rects[0].r, 0.3, accuracy: 0.0001)
+        XCTAssertEqual(sel.lines.count, 2)
+        XCTAssertEqual(sel.lines[0].l, 0.1, accuracy: 0.0001)
+        XCTAssertEqual(sel.lines[0].r, 0.3, accuracy: 0.0001)
         XCTAssertEqual(PageOverlayView.wordAt(ws, RelPt(x: 0.25, y: 0.11)), 1)
         XCTAssertEqual(PageOverlayView.nearestWord(ws, RelPt(x: 0.9, y: 0.16)), 2)
     }

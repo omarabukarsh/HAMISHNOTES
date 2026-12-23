@@ -81,6 +81,22 @@ struct MarkSource: Codable, Equatable {
     var parts: [MarkPart]
 }
 
+extension MarkSource {
+    /// كما يُكتب في ملف أندرويد.
+    var ints: [Int] {
+        [page] + parts.flatMap { p -> [Int] in [p.block, p.from, p.to, p.size, Int(p.kind.unicodeScalars.first?.value ?? 80), p.edge ? 1 : 0] }
+    }
+
+    init?(_ a: [Int]) {
+        guard a.count % 6 == 1 else { return nil }
+        page = a[0]
+        parts = stride(from: 1, to: a.count, by: 6).map { i in
+            let kind = Unicode.Scalar(UInt32(clamping: a[i + 4])).map { String($0) } ?? "P"
+            return MarkPart(block: a[i], from: a[i + 1], to: a[i + 2], size: a[i + 3], kind: kind, edge: a[i + 5] == 1)
+        }
+    }
+}
+
 /// صورة في الملخص: اسم ملفها في صور المستند، وموضعها من الصفحة، ونسبة العرض إلى الارتفاع.
 /// free = شكل حر (بلا إطار). بعد حذف صفحتها تبقى في الملخص مكانها (box.t ≥ gone).
 struct MarkImage: Codable, Equatable {

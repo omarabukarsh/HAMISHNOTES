@@ -70,9 +70,10 @@ enum MindMap {
             guard let k = nodeKey(b.key), let m = b.marks.first else { return nil }
             let text: String
             switch b {
-            case let .heading(t, _, _): text = t
-            case let .para(t, _, _, _): text = t
-            case let .table(rows, _, _, _): text = rows.map { r in r.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.joined(separator: " · ") }.joined(separator: "\n")
+            case .heading(let h): text = h.text
+            case .para(let p): text = p.text
+            case .table(let t): text = t.rows.map { r in r.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.joined(separator: " · ") }.joined(separator: "\n")
+            case .image: return nil
             }
             let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
             return t.isEmpty ? nil : Item(key: k, text: t, mark: m)

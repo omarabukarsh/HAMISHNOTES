@@ -248,6 +248,8 @@ private struct ReaderContent: View {
             ZStack {
                 if let sel = s.lassoSel, let idx = s.index(of: sel.pageId), let r = s.lassoBounds() {
                     AnchoredBar(session: s, anchor: .page(idx, r), visible: !s.barHidden) { LassoBar(session: s, sheet: $sheet) }
+                } else if let a = s.lassoArea, let idx = s.index(of: a.pageId) {
+                    AnchoredBar(session: s, anchor: .page(idx, a.box)) { AreaBar(session: s) }
                 }
                 if let ts = s.textSel {
                     AnchoredBar(session: s, anchor: .selection(ts), visible: !s.selecting) { TextSelectionBar(session: s) }
@@ -288,6 +290,7 @@ private struct ReaderContent: View {
                 if s.selectedNote != nil { s.selectedNote = nil }
                 if s.selectedImage != nil { s.selectedImage = nil }
                 if !app.lassoActive && s.lassoSel != nil { s.lassoSel = nil }
+                if !app.lassoActive && s.lassoArea != nil { s.lassoArea = nil }
             }
             if let rec = audio.playing, rec.0 == s.id {
                 AudioPlayerBar(docId: s.id, rec: rec.1).frame(maxHeight: .infinity, alignment: .bottom).padding(16)
@@ -319,7 +322,7 @@ private struct ReaderContent: View {
         // القوائم المنسدلة تحت أزرار الأدوات (إعدادات الأداة، الأحجام، التحديد، الأشكال)
         .dropdownHost()
         .background(Palette.readerDesk)
-        .onChange(of: app.lassoActive) { _, on in if !on { s.lassoSel = nil } }
+        .onChange(of: app.lassoActive) { _, on in if !on { s.lassoSel = nil; s.lassoArea = nil } }
         // إضافة صفحة: نافذة كبيرة مثل أندرويد
         .bigSheet(isPresented: Binding(get: { sheet?.id == "addPage" }, set: { if !$0 { sheet = nil } }), width: 0.92, height: 0.9, maxHeight: 900, maxWidth: 1040) {
             TemplatePickerSheet(mode: .addPage, initial: Templates.choiceFor(s.id), onPdf: { atEnd in

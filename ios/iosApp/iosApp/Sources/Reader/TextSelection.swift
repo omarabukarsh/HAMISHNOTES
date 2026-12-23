@@ -16,7 +16,7 @@ extension DocSession {
         }
     }
 
-    /// يضيف النص المحدد إلى الملخصات كتمييز بلون الهايلايتر.
+    /// يضيف النص المحدد إلى الملخصات: بكلماته المقروءة إن وُجدت (فيُدمج ويُرتب كتظليل الهايلايتر)، وإلا بنصه.
     func markSelection(_ sel: PDFSelection) {
         guard let page = sel.pages.first, let doc = pdf else { return }
         let idx = doc.index(for: page)
@@ -25,23 +25,22 @@ extension DocSession {
         let rects = selectionRects(sel, page: page)
         guard !text.isEmpty, !rects.isEmpty else { return }
         let c = AppController.shared
-        addMark(TextMark(id: UUID().uuidString, page: pid, rects: rects, color: c.colorFor(.highlighter), text: text, createdAt: nowMs(),
-                         inSummary: c.summariesOn))
-        c.say(.done, c.summariesOn ? L("أُضيف النص إلى الملخصات", "Text added to summaries")
-                                   : L("ظُلّل النص دون إضافته إلى الملخصات", "Text highlighted without adding it to summaries"))
+        if !markWords(idx, TextLayout.wordsInside(words(idx), rects), color: c.colorFor(.highlighter), inSummary: c.summariesOn) {
+            addMark(TextMark(id: UUID().uuidString, page: pid, rects: rects, color: c.colorFor(.highlighter), text: text, createdAt: nowMs(),
+                             inSummary: c.summariesOn))
+        }
+        sayMarked()
     }
-}
 
-extension DocSession {
-    /// يضيف الكلمات المحددة (صفحة ممسوحة أو خط يد) إلى الملخصات.
+    /// يضيف الكلمات المحددة إلى الملخصات.
     func markWords(_ sel: WordSel) {
-        guard let pid = pageId(sel.page) else { return }
-        let text = TextTidy.clean(sel.text).trimmingCharacters(in: .whitespacesAndNewlines)
-        let rects = sel.rects
-        guard !text.isEmpty, !rects.isEmpty else { return }
         let c = AppController.shared
-        addMark(TextMark(id: UUID().uuidString, page: pid, rects: rects, color: c.colorFor(.highlighter), text: text, createdAt: nowMs(),
-                         inSummary: c.summariesOn))
+        guard sel.all == words(sel.page), markWords(sel.page, sel.idx, color: c.colorFor(.highlighter), inSummary: c.summariesOn) else { return }
+        sayMarked()
+    }
+
+    private func sayMarked() {
+        let c = AppController.shared
         c.say(.done, c.summariesOn ? L("أُضيف النص إلى الملخصات", "Text added to summaries")
                                    : L("ظُلّل النص دون إضافته إلى الملخصات", "Text highlighted without adding it to summaries"))
     }
@@ -89,7 +88,7 @@ struct TextSelectionBar: View {
                 CtxItem(label: L("تحديد كل الصفحة", "Select whole page")) {
                     close()
                     if let ws = session.wordSel {
-                        session.wordSel = WordSel(page: ws.page, words: session.words(ws.page))
+                        session.wordSel = session.selectPageWords(ws.page)
                     } else if let p = session.textSel?.pages.first ?? session.pdf?.page(at: session.currentPage),
                               let all = p.selection(for: p.bounds(for: .cropBox)) {
                         session.textSel = all

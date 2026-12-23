@@ -77,7 +77,7 @@ extension TextLayout {
     }
 
     /// فراغ أفقي أوسع مما بين كلمات سطر واحد (ولو كان مضبوط الطرفين).
-    static func wideGap(_ a: CGRect, _ b: CGRect) -> Bool { max(b.minX - a.maxX, a.minX - b.maxX) > 2.2 * max(a.height, b.height) }
+    static func wideGap(_ a: CGRect, _ b: CGRect, _ k: CGFloat = 2.2) -> Bool { max(b.minX - a.maxX, a.minX - b.maxX) > k * max(a.height, b.height) }
 
     /// في الصفحة نص حقيقي من الملف (لا قراءة النظام لصورتها).
     static func hasText(_ page: PDFPage) -> Bool {
@@ -143,8 +143,8 @@ extension TextLayout {
                 idx = range.upperBound
                 let box = (try? cand.boundingBox(for: range))?.boundingBox ?? o.boundingBox
                 let r = CGRect(x: box.minX, y: (1 - box.maxY) * aspect, width: box.width, height: box.height * aspect)
-                // قد يجمع القارئ سطري عمودين متجاورين في سطر واحد
-                if let q = last, wideGap(q, r) { li += 1 }
+                // قد يجمع القارئ سطري عمودين متجاورين في سطر واحد (ومربعاته أعلى من الحروف)
+                if let q = last, wideGap(q, r, 1.5) { li += 1 }
                 last = r
                 out.append(OcrWord(text: String(part), l: r.minX, t: r.minY, r: r.maxX, b: r.maxY, line: li))
             }

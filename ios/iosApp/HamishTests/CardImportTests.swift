@@ -107,6 +107,21 @@ final class CardImportTests: XCTestCase {
         XCTAssertEqual(out[3].l, 319)
     }
 
+    /// حد العمود وقع داخل «Half life»: الكلمة تعود إلى جارتها، وما كان صحيحًا لا يتغير.
+    func testStuckHeaderWordJoinsItsNeighbour() {
+        func w(_ t: String, _ l: CGFloat, _ r: CGFloat, _ row: Int, _ col: Int) -> RichWord {
+            var o = RichWord(text: t, l: l, t: CGFloat(row) * 40, r: r, b: CGFloat(row) * 40 + 20, line: row * 10 + col, block: 0)
+            o.row = row
+            o.col = col
+            return o
+        }
+        let bad = [w("Group", 0, 60, 0, 0), w("Dose", 300, 350, 0, 1), w("Half", 440, 480, 0, 1), w("life", 486, 516, 0, 2), w("500", 300, 340, 1, 1), w("1.3", 440, 470, 1, 2)]
+        let out = RichAnalyzer.joined(bad, 20)
+        XCTAssertEqual(out.map { $0.col }, [0, 1, 2, 2, 1, 2])
+        XCTAssertEqual(out[2].line, out[3].line)
+        XCTAssertEqual(RichAnalyzer.joined(out, 20), out)
+    }
+
     func testPlainForms() {
         XCTAssertEqual(TextLayout.plainForms("ا\u{FEF7}رباح"), "الأرباح")
         XCTAssertEqual(TextLayout.plainForms("\u{FB01}ltered"), "filtered")

@@ -361,11 +361,34 @@ extension RichAnalyzer {
             let finer = geo.map { lastRow($0) == lastRow(n) && cells($0) > cells(n) } ?? false
             if !finer { pick = n }
         }
-        guard let out = pick else { return nil }
+        guard let picked = pick else { return nil }
+        let out = RichAnalyzer.joined(picked, h)
         // سطران متفرقا الكلمات ليسا جدولًا
         if prose(out) || twoColumns(out) { return nil }
         let rows = lastRow(out) + 1
         return rows <= 3 && Double(cells(out)) < 0.67 * Double(rows * (lastCol(out) + 1)) ? nil : out
+    }
+
+    /// «Dose    Half life» وقد وقع حد العمود بين Half و life: الكلمة الملتصقة بخانة وتبعد عن بقية خانتها تنضم إلى جارتها.
+    static func joined(_ t: [RichWord], _ h: CGFloat) -> [RichWord] {
+        var out = t
+        for g in t.indices.grouped({ t[$0].row }) {
+            let row = g.items.sorted { t[$0].l < t[$1].l }
+            // side = 1: الملتصقة بما بعدها وتبعد عما قبلها، و-1 بالعكس
+            for side in [1, -1] {
+                let o = side == 1 ? row : row.reversed()
+                func level(_ a: Int, _ b: Int) -> Bool { abs(t[a].cy - t[b].cy) < 0.4 * h }
+                func gap(_ a: Int, _ b: Int) -> CGFloat { side == 1 ? t[b].l - t[a].r : t[a].l - t[b].r }
+                for k in o.indices.dropFirst() where level(o[k - 1], o[k]) && gap(o[k - 1], o[k]) < 0.5 * h && out[o[k - 1]].spot != out[o[k]].spot {
+                    let spot = out[o[k - 1]].spot
+                    var from = k - 1
+                    while from > 0 && out[o[from - 1]].spot == spot && level(o[from - 1], o[from]) && gap(o[from - 1], o[from]) < 0.5 * h { from -= 1 }
+                    guard from > 0, out[o[from - 1]].spot == spot, level(o[from - 1], o[from]), gap(o[from - 1], o[from]) > 1.5 * h else { continue }
+                    for i in o[from..<k] { out[i] = out[i].at(out[o[k]].row, out[o[k]].col).on(out[o[k]].line) }
+                }
+            }
+        }
+        return out
     }
 
     /// حدود مرسومة ناقصة (صفوف ملوّنة بلا خطوط): الرقم البعيد دخل خلية الاسم، أو صفان في صف. تُصحح بمواضع الكلمات.

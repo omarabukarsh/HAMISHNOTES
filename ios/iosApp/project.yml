@@ -110,6 +110,10 @@ targets:
       - path: HamishTests
       - path: TestAssets/antibiotics_words.tsv
         buildPhase: resources
+      - path: TestAssets/arabic-office.pdf
+        buildPhase: resources
+      - path: TestAssets/reading.pdf
+        buildPhase: resources
     dependencies:
       - target: Hamish
     settings:

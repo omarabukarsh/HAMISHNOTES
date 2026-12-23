@@ -69,6 +69,38 @@ final class CardImportTests: XCTestCase {
         }
     }
 
+    func testDumpWords() throws {
+        let b = Bundle(for: CardImportTests.self)
+        var docs: [(String, PDFDocument, [Int])] = []
+        for n in ["arabic-office", "reading"] {
+            let d = try XCTUnwrap(b.url(forResource: n, withExtension: "pdf").flatMap { PDFDocument(url: $0) })
+            docs.append((n, d, n == "reading" ? [2] : [0]))
+        }
+        for name in ["system", "ArialMT", "GeezaPro", "TimesNewRomanPSMT"] {
+            let font = name == "system" ? UIFont.systemFont(ofSize: 16) : try XCTUnwrap(UIFont(name: name, size: 16))
+            let data = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 600, height: 400)).pdfData { c in
+                c.beginPage()
+                for (i, l) in ["Reversible office injury", "يقوم الأول بدراسة السوق", "القرار، ثم لا يحدد", "Repair 37.5% with growth"].enumerated() { (l as NSString).draw(at: CGPoint(x: 40, y: 40 + 40 * i), withAttributes: [.font: font]) }
+            }
+            docs.append((name, try XCTUnwrap(PDFDocument(data: data)), [0]))
+        }
+        func f(_ r: CGRect) -> String { r.isNull || r.isInfinite ? "-" : "\(Int(r.minX.rounded())),\(Int(r.minY.rounded())),\(Int(r.width.rounded())),\(Int(r.height.rounded()))" }
+        for (n, d, pages) in docs {
+            for p in pages {
+                let page = try XCTUnwrap(d.page(at: p))
+                let u = Array((page.string ?? "").utf16)
+                print("DUMP \(n) \(p) len \(u.count) n \(page.numberOfCharacters) att \(page.attributedString?.length ?? -1)")
+                for (r, row) in TextLayout.wordRanges(u) {
+                    let sel = page.selection(for: r)
+                    let w = String(utf16CodeUnits: Array(u[r.location..<r.location + r.length]), count: r.length)
+                    let font = page.attributedString?.attribute(.font, at: r.location, effectiveRange: nil) as? UIFont
+                    print("DUMPW \(n) \(r.location) row \(row) [\(w)] sel [\(sel?.string ?? "nil")] @ \(sel.map { f($0.bounds(for: page)) } ?? "nil") font \(font?.pointSize ?? 0)")
+                }
+                if n == "system" || n == "arabic-office" { print("DUMPC \(n) " + u.indices.map { String(format: "%04x", u[$0]) + "@" + f(page.characterBounds(at: $0)) }.joined(separator: " ")) }
+            }
+        }
+    }
+
     func testPlainForms() {
         XCTAssertEqual(TextLayout.plainForms("ا\u{FEF7}رباح"), "الأرباح")
         XCTAssertEqual(TextLayout.plainForms("\u{FB01}ltered"), "filtered")

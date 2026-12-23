@@ -128,6 +128,8 @@ final class AppController: ObservableObject {
     @Published var hiddenTools: [String] = [] { didSet { prefs.set(hiddenTools, forKey: "hidden_tools") } }
     @Published var laserMode: LaserMode = .dot { didSet { prefs.set(laserMode.rawValue, forKey: "laser_mode") } }
     @Published var eraserMode: EraserMode = .stroke { didSet { prefs.set(eraserMode.rawValue, forKey: "eraser_mode") } }
+    /// شريط الأقلام المفضلة مفتوح تحت شريط القلم (تفتحه النجمة).
+    @Published var favPensOpen = false
     @Published var presets: [PenPreset] = [] { didSet { saveCodable(presets, "pen_presets") } }
     // الأشكال: النمط والسماكة واللون والزوايا ورؤوس الأسهم، و«ارسم وأبقِ»
     @Published var shapeStyle: LineStyle = .solid { didSet { prefs.set(shapeStyle.rawValue, forKey: "shape_style") } }
@@ -382,7 +384,6 @@ final class AppController: ObservableObject {
         colorOf = p.dictionary(forKey: "tool_colors") as? [String: UInt32] ?? [:]
         sizeOf = p.dictionary(forKey: "tool_sizes") as? [String: Int] ?? [:]
         customColors = (p.array(forKey: "custom_colors") as? [UInt32]) ?? []
-        recentColors = (p.array(forKey: "recent_colors") as? [UInt32]) ?? []
         if let t = Tool(rawValue: p.string(forKey: "tool") ?? "") { tool = t.isWriting ? t : .fountain }
         if let t = Tool(rawValue: p.string(forKey: "last_pen") ?? ""), t.isPen { lastPen = t }
         lastWriting = tool.isWriting ? tool : lastPen
@@ -1458,29 +1459,6 @@ final class AppController: ObservableObject {
         prefs.set(sizeOf, forKey: "tool_sizes")
     }
 
-    /// آخر الألوان المختارة (الأحدث أولًا): منها تُختار الألوان الخمسة الظاهرة في شريط القلم.
-    @Published var recentColors: [UInt32] = []
-
-    func noteRecentColor(_ c: UInt32) {
-        recentColors.removeAll { $0 == c }
-        recentColors.insert(c, at: 0)
-        if recentColors.count > 12 { recentColors.removeLast(recentColors.count - 12) }
-        prefs.set(recentColors, forKey: "recent_colors")
-    }
-
-    /// الألوان الظاهرة في شريط القلم (5): اللون الحالي وآخر ما استُخدم من ألوان هذه الأداة، وتكمّلها ألوان اللوحة.
-    /// تُعرض بترتيب اللوحة (لا بترتيب الاستخدام) حتى لا يتحرك اللون تحت الإصبع عند اختياره.
-    func shownColors(_ t: Tool, count: Int = 5) -> [UInt32] {
-        let palette = paletteFor(t)
-        let all = palette + customColors.filter { !palette.contains($0) }
-        let current = colorFor(t)
-        var pick: [UInt32] = []
-        if all.contains(current) { pick.append(current) }
-        for c in recentColors where all.contains(c) && pick.count < count && !pick.contains(c) { pick.append(c) }
-        for c in all where pick.count < count && !pick.contains(c) { pick.append(c) }
-        return all.filter { pick.contains($0) }
-    }
-
     func addCustomColor(_ c: UInt32) {
         customColors.removeAll { $0 == c }
         customColors.insert(c, at: 0)
@@ -1489,7 +1467,16 @@ final class AppController: ObservableObject {
     }
 
     func addPreset() {
-        presets.append(PenPreset(tool: tool, color: colorFor(tool), size: sizeFor(tool)))
+        let p = PenPreset(tool: tool, color: colorFor(tool), size: sizeFor(tool))
+        if presets.contains(where: { $0.tool == p.tool && $0.color == p.color && $0.size == p.size }) {
+            say(.tip, L("هذا القلم محفوظ من قبل", "This pen is already saved"))
+            return
+        }
+        if presets.count >= 12 {
+            say(.error, L("المفضلة ممتلئة (12 قلمًا). اضغط مطولًا على قلم لحذفه أولًا", "Favorites are full (12 pens). Long-press a pen to remove it first"))
+            return
+        }
+        presets.append(p)
     }
 
     func applyPreset(_ p: PenPreset) {

@@ -50,7 +50,6 @@ private struct ReaderContent: View {
     @State private var drawerPad: CGFloat = 0
     @State private var drawerToken = 0
     /// نافذة تسجيل المحاضرة (زرها في شريط الإدراج، وعدّادها في شريط الأدوات).
-    @State private var recordOpen = false
 
     /// شريط الأقلام الثاني مطلوب الآن (يظهر ما لم يكن شريط الإدراج مفتوحًا).
     private var penBarWanted: Bool {
@@ -95,7 +94,7 @@ private struct ReaderContent: View {
             if app.activeId == s.id { ReaderKeyCommands(session: s) }
             VStack(spacing: 0) {
                 if !app.focusMode {
-                    ReaderTopBar(session: s, sheet: $sheet, recordOpen: $recordOpen)
+                    ReaderTopBar(session: s, sheet: $sheet)
                         .scaleEffect(app.toolbarScale, anchor: .top)
                         // خلف بطاقة الأدوات وحولها: نفس كحلي شريط الحالة والتبويبات (مثل أندرويد)
                         .frame(maxWidth: .infinity)
@@ -150,6 +149,7 @@ private struct ReaderContent: View {
                     .modifier(TrayPlacement(anchor: TrayAnchors.rects[s.trayMode ?? lastTray]))
                     .animation(Motion.enter, value: s.trayMode)
                     .onChange(of: s.trayMode) { _, m in if let m { lastTray = m } }
+                    let undoShown = !app.focusMode && app.toolVisible("undo") && !s.drawerOpen
                     // الأشرطة العائمة فوق الصفحة: لا تدفعها للأسفل، ولا تحجب منها إلا حدودها
                     // البحث يظهر حتى في وضع القراءة فقط والتركيز
                     if !app.focusMode || s.searchOpen {
@@ -161,15 +161,15 @@ private struct ReaderContent: View {
                             if app.focusMode {
                                 EmptyView()
                             } else if insertShown {
-                                InsertBar(session: s, sheet: $sheet, recordOpen: $recordOpen).padding(.top, 10).transition(.barExpand)
+                                InsertBar(session: s, sheet: $sheet, undoShown: undoShown).padding(.top, 10).transition(.barExpand)
                             } else {
                                 if penBarWanted {
-                                    PenBar(sheet: $sheet).padding(.top, 10).transition(.barExpand)
+                                    PenBar(sheet: $sheet, undoShown: undoShown).padding(.top, 10).transition(.barExpand)
                                 }
                                 // كل شريط يتمدد من الأعلى ويدفع ما تحته بنعومة (Motion.barEnter/barExit في أندرويد)
-                                if app.shapeActive && !app.lassoActive { ShapeBar().padding(.top, 10).transition(.barExpand) }
-                                if app.stickyActive { StickyBar(session: s).padding(.top, 10).transition(.barExpand) }
-                                if app.tapeActive { TapeBar(session: s).padding(.top, 10).transition(.barExpand) }
+                                if app.shapeActive && !app.lassoActive { FloatingBarSlot(undo: undoShown, scale: app.toolbarScale) { ShapeBar() }.padding(.top, 10).transition(.barExpand) }
+                                if app.stickyActive { FloatingBarSlot(undo: undoShown, scale: app.toolbarScale) { StickyBar(session: s) }.padding(.top, 10).transition(.barExpand) }
+                                if app.tapeActive { FloatingBarSlot(undo: undoShown, scale: app.toolbarScale) { TapeBar(session: s) }.padding(.top, 10).transition(.barExpand) }
                             }
                         }
                         // عرض ثابت بعرض الشاشة: كان عرض الحاوية يتغير من صفر (في الوسط) إلى العرض الكامل مع الحركة،
@@ -202,7 +202,7 @@ private struct ReaderContent: View {
                     }
                     // التراجع والإعادة: نافذة عائمة في أقصى يسار الصفحة دائمًا، تختفي مع درج الصفحات
                     ZStack {
-                        if !app.focusMode && app.toolVisible("undo") && !s.drawerOpen {
+                        if undoShown {
                             UndoRedoWindow(session: s)
                                 .environment(\.layoutDirection, .leftToRight)
                                 .padding(.leading, 12).padding(.top, 10)
@@ -216,6 +216,7 @@ private struct ReaderContent: View {
                     // نافذة مؤقت الدراسة العائمة (تُسحب إلى أي مكان فوق الصفحة).
                     // المؤقت واحد للتطبيق: في عرض مستندين تظهر نافذته في المستند النشط وحده
                     if !app.focusMode && s.id == app.activeId { FloatingTimerWindow() }
+                    if !app.focusMode && AudioNotes.showsWindow(s.id, recording: audio.recordingDoc, active: app.activeId, split: app.splitId) { FloatingRecordingWindow() }
                     // علامات نتائج البحث على حافة الصفحة (بجانب شريط التمرير)
                     SearchHitRail(session: s)
                         .padding(.trailing, s.summaryOpen ? 420 * Fonts.base + 12 : (s.pageMenuOpen ? 380 * Fonts.base + 12 : 0))
@@ -308,8 +309,13 @@ private struct ReaderContent: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }
         }
-        // تسجيل المحاضرة: نافذة مثل أندرويد
-        .appDialog(isPresented: $recordOpen) { close in AudioDialog(session: s, dismiss: close) }
+        // قبل أول تسجيل فقط: تنبيه الإذن بالتسجيل
+        .appDialog(isPresented: Binding(get: { audio.noticeFor === s }, set: { if !$0 && audio.noticeFor === s { audio.noticeFor = nil } })) { close in
+            NoticeCard(icon: "ph_mic", title: L("قبل أن تسجّل", "Before you record"),
+                       text: L("تأكد أن لديك إذنًا بالتسجيل من المحاضر أو وفق أنظمة جامعتك.", "Make sure you have permission to record from the lecturer or under your university's rules."),
+                       sub: L("كل ما تكتبه أثناء التسجيل يُربط بلحظته.", "Everything you write while recording is linked to its moment."),
+                       confirm: L("بدء التسجيل", "Start recording"), onConfirm: { audio.acceptNotice() }, onCancel: close)
+        }
         // القوائم المنسدلة تحت أزرار الأدوات (إعدادات الأداة، الأحجام، التحديد، الأشكال)
         .dropdownHost()
         .background(Palette.readerDesk)
@@ -384,7 +390,6 @@ private struct ReaderTopBar: View {
     @State private var settingsFor: String? = nil
     @State private var lassoMenu = false
     @State private var autoFont = false
-    @Binding var recordOpen: Bool
 
     var body: some View {
         // بطاقة الأدوات (B6) على الجهاز اللوحي (مثل أندرويد):
@@ -587,7 +592,7 @@ private struct ReaderTopBar: View {
         }
         // التسجيل جارٍ في هذا المستند: العدّاد يبقى ظاهرًا في الشريط حتى لو أُغلق شريط الإدراج
         if audio.recordingDoc == s.id {
-            Button { recordOpen = true } label: {
+            Button { audio.windowCollapsed = false } label: {
                 HStack(spacing: 5) {
                     Circle().fill(Palette.danger).frame(width: 8, height: 8)
                     Text(mmss(audio.elapsed)).font(Fonts.sans(12, .bold)).foregroundColor(Palette.chromeOnChip).monospacedDigit()
@@ -643,8 +648,10 @@ struct ToolGlyph: View {
         ZStack(alignment: .bottomTrailing) {
             PhIcon(selected ? filledIcon(tool.icon) : tool.icon, onBar ? barTint(selected) : chromeTint(selected), 22)
             if tool != .eraser {
-                Circle().fill(Color(hex: app.colorFor(tool))).frame(width: 8, height: 8)
-                    .overlay(Circle().stroke(Color.white, lineWidth: 1.5)).offset(x: 3, y: 2)
+                // الحبر الأبيض بحلقة رمادية، وإلا ضاع على خلفية الأداة المختارة
+                let ink = app.colorFor(tool)
+                Circle().fill(Color(hex: ink)).frame(width: 8, height: 8)
+                    .overlay(Circle().stroke(InkOnBar.luminance(ink) > 0.85 ? Color(hex: 0xFF9AA3B2) : Color.white, lineWidth: 1.5)).offset(x: 3, y: 2)
             }
         }
     }
@@ -658,18 +665,26 @@ private struct PenBar: View {
     @ObservedObject var pm = Premium.shared
     @ObservedObject var af = AutoFont.shared
     @Binding var sheet: ReaderSheet?
+    /// نافذة التراجع ظاهرة: الشريط يبدأ بعدها.
+    let undoShown: Bool
     @State private var more = false
+    @State private var barWidth: CGFloat = 0
 
     var body: some View {
-        // كبسولة عائمة في المنتصف بقدر أدواتها (كما في أندرويد)، وتتمرر فقط إن لم تتسع الشاشة
-        ViewThatFits(in: .horizontal) {
-            row.fixedSize().modifier(BarCapsule())
-            ScrollView(.horizontal, showsIndicators: false) { row }.modifier(BarCapsule())
+        FloatingBarSlot(undo: undoShown, scale: app.toolbarScale) {
+            VStack(spacing: 8) {
+                // كبسولة عائمة في المنتصف بقدر أدواتها (كما في أندرويد)، وتتمرر فقط إن لم تتسع الشاشة
+                ViewThatFits(in: .horizontal) {
+                    row.fixedSize().modifier(BarCapsule())
+                    ScrollView(.horizontal, showsIndicators: false) { row }.modifier(BarCapsule())
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
+                // شريط الأقلام المفضلة يأخذ عرض هذا الشريط نفسه
+                if app.favPensOpen && barWidth > 0 { FavPensBar().frame(width: barWidth).transition(.barExpand) }
+            }
+            .animation(Motion.enter, value: app.favPensOpen)
         }
-        .fixedSize(horizontal: false, vertical: true)
-        // بعيدًا عن نافذة التراجع في أقصى اليسار
-        .padding(.horizontal, 116)
-        .frame(maxWidth: .infinity)
     }
 
     private var row: some View {
@@ -686,19 +701,10 @@ private struct PenBar: View {
                     }
             }
             ToolbarSep()
-            ForEach(app.presets) { p in
-                let active = app.tool == p.tool && app.colorFor(p.tool) == p.color && app.sizeFor(p.tool) == p.size
-                Button { app.applyPreset(p) } label: {
-                    ZStack(alignment: .bottom) {
-                        PhIcon(filledIcon(p.tool.icon), Color(hex: p.color), 20).frame(width: 42, height: 42)
-                        RoundedRectangle(cornerRadius: 2).fill(Color(hex: p.color)).frame(width: CGFloat(6 + p.size * 2), height: 3).padding(.bottom, 4)
-                    }
-                    .background(RoundedRectangle(cornerRadius: 12).fill(active ? Palette.barPresetChip : Color.clear))
-                    .padding(.horizontal, 2)
-                }
-                .contextMenu { Button(role: .destructive) { app.presets.removeAll { $0.id == p.id } } label: { Text(L("حذف القلم المفضل", "Remove favorite pen")) } }
+            // النجمة تفتح شريط الأقلام المفضلة تحت هذا الشريط وتغلقه
+            TBtn(action: { app.favPensOpen.toggle() }) {
+                PhIcon(app.favPensOpen ? "ph_star_fill" : "ph_star", Palette.goldDeep, 20, L("أقلامي المفضلة", "Favorite pens"))
             }
-            TBtn(action: { app.addPreset() }) { PhIcon("ph_star_plus", Palette.goldDeep, 20, L("حفظ كقلم مفضل", "Save as favorite pen")) }
             // تجميل الخط: خاصية للكتابة بالقلم (تعمل أو تتوقف)، والنقر يفتح إعداداتها
             if app.toolVisible("autofont") {
                 TBtn(selected: af.on, toggle: true, locked: !pm.active, action: { if pm.require(.toText) { sheet = .autoFont } }) {
@@ -729,21 +735,20 @@ private struct InsertBar: View {
     @ObservedObject var pm = Premium.shared
     @ObservedObject var audio = AudioNotes.shared
     @Binding var sheet: ReaderSheet?
-    @Binding var recordOpen: Bool
+    let undoShown: Bool
     @State private var textMenu = false
 
     private var s: DocSession { session }
     private func v(_ id: String) -> Bool { app.toolVisible(id) }
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            row.fixedSize().modifier(BarCapsule())
-            ScrollView(.horizontal, showsIndicators: false) { row }.modifier(BarCapsule())
+        FloatingBarSlot(undo: undoShown, scale: app.toolbarScale) {
+            ViewThatFits(in: .horizontal) {
+                row.fixedSize().modifier(BarCapsule())
+                ScrollView(.horizontal, showsIndicators: false) { row }.modifier(BarCapsule())
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .fixedSize(horizontal: false, vertical: true)
-        // بعيدًا عن نافذة التراجع في أقصى اليسار
-        .padding(.horizontal, 116)
-        .frame(maxWidth: .infinity)
         // أداة من اليسار: نافذة النص المفتوحة تُغلق
         .onChange(of: app.leftToolPick) { _, _ in textMenu = false }
     }
@@ -824,7 +829,7 @@ private struct InsertBar: View {
             }
             if v("record") {
                 let recHere = audio.recordingDoc == s.id
-                TBtn(selected: recHere, locked: !pm.active && !recHere, action: { if recHere || pm.require(.record) { recordOpen = true } }) {
+                TBtn(selected: recHere, locked: !pm.active && !recHere, action: { if recHere || pm.require(.record) { audio.toggleFromButton(s) } }) {
                     if recHere { Text(mmss(audio.elapsed)).font(Fonts.sans(12, .bold)).foregroundColor(Palette.ctxDanger) }
                     else { PhIcon("ph_mic", Palette.barMuted, 22, L("تسجيل", "Record")) }
                 }
@@ -970,22 +975,19 @@ struct ColorDots: View {
     @State private var allOpen = false
 
     var body: some View {
-        // خمسة ألوان فقط بمسافة واسعة (آخر ما استُخدم)، و«+» يفتح بقية الألوان واللون المخصص
+        // ثلاثة ألوان ظاهرة والبقية بالتمرير داخل قسمها، و«+» يعرضها كلها ومعها اللون المخصص
         let current = app.colorFor(app.tool)
         let palette = app.paletteFor(app.tool)
         let all = palette + app.customColors.filter { !palette.contains($0) }
         HStack(spacing: 0) {
-            ForEach(app.shownColors(app.tool), id: \.self) { col in
-                ColorSwatch(color: col, selected: col == current) { app.setColor(col); app.noteRecentColor(col) }
-                    .barItem()
-            }
+            ColorStrip(colors: all, current: current) { app.setColor($0) }.id(app.tool)
             Button { allOpen = true } label: { PhIcon("ph_plus", Palette.barMuted, 18, L("كل الألوان", "All colors")).frame(width: 42, height: 42).contentShape(Rectangle()) }
                 .padding(.horizontal, 2)
                 .dropdown(isPresented: $allOpen, fromEdge: true) {
                     VStack(alignment: .leading, spacing: 12) {
                         LazyVGrid(columns: Array(repeating: GridItem(.fixed(32), spacing: 14), count: 6), spacing: 12) {
                             ForEach(all, id: \.self) { col in
-                                ColorSwatch(color: col, selected: col == current) { app.setColor(col); app.noteRecentColor(col); allOpen = false }
+                                ColorSwatch(color: col, selected: col == current) { app.setColor(col); allOpen = false }
                             }
                         }
                         Button { allOpen = false; onCustom() } label: {
@@ -999,6 +1001,186 @@ struct ColorDots: View {
                     .padding(16)
                 }
         }
+    }
+}
+
+/// قسم الألوان في شريط القلم: ثلاثة ألوان وطرف الرابع، والبقية بالتمرير داخله وحده.
+/// الطرف الذي وراءه ألوان مظلّل: خانة رمادية بظل خفيف في الفاتح، وتلاشٍ في لون الشريط في الداكن.
+struct ColorStrip: View {
+    let colors: [UInt32]
+    let current: UInt32
+    let onPick: (UInt32) -> Void
+    @State private var content: CGRect = .zero
+    @Environment(\.layoutDirection) private var direction
+    static let width: CGFloat = 161
+
+    var body: some View {
+        let light = ThemeState.light
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 0) {
+                    ForEach(colors, id: \.self) { col in
+                        ColorSwatch(color: col, selected: col == current) { onPick(col) }.barItem().id(col)
+                    }
+                }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("colorStrip")) } action: { content = $0 }
+            }
+            .coordinateSpace(name: "colorStrip")
+            .frame(width: ColorStrip.width, height: 42)
+            .background(light ? Color(hex: 0xFFEEF1F5) : Color.clear)
+            .overlay(alignment: .leading) { edge(true) }
+            .overlay(alignment: .trailing) { edge(false) }
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            // اللون المختار يبقى ظاهرًا: عند فتح الشريط، وعند تغيّره من قلم مفضل أو من «+»
+            .onAppear { proxy.scrollTo(current, anchor: .center) }
+            .onChange(of: current) { _, c in if !visible(c) { withAnimation(Motion.soft) { proxy.scrollTo(c, anchor: .center) } } }
+        }
+        .padding(.horizontal, 2)
+    }
+
+    private func visible(_ c: UInt32) -> Bool {
+        guard let i = colors.firstIndex(of: c), content.width > 0 else { return false }
+        let item: CGFloat = 46
+        let off = CGFloat(i) * item
+        let x: CGFloat = direction == .leftToRight ? content.minX + off : content.maxX - off - item
+        return x >= -1 && x + item <= ColorStrip.width + 1
+    }
+
+    /// طرف وراءه ألوان أخرى.
+    @ViewBuilder private func edge(_ leading: Bool) -> some View {
+        let light = ThemeState.light
+        let onLeft = leading == (direction == .leftToRight)
+        let more = onLeft ? content.minX < -1 : content.maxX > ColorStrip.width + 1
+        if more {
+            let c = light ? Color.black.opacity(0.18) : Palette.barBg
+            LinearGradient(colors: [c, c.opacity(0)], startPoint: onLeft ? .leading : .trailing, endPoint: onLeft ? .trailing : .leading)
+                .environment(\.layoutDirection, .leftToRight)
+                .frame(width: light ? 12 : 27)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+/// لون القلم كما يُرى على الشريط: الحبر الأسود والرمادي يُفتَّحان في الداكن، والأبيض يُغمَّق في الفاتح. لا يغيّر لون الكتابة.
+enum InkOnBar {
+    private static func parts(_ c: UInt32) -> (Double, Double, Double) {
+        (Double((c >> 16) & 0xFF) / 255, Double((c >> 8) & 0xFF) / 255, Double(c & 0xFF) / 255)
+    }
+    static func luminance(_ c: UInt32) -> Double {
+        func lin(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        let (r, g, b) = parts(c)
+        return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+    }
+    static func shown(_ c: UInt32, light: Bool) -> UInt32 {
+        let (r, g, b) = parts(c)
+        let gray = max(r, g, b) - min(r, g, b) < 0.2
+        let lum = luminance(c)
+        if light && lum > 0.85 { return 0xFF9AA3B2 }
+        if !light && gray && lum < 0.03 { return 0xFFF2F2F2 }
+        if !light && gray && lum < 0.15 {
+            func mix(_ v: Double) -> UInt32 { UInt32(((v + (1 - v) * 0.4) * 255).rounded()) }
+            return 0xFF00_0000 | mix(r) << 16 | mix(g) << 8 | mix(b)
+        }
+        return c
+    }
+}
+
+/// شريط الأقلام المفضلة: تحت شريط القلم وبعرضه وارتفاعه. نقرة تختار القلم بلونه وحجمه،
+/// وضغط مطوّل يحذفه، و«+» يحفظ القلم الحالي.
+private struct FavPensBar: View {
+    @EnvironmentObject var app: AppController
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if app.presets.isEmpty {
+                Text(L("اضغط + لحفظ القلم الحالي هنا", "Tap + to save the current pen here"))
+                    .font(Fonts.sans(14)).foregroundColor(Palette.barMuted).lineLimit(1)
+                    .padding(.horizontal, 14).frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 0) { ForEach(app.presets) { p in pen(p) } }
+                }
+                .frame(maxWidth: .infinity)
+            }
+            ToolbarSep()
+            Button { withAnimation(Motion.soft) { app.addPreset() } } label: {
+                PhIcon("ph_plus", .white, 17, L("حفظ القلم الحالي", "Save current pen"))
+                    .frame(width: 32, height: 32).background(Circle().fill(Dlg.primary)).barItem().contentShape(Rectangle())
+            }
+            .buttonStyle(PressScale())
+        }
+        .padding(.horizontal, 2).padding(.vertical, 4)
+        .frame(height: 50)
+        .modifier(BarCapsule())
+    }
+
+    private func pen(_ p: PenPreset) -> some View {
+        let active = app.tool == p.tool && app.colorFor(p.tool) == p.color && app.sizeFor(p.tool) == p.size
+        let shown = Color(hex: InkOnBar.shown(p.color, light: ThemeState.light))
+        return Button { app.applyPreset(p) } label: {
+            VStack(spacing: 2) {
+                PhIcon(filledIcon(p.tool.icon), shown, 20, p.tool.title)
+                PenWave().stroke(shown, style: StrokeStyle(lineWidth: PenWave.width(p), lineCap: .round)).frame(width: 32, height: 12)
+            }
+            .frame(width: 42, height: 42)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(active ? Palette.barPresetChip : Color.clear))
+            .padding(.horizontal, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScale())
+        .contextMenu { Button(role: .destructive) { app.presets.removeAll { $0.id == p.id } } label: { Text(L("حذف من المفضلة", "Remove from favorites")) } }
+    }
+}
+
+/// خط متموّج بلون القلم وسماكته.
+private struct PenWave: Shape {
+    static func width(_ p: PenPreset) -> CGFloat {
+        let s = CGFloat(p.size)
+        return p.tool == .highlighter ? 3.4 + s * 0.2 : 1.3 + s * 0.28
+    }
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: 4, y: 7.5))
+        p.addCurve(to: CGPoint(x: 16, y: 6), control1: CGPoint(x: 9, y: 1.5), control2: CGPoint(x: 13, y: 2.5))
+        p.addCurve(to: CGPoint(x: 28, y: 4.5), control1: CGPoint(x: 19, y: 9.5), control2: CGPoint(x: 23, y: 10.5))
+        return p
+    }
+}
+
+/// مكان الشريط العائم: في وسط العرض، فإن وصل إلى نافذة التراجع بدأ بعدها. وإن لم يتسع يُمرَّر من داخله.
+struct FloatingBarSlot: Layout {
+    /// نافذة التراجع ظاهرة في أعلى اليسار.
+    var undo: Bool
+    /// تصغير الأشرطة أو تكبيرها (النافذة تكبر من يسارها والأشرطة من وسطها).
+    var scale: CGFloat = 1
+    var side: CGFloat = 64
+
+    /// أول مكان مسموح من اليسار، وأقل مسافة من اليمين.
+    func insets(_ width: CGFloat) -> (left: CGFloat, right: CGFloat) {
+        let s = max(0.1, scale)
+        let taken: CGFloat = undo ? 116 + width / 2 * (1 - 1 / s) : 0
+        let left = max(side, taken)
+        // ما أخذته نافذة التراجع يُعوَّض من الطرف الآخر، ويبقى منه 12
+        return (left, min(side, max(min(side, 12), side - (left - side))))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let v = subviews.first else { return .zero }
+        let w = proposal.width ?? v.sizeThatFits(.unspecified).width
+        guard w.isFinite else { return v.sizeThatFits(.unspecified) }
+        let i = insets(w)
+        return CGSize(width: w, height: v.sizeThatFits(ProposedViewSize(width: max(0, w - i.left - i.right), height: nil)).height)
+    }
+
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let v = subviews.first else { return }
+        let i = insets(b.width)
+        let p = ProposedViewSize(width: max(0, b.width - i.left - i.right), height: nil)
+        let size = v.sizeThatFits(p)
+        // الحساب من اليسار الفعلي: SwiftUI يعكس المكان في العربية، فيُحسب من الطرف الآخر
+        let x = max((b.width - size.width) / 2, i.left)
+        let rtl = subviews.layoutDirection == .rightToLeft
+        v.place(at: CGPoint(x: b.minX + (rtl ? b.width - x - size.width : x), y: b.minY), anchor: .topLeading, proposal: p)
     }
 }
 

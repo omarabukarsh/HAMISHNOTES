@@ -538,9 +538,20 @@ final class AutoFont: ObservableObject {
         preview = nil
     }
 
+    private var waitingPack = false
+
     @MainActor
     private func convert(_ s: DocSession, _ pid: String, _ batch: [InkStroke]) async {
         await FontStore.shared.ensure(font)
+        // التنزيل الأول للحزمة جارٍ: تنتظر الكتابة اكتماله (دقيقتين على الأكثر) ثم تتحول بالقارئ الأدق
+        let code = lang == .arabic ? 0 : 1
+        if InkReader.available, !(await InkReader.awaitReady(code, tries: 1)) {
+            if !waitingPack {
+                waitingPack = true
+                AppController.shared.say(.tip, L("تُنزَّل حزمة قراءة خط اليد لأول مرة؛ تتحول كتابتك حين تكتمل.", "Downloading the handwriting pack for the first time; your writing converts when it is ready."))
+            }
+            _ = await InkReader.awaitReady(code, tries: 24)
+        }
         let lines = await HandwritingReader.read(batch, lang: lang)
         let text = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }

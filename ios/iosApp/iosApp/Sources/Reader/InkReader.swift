@@ -24,6 +24,16 @@ enum InkReader {
 
     private static var warned = false
 
+    /// كل حزم اللغة جاهزة الآن (بلا بدء تنزيل).
+    static func isReady(_ lang: Int) -> Bool {
+        #if canImport(MLKitDigitalInkRecognition)
+        lock.lock(); defer { lock.unlock() }
+        return tags(lang).allSatisfy { recognizers[$0] != nil }
+        #else
+        return false
+        #endif
+    }
+
     /// يبدأ تنزيل حزم اللغات إن لم تكن موجودة.
     static func prefetch(_ lang: Int) {
         #if canImport(MLKitDigitalInkRecognition)
@@ -31,86 +41,118 @@ enum InkReader {
         #endif
     }
 
-    // ---------------------------------------------------------------- تقسيم الكتابة
-
-    struct Line { var strokes: [InkStroke]; var box: CGRect }
-
-    /// يقسم الخطوط إلى أسطر (من الأعلى للأسفل)، وكل سطر بترتيب الكتابة.
-    static func lines(_ strokes: [InkStroke]) -> [Line] {
-        var out: [Line] = []
-        for s in strokes.filter(HandwritingWords.eligible).sorted(by: { $0.renderBounds.midY < $1.renderBounds.midY }) {
-            let b = s.renderBounds
-            if let i = out.firstIndex(where: { l in
-                let ov = min(l.box.maxY, b.maxY) - max(l.box.minY, b.minY)
-                return ov > min(l.box.height, b.height) * 0.4 || (b.midY > l.box.minY && b.midY < l.box.maxY)
-            }) {
-                out[i].strokes.append(s)
-                out[i].box = out[i].box.union(b)
-            } else {
-                out.append(Line(strokes: [s], box: b))
-            }
-        }
-        return out.map { l in
-            Line(strokes: l.strokes.sorted { $0.t < $1.t }, box: l.box)
-        }.sorted { $0.box.minY < $1.box.minY }
-    }
-
-    /// اتجاه الكتابة من ترتيب الخطوط: آخر خط إلى يسار أولها = من اليمين لليسار.
-    static func isRTL(_ l: Line) -> Bool {
-        guard let f = l.strokes.first, let z = l.strokes.last, l.strokes.count > 1 else { return true }
-        return z.renderBounds.midX < f.renderBounds.midX
-    }
-
-    /// مجموعات الكلمات في السطر (فجوة أفقية واضحة = كلمة جديدة)، مرتبة من اليسار لليمين.
-    static func wordBoxes(_ l: Line) -> [CGRect] {
-        let boxes = l.strokes.map { $0.renderBounds }.sorted { $0.minX < $1.minX }
-        let gap = max(4, l.box.height * 0.35)
-        var out: [CGRect] = []
-        for b in boxes {
-            if let last = out.last, b.minX - last.maxX < gap { out[out.count - 1] = last.union(b) } else { out.append(b) }
-        }
-        return out
+    /// الخطوط المقروءة بإحداثيات نسبية لعرض الصفحة، ومعها أصولها (رقم الخط = ترتيب كتابته).
+    static func inks(_ strokes: [InkStroke], pageW: CGFloat) -> (src: [InkStroke], ink: [HwInk]) {
+        let ok = strokes.filter(HandwritingWords.eligible)
+        // الوقت معروف لكل الخطوط: هو الترتيب الحقيقي للكتابة (بعد نقل أو لصق)
+        let src = ok.allSatisfy { $0.t > 0 } ? ok.enumerated().sorted { ($0.element.t, $0.offset) < ($1.element.t, $1.offset) }.map { $0.element } : ok
+        let w = max(1, pageW)
+        let ink = src.enumerated().map { i, s in HwInk(id: i, pts: s.pts.map { CGPoint(x: $0.x / w, y: $0.y / w) }) }
+        return (src, ink)
     }
 
     // ---------------------------------------------------------------- القراءة
 
     /// أسطر النص، أو nil إن لم يكن المحرك جاهزًا (فيُستعمل Vision).
-    static func readLines(_ strokes: [InkStroke], lang: Int) async -> [String]? {
-        let ls = lines(strokes)
-        guard !ls.isEmpty else { return [] }
+    static func readLines(_ strokes: [InkStroke], lang: Int, pageW: CGFloat = 600) async -> [String]? {
+        guard let ws = await words(strokes, pageW: pageW, lang: lang) else { return nil }
+        let texts = text(ws)
+        // قراءات السطر الأخرى: من قراءات كلماته
+        for l in texts where !l.isEmpty { noteLine(l) }
+        return texts
+    }
+
+    /// الكلمات المقروءة نصًا: سطرًا سطرًا، بلا نقطة التعداد المرسومة.
+    static func text(_ words: [OcrWord]) -> [String] {
         var out: [String] = []
-        for l in ls {
-            guard let t = await read(l, lang: lang) else { return nil }
-            if !t.isEmpty { out.append(t) }
+        var line = Int.min
+        for w in words where w.text != "•" {
+            if w.line == line { out[out.count - 1] += " " + w.text } else { out.append(w.text); line = w.line }
         }
         return out
     }
 
+    private static func noteLine(_ line: String) {
+        let ws = line.split(separator: " ").map(String.init)
+        let alts = ws.map { ReadAlts.of($0) }
+        let n = alts.map { $0.count }.max() ?? 0
+        guard n > 0, ws.count > 1 else { return }
+        ReadAlts.note(line, (0..<min(6, n)).map { k in
+            zip(ws, alts).map { w, a in k < a.count ? a[k] : w }.joined(separator: " ")
+        })
+    }
+
     /// كلمات خط اليد بإحداثيات نسبية لعرض الصفحة، أو nil إن لم يكن المحرك جاهزًا.
     static func words(_ strokes: [InkStroke], pageW: CGFloat, lang: Int) async -> [OcrWord]? {
+        let (src, ink) = inks(strokes, pageW: pageW)
+        let lines = HandwritingLayout.lines(ink, lang: lang, defaultRtl: !I18n.english)
+        guard !lines.isEmpty else { return [] }
         var out: [OcrWord] = []
-        for (li, l) in lines(strokes).enumerated() {
-            guard let text = await read(l, lang: lang) else { return nil }
-            let parts = text.split(separator: " ").map(String.init).filter { !$0.isEmpty }
-            guard !parts.isEmpty else { continue }
-            let rtl = parts.joined().unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) }
-            var boxes = wordBoxes(l)
-            if rtl { boxes.reverse() }
-            if boxes.count != parts.count {
-                // تعذّر مطابقة الكلمات بالمجموعات: يُقسَّم عرض السطر بحسب عدد الحروف
-                let total = CGFloat(max(1, parts.reduce(0) { $0 + $1.count }))
-                var x = rtl ? l.box.maxX : l.box.minX
-                boxes = parts.map { p in
-                    let w = l.box.width * CGFloat(p.count) / total
-                    defer { x += rtl ? -w : w }
-                    return CGRect(x: rtl ? x - w : x, y: l.box.minY, width: w, height: l.box.height)
-                }
+        // ما سبق من الكلام باللغة نفسها يعين القارئ على الكلمة التالية
+        var said: [String: String] = [:]
+        for (li, line) in lines.enumerated() {
+            let all = line.runs.flatMap { $0.words }
+            guard !all.isEmpty else { continue }
+            let height = all.map { $0.b }.max()! - all.map { $0.t }.min()!
+            if let b = line.bullet { out.append(HandwritingLayout.toWord(b, "•", li)) }
+            func read(_ ws: [HandwritingLayout.Word], _ tag: String, _ pre: String) async -> [String]? {
+                let ids = ws.flatMap { $0.strokes.map { $0.id } }
+                let wide = ws.map { $0.r }.max()! - ws.map { $0.l }.min()!
+                return await candidates(ids.map { src[$0] }, tag: tag, area: CGSize(width: wide * pageW, height: height * pageW), pre: pre)
             }
-            for (p, b) in zip(parts, boxes) {
-                out.append(OcrWord(text: p, l: b.minX / pageW, t: b.minY / pageW, r: b.maxX / pageW, b: b.maxY / pageW, line: li))
+            for r in line.runs {
+                var run = r
+                var tag = run.rtl ? "ar" : "en-US"
+                guard var cands = await read(run.words, tag, said[tag] ?? "") else { return nil }
+                // كلمة إنجليزية قُرئت بقارئ العربية: حروفها لاتينية فقط، فتُقرأ من جديد من اليسار لليمين
+                if run.rtl && HandwritingLayout.latinOnly(cands.first) {
+                    var ltr = HandwritingLayout.Run(words: run.words.sorted { $0.l < $1.l }, rtl: false)
+                    for i in ltr.words.indices { ltr.words[i].rtl = false }
+                    if let again = await read(ltr.words, "en-US", said["en-US"] ?? ""), !again.isEmpty {
+                        run = ltr
+                        tag = "en-US"
+                        cands = again
+                    }
+                }
+                let best = cands.first ?? ""
+                if !best.isEmpty { said[tag] = String(best.suffix(20)) + " " }
+                if let pairs = HandwritingLayout.assign(run, best) {
+                    for (j, p) in pairs.enumerated() {
+                        out.append(HandwritingLayout.toWord(p.0, p.1, li))
+                        // بديل الكلمة j: كلمتها في كل قراءة أخرى لها نفس عدد الكلمات
+                        var alts: [String] = []
+                        for c in cands.dropFirst() {
+                            let tk = c.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+                            if tk.count == pairs.count && tk[j] != p.1 && !alts.contains(tk[j]) { alts.append(tk[j]) }
+                        }
+                        ReadAlts.note(p.1, Array(alts.prefix(4)))
+                    }
+                } else {
+                    // عدد الكلمات لم يطابق: تُقرأ كل كلمة وحدها في مكانها
+                    for w in run.words {
+                        guard let cs = await read([w], tag, "") else { return nil }
+                        guard let s = cs.first, !s.isEmpty else { continue }
+                        out.append(HandwritingLayout.toWord(w, s, li))
+                        ReadAlts.note(s, Array(cs.dropFirst().filter { !$0.contains(" ") }.prefix(4)))
+                    }
+                }
             }
         }
         return out
+    }
+
+    /// ينتظر حتى تجهز حزم اللغة (تنزيل بدأ أو سيبدأ حين يعود الاتصال).
+    static func awaitReady(_ lang: Int, tries: Int) async -> Bool {
+        #if canImport(MLKitDigitalInkRecognition)
+        for _ in 0..<tries {
+            if tags(lang).map({ ensure($0) }).allSatisfy({ $0 }) { return true }
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            if Task.isCancelled { return false }
+        }
+        return tags(lang).map { ensure($0) }.allSatisfy { $0 }
+        #else
+        return false
+        #endif
     }
 
     #if canImport(MLKitDigitalInkRecognition)
@@ -151,29 +193,34 @@ enum InkReader {
         return recognizers[tag]
     }
 
-    private static func read(_ l: Line, lang: Int) async -> String? {
-        let tag = lang == 0 ? "ar" : (lang == 1 ? "en-US" : (isRTL(l) ? "ar" : "en-US"))
+    /// قراءات القارئ مرتبة من الأرجح، أو nil إن لم تجهز حزمة اللغة.
+    private static func candidates(_ src: [InkStroke], tag: String, area: CGSize, pre: String) async -> [String]? {
         guard ensure(tag), let r = recognizer(tag) else { return nil }
         // ترتيب الخطوط ووقت كل نقطة كما كُتبت (المحرك يستفيد من ترتيب الكتابة)
-        let strokes: [Stroke] = l.strokes.enumerated().map { si, s in
+        let strokes: [Stroke] = src.enumerated().map { si, s in
             let base = s.t > 0 ? Int(s.t) : si * 1000
             let pts = InkErase.samples(s, step: 2).enumerated().map { i, q in
                 StrokePoint(x: Float(q.x), y: Float(q.y), t: base + i * 8)
             }
             return Stroke(points: pts)
-        }.filter { $0.points.count >= 2 }
-        guard !strokes.isEmpty else { return "" }
+        }.filter { !$0.points.isEmpty }
+        guard !strokes.isEmpty else { return [] }
         let ink = Ink(strokes: strokes)
+        // مقاس منطقة الكتابة يساعد القارئ على تمييز الحروف الكبيرة من الصغيرة
+        let ctx = DigitalInkRecognitionContext(preContext: pre, writingArea: WritingArea(width: Float(max(1, area.width)), height: Float(max(1, area.height))))
         return await withCheckedContinuation { cont in
-            r.recognize(ink: ink) { result, _ in
-                let cands = result?.candidates.map { $0.text } ?? []
-                if let f = cands.first { ReadAlts.note(f, Array(cands.dropFirst().prefix(6))) }
-                cont.resume(returning: cands.first ?? "")
+            r.recognize(ink: ink, context: ctx) { result, _ in
+                var out: [String] = []
+                for c in result?.candidates ?? [] {
+                    let s = c.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !s.isEmpty && !out.contains(s) { out.append(s) }
+                }
+                cont.resume(returning: out)
             }
         }
     }
     #else
-    private static func read(_ l: Line, lang: Int) async -> String? { nil }
+    private static func candidates(_ src: [InkStroke], tag: String, area: CGSize, pre: String) async -> [String]? { nil }
     #endif
 }
 

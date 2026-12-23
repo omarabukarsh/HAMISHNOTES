@@ -64,11 +64,12 @@ final class StrokeToolsTests: XCTestCase {
         let s1 = stroke([CGPoint(x: 300, y: 100), CGPoint(x: 340, y: 120)], at: d)
         let s2 = stroke([CGPoint(x: 200, y: 102), CGPoint(x: 240, y: 118)], at: d.addingTimeInterval(1))
         let s3 = stroke([CGPoint(x: 210, y: 200), CGPoint(x: 330, y: 220)], at: d.addingTimeInterval(2))
-        let lines = InkReader.lines([s3, s1, s2])
+        let (_, ink) = InkReader.inks([s3, s1, s2], pageW: 600)
+        let lines = HandwritingLayout.lines(ink, lang: 2, defaultRtl: true)
         XCTAssertEqual(lines.count, 2)
-        XCTAssertEqual(lines[0].strokes.count, 2)
-        XCTAssertTrue(InkReader.isRTL(lines[0]))
-        XCTAssertEqual(InkReader.wordBoxes(lines[0]).count, 2)
+        XCTAssertEqual(lines[0].runs.count, 1)
+        XCTAssertTrue(lines[0].runs[0].rtl)
+        XCTAssertEqual(lines[0].runs[0].words.count, 2)
     }
 
     /// شكل مرسوم باليد بزوايا مستديرة (تثبيت الخط)، يبدأ من منتصف ضلع.

@@ -449,6 +449,8 @@ final class DocSession: ObservableObject, Identifiable {
     var handWords: [String: [OcrWord]] = [:]
     private var handKeys: [String: String] = [:]
     private var handWork: [String: DispatchWorkItem] = [:]
+    private var packTask: Task<Void, Never>?
+    private var waitingPages: Set<String> = []
 
     /// كلمات الصفحة: من طبقة نص PDF، وإلا من القراءة الضوئية المحفوظة.
     func words(_ index: Int) -> [OcrWord] {
@@ -493,11 +495,28 @@ final class DocSession: ObservableObject, Identifiable {
                     self.handWords[pid] = words
                     self.handKeys[pid] = k
                     self.wordCache.removeValue(forKey: pid)
+                    self.rereadWhenReady(pid, lang)
                 }
             }
         }
         handWork[pid] = work
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// حزمة قراءة خط اليد ما زالت تُنزَّل: حين تجهز يُعاد قراءة ما كُتب بها بدل القراءة الاحتياطية.
+    private func rereadWhenReady(_ pid: String, _ lang: Int) {
+        guard InkReader.available, !InkReader.isReady(lang) else { return }
+        waitingPages.insert(pid)
+        guard packTask == nil else { return }
+        packTask = Task { @MainActor [weak self] in
+            let ok = await InkReader.awaitReady(lang, tries: 60)
+            guard let self = self else { return }
+            self.packTask = nil
+            let pages = self.waitingPages
+            self.waitingPages = []
+            guard ok else { return }
+            for p in pages { self.handKeys.removeValue(forKey: p); self.scheduleHandRead(p, delay: 0.1) }
+        }
     }
 
     /// خط هايلايتر بالتقاط النص (نفس DocSession.snapHighlight في أندرويد).

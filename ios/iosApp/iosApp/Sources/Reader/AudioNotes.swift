@@ -11,15 +11,48 @@ final class AudioNotes: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published var playing: (String, AudioRec)? = nil
     @Published var position: TimeInterval = 0
     @Published var isPaused = false
+    /// نافذة التسجيل العائمة: مكانها وطيّها ما دام التطبيق يعمل.
+    @Published var windowPos: CGPoint? = nil
+    @Published var windowCollapsed = false
+    /// التنبيه قبل أول تسجيل (مرة واحدة): المستند الذي ينتظره.
+    @Published var noticeFor: DocSession? = nil
+    /// مستوى الصوت الحيّ (كائن منفصل: يتغير عشر مرات في الثانية ولا يعيد رسم غير المؤشر).
+    let meter = SoundMeter()
 
     private var recorder: AVAudioRecorder?
     private var player: AVAudioPlayer?
     private var startedAt: Int64 = 0
     private var file = ""
     private var timer: Timer?
+    private var meterTimer: Timer?
     /// المستند الذي يُسجَّل له (قد يُغلق تبويبه قبل إيقاف التسجيل).
     private var recDocId: String?
     private var interruption: NSObjectProtocol?
+
+    /// زر الميكروفون: يبدأ التسجيل فورًا، وأثناء التسجيل يفتح نافذته. قبل أول تسجيل فقط يظهر التنبيه.
+    func toggleFromButton(_ s: DocSession) {
+        if recordingDoc != nil {
+            windowCollapsed = false
+        } else if !UserDefaults.standard.bool(forKey: "record_notice_seen") {
+            noticeFor = s
+        } else {
+            start(s)
+        }
+    }
+
+    func acceptNotice() {
+        guard let s = noticeFor else { return }
+        UserDefaults.standard.set(true, forKey: "record_notice_seen")
+        noticeFor = nil
+        start(s)
+    }
+
+    /// هل تظهر نافذة التسجيل في هذا المستند؟ مع الشاشة المقسومة تظهر مرة واحدة: في مستند التسجيل إن كان ظاهرًا، وإلا في النشط.
+    static func showsWindow(_ id: String, recording: String?, active: String?, split: String?) -> Bool {
+        guard let rec = recording else { return false }
+        let visible = [active, split].compactMap { $0 }
+        return visible.contains(rec) ? id == rec : id == active
+    }
 
     func start(_ s: DocSession) {
         AVAudioSession.sharedInstance().requestRecordPermission { ok in
@@ -34,6 +67,7 @@ final class AudioNotes: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 
     private func begin(_ s: DocSession) {
+        guard recorder == nil else { windowCollapsed = false; return }
         stopPlayback()
         let av = AVAudioSession.sharedInstance()
         try? av.setCategory(.playAndRecord, mode: .spokenAudio, options: [.defaultToSpeaker, .allowBluetooth])
@@ -44,13 +78,19 @@ final class AudioNotes: NSObject, ObservableObject, AVAudioPlayerDelegate {
             AVFormatIDKey: Int(kAudioFormatMPEG4AAC), AVSampleRateKey: 32000, AVNumberOfChannelsKey: 1,
             AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue
         ]
-        guard let r = try? AVAudioRecorder(url: url, settings: settings), r.record() else {
+        guard let r = try? AVAudioRecorder(url: url, settings: settings), r.prepareForMetering(), r.record() else {
             AppController.shared.say(.error, L("تعذر بدء التسجيل", "Could not start recording"))
             return
         }
         recorder = r
         recDocId = s.id
         recordingDoc = s.id
+        windowCollapsed = false
+        startMeter { [weak r] in
+            guard let r = r else { return 0 }
+            r.updateMeters()
+            return SoundMeter.level(db: r.peakPower(forChannel: 0))
+        }
         // مكالمة أو تطبيق آخر أخذ الميكروفون: يُحفظ ما سُجّل حتى تلك اللحظة
         if interruption == nil {
             interruption = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
@@ -66,7 +106,25 @@ final class AudioNotes: NSObject, ObservableObject, AVAudioPlayerDelegate {
             guard let self = self else { return }
             self.elapsed = nowMs() - self.startedAt
         }
-        AppController.shared.say(.tip, L("بدأ التسجيل — اكتب وسيُربط كل خط بلحظته", "Recording — every stroke is linked to its moment"))
+    }
+
+    private func startMeter(_ read: @escaping () -> CGFloat) {
+        meter.reset()
+        meterTimer?.invalidate()
+        meterTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in self?.meter.push(read()) }
+    }
+
+    /// للعرض التجريبي في المحاكي (بلا ميكروفون): نافذة التسجيل كما تظهر أثناء تسجيل حقيقي.
+    func demoRecording(_ id: String) {
+        recordingDoc = id
+        elapsed = 754_000
+        windowCollapsed = false
+        var k = 0.0
+        startMeter { k += 1; return CGFloat(0.45 + 0.35 * sin(k * 0.9) * cos(k * 0.37)) }
+    }
+    func demoPlayback(_ id: String, _ rec: AudioRec) {
+        playing = (id, rec)
+        position = 83
     }
 
     func stop() {
@@ -75,11 +133,17 @@ final class AudioNotes: NSObject, ObservableObject, AVAudioPlayerDelegate {
         let recorded = Int64(r.currentTime * 1000)
         r.stop()
         timer?.invalidate()
+        meterTimer?.invalidate()
         let rec = AudioRec(id: UUID().uuidString, start: startedAt, durationMs: recorded > 500 ? recorded : nowMs() - startedAt, file: file)
         let docId = recDocId
         recorder = nil
         recordingDoc = nil
         recDocId = nil
+        // أقصر من ثانية ونصف (ضغطة بالخطأ): يُهمل
+        if rec.durationMs < 1500 {
+            if let id = docId { try? FileManager.default.removeItem(at: Repository.shared.mediaDir(id).appendingPathComponent(file)) }
+            return
+        }
         var saved = false
         if let id = docId {
             let app = AppController.shared
@@ -93,7 +157,7 @@ final class AudioNotes: NSObject, ObservableObject, AVAudioPlayerDelegate {
             }
         }
         if saved {
-            AppController.shared.say(.done, L("حُفظ التسجيل. تجده في درج الصفحات ← التسجيلات", "Recording saved. Find it in the pages drawer → Recordings"))
+            AppController.shared.say(.done, L("حُفظ التسجيل في تبويب التسجيلات", "Saved in the Recordings tab"))
         } else {
             AppController.shared.say(.error, L("تعذر حفظ التسجيل في المستند", "Couldn’t save the recording to the document"))
         }
@@ -128,6 +192,11 @@ final class AudioNotes: NSObject, ObservableObject, AVAudioPlayerDelegate {
         if p.isPlaying { p.pause(); isPaused = true } else { p.play(); isPaused = false }
     }
 
+    func seekBy(_ d: TimeInterval) {
+        guard let p = player else { return }
+        seek(min(max(0, p.currentTime + d), max(0, p.duration - 0.2)))
+    }
+
     func seek(_ t: TimeInterval) {
         player?.currentTime = t
         position = t
@@ -140,6 +209,8 @@ final class AudioNotes: NSObject, ObservableObject, AVAudioPlayerDelegate {
         player = nil
         if recorder == nil { timer?.invalidate() }
         playing = nil
+        isPaused = false
+        position = 0
     }
 
     func delete(_ s: DocSession, _ rec: AudioRec) {
@@ -161,83 +232,6 @@ final class AudioNotes: NSObject, ObservableObject, AVAudioPlayerDelegate {
         } else {
             AppController.shared.say(.done, L("لم يُكتب هذا أثناء تسجيل", "This wasn’t written during a recording"))
         }
-    }
-}
-
-/// نافذة التسجيل.
-struct AudioDialog: View {
-    @ObservedObject var session: DocSession
-    @ObservedObject var audio = AudioNotes.shared
-    let dismiss: () -> Void
-
-    var body: some View {
-        let recHere = audio.recordingDoc == session.id
-        let busyElsewhere = audio.recordingDoc != nil && !recHere
-        let recs = session.data.recordings.sorted { $0.start > $1.start }
-        AlertDialogCard(title: L("تسجيل المحاضرة", "Lecture recording"), width: 460) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(L("سجّل الصوت أثناء الكتابة. لاحقًا حدّد أي كتابة بأداة التحديد الحر واضغط «▶ الصوت» لتسمع ما قيل لحظة كتابتها.",
-                           "Record audio while you write. Later, lasso any writing and tap “▶ Audio” to hear what was said when you wrote it."))
-                        .font(Fonts.sans(13)).foregroundColor(Palette.textSecondary).lineSpacing(4)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if busyElsewhere {
-                        Text(L("يوجد تسجيل يعمل في مستند آخر", "A recording is running in another document")).font(Fonts.sans(13)).foregroundColor(Palette.danger)
-                    }
-                    if recs.isEmpty {
-                        Text(L("لا توجد تسجيلات بعد", "No recordings yet")).font(Fonts.sans(14)).foregroundColor(Palette.textSecondary).padding(.top, 4)
-                    }
-                    ForEach(recs) { r in
-                        HStack(spacing: 4) {
-                            Text(AudioDialog.fmt.string(from: Date(timeIntervalSince1970: Double(r.start) / 1000)) + "  ·  " + mmss(r.durationMs))
-                                .font(Fonts.sans(14)).foregroundColor(Palette.textPrimary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            DialogButton(label: "▶") { audio.play(session, r); dismiss() }
-                            DialogButton(label: L("حذف", "Delete"), color: Palette.danger) { audio.delete(session, r) }
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxHeight: 420)
-            .fixedSize(horizontal: false, vertical: true)
-        } buttons: {
-            DialogButton(label: L("إغلاق", "Close")) { dismiss() }
-            if recHere {
-                DialogButton(label: L("إيقاف التسجيل", "Stop recording") + "  " + mmss(audio.elapsed), color: Palette.danger, bold: true) {
-                    audio.stop(); dismiss()
-                }
-            } else {
-                DialogButton(label: L("● بدء التسجيل", "● Start recording"), color: Palette.danger, bold: true, enabled: !busyElsewhere) {
-                    audio.start(session); dismiss()
-                }
-            }
-        }
-    }
-
-    static let fmt: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "d/M  HH:mm"
-        return f
-    }()
-}
-
-/// مشغّل التسجيل أسفل القارئ.
-struct AudioPlayerBar: View {
-    let docId: String
-    let rec: AudioRec
-    @ObservedObject var audio = AudioNotes.shared
-    var body: some View {
-        HStack(spacing: 12) {
-            Button { audio.togglePause() } label: { PhIcon(audio.isPaused ? "ph_play" : "ph_pause", .white, 20).frame(width: 40, height: 40).background(Circle().fill(Palette.navy)) }
-            Text(mmss(Int64(audio.position * 1000))).font(Fonts.sans(13)).foregroundColor(Palette.textPrimary)
-            Slider(value: Binding(get: { audio.position }, set: { audio.seek($0) }), in: 0...max(1, audio.duration)).tint(Palette.navy).frame(width: 260)
-            Text(mmss(rec.durationMs)).font(Fonts.sans(13)).foregroundColor(Palette.textSecondary)
-            Button { audio.stopPlayback() } label: { PhIcon("ph_close", Palette.textSecondary, 16).frame(width: 32, height: 32) }
-        }
-        .padding(.horizontal, 14).padding(.vertical, 8)
-        .background(Capsule().fill(Palette.surface))
-        .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
     }
 }
 

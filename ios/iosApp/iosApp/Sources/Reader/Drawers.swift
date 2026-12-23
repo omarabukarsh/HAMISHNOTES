@@ -157,6 +157,7 @@ struct PagesDrawer: View {
     @State private var picked: Set<Int> = []
     @State private var confirmDelete: Int? = nil
     @State private var confirmDeleteMany = false
+    @State private var deletingRec: AudioRec? = nil
     @State private var addPage = false
     /// صفحات يُغيَّر قالبها الآن (من قائمة الصورة المصغّرة أو من التحديد المتعدد).
     @State private var templatePages: [Int] = []
@@ -245,6 +246,12 @@ struct PagesDrawer: View {
             }
             Button(L("إلغاء", "Cancel"), role: .cancel) {}
         } message: { Text(L("ستُحذف الصفحات المحددة وكل ما كتبته عليها.", "The selected pages and everything written on them will be deleted.")) }
+        .dialogSheet(item: $deletingRec) { r in
+            NoticeCard(icon: "ph_trash", title: L("حذف التسجيل؟", "Delete recording?"),
+                       text: L("يُحذف الصوت نهائيًا، وتبقى كتابتك كما هي.", "The audio is deleted for good. Your writing stays."),
+                       sub: recTitle(r) + "  ·  " + mmss(r.durationMs),
+                       confirm: L("حذف", "Delete"), onConfirm: { audio.delete(s, r); deletingRec = nil }, onCancel: { deletingRec = nil })
+        }
         .bigSheet(isPresented: Binding(get: { !templatePages.isEmpty }, set: { if !$0 { templatePages = [] } }), width: 0.92, height: 0.9, maxHeight: 900, maxWidth: 1040) {
             TemplatePickerSheet(mode: .change, sizeLocked: true) { choice, _, _ in
                 // كل ما كُتب على الصفحات يبقى، وتتغير الخلفية فقط
@@ -400,6 +407,10 @@ struct PagesDrawer: View {
         }
     }
 
+    private func recTitle(_ r: AudioRec) -> String {
+        Date(timeIntervalSince1970: Double(r.start) / 1000).formatted(.dateTime.day().month(.defaultDigits).hour().minute())
+    }
+
     private var recordings: some View {
         let recs = session.data.recordings.sorted { $0.start > $1.start }
         return Group {
@@ -414,12 +425,12 @@ struct PagesDrawer: View {
                             HStack(spacing: 12) {
                                 PhIcon(playing ? "ph_stop" : "ph_play", Palette.navy, 20)
                                 VStack(alignment: .leading, spacing: 1) {
-                                    Text(Date(timeIntervalSince1970: Double(r.start) / 1000).formatted(.dateTime.day().month(.defaultDigits).hour().minute()))
+                                    Text(recTitle(r))
                                         .font(Fonts.sans(14)).foregroundColor(Palette.textPrimary)
                                     Text(mmss(r.durationMs)).font(Fonts.sans(12)).foregroundColor(Palette.textSecondary)
                                 }
                                 Spacer()
-                                Button { audio.delete(session, r) } label: { PhIcon("ph_trash", Palette.textSecondary, 18).frame(width: 34, height: 34) }
+                                Button { deletingRec = r } label: { PhIcon("ph_trash", Palette.textSecondary, 18).frame(width: 34, height: 34) }
                             }
                             .padding(.horizontal, 14).padding(.vertical, 10)
                             .contentShape(Rectangle())

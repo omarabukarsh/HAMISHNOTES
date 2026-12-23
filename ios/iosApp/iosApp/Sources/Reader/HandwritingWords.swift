@@ -20,14 +20,14 @@ enum HandwritingWords {
         let ok = d.strokes.filter(eligible)
         let b = ok.reduce(CGRect.null) { $0.union($1.renderBounds) }
         guard !b.isNull, b.minX.isFinite, b.minY.isFinite else { return "0|\(lang)" }
-        return "\(ok.count)|\(Int(b.minX))|\(Int(b.minY))|\(Int(b.width))|\(Int(b.height))|\(lang)"
+        return "v2|\(ok.count)|\(Int(b.minX))|\(Int(b.minY))|\(Int(b.width))|\(Int(b.height))|\(lang)"
     }
 
     /// كلمات خط اليد: بمحرك ML Kit من حركة القلم إن كان جاهزًا، وإلا بقراءة الصورة (Vision).
     static func readAsync(_ d: InkDrawing, pageW: CGFloat, lang: Int) async -> [OcrWord] {
         let ok = d.strokes.filter(eligible)
         guard !ok.isEmpty else { return [] }
-        if let w = await InkReader.words(ok, pageW: pageW, lang: lang) { return w }
+        if let w = await InkReader.words(ok, pageW: pageW, lang: lang) { return HandwritingLayout.evenHeights(w) }
         return read(d, pageW: pageW, lang: lang)
     }
 
@@ -69,7 +69,7 @@ enum HandwritingWords {
                 // من إحداثيات الصورة (الأصل أسفل اليسار، 0..1) إلى نقاط الصفحة ثم نسبة لعرضها
                 let x0 = r.minX + box.minX * r.width, x1 = r.minX + box.maxX * r.width
                 let y0 = r.minY + (1 - box.maxY) * r.height, y1 = r.minY + (1 - box.minY) * r.height
-                out.append(OcrWord(text: String(part), l: x0 / pageW, t: y0 / pageW, r: x1 / pageW, b: y1 / pageW, line: li))
+                out.append(OcrWord(text: String(part), l: x0 / pageW, t: y0 / pageW, r: x1 / pageW, b: y1 / pageW, line: li, hand: true))
             }
         }
         return out

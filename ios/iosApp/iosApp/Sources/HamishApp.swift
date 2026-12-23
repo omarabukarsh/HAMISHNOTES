@@ -108,6 +108,8 @@ struct RootView: View {
                         LibraryScreen()
                             // مؤقت الدراسة يبقى ظاهرًا في المكتبة (مكانه الأول أسفلها كي لا يغطي أزرار الرأس)
                             .overlay { FloatingTimerWindow(atBottom: true) }
+                            // والتسجيل كذلك: يُنهى من أي مكان
+                            .overlay { FloatingRecordingWindow(atBottom: true) }
                             .transition(Self.tabSwitch)
                     }
                 }

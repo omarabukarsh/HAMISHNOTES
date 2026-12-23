@@ -73,11 +73,21 @@ enum TimerSnap {
     }
 }
 
-/// نافذة المؤقت العائمة: تظهر ما دام المؤقت يعمل، تُسحب فوق الصفحة وتلتصق بأقرب حافة عند الإفلات،
-/// وتنطوي إلى شريحة إن أُفلتت عند الحافة. atBottom: مكانها الأول أسفل المساحة (في المكتبة).
-struct FloatingTimerWindow: View {
-    @EnvironmentObject var app: AppController
-    var atBottom = false
+/// نافذة عائمة داخل التطبيق (المؤقت والتسجيل): تُسحب فوق الصفحة وتلتصق بأقرب حافة عند الإفلات،
+/// وتنطوي إلى شريحة إن أُفلتت عند الحافة.
+struct FloatingWindow<Chip: View, Panel: View>: View {
+    @Binding var place: CGPoint?
+    @Binding var collapsed: Bool
+    /// لون إطار الشريحة المطويّة.
+    let accent: Color
+    /// الطيّ التلقائي بعد ثوانٍ بلا لمس (0 = لا يُطوى).
+    var foldAfter: Int = 0
+    /// المكان الأول من حجم المساحة وحجم النافذة.
+    let first: (_ area: CGSize, _ size: CGSize) -> CGPoint
+    var onPlaced: (CGRect) -> Void = { _ in }
+    @ViewBuilder let chip: () -> Chip
+    @ViewBuilder let panel: () -> Panel
+
     @State private var size: CGSize = .zero
     /// مكان النافذة عند بداية السحب (يُجمع إليه مقدار السحب، فلا ترتجف النافذة وهي تتحرك تحت الإصبع).
     @State private var dragFrom: CGPoint? = nil
@@ -85,76 +95,106 @@ struct FloatingTimerWindow: View {
     /// عدد اللمسات داخل النافذة (يعيد عدّاد الطيّ التلقائي من الصفر).
     @State private var touches = 0
 
+    private var content: some View {
+        let shape = RoundedRectangle(cornerRadius: collapsed ? 20 : 22, style: .continuous)
+        return Group {
+            if collapsed { chip() } else { panel() }
+        }
+        .environment(\.layoutDirection, I18n.english ? .leftToRight : .rightToLeft)
+        .background(shape.fill(Palette.barBg))
+        // الشريحة المطويّة بإطار بلون الحالة (دراسة / راحة / متوقف / تسجيل)
+        .overlay(shape.stroke(collapsed ? accent : Palette.barLine, lineWidth: collapsed ? 2 : 1))
+        .clipShape(shape)
+        .shadow(color: .black.opacity(0.18), radius: 10, y: 3)
+        .fixedSize()
+    }
+
     var body: some View {
         GeometryReader { g in
-            if app.pomoPhase != 0 {
-                let area = g.size
-                // المكان الافتراضي في المحرر: أعلى اليمين تحت الأشرطة العائمة (شريط بارتفاع 52 وهامش 10، بمقياس الشريط)،
-                // فلا يغطي أزرار شريط الأقلام أو الإدراج؛ وفي المكتبة أسفل اليمين كي لا يغطي أزرار الرأس
-                let first = atBottom ? CGPoint(x: area.width - size.width - TimerSnap.margin, y: area.height - size.height - TimerSnap.margin)
-                                     : CGPoint(x: area.width - size.width - 56, y: 62 * app.toolbarScale + 12)
-                let pos = clamp(app.pomoWindowPos ?? first, in: area)
-                let shape = RoundedRectangle(cornerRadius: app.pomoCollapsed ? 20 : 22, style: .continuous)
-                Group {
-                    if app.pomoCollapsed { TimerChip() } else { TimerPanel() }
-                }
-                .environment(\.layoutDirection, I18n.english ? .leftToRight : .rightToLeft)
-                .background(shape.fill(Palette.barBg))
-                // الشريحة المطويّة بإطار بلون الحالة (دراسة / راحة / متوقف)
-                .overlay(shape.stroke(app.pomoCollapsed ? timerAccent(app) : Palette.barLine, lineWidth: app.pomoCollapsed ? 2 : 1))
-                .clipShape(shape)
-                .shadow(color: .black.opacity(0.18), radius: 10, y: 3)
-                .fixedSize()
-                .onGeometryChange(for: CGSize.self) { $0.size } action: { n in
-                    // الطيّ والفتح: النافذة في النصف الأيمن تحتفظ بحافتها اليمنى
-                    if size != .zero, n.width != size.width, let p = app.pomoWindowPos, p.x + size.width / 2 > area.width / 2 {
-                        app.pomoWindowPos = CGPoint(x: min(p.x, area.width - size.width) + size.width - n.width, y: p.y)
-                    }
-                    size = n
-                }
+            let area: CGSize = g.size
+            let pos: CGPoint = clamp(place ?? first(area, size), in: area)
+            content
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { n in resized(n, area) }
                 .simultaneousGesture(TapGesture().onEnded { touches += 1 })
                 .scaleEffect(scale)
                 .offset(x: pos.x, y: pos.y)
-                // السحب بالمسافة الكلية من بدايته، والنقر يبقى للأزرار
-                .gesture(
-                    DragGesture(minimumDistance: 4, coordinateSpace: .named("timerArea"))
-                        .onChanged { v in
-                            let start = dragFrom ?? pos
-                            if dragFrom == nil { dragFrom = pos }
-                            app.pomoWindowPos = clamp(CGPoint(x: start.x + v.translation.width, y: start.y + v.translation.height), in: area)
-                            withAnimation(.spring(response: 0.25)) { scale = TimerSnap.shrink(fingerX: v.location.x, width: area.width) }
-                        }
-                        .onEnded { v in
-                            dragFrom = nil
-                            touches += 1
-                            let d = TimerSnap.drop(finger: v.location, pos: app.pomoWindowPos ?? pos, size: size, area: area)
-                            withAnimation(Motion.soft) {
-                                scale = 1
-                                app.pomoWindowPos = CGPoint(x: d.x, y: d.y)
-                                if d.fold { app.pomoCollapsed = true }
-                            }
-                        }
-                )
-                .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .topTrailing)))
-                // الطيّ التلقائي بعد ثوانٍ بلا لمس (الإعدادات ← المذاكرة)
-                .task(id: "\(app.pomoCollapsed)-\(touches)-\(app.pomoFoldSec)") {
-                    guard !app.pomoCollapsed, app.pomoFoldSec > 0 else { return }
-                    try? await Task.sleep(nanoseconds: UInt64(app.pomoFoldSec) * 1_000_000_000)
+                .gesture(drag(pos, area))
+                .onChange(of: CGRect(origin: pos, size: size), initial: true) { _, r in onPlaced(r) }
+                .task(id: "\(collapsed)-\(touches)-\(foldAfter)") {
+                    guard !collapsed, foldAfter > 0 else { return }
+                    try? await Task.sleep(nanoseconds: UInt64(foldAfter) * 1_000_000_000)
                     guard !Task.isCancelled, dragFrom == nil else { return }
-                    withAnimation(Motion.soft) { app.pomoCollapsed = true }
+                    withAnimation(Motion.soft) { collapsed = true }
                 }
-            }
         }
-        .coordinateSpace(name: "timerArea")
+        .coordinateSpace(name: "floatArea")
         // المكان محسوب من اليسار في اللغتين
         .environment(\.layoutDirection, .leftToRight)
-        .animation(Motion.enter, value: app.pomoPhase != 0)
-        .animation(Motion.soft, value: app.pomoCollapsed)
+        .animation(Motion.soft, value: collapsed)
+    }
+
+    /// الطيّ والفتح: النافذة في النصف الأيمن تحتفظ بحافتها اليمنى.
+    private func resized(_ n: CGSize, _ area: CGSize) {
+        if size != .zero, n.width != size.width, let p = place, p.x + size.width / 2 > area.width / 2 {
+            place = CGPoint(x: min(p.x, area.width - size.width) + size.width - n.width, y: p.y)
+        }
+        size = n
+    }
+
+    /// السحب بالمسافة الكلية من بدايته، والنقر يبقى للأزرار.
+    private func drag(_ pos: CGPoint, _ area: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 4, coordinateSpace: .named("floatArea"))
+            .onChanged { v in
+                let start = dragFrom ?? pos
+                if dragFrom == nil { dragFrom = pos }
+                place = clamp(CGPoint(x: start.x + v.translation.width, y: start.y + v.translation.height), in: area)
+                withAnimation(.spring(response: 0.25)) { scale = TimerSnap.shrink(fingerX: v.location.x, width: area.width) }
+            }
+            .onEnded { v in
+                dragFrom = nil
+                touches += 1
+                let d = TimerSnap.drop(finger: v.location, pos: place ?? pos, size: size, area: area)
+                withAnimation(Motion.soft) {
+                    scale = 1
+                    place = CGPoint(x: d.x, y: d.y)
+                    if d.fold { collapsed = true }
+                }
+            }
     }
 
     private func clamp(_ p: CGPoint, in area: CGSize) -> CGPoint {
         CGPoint(x: min(max(0, p.x), max(0, area.width - size.width)),
                 y: min(max(0, p.y), max(0, area.height - size.height)))
+    }
+}
+
+/// نافذة المؤقت العائمة: تظهر ما دام المؤقت يعمل. atBottom: مكانها الأول أسفل المساحة (في المكتبة).
+struct FloatingTimerWindow: View {
+    @EnvironmentObject var app: AppController
+    var atBottom = false
+    /// مكان النافذة الآن (كي لا تظهر نافذة التسجيل فوقها).
+    static var placed: CGRect = .zero
+
+    var body: some View {
+        ZStack {
+            if app.pomoPhase != 0 {
+                let top: CGFloat = 62 * app.toolbarScale + 12
+                let bottom = atBottom
+                FloatingWindow(
+                    place: $app.pomoWindowPos, collapsed: $app.pomoCollapsed, accent: timerAccent(app), foldAfter: app.pomoFoldSec,
+                    first: { area, size in
+                        // في المحرر: أعلى اليمين تحت الأشرطة العائمة (شريط بارتفاع 52 وهامش 10، بمقياس الشريط)،
+                        // فلا يغطي أزرار شريط الأقلام أو الإدراج؛ وفي المكتبة أسفل اليمين كي لا يغطي أزرار الرأس
+                        if bottom { return CGPoint(x: area.width - size.width - TimerSnap.margin, y: area.height - size.height - TimerSnap.margin) }
+                        return CGPoint(x: area.width - size.width - 56, y: top)
+                    },
+                    onPlaced: { FloatingTimerWindow.placed = $0 },
+                    chip: { TimerChip() }, panel: { TimerPanel() }
+                )
+                .transition(.opacity)
+            }
+        }
+        .animation(Motion.enter, value: app.pomoPhase != 0)
     }
 }
 

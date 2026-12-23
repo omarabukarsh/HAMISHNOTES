@@ -1,6 +1,4 @@
 import Foundation
-import PDFKit
-import Vision
 
 // نقل مباشر لـ TextLayout.kt و MarkMerge.kt من تطبيق أندرويد: التقاط النص تحت الهايلايتر،
 // فهم العناوين والجداول والفقرات، ودمج التمييز المكرر أو الملاصق. كل الإحداثيات نسبية لعرض الصفحة.
@@ -10,6 +8,23 @@ struct OcrWord: Codable, Equatable {
     var text: String
     var l: CGFloat, t: CGFloat, r: CGFloat, b: CGFloat
     var line: Int
+    /// من خط اليد: الفراغات بين كلماته أوسع من المطبوع.
+    var hand = false
+
+    init(text: String, l: CGFloat, t: CGFloat, r: CGFloat, b: CGFloat, line: Int, hand: Bool = false) {
+        self.text = text; self.l = l; self.t = t; self.r = r; self.b = b; self.line = line; self.hand = hand
+    }
+
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        text = try c.decode(String.self, forKey: .text)
+        l = try c.decode(CGFloat.self, forKey: .l)
+        t = try c.decode(CGFloat.self, forKey: .t)
+        r = try c.decode(CGFloat.self, forKey: .r)
+        b = try c.decode(CGFloat.self, forKey: .b)
+        line = try c.decode(Int.self, forKey: .line)
+        hand = try c.decodeIfPresent(Bool.self, forKey: .hand) ?? false
+    }
 }
 
 /// نقطة على الصفحة (نسبية لعرضها).
@@ -21,6 +36,9 @@ private func median(_ v: [CGFloat]) -> CGFloat { let s = v.sorted(); return s[s.
 
 enum TextLayout {
     private static func h(_ w: OcrWord) -> CGFloat { w.b - w.t }
+
+    /// فراغ أفقي أكبر من هذا (نسبةً للارتفاع) يفصل خليتين. كلمات خط اليد متباعدة أكثر من المطبوعة.
+    fileprivate static func cellGap(_ a: OcrWord, _ b: OcrWord) -> CGFloat { a.hand && b.hand ? 2.6 : 1.4 }
 
     /// الارتفاع الوسيط لكلمات الصفحة = حجم النص العادي فيها.
     static func bodyHeight(_ words: [OcrWord]) -> CGFloat {
@@ -35,16 +53,21 @@ enum TextLayout {
         if valid.isEmpty { return [] }
         struct Ln { let ids: [Int]; let t: CGFloat; let b: CGFloat; let l: CGFloat }
         let groups = Dictionary(grouping: valid) { words[$0].line }
-        let lines = groups.values.map { g -> Ln in
-            let ids = g.sorted { words[$0].l < words[$1].l }
-            return Ln(ids: ids, t: median(ids.map { words[$0].t }), b: median(ids.map { words[$0].b }), l: ids.map { words[$0].l }.min()!)
-        }.sorted { ($0.t + $0.b) / 2 < ($1.t + $1.b) / 2 }
+        var lines: [Ln] = []
+        for g in groups.values {
+            let ids: [Int] = g.sorted { words[$0].l < words[$1].l }
+            let t: CGFloat = median(ids.map { words[$0].t })
+            let b: CGFloat = median(ids.map { words[$0].b })
+            lines.append(Ln(ids: ids, t: t, b: b, l: words[ids[0]].l))
+        }
+        lines.sort { (x: Ln, y: Ln) -> Bool in x.t + x.b < y.t + y.b }
         var rows: [[Ln]] = []
         for ln in lines {
             if let first = rows.last?.first {
                 let ov = min(ln.b, first.b) - max(ln.t, first.t)
                 let minH = max(1e-6, min(ln.b - ln.t, first.b - first.t))
-                if ov >= 0.5 * minH {
+                // سطر أطول بكثير (كتابة كبيرة أو شخبطة تعبر عدة أسطر) لا يجمعها في صف واحد
+                if ov >= 0.5 * minH && max(ln.b - ln.t, first.b - first.t) <= 2.6 * minH {
                     rows[rows.count - 1].append(ln)
                     continue
                 }
@@ -72,10 +95,19 @@ enum TextLayout {
         }
         let half = band / 2
         var hit = Set<Int>()
-        for i in words.indices {
-            let w = words[i]
-            let slack = min(half, h(w) * 0.6)
-            if samples.contains(where: { $0.x >= w.l && $0.x <= w.r && $0.y >= w.t - slack && $0.y <= w.b + slack }) { hit.insert(i) }
+        for p in samples {
+            var under: [Int] = []
+            var best = -1
+            var bestD = CGFloat.greatestFiniteMagnitude
+            for (i, w) in words.enumerated() where p.x >= w.l && p.x <= w.r {
+                let slack = min(half, h(w) * 0.6)
+                if p.y < w.t - slack || p.y > w.b + slack { continue }
+                under.append(i)
+                let d = abs(p.y - (w.t + w.b) / 2) / max(1e-6, h(w))
+                if d < bestD { bestD = d; best = i }
+            }
+            // بين سطرين متقاربين: السطر الذي مرّ القلم أقرب إلى وسطه فقط
+            if best >= 0 { for i in under where words[i].line == words[best].line { hit.insert(i) } }
         }
         if hit.isEmpty { return [] }
         var out = Set<Int>()
@@ -95,10 +127,16 @@ enum TextLayout {
             let hh = median(ws.map { $0.b - $0.t })
             var segs: [[OcrWord]] = []
             for w in ws {
-                if let last = segs.last?.last, w.l - last.r <= 1.4 * hh { segs[segs.count - 1].append(w) } else { segs.append([w]) }
+                if let last = segs.last?.last, w.l - last.r <= cellGap(last, w) * hh { segs[segs.count - 1].append(w) } else { segs.append([w]) }
             }
             return segs.map { seg in
-                let l = seg.map { $0.l }.min()!, t = seg.map { $0.t }.min()!, r = seg.map { $0.r }.max()!, b = seg.map { $0.b }.max()!
+                let l = seg.map { $0.l }.min()!, r = seg.map { $0.r }.max()!
+                var t = seg.map { $0.t }.min()!, b = seg.map { $0.b }.max()!
+                if seg.allSatisfy({ $0.hand }) {
+                    // خط اليد: بين الارتفاع المعتاد وأطول حرف، فلا يكبر التظليل بحرف واحد
+                    t = (t + median(seg.map { $0.t })) / 2
+                    b = (b + median(seg.map { $0.b })) / 2
+                }
                 let padY = (b - t) * 0.12, padX = (b - t) * 0.10
                 return MarkRect(l: l - padX, t: t - padY, r: r + padX, b: b + padY)
             }
@@ -159,7 +197,7 @@ enum TextLayout {
                     let prev = ws[k - 1]
                     let gap = rtl ? prev.l - w.r : w.l - prev.r
                     let lineChanged = w.line != prev.line
-                    if gap > 1.4 * height || (lineChanged && gap > 1.0 * height) { flush() }
+                    if gap > TextLayout.cellGap(prev, w) * height || (lineChanged && gap > 1.0 * height) { flush() }
                 }
                 group.append(w)
             }
@@ -302,107 +340,6 @@ enum TextLayout {
             }
         }
         return s
-    }
-
-    // ---------- كلمات الصفحة ----------
-
-    /// كلمات صفحة PDF من طبقة النص، بإحداثيات نسبية لعرض الصفحة (الأصل أعلى اليسار).
-    /// مقاس الصفحة كما تُعرض (بعد تدويرها).
-    static func displaySize(_ page: PDFPage) -> CGSize {
-        let b = page.bounds(for: .cropBox)
-        return (page.rotation % 180) != 0 ? CGSize(width: b.height, height: b.width) : b.size
-    }
-
-    /// مستطيل من إحداثيات ملف PDF إلى إحداثيات العرض (بعد تدوير الصفحة، الأصل أعلى اليسار) بالنقاط.
-    static func displayRect(_ r: CGRect, page: PDFPage) -> CGRect {
-        let b = page.bounds(for: .cropBox)
-        let rot = ((page.rotation % 360) + 360) % 360
-        func map(_ p: CGPoint) -> CGPoint {
-            let u = p.x - b.minX, v = p.y - b.minY
-            switch rot {
-            case 90: return CGPoint(x: v, y: u)
-            case 180: return CGPoint(x: b.width - u, y: v)
-            case 270: return CGPoint(x: b.height - v, y: b.width - u)
-            default: return CGPoint(x: u, y: b.height - v)
-            }
-        }
-        let a = map(CGPoint(x: r.minX, y: r.minY)), c = map(CGPoint(x: r.maxX, y: r.maxY))
-        return CGRect(x: min(a.x, c.x), y: min(a.y, c.y), width: abs(a.x - c.x), height: abs(a.y - c.y))
-    }
-
-    static func pdfWords(_ page: PDFPage) -> [OcrWord] {
-        let n = page.numberOfCharacters
-        guard n > 0, let str = page.string else { return [] }
-        let chars = Array(str.utf16)
-        let W = max(1, displaySize(page).width)
-        var words: [OcrWord] = []
-        var cur = ""
-        var rect = CGRect.null
-        var line = 0
-        var lastMidY: CGFloat? = nil
-        func flush() {
-            if !cur.trimmingCharacters(in: .whitespaces).isEmpty && !rect.isNull {
-                words.append(OcrWord(text: cur, l: rect.minX / W, t: rect.minY / W, r: rect.maxX / W, b: rect.maxY / W, line: line))
-            }
-            cur = ""
-            rect = .null
-        }
-        for i in 0..<min(n, chars.count) {
-            let u = chars[i]
-            let s = String(utf16CodeUnits: [u], count: 1)
-            if u == 10 || u == 13 {
-                flush()
-                line += 1
-                lastMidY = nil
-                continue
-            }
-            if s.trimmingCharacters(in: .whitespaces).isEmpty {
-                flush()
-                continue
-            }
-            let raw = page.characterBounds(at: i)
-            if raw.isEmpty || raw.width <= 0 { cur += s; continue }
-            // بإحداثيات العرض: الصفحة المدوَّرة تُلتقط كلماتها في مكانها الصحيح
-            let b = displayRect(raw, page: page)
-            // قفزة رأسية كبيرة دون سطر جديد في النص = سطر آخر
-            if let m = lastMidY, abs(b.midY - m) > b.height * 0.8 {
-                flush()
-                line += 1
-            }
-            lastMidY = b.midY
-            cur += s
-            rect = rect.union(b)
-        }
-        flush()
-        return words
-    }
-
-    /// كلمات صورة الصفحة بالقراءة الضوئية (Vision)، بإحداثيات نسبية لعرض الصفحة.
-    static func ocrWords(_ page: PDFPage) -> [OcrWord] {
-        let b = CGRect(origin: .zero, size: displaySize(page))
-        let scale: CGFloat = 2.5
-        let img = page.thumbnail(of: CGSize(width: b.width * scale, height: b.height * scale), for: .cropBox)
-        guard let cg = img.cgImage else { return [] }
-        let req = VNRecognizeTextRequest()
-        req.recognitionLevel = .accurate
-        req.usesLanguageCorrection = true
-        let supported = (try? req.supportedRecognitionLanguages()) ?? []
-        req.recognitionLanguages = ["ar-SA", "en-US"].filter { supported.contains($0) }
-        try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
-        let aspect = b.height / max(1, b.width)
-        var out: [OcrWord] = []
-        for (li, o) in (req.results ?? []).enumerated() {
-            guard let cand = o.topCandidates(1).first else { continue }
-            let s = cand.string
-            var idx = s.startIndex
-            for part in s.split(separator: " ", omittingEmptySubsequences: true) {
-                guard let range = s.range(of: part, range: idx..<s.endIndex) else { continue }
-                idx = range.upperBound
-                let box = (try? cand.boundingBox(for: range))?.boundingBox ?? o.boundingBox
-                out.append(OcrWord(text: String(part), l: box.minX, t: (1 - box.maxY) * aspect, r: box.maxX, b: (1 - box.minY) * aspect, line: li))
-            }
-        }
-        return out
     }
 }
 

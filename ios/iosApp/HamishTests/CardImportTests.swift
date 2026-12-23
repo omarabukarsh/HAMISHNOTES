@@ -50,7 +50,9 @@ final class CardImportTests: XCTestCase {
                 c.beginPage()
                 for (i, l) in lines.enumerated() { (l as NSString).draw(at: CGPoint(x: 40, y: 40 + 40 * i), withAttributes: [.font: font]) }
             }
-            let page = try XCTUnwrap(PDFDocument(data: data)?.page(at: 0))
+            // المستند يبقى: صفحة بلا مستندها يعطي PDFKit نصها بترتيب آخر
+            let doc = try XCTUnwrap(PDFDocument(data: data))
+            let page = try XCTUnwrap(doc.page(at: 0))
             let ws = TextLayout.pdfWords(page)
             for (i, l) in lines.enumerated() {
                 let top = CGFloat(35 + 40 * i), rtl = i == 1 || i == 2
@@ -73,8 +75,8 @@ final class CardImportTests: XCTestCase {
     /// ملف من برنامج مكتبي فيه «لا» شكلًا واحدًا وسطر يخلط اللغتين: لا كلمة تغطي جارتها.
     func testOfficePdfWords() throws {
         let url = try XCTUnwrap(Bundle(for: CardImportTests.self).url(forResource: "arabic-office", withExtension: "pdf"))
-        let page = try XCTUnwrap(PDFDocument(url: url)?.page(at: 0))
-        let ws = TextLayout.pdfWords(page), W: CGFloat = 595.3
+        let doc = try XCTUnwrap(PDFDocument(url: url))
+        let ws = TextLayout.pdfWords(try XCTUnwrap(doc.page(at: 0))), W: CGFloat = 595.3
         func at(_ text: String) -> OcrWord? { ws.first { $0.text == text } }
         for t in ["الالتهابات", "والأمراض", "العلاج", "الأثر", "الأولى", "efficient", "office", "Amoxicillin"] { XCTAssertNotNil(at(t), t) }
         // المواضع كما يعطيها قارئ مستقل (pdftotext)
@@ -83,37 +85,6 @@ final class CardImportTests: XCTestCase {
             XCTAssertEqual(w.l * W, l, accuracy: 5, t)
             XCTAssertEqual(w.r * W, r, accuracy: 5, t)
         }
-    }
-
-    func testDumpOrders() throws {
-        let url = try XCTUnwrap(Bundle(for: CardImportTests.self).url(forResource: "arabic-office", withExtension: "pdf"))
-        for v in ["string", "count-string", "string-nosel", "att-string", "font-string", "string-count-att", "string-twice", "app"] {
-            let page = try XCTUnwrap(PDFDocument(url: url)?.page(at: 0))
-            var str = ""
-            var ask = true
-            switch v {
-            case "count-string": _ = page.numberOfCharacters; str = page.string ?? ""
-            case "string-nosel": str = page.string ?? ""; ask = false
-            case "att-string": _ = page.attributedString; str = page.string ?? ""
-            case "font-string": _ = TextLayout.hasFonts(page); str = page.string ?? ""
-            case "string-count-att": str = page.string ?? ""; _ = page.numberOfCharacters; _ = page.attributedString
-            case "app": _ = TextLayout.pdfWords(page); str = page.string ?? ""
-            default: str = page.string ?? ""
-            }
-            let u = Array(str.utf16)
-            var out: [String] = []
-            for (r, _) in TextLayout.wordRanges(u) {
-                let w = String(utf16CodeUnits: Array(u[r.location..<r.location + r.length]), count: r.length)
-                guard ["37.5", "Amoxicillin", "Last", "here."].contains(w), let sel = page.selection(for: r) else { continue }
-                let s1 = ask ? sel.string ?? "nil" : "-"
-                let b = sel.bounds(for: page)
-                out.append("\(r.location) [\(w)]=[\(s1)] \(Int(b.minX))-\(Int(b.maxX)) then [\(sel.string ?? "nil")]")
-            }
-            let after = page.string ?? ""
-            print("DUMP order \(v): len \(u.count) count \(page.numberOfCharacters) same later \(after == str) \(after.utf16.count) | \(out.joined(separator: " | ")) | \(String(str.dropFirst(100).prefix(40)).replacingOccurrences(of: "\n", with: "/"))")
-        }
-        let page = try XCTUnwrap(PDFDocument(url: url)?.page(at: 0))
-        for w in TextLayout.pdfWords(page) where w.t > 0.2 && w.t < 0.26 || w.text == "37.5" { print("DUMP word \(w.text) \(Int(w.l * 595.3))-\(Int(w.r * 595.3)) y \(Int(w.t * 595.3)) line \(w.line)") }
     }
 
     /// صفحة ممسوحة: لا يُؤخذ منها نص يضيفه النظام.

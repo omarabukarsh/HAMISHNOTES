@@ -34,8 +34,9 @@ extension TextLayout {
     /// الكلمات من تحديد كل كلمة كاملة: مواضع الحروف المفردة في PDFKit لا توافق ترتيب النص (لا تعدّ نهايات الأسطر،
     /// وهي في العربية بترتيب الرسم لا القراءة)، أما موضع مدى من الحروف فصحيح.
     static func pdfWords(_ page: PDFPage) -> [OcrWord] {
+        // صفحة حُرّر مستندها يختلف ترتيب نصها عن مواضعه.
         // نص يضيفه النظام لصفحة ممسوحة أثناء عرضها: طلب مواضعه يُسقط التطبيق
-        guard hasFonts(page), let str = page.string, page.numberOfCharacters > 0 else { return [] }
+        guard page.document != nil, hasFonts(page), let str = page.string, page.numberOfCharacters > 0 else { return [] }
         let chars = Array(str.utf16)
         let W = max(1, displaySize(page).width)
         let styled = page.attributedString
@@ -53,8 +54,7 @@ extension TextLayout {
         var line = 0, from = -1
         var last: CGRect?
         for (range, row) in wordRanges(chars) {
-            // نص التحديد يُطلب قبل موضعه
-            guard let sel = page.selection(for: range), sel.string != nil else { continue }
+            guard let sel = page.selection(for: range) else { continue }
             if row != from { if from >= 0 { line += 1 }; from = row; last = nil }
             var size: CGFloat = 0
             if let a = styled, range.location < a.length, let f = a.attribute(.font, at: range.location, effectiveRange: nil) as? UIFont { size = f.pointSize }

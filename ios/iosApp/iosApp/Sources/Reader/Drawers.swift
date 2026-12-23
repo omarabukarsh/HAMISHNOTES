@@ -148,6 +148,8 @@ enum ThumbStore {
 /// وقائمة خيارات؛ ثم شبكة صور الصفحات برقم الصفحة وزر «⋯» وعلامة في الزاوية، وبطاقة «إضافة صفحة».
 struct PagesDrawer: View {
     static var width: CGFloat { 300 * Fonts.base }
+    /// لقطات المحاكي: يفتح التسجيلات ونافذة حذف أولها.
+    static var demoDelete = false
     @ObservedObject var session: DocSession
     @EnvironmentObject var app: AppController
     @ObservedObject var audio = AudioNotes.shared
@@ -246,6 +248,11 @@ struct PagesDrawer: View {
             }
             Button(L("إلغاء", "Cancel"), role: .cancel) {}
         } message: { Text(L("ستُحذف الصفحات المحددة وكل ما كتبته عليها.", "The selected pages and everything written on them will be deleted.")) }
+        .onAppear {
+            guard PagesDrawer.demoDelete else { return }
+            tab = 3
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { deletingRec = s.data.recordings.first }
+        }
         .dialogSheet(item: $deletingRec) { r in
             NoticeCard(icon: "ph_trash", title: L("حذف التسجيل؟", "Delete recording?"),
                        text: L("يُحذف الصوت نهائيًا، وتبقى كتابتك كما هي.", "The audio is deleted for good. Your writing stays."),

@@ -34,7 +34,7 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -project Hamish.xcodeproj -target Hamish -configuration Debug -sdk iphonesimulator -arch arm64 \
-            SYMROOT="$PWD/build" CODE_SIGNING_ALLOWED=NO build 2>&1 | tee xcode.log | grep -E 'error:|BUILD' || true
+            SWIFT_OPTIMIZATION_LEVEL=-O SYMROOT="$PWD/build" CODE_SIGNING_ALLOWED=NO build 2>&1 | tee xcode.log | grep -E 'error:|BUILD' || true
           grep -E 'error:' -A3 xcode.log | head -80 | sed 's/^/::error::/' || true
           grep -q "BUILD SUCCEEDED" xcode.log
       - name: Run on iPad simulator and take screenshots
@@ -59,7 +59,7 @@ jobs:
           DATA=$(xcrun simctl get_app_container "$UDID" $BID data)
           mkdir -p "$DATA/Documents"
           cp ios/iosApp/TestAssets/antibiotics.pdf "$DATA/Documents/demo.pdf"
-          cp ios/iosApp/TestAssets/sample.pptx ios/iosApp/TestAssets/sample.ppt "$DATA/Documents/"
+          cp ios/iosApp/TestAssets/sample.pptx ios/iosApp/TestAssets/sample.ppt ios/iosApp/TestAssets/reading.pdf "$DATA/Documents/"
           shot() {
             # $1 = اسم الصورة، $2 = الشاشة، والباقي وسائط إضافية
             local name=$1; local screen=$2; shift 2
@@ -218,6 +218,26 @@ jobs:
           shot 126-settings-study settings-study -hamishLight
           shot 127-timer-window timer -hamishLight
           shot 128-study-stats stats -hamishLight
+          # التسجيل، الأقلام المفضلة، خط اليد، المساحة كصورة، القراءة المحسّنة والملخص المرتّب
+          shot 137-record-window rec -hamishLight
+          shot 138-record-window-dark rec -hamishDark
+          shot 139-record-notice recnotice -hamishLight
+          shot 140-record-delete recdelete -hamishLight
+          shot 141-record-player recplay -hamishLight
+          shot 142-favourite-pens favpens -hamishLight
+          shot 143-favourite-pens-dark favpens -hamishDark
+          WAIT=25 shot 144-hand-line hwline -hamishLight
+          shot 145-area-image area -hamishLight
+          shot 146-area-free areafree -hamishDark
+          shot 147-area-summary areasum -hamishLight
+          WAIT=60 shot 148-column-select colsel-2 -hamishLight
+          WAIT=60 shot 149-read-arabic read-0 -hamishLight
+          WAIT=60 shot 150-read-diagram read-1 -hamishLight
+          WAIT=60 shot 151-read-formula read-2 -hamishLight
+          WAIT=70 shot 152-read-scan-arabic read-3 -hamishLight
+          WAIT=70 shot 153-read-scan-diagram read-4 -hamishDark
+          WAIT=70 shot 154-read-scan-formula read-5 -hamishLight
+          WAIT=60 shot 155-summary-pdf readpdf-0 -hamishLight
           # الأدوات على الشاشة الرئيسية الحقيقية: تُلتقط الشاشة الرئيسية ثم تُعرض الأدوات فوقها بمقاساتها
           if [ "$SHOTS" = "true" ] || [[ " $SHOTS " == *" 129 "* ]] || [[ " $SHOTS " == *" 133 "* ]]; then
             for mode in light dark; do

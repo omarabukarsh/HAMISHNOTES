@@ -380,6 +380,7 @@ enum Demo {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { c.demoMenuTick += 1 }; return }
         if screen.hasPrefix("widgets-home") { c.demoGallery = screen.hasSuffix("dark") ? -3 : 3; return }
         // محرر فارغ (ملاحظة جديدة بلا كتابة)، وصفحة فيها كل الأدوات معًا
+        if showNew(screen, e, folder: URL(fileURLWithPath: path).deletingLastPathComponent()) { return }
         if screen == "blanknote" || screen == "allinone" {
             let name = screen == "blanknote" ? L("ملاحظة جديدة", "New note") : L("كل الأدوات", "All tools")
             guard let n = c.repo.createNote(name: name, choice: PaperChoice(kind: "lined", color: 0xFFFFFFFF, size: "a4", landscape: false), folder: "") else { return }

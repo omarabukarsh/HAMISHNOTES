@@ -52,13 +52,19 @@ final class CardImportTests: XCTestCase {
         let page = try XCTUnwrap(PDFDocument(data: data)?.page(at: 0))
         let ws = TextLayout.pdfWords(page)
         for (i, l) in lines.enumerated() {
-            let own = ws.filter { $0.cy * 600 > CGFloat(40 + 40 * i - 5) && $0.cy * 600 < CGFloat(40 + 40 * i + 27) }
-            let rtl = i == 2 || i == 3
-            XCTAssertEqual(own.sorted { rtl ? $0.r > $1.r : $0.l < $1.l }.map { $0.text }, l.components(separatedBy: " "))
+            let top = CGFloat(35 + 40 * i), rtl = i == 2 || i == 3
+            var own: [OcrWord] = []
+            for w in ws {
+                let mid: CGFloat = (w.t + w.b) / 2 * 600
+                if mid > top && mid < top + 32 { own.append(w) }
+            }
+            own.sort { (a: OcrWord, b: OcrWord) -> Bool in rtl ? a.r > b.r : a.l < b.l }
+            XCTAssertEqual(own.map { $0.text }, l.components(separatedBy: " "))
             XCTAssertEqual(Set(own.map { $0.line }).count, 1)
             // بلا تداخل أفقي، وبعرض الكلمة نفسها
             for w in own {
-                XCTAssertEqual((w.r - w.l) * 600, (w.text as NSString).size(withAttributes: [.font: font]).width, accuracy: 6, w.text)
+                let width: CGFloat = (w.text as NSString).size(withAttributes: [.font: font]).width
+                XCTAssertEqual((w.r - w.l) * 600, width, accuracy: 6, w.text)
             }
         }
     }

@@ -19,6 +19,7 @@ extension Demo {
             c.library.append(n)
             c.openDocument(n.id)
             if let s = c.tabs.first(where: { $0.id == n.id }) { after(1.5) { handLine(s) } }
+        case "chardump": dump(folder)
         case "colsel", "read", "readpdf":
             guard let r = c.repo.importPDF(from: folder.appendingPathComponent("reading.pdf"), name: L("المحاضرة", "Lecture"), folder: "") else { return true }
             c.library.append(r)
@@ -106,6 +107,47 @@ extension Demo {
             let pts = stride(from: CGFloat(0.09), through: 0.75, by: 0.01).map { RelPt(x: $0, y: 0.225 - ($0 - 0.1) * 0.05) }
             let ok = s.snapHighlight(0, pts: pts, color: 0xFFFFEB3B, band: 0.024)
             NSLog("DEMO highlight \(ok): \(s.data.marks.map { $0.text })")
+        }
+    }
+
+    /// تشخيص: ما يعطيه PDFKit لكل حرف ولكل كلمة، ومدة قراءة الصفحة الممسوحة.
+    private static func dump(_ folder: URL) {
+        guard let d = PDFDocument(url: folder.appendingPathComponent("reading.pdf")) else { return }
+        func f(_ r: CGRect) -> String { r.isNull || r.isInfinite ? "-" : "\(Int(r.minX.rounded())),\(Int(r.minY.rounded())),\(Int(r.width.rounded())),\(Int(r.height.rounded()))" }
+        DispatchQueue.global().async {
+            for p in 0..<3 {
+                guard let page = d.page(at: p), let str = page.string else { continue }
+                let u = Array(str.utf16)
+                NSLog("DUMP page \(p) n=\(page.numberOfCharacters) len=\(u.count)")
+                var row: [String] = []
+                for i in 0..<max(page.numberOfCharacters, u.count) {
+                    let ch = i < u.count ? String(format: "%04x", u[i]) : "none"
+                    row.append(ch + "@" + f(page.characterBounds(at: i)))
+                    if row.count == 12 { NSLog("DUMPC \(p) \(row.joined(separator: " "))"); row = [] }
+                }
+                NSLog("DUMPC \(p) \(row.joined(separator: " "))")
+                let t = Date()
+                var i = 0
+                var out: [String] = []
+                while i < u.count {
+                    var j = i
+                    while j < u.count, u[j] > 32, u[j] != 0xA0 { j += 1 }
+                    if j > i {
+                        let w = String(utf16CodeUnits: Array(u[i..<j]), count: j - i)
+                        let sel = page.selection(for: NSRange(location: i, length: j - i))
+                        out.append("[\(i)]\(w)=\(sel?.string ?? "nil")@\(sel.map { f($0.bounds(for: page)) } ?? "nil")")
+                    }
+                    i = j + 1
+                }
+                NSLog("DUMP words \(out.count) in \(Int(Date().timeIntervalSince(t) * 1000)) ms")
+                for k in stride(from: 0, to: out.count, by: 8) { NSLog("DUMPW \(p) \(out[k..<min(k + 8, out.count)].joined(separator: " "))") }
+            }
+            for p in [4, 3, 5] {
+                guard let page = d.page(at: p) else { continue }
+                let t = Date()
+                let ws = TextLayout.ocrWords(page)
+                NSLog("DUMP ocr page \(p): \(ws.count) words in \(Int(Date().timeIntervalSince(t) * 1000)) ms, kit text \((page.string ?? "").count): \(ws.prefix(12).map { $0.text })")
+            }
         }
     }
 

@@ -166,4 +166,48 @@ class StudyEditTest {
         Ai.join(own.toByteArray().inputStream(), base.inputStream(), shared, out)
         assertArrayEquals(full, out.toByteArray())
     }
+
+    /** نموذج يكتب [first] من السياق و[alone] من الجملة وحدها، ويوافق على كل شيء. */
+    private fun writer(unit: String, first: String, alone: String, answer: String? = null) = StudyGen { q, _ ->
+        val task = q.substringBefore('\n')
+        when (task) {
+            "judge" -> "yes"
+            "answer" -> answer ?: listOf(first, alone).first { it.substringBefore('\n') == q.substringAfterLast(">> ") }.substringAfter('\n')
+            else -> if (q == StudyGen.prompt("card", unit) + "\n>> " + unit) alone else first
+        }
+    }
+
+    @Test fun aSecondQuestionIsTriedForEnglishOnly() = runBlocking {
+        val u = listOf("The ferry was first run by David Martin.", "Timothy Palmer designed the original wooden bridge.")
+        val g = writer(u[1], "Who designed this?\nTimothy Palmer", "Who designed the original wooden bridge?\nTimothy Palmer")
+        assertNull(g.card(u, 1))
+        assertEquals("Timothy Palmer", g.card(u, 1, alone = true)?.second)
+        assertEquals(listOf("Who designed the original wooden bridge?" to "Timothy Palmer"), AiOrganizer.cardsFrom("# Bridge\n- ${u[1]}", ask = { q, _ ->
+            when { q.startsWith("judge") -> "yes"; q.startsWith("answer") -> "Timothy Palmer"; q.startsWith("card\n${u[1]}") -> "Who designed the original wooden bridge?\nTimothy Palmer"; else -> "" } }))
+        val ar = listOf("تحرك الجيش في الصباح.", "صمم المهندس سنان الجسر القديم.")
+        assertNull(writer(ar[1], "", "من صمم الجسر القديم؟\nالمهندس سنان").card(ar, 1, alone = true))
+    }
+
+    @Test fun aShorterMatchingAnswerIsTheSameAnswer() = runBlocking {
+        val u = listOf("تحرك هولاكو بالجيش في أواخر شهر يناير سنة 1257 نحو بغداد.")
+        val c = "متى تحرك هولاكو بالجيش؟\nأواخر شهر يناير سنة 1257"
+        assertEquals("أواخر شهر يناير سنة 1257", writer("", c, "", "يناير").card(u, 0)?.second)
+        assertNull(writer("", c, "", "بغداد").card(u, 0))
+    }
+
+    @Test fun questionsThatDoNotStandAloneAreDropped() = runBlocking {
+        suspend fun card(unit: String, q: String, a: String) = writer("", "$q\n$a", "").card(listOf(unit), 0)
+        assertNull(card("الهدف من هذا الأمر قمع الجريمة في المدينة", "ما الهدف من هذا الأمر؟", "قمع الجريمة"))
+        assertNull(card("أهم إسهاماته نظرية الإلكترون والنسبية", "ما هي أهم إسهاماته؟", "نظرية الإلكترون"))
+        assertNull(card("استمر عصر بطولات لويس 140 شهرا وخاض فيها المباريات", "كم عدد المباريات في عصر بطولات لويس؟", "140"))
+        assertNull(card("The risk of oral cancer increases with alcohol use", "What is the risk of oral cancer?", "The risk of oral cancer increases with alcohol"))
+        assertNull(StudyGen.definition("أشهرها هي تعامد المسطرة مع الفرجار"))
+        assertNull(StudyGen.definition("نايل سات هو الآن في نطاق جامعة الكويت"))
+        assertNull(StudyGen.gap("القمر نايل سات 452 هو قمر صناعي مصري"))
+    }
+
+    @Test fun aColonInsideBracketsOrBeforeSpeechIsNotATerm() {
+        for (x in listOf("دييغو فورلان (بالإسبانية: Diego Forlan) لاعب كرة قدم من الأوروغواي", "يقول ياني: ، ويضيف كلاما آخر")) assertTrue(x, AiStructure.keyedCards(listOf("- $x"), "عنوان").isEmpty())
+        assertEquals("ضربات القلب في الدقيقة", AiStructure.keyedCards(listOf("- النبض: ضربات القلب في الدقيقة"), null).single().second)
+    }
 }

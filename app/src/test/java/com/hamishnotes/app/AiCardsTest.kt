@@ -32,7 +32,8 @@ class AiCardsTest {
     fun tableRowsBecomeCardsAndEveryPointIsAskedWithItsOwnChapter() = runBlocking {
         val asked = ArrayList<String>()
         val cards = AiOrganizer.cardsFrom(text, ask = fake(asked = asked))
-        assertEquals(3, asked.size)
+        // النموذج لا يجيب هنا: كل نقطة من الثلاث تُسأل مرتين لا أكثر
+        assertEquals(List(3) { 2 }, asked.groupBy { it.substringAfter("\n>> ") }.map { it.value.size })
         assertTrue(asked[0].startsWith("card\n") && asked[0].contains("mild infections") && !asked[0].contains("ten days"))
         assertTrue(cards.any { it.first.startsWith("Amoxicillin") && it.second.contains("500 mg") })
     }

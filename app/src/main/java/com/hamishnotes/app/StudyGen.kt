@@ -28,17 +28,28 @@ class StudyGen(private val ask: suspend (prompt: String, maxChars: Int) -> Strin
         return hit.take(max).sorted()
     }
 
-    /** بطاقة جوابها منسوخ من الجملة [at]، أو null إن لم تجتز الفحص. */
-    suspend fun card(units: List<String>, at: Int): Pair<String, String>? {
+    /**
+     * بطاقة جوابها منسوخ من الجملة [at]، أو null إن لم تجتز الفحص.
+     * [alone]: محاولة ثانية يُسأل فيها النموذج عن الجملة وحدها. سؤالها أضعف، ففحصها أشد.
+     * للإنجليزية وحدها: في العربية كان نصف ما تنتجه خطأ.
+     */
+    suspend fun card(units: List<String>, at: Int, alone: Boolean = false): Pair<String, String>? {
+        if (alone && isAr(units[at])) return null
         val ctx = units.subList((at - 2).coerceAtLeast(0), (at + 2).coerceAtMost(units.size)).joinToString(" ")
-        val r = ask(prompt("card", ctx) + "\n>> " + units[at], 420).lines().map { it.trim() }.filter { it.isNotEmpty() }
-        if (r.size < 2) return null
-        val q = r[0]
-        val a = r[1].trim().trimStart('-', '•', '*', ' ').trimEnd('.', '؛', '،', ',', ':', ' ')
+        val (q, a) = asked(if (alone) units[at] else ctx, units[at]) ?: return null
+        val ok = sound(q, a, units[at], ctx) && answers(ctx, q, a, alone) && fitting(ctx, q, a) && (!alone || fitting(units[at], q, a))
+        return if (ok) q to a else null
+    }
+
+    private suspend fun asked(ctx: String, unit: String): Pair<String, String>? {
+        val r = ask(prompt("card", ctx) + "\n>> " + unit, 420).lines().map { it.trim() }.filter { it.isNotEmpty() }
+        return if (r.size < 2) null else r[0] to r[1].trim().trimStart('-', '•', '*', ' ').trimEnd('.', '؛', '،', ',', ':', ' ')
+    }
+
+    private fun sound(q: String, a: String, unit: String, ctx: String): Boolean {
         val na = norm(a)
-        val ok = q.last() in "?؟" && words(q) >= 3 && na.isNotEmpty() && " $na " in " ${norm(units[at])} " && na !in norm(q) &&
-            asks(q, ctx) && numbersFrom(q, ctx) && words(q) <= 16 && !cut.containsMatchIn(a) && fits(q, a)
-        return if (ok && answers(ctx, q, a) && fitting(ctx, q, a)) q to a else null
+        return q.last() in "?؟" && words(q) >= 3 && na.isNotEmpty() && " $na " in " ${norm(unit)} " && na !in norm(q) &&
+            asks(q, ctx) && numbersFrom(q, ctx) && words(q) <= 16 && !pointing.containsMatchIn(marks.replace(q, "")) && !owned(q) && !retells(q, a) && !otherUnit(q, a, unit) && !cut.containsMatchIn(a) && fits(q, a)
     }
 
     /** حكم صارم من نموذج منفصل: هل الجواب جواب هذا السؤال؟ تُترك البطاقة ما لم يقل نعم. */
@@ -46,13 +57,14 @@ class StudyGen(private val ask: suspend (prompt: String, maxChars: Int) -> Strin
         ask(prompt("judge", ctx) + "\n>> " + q + "\n= " + a, 20).trim().lowercase() == "yes"
 
     /** يجيب النموذج عن السؤال من النص دون أن يرى الجواب: إن اختلف الجوابان فالسؤال ليس عن هذا الجواب. */
-    private suspend fun answers(ctx: String, q: String, a: String): Boolean {
+    private suspend fun answers(ctx: String, q: String, a: String, strict: Boolean): Boolean {
         val r = ask(prompt("answer", ctx) + "\n>> " + q, 300).lineSequence().first().trim()
         if (r.isEmpty() || r.lowercase() == "none") return false
         val x = norm(r).split(' ').toSet()
         val y = norm(a).split(' ').toSet()
         val same = x.count { it in y }
-        return digits(r).let { it.isEmpty() || digits(a).isEmpty() || it.any { n -> n in digits(a) } } && same > 0 && same * 2 >= maxOf(x.size, y.size)
+        // جواب أقصر أو أطول من الآخر («يناير» و«أواخر يناير سنة 1257») هو الجواب نفسه
+        return digits(r).let { it.isEmpty() || digits(a).isEmpty() || it.any { n -> n in digits(a) } } && same > 0 && (same * 2 >= maxOf(x.size, y.size) || !strict && same == minOf(x.size, y.size))
     }
 
     /** يقسم نقطة طويلة إلى نقاط أقصر. لا تضيع كلمة مهمة ولا رقم ولا نفي، وإلا بقيت كما هي. */
@@ -101,7 +113,7 @@ class StudyGen(private val ask: suspend (prompt: String, maxChars: Int) -> Strin
         private val defAr = Regex("^((?:[^\\s،,:؛.«»()]+\\s+){0,4}?[^\\s،,:؛.«»()]+)\\s+(هو|هي)\\s+(.+)$")
         private val defEn = Regex("^((?:(?:The|A|An)\\s+)?(?:[^\\s,:;.()]+\\s+){0,3}[^\\s,:;.()]+)\\s+(is|are)\\s+((?:an?|the|one of|any|form of|type of)\\s.+)$")
         /** ما لا يصلح اسمًا يُسأل عنه: ضمير أو إشارة أو أداة أو جملة. */
-        private val vague = Regex("(?i)^(?:it|its|this|that|these|those|they|there|he|she|we|you|here|such|both|all|some|many|most|one|each|other|another|what|which|if|when|while|although|however|in|on|at|for|from|with|by|as|but|and|or|because|since|to|sometimes|often|usually|generally|today|now|also|then|thus|therefore)\\b|\\b(?:who|which|that|not|if|when|because|but|there)\\b|^[وف]?(?:هذا|هذه|ذلك|تلك|هؤلاء|كل|بعض|أحد|إحدى|أهم|أما|إذا|إن|أن|كما|ولكن|لكن|بل|ثم|حيث|هناك|من|في|على|إلى|عن|مع|بعد|قبل|عند|كان|كانت|قال|وقال|يعتبر|تعتبر|ليس|لا|لم|لن|قد|الذي|التي|ما|هو|هي|هم)(?!\\p{L})|(?<!\\p{L})(?:الذي|التي|ليس|ليست|لا|لم|كان|كانت|بأن|أن)(?!\\p{L})")
+        private val vague = Regex("(?i)^(?:it|its|this|that|these|those|they|there|he|she|we|you|here|such|both|all|some|many|most|one|each|other|another|what|which|if|when|while|although|however|in|on|at|for|from|with|by|as|but|and|or|because|since|to|sometimes|often|usually|generally|today|now|also|then|thus|therefore)\\b|\\b(?:who|which|that|not|if|when|because|but|there)\\b|^[وف]?(?:هذا|هذه|ذلك|تلك|هؤلاء|كل|بعض|أحد|إحدى|أهم|أما|إذا|إن|أن|كما|ولكن|لكن|بل|ثم|حيث|هناك|من|في|على|إلى|عن|مع|بعد|قبل|عند|كان|كانت|قال|وقال|يعتبر|تعتبر|ليس|لا|لم|لن|قد|الذي|التي|ما|هو|هي|هم)(?!\\p{L})|(?<!\\p{L})(?:الذي|اللي|التي|ليس|ليست|لا|لم|كان|كانت|بأن|أن)(?!\\p{L})")
 
         /** «س هو ص» ← «ما هو س؟» وجوابه ص، بكلمات النقطة نفسها. */
         fun definition(line: String, src: String = ""): Pair<String, String>? {
@@ -109,7 +121,7 @@ class StudyGen(private val ask: suspend (prompt: String, maxChars: Int) -> Strin
             val ar = defAr.find(t)
             val m = ar ?: defEn.find(t) ?: return null
             val (x, be, rest) = m.destructured
-            if (vague.containsMatchIn(marks.replace(x, "")) || x.split(' ').any { w -> w.none { it.isLetterOrDigit() } } || Regex("^(?:أيضا|كذلك|من)(?!\\p{L})").containsMatchIn(norm(rest)) || Regex("(?<!\\p{L})[أا]يض").containsMatchIn(marks.replace(a0(rest), "")) || x.none { it.isLetter() } || twice(x) || x.first() == 'و' && ar != null && !x.startsWith("ور") ) return null
+            if (vague.containsMatchIn(marks.replace(x, "")) || x.split(' ').any { w -> w.none { it.isLetterOrDigit() } } || Regex("^(?:أيضا|كذلك|الان|حاليا|من)(?!\\p{L})").containsMatchIn(norm(rest)) || Regex("(?<!\\p{L})[أا]يض").containsMatchIn(marks.replace(a0(rest), "")) || x.none { it.isLetter() } || twice(x) || Regex("^[\\u0621-\\u064A]{3,}(?:ها|هم)$").containsMatchIn(marks.replace(x, "")) || x.first() == 'و' && ar != null && !x.startsWith("ور") ) return null
             // الجواب ينتهي عند أول فاصلة بعد أربع كلمات، إلا أن تكون فاصلة في قائمة
             var a = rest
             Regex("[،؛;,](?=\\s)").findAll(rest).firstOrNull { !Regex("^[,،](?:[^,،]{1,40}[,،])*?[^,،]{0,40}[,،]?\\s+(?:and|or)\\s").containsMatchIn(rest.substring(it.range.first)) && words(rest.substring(0, it.range.first)) >= 4 && rest.substring(0, it.range.first).let { p -> p.count { c -> c == '(' } == p.count { c -> c == ')' } } }?.let { a = rest.substring(0, it.range.first) }
@@ -134,6 +146,8 @@ class StudyGen(private val ask: suspend (prompt: String, maxChars: Int) -> Strin
             val m = all.firstOrNull { it.value.trim().length == 4 && all.size == 2 && t.substring(all[0].range.last + 1, all[1].range.first).trim() == "," && it == all[1] } ?: all.firstOrNull() ?: return null
             // قبل الرقم كلمات تدل عليه، ولا يظهر الرقم نفسه في مكان آخر من السؤال
             if (all.size > 2 || words(t.substring(0, m.range.first)) < 2 || all.any { it != m && it.value.trim() == m.value.trim() }) return null
+            // رقم هو جزء من اسم يُعرَّف («نايل سات 452 هو…»)
+            if (Regex("^\\s*(?:هو|هي)\\s").containsMatchIn(t.substring(m.range.last + 1))) return null
             val q = t.substring(0, m.range.first) + "_____ " + t.substring(m.range.last + 1).trimStart()
             return ((if (t.any { it in '\u0621'..'\u064A' }) "أكمل: " else "Complete: ") + q.trim()) to m.value.trim()
         }
@@ -213,8 +227,30 @@ class StudyGen(private val ask: suspend (prompt: String, maxChars: Int) -> Strin
             return verb.containsMatchIn(t) && !noun.containsMatchIn(t)
         }
 
+        /** سؤال يشير إلى ما قبله («هذا الأمر»): لا يُفهم وحده. */
+        private val pointing = Regex("(?i)\\b(?:this|these|those)\\b|(?<!\\p{L})[بلوف]?(?:هذا|هذه|ذلك|تلك|هؤلاء|اللي)(?!\\p{L})")
+
+        /** «ما أهم إسهاماته؟»: ضمير لا يُعرف صاحبه من السؤال. */
+        private fun owned(q: String): Boolean {
+            val w = marks.replace(q, "").trimEnd('؟', '?', ' ').split(' ')
+            return isAr(q) && content(q).count { it !in asking } <= 2 && w.last().let { it.length >= 5 && Regex("(?:[^ا]ه|ها|هم)$").containsMatchIn(it) }
+        }
+
+        /** الجواب يعيد كلام السؤال كله قبل أن يجيب. */
+        private fun retells(q: String, a: String): Boolean {
+            val w = content(q).filter { it !in asking }.toSet()
+            return content(q).filter { it !in asking }.size > 1 && content(a).toSet().containsAll(w)
+        }
+
+        /** «كم عدد المباريات؟ 140» والنص «140 شهرًا»: الرقم يعدّ شيئًا آخر. */
+        private fun otherUnit(q: String, a: String, unit: String): Boolean {
+            if (!Regex("(?i)^(?:how many|كم عدد)(?!\\p{L})").containsMatchIn(q) || a.any { it.isLetter() }) return false
+            val next = marks.replace(unit.substringAfter(a, ""), "").trim().substringBefore(' ')
+            return Regex("(?i)^(?:days?|weeks?|months?|years?|hours?|minutes?|يوم|أيام|أسبوع|شهر|أشهر|سنة|سنوات|عام|أعوام|ساعة|ساعات|دقيقة|دقائق)").find(next)?.let { it.value !in marks.replace(q, "") } == true
+        }
+
         /** جواب مقطوع من وسط الجملة: يبدأ بواو العطف أو بحرف جر متصل. */
-        private val cut = Regex("^و(?:ال)?[\\u0621-\\u064A]{2,}(?:ه|ها|هم)(?:\\s|$)|^وال|^(?:بطريقة|بشكل|بحيث|مما|الذي|التي)(?:\\s|$)")
+        private val cut = Regex("^و(?:ال)?[\\u0621-\\u064A]{2,}(?:ه|ها|هم)(?:\\s|$)|^ب[\\u0621-\\u064A]{3,}ها(?:\\s|$)|^وال|^(?:بطريقة|بشكل|بحيث|مما|الذي|التي)(?:\\s|$)|\\sو[تي][\\u0621-\\u064A]{3,}$")
 
         private val whenQ = Regex("(?i)^(?:when|in what year|what year|in which year)\\b|^(?:متى|في أي عام|في أي سنة)(?!\\p{L})")
         private val countQ = Regex("(?i)^(?:how (?:many|much|old|long|far|tall)|what percentage)\\b|^كم(?!\\p{L})")
@@ -223,12 +259,16 @@ class StudyGen(private val ask: suspend (prompt: String, maxChars: Int) -> Strin
         private val loose = Regex("(?i)^(?:in|on|at|by|of|to|for|from|with|that|which|using|and|or|but|as|despite)\\s")
         private val whereHow = Regex("(?i)^(?:where|how|why|in|on|at|by|for|from|with|to)\\b")
 
+        private val verbal = Regex("^(?:قد|ي(?!ناير|وليو|ونيو|سار|مين|هود|ورانيوم|رقة|رقات|ابان|ونان)[\\u0621-\\u064A]{3,}|ت(?:قع|طلق|تكون|ستخدم|عتبر|حدث|عد|وجد|شمل|ؤدي|عمل|قوم|حتوي))\\s")
+
         /** نوع الجواب يناسب نوع السؤال: زمن لـ«متى»، ومقدار لـ«كم»، ولا يبدأ جواب «ما» بحرف جر. */
         fun fits(q: String, a: String): Boolean = when {
+            // «ما هو س؟» جوابه اسم لا فعل («يستخدم…»)
+            Regex("^ما (?:هو|هي) ").containsMatchIn(q) && verbal.containsMatchIn(marks.replace(a, "")) -> false
             // جواب مأخوذ كله من السؤال، أو يعود على كلام قبله («مجموعة أيضًا»)
             content(a).let { w -> w.isNotEmpty() && w.all { x -> content(q).any { it == x || minOf(x.length, it.length) >= 4 && (x.startsWith(it) || it.startsWith(x)) } } } -> false
             Regex("(?<!\\p{L})[أا]يضا").containsMatchIn(marks.replace(a0(a), "")) -> false
-            whenQ.containsMatchIn(q) -> time.containsMatchIn(a)
+            whenQ.containsMatchIn(q) -> time.containsMatchIn(a) && words(a) <= 10
             countQ.containsMatchIn(q) -> amount.containsMatchIn(a) || time.containsMatchIn(a)
             else -> !loose.containsMatchIn(a) || whereHow.containsMatchIn(q)
         }

@@ -805,7 +805,7 @@ Otherwise answer only the corrected section in the same format: no title, no exp
     }
 
     private val MEASURES by lazy {
-        "speed velocity rate dose dosage weight age temperature pressure percentage concentration duration frequency سرعة جرعة وزن عمر حرارة ضغط نسبة تركيز مدة تردد"
+        "speed velocity rate dose dosage weight age temperature pressure percentage concentration duration frequency length height depth width area سرعة جرعة وزن عمر حرارة ضغط نسبة تركيز مدة تردد طول ارتفاع عمق عرض مساحة"
             .split(" ").map { normWord(it) }.toSet()
     }
     private val LINE_END = Regex("(?<=[.!?؟؛])\\s+")
@@ -877,10 +877,17 @@ Otherwise answer only the corrected section in the same format: no title, no exp
             val l = l0.replace("**", "")
             if (!l.trim().startsWith("- ")) return@mapNotNull null
             val (k, v) = keyed(l) ?: return@mapNotNull null
+            if (!isTerm(k, v)) return@mapNotNull null
             val q = (if (topic != null) "$topic: " else "") + k.trimEnd(':', ' ') + (if (isArabic(l)) "؟" else "?")
             q to v.trim().trimEnd('.').replace(LINK, "")
         }.filter { (q, a) -> cardOk(q, a, src) }
     }
+
+    /** النقطتان تفصلان بندًا عن تفصيله، لا داخل قوس («فورلان (بالإسبانية: …») ولا قبل كلام منقول («يقول: «…»»). */
+    private fun isTerm(k: String, v: String): Boolean =
+        listOf(k, v).all { x -> x.count { it == '(' } == x.count { it == ')' } } && v.trim().firstOrNull()?.let { it.isLetterOrDigit() || it in "([-+~<>≤≥" } == true &&
+            !SAYS.containsMatchIn(k.trim().trimEnd(':', ' '))
+    private val SAYS = Regex("(?i)(?:\\b(?:says?|said|asks?|asked|wrote|writes)|(?<!\\p{L})[وف]?(?:يقول|تقول|قال|قالت|يسأل|سأل|كتب|يضيف|أضاف))$")
 
     /** رابط في أول الجواب بلا معنى وحده: «أو الموت…»، «ويدعى…». */
     private val LINK = Regex("^(?:أو\\s+|و\\s?(?=(?:يُ?دعى|تُ?دعى|يُ?سمّ?ى|تُ?سمّ?ى|هو|هي)(?!\\p{L})))")

@@ -562,13 +562,16 @@ object AiOrganizer {
                 onStep(n++ / total.toFloat())
                 if (StudyGen.words(line) < 4) return@forEachIndexed
                 StudyGen.definition(line, src)?.let { made.add(it); return@forEachIndexed }
-                val key = "card:" + AiStructure.hash(Ai.version + "|" + g.lines.subList((i - 2).coerceAtLeast(0), (i + 2).coerceAtMost(g.lines.size)).joinToString("\n") + "|" + line)
+                val key = "card2:" + AiStructure.hash(Ai.version + "|" + g.lines.subList((i - 2).coerceAtLeast(0), (i + 2).coerceAtMost(g.lines.size)).joinToString("\n") + "|" + line)
                 val old = memo[key]
-                val c = if (old != null) old.split('\t').takeIf { it.size == 2 }?.let { it[0] to it[1] } else gen.card(g.lines, i)
-                    ?.let { (q, a) -> AiStructure.arabicQuestion(q, a) to a }?.takeIf { (q, a) -> AiStructure.cardOk(q, a, src) }
+                val c = if (old != null) old.split('\t').takeIf { it.size == 2 }?.let { it[0] to it[1] } else {
+                    suspend fun written(alone: Boolean) = gen.card(g.lines, i, alone)
+                        ?.let { (q, a) -> AiStructure.arabicQuestion(q, a) to a }?.takeIf { (q, a) -> AiStructure.cardOk(q, a, src) }
+                    // لا سؤال مقبولًا من النموذج: النقطة التي فيها رقم تصير «أكمل الفراغ»، وغيرها يُسأل عنها مرة ثانية
+                    written(false) ?: StudyGen.gap(line) ?: written(true)
+                }
                 if (old == null) memo[key] = c?.let { (q, a) -> q.replace('\t', ' ') + "\t" + a.replace('\t', ' ') } ?: ""
-                // لا سؤال مقبولًا من النموذج: النقطة التي فيها رقم تصير «أكمل الفراغ»
-                (c ?: StudyGen.gap(line))?.let { made.add(it) }
+                c?.let { made.add(it) }
             }
         }
         return AiStructure.dedupeCards(made + byCode)

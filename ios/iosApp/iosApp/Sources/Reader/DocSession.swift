@@ -37,6 +37,8 @@ final class DocSession: ObservableObject, Identifiable {
     @Published var title: String
     let isMap: Bool
     let repo = Repository.shared
+    /// القراءة المحسّنة لصفحات المستند (للملخصات).
+    lazy var rich = RichState(repo.dir(id).appendingPathComponent("rich", isDirectory: true))
 
     @Published var pdf: PDFDocument?
     @Published var failed: String? = nil
@@ -279,6 +281,9 @@ final class DocSession: ObservableObject, Identifiable {
         push(.ink(page: pageId, before: old, after: new))
         scheduleSave()
         scheduleHandRead(pageId)
+        // القراءة تنتظر حتى تتوقف الكتابة
+        RichState.busy(4)
+        startRich()
     }
 
     /// يضع حبرًا جديدًا على الصفحة (من الأشكال أو اللصق) ويحدّث الكانفاس.
@@ -305,6 +310,23 @@ final class DocSession: ObservableObject, Identifiable {
         let before = data
         f(&data)
         push(.data(before: before, after: data))
+        dataDirty = true
+        scheduleSave()
+    }
+
+    /// تعديل نص التمييزات دون عملية في التراجع: يصل إلى الخطوات المحفوظة أيضًا كي لا يعود النص القديم معها.
+    func replaceMarks(_ f: (TextMark) -> TextMark) {
+        func fixed(_ d: DocData) -> DocData { var o = d; o.marks = d.marks.map(f); return o }
+        func step(_ s: EditStep) -> EditStep {
+            switch s {
+            case .ink: return s
+            case let .data(a, b): return .data(before: fixed(a), after: fixed(b))
+            case let .both(a, b): return .both(step(a), step(b))
+            }
+        }
+        data = fixed(data)
+        undoStack = undoStack.map(step)
+        redoStack = redoStack.map(step)
         dataDirty = true
         scheduleSave()
     }
@@ -472,11 +494,26 @@ final class DocSession: ObservableObject, Identifiable {
                     self.handKeys[pid] = k
                     self.wordCache.removeValue(forKey: pid)
                     self.rereadWhenReady(pid, lang)
+                    self.startRich()
                 }
             }
         }
         handWork[pid] = work
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// كتابة لم تُقرأ بعد (أو تغيّرت بعد قراءتها).
+    func handPending(_ pid: String) -> Bool {
+        let d = drawing(for: pid)
+        guard d.strokes.contains(where: HandwritingWords.eligible) || handWords[pid] != nil else { return false }
+        if handKeys[pid] == HandwritingWords.key(d, lang: AppController.shared.hwLang) { return false }
+        if handWork[pid] == nil { scheduleHandRead(pid) }
+        return true
+    }
+
+    /// كلمات خط اليد وما جُمّل منه، وهي آخر كلمات الصفحة.
+    func handCount(_ pid: String) -> Int {
+        data.converted.reduce(handWords[pid]?.count ?? 0) { $0 + ($1.page == pid ? $1.words.count : 0) }
     }
 
     /// حزمة قراءة خط اليد ما زالت تُنزَّل: حين تجهز يُعاد قراءة ما كُتب بها بدل القراءة الاحتياطية.
@@ -500,7 +537,7 @@ final class DocSession: ObservableObject, Identifiable {
     @discardableResult
     func snapHighlight(_ index: Int, pts: [RelPt], color: UInt32, band: CGFloat) -> Bool {
         guard let pid = pageId(index) else { return false }
-        let ws = words(index)
+        let ws = markable(index)
         let idx = TextLayout.wordsUnder(ws, pts, band: band)
         guard !idx.isEmpty else { return false }
         let c = AppController.shared
@@ -511,9 +548,11 @@ final class DocSession: ObservableObject, Identifiable {
     @discardableResult
     func markWords(_ index: Int, _ idx: [Int], color: UInt32, inSummary: Bool) -> Bool {
         guard let pid = pageId(index), !idx.isEmpty else { return false }
-        guard let res = MarkMerge.add(existing: marks(onPage: pid), page: pid, words: words(index), idx: idx, color: color, now: nowMs(),
+        let old = marks(onPage: pid)
+        guard let res = MarkMerge.add(existing: old, page: pid, words: markable(index), idx: idx, color: color, now: nowMs(),
                                       inSummary: inSummary, rich: richPage(pid)) else { return false }
         edit { d in d.marks = d.marks.filter { $0.page != pid } + res.marks }
+        noteWaiting(pid, old: old, new: res.marks)
         if let m = res.message { AppController.shared.message(m) }
         return true
     }
@@ -1097,7 +1136,10 @@ final class DocSession: ObservableObject, Identifiable {
 
     /// يحفظ ما تغيّر. الكتابة على القرص في طابور خلفي؛ wait = ننتظرها (قبل التصدير والإغلاق والنسخ).
     /// بعد إغلاق التبويب: لا قراءة بعده، وتُحذف صور لم يعد يستعملها شيء.
-    func closed() { sweepImages() }
+    func closed() {
+        stopRich()
+        sweepImages()
+    }
 
     func flush(wait: Bool = true) {
         saveWork?.cancel()
@@ -1344,12 +1386,20 @@ final class DocSession: ObservableObject, Identifiable {
                 guard let self = self else { return }
                 self.ocrRunning = false
                 self.saveOcr()
+                self.startRich()
                 if !quiet { AppController.shared.say(.done, L("اكتملت قراءة النص", "Text reading finished")) }
             }
         }
     }
 
     func stopOcr() { ocrRunning = false }
+
+    /// كلمات صفحة قُرئت وحدها.
+    func ocrDone(_ pid: String, _ ws: [OcrWord]) {
+        ocr[pid] = ws
+        wordCache.removeValue(forKey: pid)
+        saveOcr()
+    }
 
     private var autoReading = false
 
@@ -1374,6 +1424,7 @@ final class DocSession: ObservableObject, Identifiable {
                 guard let self = self else { return }
                 self.autoReading = false
                 self.saveOcr()
+                self.startRich()
             }
         }
     }
@@ -1385,9 +1436,8 @@ final class DocSession: ObservableObject, Identifiable {
             let ws = TextLayout.ocrWords(page)
             DispatchQueue.main.async {
                 guard let self = self else { return }
-                self.ocr[pid] = ws
-                self.wordCache.removeValue(forKey: pid)
-                self.saveOcr()
+                self.ocrDone(pid, ws)
+                self.startRich()
                 then()
             }
         }

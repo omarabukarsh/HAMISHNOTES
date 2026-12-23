@@ -3,7 +3,7 @@ import Foundation
 /// القراءة المحسّنة لصفحة: كلماتها مع معرفة السطر والجزء (عنوان، فقرة، بند، جدول، معادلة) والأسهم بين النصوص.
 /// تُستعمل للملخصات فقط؛ البحث والنسخ والتحديد تبقى على القراءة العادية كما هي.
 /// الإحداثيات بنفس نظام OcrWord (نسبةً لعرض الصفحة).
-struct RichWord: Codable, Equatable {
+struct RichWord: Codable, Hashable {
     var text: String
     var l: CGFloat, t: CGFloat, r: CGFloat, b: CGFloat
     var line: Int

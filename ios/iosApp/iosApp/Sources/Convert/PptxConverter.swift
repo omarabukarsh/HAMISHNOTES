@@ -84,6 +84,8 @@ final class PptxDeck {
     let width: CGFloat
     let height: CGFloat
     let slides: [String]
+    /// رقم أول شريحة كما في إعدادات العرض.
+    let firstNumber: Int
     let defaultText: XEl?
     let tableStyles: XEl?
     var xmlCache: [String: XEl?] = [:]
@@ -106,6 +108,7 @@ final class PptxDeck {
         slides = list
         tableStyles = tsPath.flatMap { PptxDeck.readXml(z, idx, $0) }
         defaultText = pres.kid("defaultTextStyle")
+        firstNumber = Int(pres.num("firstSlideNum") ?? 1)
     }
 
     func bytes(_ path: String) -> Data? {
@@ -191,6 +194,8 @@ final class PptxRenderer {
         let g: CGContext
         /// الجزء الذي تُقرأ منه العلاقات (الصور) للشكل الحالي.
         var owner: Part
+        /// رقم الشريحة الظاهر (حقل slidenum).
+        var number = 1
 
         func on(_ p: Part) -> Ctx { var c = self; c.owner = p; return c }
         var scheme: XEl? { theme?.kid("themeElements")?.kid("clrScheme") }
@@ -209,7 +214,7 @@ final class PptxRenderer {
         var clrMap: [String: String] = [:]
         master?.root.kid("clrMap")?.attrMap.forEach { clrMap[$0.key] = $0.value }
         slide.root.kid("clrMapOvr")?.kid("overrideClrMapping")?.attrMap.forEach { clrMap[$0.key] = $0.value }
-        let ctx = Ctx(slide: slide, layout: layout, master: master, theme: theme, clrMap: clrMap, g: g, owner: slide)
+        let ctx = Ctx(slide: slide, layout: layout, master: master, theme: theme, clrMap: clrMap, g: g, owner: slide, number: deck.firstNumber + i)
 
         g.saveGState()
         let full = CGRect(x: 0, y: 0, width: deck.width, height: deck.height)
@@ -642,7 +647,7 @@ final class PptxRenderer {
 
     /// تحويل إحداثيات أبناء المجموعة إلى إحداثيات الشريحة: x' = sx·x + tx.
     /// لا نكبّر السياق نفسه، فيبقى سُمك الخطوط وحجم النص كما هو في باوربوينت.
-    struct GMap { let sx: CGFloat; let sy: CGFloat; let tx: CGFloat; let ty: CGFloat }
+    struct GMap { let sx: CGFloat; let sy: CGFloat; let tx: CGFloat; let ty: CGFloat; var mirrored = false }
     var gmap: GMap? = nil
 
     func xf(_ x: XEl) -> Xf? {
@@ -692,7 +697,16 @@ final class PptxRenderer {
             let box: CGRect
             if let t = sp.kid("txXfrm").flatMap({ self.xf($0) }) { box = t.rect }
             else { box = textRect(geomPr, xf.w, xf.h).offsetBy(dx: xf.x, dy: xf.y) }
+            // المجموعة المعكوسة تعكس أشكالها لا كلامها
+            let back = gmap?.mirrored ?? false
+            if back {
+                g.saveGState()
+                g.translateBy(x: box.midX, y: 0)
+                g.scaleBy(x: -1, y: 1)
+                g.translateBy(x: -box.midX, y: 0)
+            }
             drawText(ctx, tb, box, sp, inh, style)
+            if back { g.restoreGState() }
         }
         g.restoreGState()
     }
@@ -771,7 +785,8 @@ final class PptxRenderer {
             }
             let sx = cw > 0 ? gx.w / cw : 1
             let sy = chh > 0 ? gx.h / chh : 1
-            gmap = GMap(sx: sx, sy: sy, tx: gx.x - cx * sx, ty: gx.y - cy * sy)
+            gmap = GMap(sx: sx, sy: sy, tx: gx.x - cx * sx, ty: gx.y - cy * sy,
+                        mirrored: (gx.flipH != gx.flipV) != (parent?.mirrored ?? false))
         }
         drawTree(ctx, grp, templateLayer: templateLayer)
         gmap = parent
@@ -791,7 +806,7 @@ final class PptxRenderer {
                     ?? ctx.owner.rels.values.first(where: { $0.type.hasSuffix("/diagramDrawing") })?.target,
                   let drawing = part(drawingPath), let tree = drawing.root.kid("spTree") else { return }
             let parent = gmap
-            gmap = GMap(sx: parent?.sx ?? 1, sy: parent?.sy ?? 1, tx: x.x, ty: x.y)
+            gmap = GMap(sx: parent?.sx ?? 1, sy: parent?.sy ?? 1, tx: x.x, ty: x.y, mirrored: parent?.mirrored ?? false)
             drawTree(ctx.on(drawing), tree, templateLayer: false)
             gmap = parent
             return

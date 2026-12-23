@@ -151,7 +151,9 @@ extension PptxRenderer {
             }
             for r in p.kids {
                 switch r.name {
-                case "r", "fld": appendRun(r.kid("t")?.textContent ?? "", r.kid("rPr"))
+                case "r": appendRun(r.kid("t")?.textContent ?? "", r.kid("rPr"))
+                // رقم الشريحة يُحسب: بعض الملفات تحفظ مكانه «‹#›»
+                case "fld": appendRun(r.attr("type") == "slidenum" ? String(ctx.number) : r.kid("t")?.textContent ?? "", r.kid("rPr"))
                 case "br": appendRun("\u{2028}", r.kid("rPr"))
                 default: break
                 }

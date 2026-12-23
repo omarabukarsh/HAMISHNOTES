@@ -266,6 +266,7 @@ private let RT_TEXT_BYTES = 0x0FA8
 private let RT_STYLE_TEXT = 0x0FA1
 private let RT_TEXT_RULER = 0x0FA6
 private let RT_OUTLINE_REF = 0x0F9E
+private let RT_SLIDE_NUMBER = 0x0FD8
 private let RT_MASTER_STYLE = 0x0FA3
 private let RT_COLOR_SCHEME = 0x07F0
 private let RT_FONT_COLLECTION = 0x07D5
@@ -331,11 +332,13 @@ final class PptDeck {
     let fonts: [String]
     let blips: [PptRec]
     let defaultStyle: PptRec?
+    /// رقم أول شريحة كما في إعدادات العرض.
+    let firstNumber: Int
     var slides: [PptSheet] = []
     var masters: [Int: PptSheet] = [:]
     var imgCache: [Int: CGImage?] = [:]
 
-    private init(doc: [UInt8], pictures: [UInt8]?, width: CGFloat, height: CGFloat, fonts: [String], blips: [PptRec], defaultStyle: PptRec?) {
+    private init(doc: [UInt8], pictures: [UInt8]?, width: CGFloat, height: CGFloat, fonts: [String], blips: [PptRec], defaultStyle: PptRec?, firstNumber: Int) {
         self.doc = doc
         self.pictures = pictures
         self.width = width
@@ -343,6 +346,7 @@ final class PptDeck {
         self.fonts = fonts
         self.blips = blips
         self.defaultStyle = defaultStyle
+        self.firstNumber = firstNumber
     }
 
     static func open(_ url: URL) throws -> PptDeck {
@@ -393,8 +397,10 @@ final class PptDeck {
         } ?? []
         let dgg = docRec.kid(RT_DRAWING_GROUP)?.kid(F_DGG)
         let blips = dgg?.kid(F_BSTORE)?.kidsOf(F_BSE) ?? []
+        var firstNumber = 1
+        if let a = atom, a.len >= 34 { firstNumber = a.u16(32) }
         let deck = PptDeck(doc: doc, pictures: pics, width: w, height: h, fonts: fonts, blips: blips,
-                           defaultStyle: env?.kidsOf(RT_MASTER_STYLE).first)
+                           defaultStyle: env?.kidsOf(RT_MASTER_STYLE).first, firstNumber: firstNumber)
 
         func sheetFor(_ ref: Int, _ texts: [PptTextBlock]) -> PptSheet? {
             guard let off = persist[ref], let r = PptRec.at(doc, off), r.type == RT_SLIDE || r.type == RT_MAIN_MASTER else { return nil }
@@ -544,6 +550,10 @@ private final class PptRenderer {
     var styles: [Int: PptRec] = [:]
     var texts: [PptTextBlock] = []
     var masterShapes: [Int: PptRec] = [:]
+    /// رقم الشريحة كما يعرضه باوربوينت مكان حقل الرقم.
+    var number = 1
+    /// داخل مجموعة معكوسة أفقيًا أو رأسيًا (لا كليهما).
+    var mirrored = false
     let MU = PptConverter.MU
     let EMU = PptConverter.EMU
 
@@ -566,6 +576,8 @@ private final class PptRenderer {
     func renderSlide(_ index: Int) {
         guard index >= 0, index < deck.slides.count else { return }
         let slide = deck.slides[index]
+        number = deck.firstNumber + index
+        mirrored = false
         scheme = schemeOf(slide) ?? [OColor.white, OColor.black, OColor.rgb(136, 136, 136), OColor.black,
                                      0xFFBBE0E3, 0xFF333399, 0xFF009999, 0xFF99CC00]
         var main: PptSheet? = slide
@@ -667,7 +679,10 @@ private final class PptRenderer {
                     if rot != 0 { rotate(rot, c) }
                     if hs.flipH || hs.flipV { flip(hs.flipH, hs.flipV, c) }
                 }
+                let was = mirrored
+                if turned && hs.flipH != hs.flipV { mirrored = !was }
                 drawGroup(k, nm, master: master)
+                mirrored = was
                 if turned { g.restoreGState() }
             } else if k.type == F_SP {
                 if i == 0 { continue }   // وصف المجموعة نفسها
@@ -1137,7 +1152,11 @@ private final class PptRenderer {
             }
         }
         // النص
-        if let tb = textOf(s) { drawText(tb, s, p, r, prst) }
+        // انعكاس الشكل لا يعكس كلامه: باوربوينت يعرضه مقروءًا (والمقلوب رأسيًا يدور نصف دورة)
+        if let tb = textOf(s) {
+            if (s.flipH != s.flipV) != mirrored { flip(true, false, c) }
+            drawText(tb, s, p, r, prst)
+        }
     }
 
     func arrow(_ kind: Int, _ fx: CGFloat, _ fy: CGFloat, _ tx: CGFloat, _ ty: CGFloat, _ lw: CGFloat, _ col: ARGB) {
@@ -1238,6 +1257,7 @@ private final class PptRenderer {
         var ruler: [UInt8]? = nil
         // امتداد PowerPoint 2000 (___PPT9) في ClientData: الترقيم التلقائي
         let pp9 = pp9Of(s.sp.kid(F_CLIENT_DATA))
+        let numberAt: [Int] = tb.kids().filter { $0.type == RT_SLIDE_NUMBER && $0.len >= 4 }.map { $0.i32(0) }
         for r in tb.kids() {
             switch r.type {
             case RT_TEXT_RULER: ruler = r.bytes()
@@ -1253,6 +1273,13 @@ private final class PptRenderer {
                 return t
             default: break
             }
+        }
+        // حقل رقم الشريحة محفوظ نجمة، ومكانه سجل منفصل
+        if var t = text {
+            for at in numberAt.sorted(by: >) where t.indices.contains(at) && t[at] == 0x2A {
+                t.replaceSubrange(at...at, with: Array(String(number).utf16))
+            }
+            text = t
         }
         return text.map { PptTextBlock(type: type, text: $0, style: style, ruler: ruler, pp9: pp9) }
     }

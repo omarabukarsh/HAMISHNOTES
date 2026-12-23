@@ -54,7 +54,7 @@ struct TextSelectionBar: View {
     @State private var card: SummaryDrawer.CardDraft? = nil
 
     var body: some View {
-        let text = (session.textSel?.string ?? session.wordSel?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = (session.textSel?.string ?? session.wordSel.map(session.copyText) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         VStack(spacing: 6) {
         // ما الذي حُدّد: بداية النص وعدد كلماته
         if !text.isEmpty {

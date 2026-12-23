@@ -11,6 +11,10 @@ packages:
   RevenueCat:
     url: https://github.com/RevenueCat/purchases-ios-spm
     from: "5.0.0"
+  # تشغيل نماذج القراءة المحسّنة على الجهاز (Resources/rich)
+  onnxruntime:
+    url: https://github.com/microsoft/onnxruntime-swift-package-manager
+    from: "1.20.0"
 settings:
   base:
     MARKETING_VERSION: "1.0"
@@ -33,6 +37,10 @@ targets:
       - path: Resources/licenses
         type: folder
         buildPhase: resources
+      # نماذج القراءة المحسّنة للملخصات (تعمل دون إنترنت)
+      - path: Resources/rich
+        type: folder
+        buildPhase: resources
       # خطوط بمقاسات خطوط Office لمحوّل الباوربوينت (Carlito وCaladea وLiberation)
       - path: Resources/office
         type: folder
@@ -48,6 +56,7 @@ targets:
       # أداة الشاشة الرئيسية (وقت الدراسة، أقرب امتحان، متابعة آخر مستند)
       - target: HamishWidget
       - package: RevenueCat
+      - package: onnxruntime
     settings:
       base:
         PRODUCT_NAME: Hamish

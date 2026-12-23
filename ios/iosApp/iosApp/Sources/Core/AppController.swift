@@ -1280,6 +1280,9 @@ final class AppController: ObservableObject {
                 tabs.append(s)
             }
         }
+        // القراءة المحسّنة للملخصات تبدأ في الخلفية دون انتظار المستخدم
+        // (لاحقًا: تُفتح المستندات السابقة أثناء إنشاء AppController نفسه)
+        DispatchQueue.main.async { [weak self] in self?.tabs.first { $0.id == id }?.startRich() }
         update(id) { $0.lastOpened = nowMs() }
         if activate { self.activate(id) }
         saveSession()

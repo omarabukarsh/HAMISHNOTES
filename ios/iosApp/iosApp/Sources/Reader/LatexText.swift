@@ -79,7 +79,7 @@ enum LatexText {
 
     private static let rules: [(NSRegularExpression, String)] = [
         (rx("\\s+"), " "), (rx("\\( "), "("), (rx(" \\)"), ")"), (rx(" ([,;])"), "$1"), (rx("([,;])(?=\\S)"), "$1 "),
-        (rx("(^|[(\\[=<>≤≥≈,/→] ?)− "), "$1−"), (rx("(^|[(\\[=<>≤≥≈,/→] ?)± "), "$1±")
+        (rx("\\[ ?(\\[[^\\[\\];]*;[^\\[\\]]*\\]) ?\\]"), "$1"), (rx("(^|[(\\[=<>≤≥≈,/→] ?)− "), "$1−"), (rx("(^|[(\\[=<>≤≥≈,/→] ?)± "), "$1±")
     ]
     private static func tidy(_ s: String) -> String { rules.reduce(s) { $0.replacing($1.0, $1.1) }.trimmed().trimEnd(",;").trimmed() }
 }

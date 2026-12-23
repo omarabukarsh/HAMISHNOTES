@@ -18,6 +18,10 @@ private let ossItems: [OssItem] = [
     OssItem(name: "Almarai font", owner: "Boutros Fonts", license: "SIL Open Font License 1.1", asset: "ofl-1.1"),
     OssItem(name: "Caveat font", owner: "The Caveat Project Authors", license: "SIL Open Font License 1.1", asset: "ofl-caveat"),
     OssItem(name: "Phosphor Icons", owner: "Phosphor Icons", license: "MIT License", asset: "mit-phosphor"),
+    OssItem(name: "PaddleOCR and PaddleX models (PP-OCRv5 text detection, PP-OCRv5 Arabic, SLANet_plus, PP-DocLayout-S)", owner: "PaddlePaddle Authors",
+            license: "Apache License 2.0", asset: "apache-2.0"),
+    OssItem(name: "ONNX Runtime", owner: "Microsoft Corporation", license: "MIT License", asset: "mit-onnxruntime"),
+    OssItem(name: "Pix2Text MFR 1.5 (formula model)", owner: "Breezedeus", license: "MIT License", asset: "mit-pix2text"),
     OssItem(name: "PDFKit, Vision, StoreKit", owner: "Apple Inc.", license: L("أطر نظام iPadOS", "iPadOS system frameworks"), asset: nil)
 ]
 

@@ -307,6 +307,7 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
     /// التمرير جارٍ: الصفحات الظاهرة حديثًا لا ترسم حبرها الآن، بل بعد أن يهدأ التمرير (0.15 ث).
     private func noteScroll() {
         PageOverlayView.scrollBusy = true
+        RichState.busy(0.8)
         idleWork?.cancel()
         let w = DispatchWorkItem { [weak self] in
             PageOverlayView.scrollBusy = false

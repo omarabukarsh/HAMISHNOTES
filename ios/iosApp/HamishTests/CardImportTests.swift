@@ -85,6 +85,37 @@ final class CardImportTests: XCTestCase {
         }
     }
 
+    func testDumpOrders() throws {
+        let url = try XCTUnwrap(Bundle(for: CardImportTests.self).url(forResource: "arabic-office", withExtension: "pdf"))
+        for v in ["string", "count-string", "string-nosel", "att-string", "font-string", "string-count-att", "string-twice", "app"] {
+            let page = try XCTUnwrap(PDFDocument(url: url)?.page(at: 0))
+            var str = ""
+            var ask = true
+            switch v {
+            case "count-string": _ = page.numberOfCharacters; str = page.string ?? ""
+            case "string-nosel": str = page.string ?? ""; ask = false
+            case "att-string": _ = page.attributedString; str = page.string ?? ""
+            case "font-string": _ = TextLayout.hasFonts(page); str = page.string ?? ""
+            case "string-count-att": str = page.string ?? ""; _ = page.numberOfCharacters; _ = page.attributedString
+            case "app": _ = TextLayout.pdfWords(page); str = page.string ?? ""
+            default: str = page.string ?? ""
+            }
+            let u = Array(str.utf16)
+            var out: [String] = []
+            for (r, _) in TextLayout.wordRanges(u) {
+                let w = String(utf16CodeUnits: Array(u[r.location..<r.location + r.length]), count: r.length)
+                guard ["37.5", "Amoxicillin", "Last", "here."].contains(w), let sel = page.selection(for: r) else { continue }
+                let s1 = ask ? sel.string ?? "nil" : "-"
+                let b = sel.bounds(for: page)
+                out.append("\(r.location) [\(w)]=[\(s1)] \(Int(b.minX))-\(Int(b.maxX)) then [\(sel.string ?? "nil")]")
+            }
+            let after = page.string ?? ""
+            print("DUMP order \(v): len \(u.count) count \(page.numberOfCharacters) same later \(after == str) \(after.utf16.count) | \(out.joined(separator: " | ")) | \(String(str.dropFirst(100).prefix(40)).replacingOccurrences(of: "\n", with: "/"))")
+        }
+        let page = try XCTUnwrap(PDFDocument(url: url)?.page(at: 0))
+        for w in TextLayout.pdfWords(page) where w.t > 0.2 && w.t < 0.26 || w.text == "37.5" { print("DUMP word \(w.text) \(Int(w.l * 595.3))-\(Int(w.r * 595.3)) y \(Int(w.t * 595.3)) line \(w.line)") }
+    }
+
     /// صفحة ممسوحة: لا يُؤخذ منها نص يضيفه النظام.
     func testScannedPageHasNoLayer() throws {
         let url = try XCTUnwrap(Bundle(for: CardImportTests.self).url(forResource: "reading", withExtension: "pdf"))

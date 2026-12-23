@@ -381,6 +381,8 @@ enum TextLayout {
     static func plainForms(_ s: String) -> String {
         func form(_ v: UInt32) -> Bool { (0xFB00...0xFDFF).contains(v) || (0xFE70...0xFEFC).contains(v) }
         guard s.unicodeScalars.contains(where: { form($0.value) }) else { return s }
-        return s.unicodeScalars.map { form($0.value) ? String($0).precomposedStringWithCompatibilityMapping : String($0) }.joined()
+        // الياء أول الكلمة ووسطها بشكل الياء الفارسية (الشكل واحد)، وآخرها بلا نقطتين
+        let yeh: [UInt32: String] = [0xFBFC: "ى", 0xFBFD: "ى", 0xFBFE: "ي", 0xFBFF: "ي"]
+        return s.unicodeScalars.map { yeh[$0.value] != nil ? yeh[$0.value]! : form($0.value) ? String($0).precomposedStringWithCompatibilityMapping : String($0) }.joined()
     }
 }

@@ -35,7 +35,7 @@ extension TextLayout {
     /// وهي في العربية بترتيب الرسم لا القراءة)، أما موضع مدى من الحروف فصحيح.
     static func pdfWords(_ page: PDFPage) -> [OcrWord] {
         // نص يضيفه النظام لصفحة ممسوحة أثناء عرضها: طلب مواضعه يُسقط التطبيق
-        guard hasFonts(page), page.numberOfCharacters > 0, let str = page.string else { return [] }
+        guard hasFonts(page), let str = page.string, page.numberOfCharacters > 0 else { return [] }
         let chars = Array(str.utf16)
         let W = max(1, displaySize(page).width)
         let styled = page.attributedString
@@ -53,7 +53,8 @@ extension TextLayout {
         var line = 0, from = -1
         var last: CGRect?
         for (range, row) in wordRanges(chars) {
-            guard let sel = page.selection(for: range) else { continue }
+            // نص التحديد يُطلب قبل موضعه
+            guard let sel = page.selection(for: range), sel.string != nil else { continue }
             if row != from { if from >= 0 { line += 1 }; from = row; last = nil }
             var size: CGFloat = 0
             if let a = styled, range.location < a.length, let f = a.attribute(.font, at: range.location, effectiveRange: nil) as? UIFont { size = f.pointSize }

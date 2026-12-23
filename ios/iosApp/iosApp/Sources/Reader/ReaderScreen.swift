@@ -593,20 +593,6 @@ private struct ReaderTopBar: View {
                 withAnimation(Motion.enter) { s.toggleInsert() }
             }) { PhIcon(s.insertBarOpen ? "ph_caret_up" : "ph_caret_down", Palette.chromeFg, 20, L("أدوات الإدراج", "Insert tools")) }
         }
-        // التسجيل جارٍ في هذا المستند: العدّاد يبقى ظاهرًا في الشريط حتى لو أُغلق شريط الإدراج
-        if audio.recordingDoc == s.id {
-            Button { audio.windowCollapsed = false } label: {
-                HStack(spacing: 5) {
-                    Circle().fill(Palette.danger).frame(width: 8, height: 8)
-                    Text(mmss(audio.elapsed)).font(Fonts.sans(12, .bold)).foregroundColor(Palette.chromeOnChip).monospacedDigit()
-                }
-                .padding(.horizontal, 10).modifier(BarHeight())
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.chromeChip))
-                .padding(.horizontal, 2)
-            }
-            .buttonStyle(PressScale())
-            .accessibilityLabel(L("التسجيل جارٍ", "Recording"))
-        }
     }
     /// «⋮» خيارات الصفحة والإعدادات: ثابت دائمًا في آخر الشريط.
     private var moreButton: some View {

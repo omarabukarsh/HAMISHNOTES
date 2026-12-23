@@ -1,6 +1,7 @@
 package com.hamishnotes.app
 
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -149,5 +150,20 @@ class StudyEditTest {
         assertNull(both.check("", p) { _, _ -> listOf(passage(src), passage("agree 5")) })
         // رقمان محتملان: لا اقتراح
         assertEquals("" to "", StudyCheck.suggest("طوله 5", "طوله 3 وعرضه 4"))
+    }
+
+    /** النموذج الثاني يُركَّب من المشترك ومن أجزائه، بايتًا بايتًا. */
+    @Test fun theSecondModelIsRebuiltFromTheSharedParts() {
+        val r = java.util.Random(7)
+        val base = ByteArray(3_000_000).also { r.nextBytes(it) }
+        val full = ByteArray(3_100_000).also { r.nextBytes(it) }
+        val shared = listOf(0L, 4096L, 10_000L, 2_500_000L)
+        val own = java.io.ByteArrayOutputStream()
+        var at = 0
+        for ((s, n) in shared.chunked(2).map { it[0].toInt() to it[1].toInt() }) { base.copyInto(full, s, s, s + n); own.write(full, at, s - at); at = s + n }
+        own.write(full, at, full.size - at)
+        val out = java.io.ByteArrayOutputStream()
+        Ai.join(own.toByteArray().inputStream(), base.inputStream(), shared, out)
+        assertArrayEquals(full, out.toByteArray())
     }
 }

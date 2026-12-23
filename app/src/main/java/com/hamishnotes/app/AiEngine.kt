@@ -37,8 +37,8 @@ object Ai {
 
     private lateinit var ctx: Context
     private val dispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
-    /** نموذج داخل الحزمة، وملف نصي بجانبه فيه «بصمة-حجم». */
-    private class Model(val asset: String, val stamp: String) { var version = ""; var engine: Engine? = null }
+    /** نموذج داخل الحزمة، وملف نصي بجانبه فيه «بصمة-حجم»، ثم إن وُجد: أماكن ما يطابق نموذج الدراسة (بداية وطول) فلا يُخزَّن مرتين. */
+    private class Model(val asset: String, val stamp: String) { var version = ""; var shared = emptyList<Long>(); var engine: Engine? = null }
     private val study = Model("model.litertlm", "version.txt")
     private val judge = Model("judge.litertlm", "judge.txt")
     private var idleJob: Job? = null
@@ -65,7 +65,11 @@ object Ai {
         if (::ctx.isInitialized) return
         ctx = context.applicationContext
         val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        for (m in listOf(study, judge)) m.version = try { ctx.assets.open("$DIR/${m.stamp}").bufferedReader().use { it.readText().trim() } } catch (t: Throwable) { "" }
+        for (m in listOf(study, judge)) try {
+            val l = ctx.assets.open("$DIR/${m.stamp}").bufferedReader().use { it.readText().trim() }.lines()
+            m.shared = l.drop(1).flatMap { it.split(' ') }.filter { it.isNotEmpty() }.map { it.toLong() }
+            m.version = l[0].trim()
+        } catch (t: Throwable) { m.version = "" }
         version = study.version + "|" + judge.version
         ready = study.version.isNotEmpty() && judge.version.isNotEmpty() && !am.isLowRamDevice && Build.SUPPORTED_ABIS.any { it == "arm64-v8a" || it == "x86_64" }
         // النماذج الكبيرة التي كانت تُنزَّل أُلغيت: تُحذف ملفاتها لتعود مساحتها (غيغابايتات)
@@ -80,9 +84,36 @@ object Ai {
         // نسخة أقدم من النموذج، أو نسخ لم يكتمل
         dir.listFiles()?.filter { it.name != "${study.version}.litertlm" && it.name != "${judge.version}.litertlm" }?.forEach { it.delete() }
         val tmp = File(dir, "part")
-        tmp.outputStream().use { o -> ctx.assets.open("$DIR/${m.asset}").use { it.copyTo(o, 1 shl 20) } }
-        check(tmp.length() == size && tmp.renameTo(out)) { "study model copy" }
+        val sha = java.security.MessageDigest.getInstance("SHA-256")
+        java.security.DigestOutputStream(tmp.outputStream(), sha).use { o ->
+            ctx.assets.open("$DIR/${m.asset}").use { own ->
+                if (m.shared.isEmpty()) own.copyTo(o, 1 shl 20) else ctx.assets.open("$DIR/${study.asset}").use { join(own, it, m.shared, o) }
+            }
+        }
+        check(tmp.length() == size && sha.digest().joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }.startsWith(m.version.substringBefore('-')) && tmp.renameTo(out)) { "study model copy" }
         return out
+    }
+
+    /** يعيد تركيب ملف: ما في [shared] (بداية وطول، بالترتيب) من [base] بمكانه نفسه، والباقي من [own] متتاليًا. */
+    internal fun join(own: java.io.InputStream, base: java.io.InputStream, shared: List<Long>, out: java.io.OutputStream) {
+        val buf = ByteArray(1 shl 20)
+        fun move(from: java.io.InputStream, count: Long, to: java.io.OutputStream?) {
+            var left = count
+            while (left > 0) {
+                val n = from.read(buf, 0, minOf(left, buf.size.toLong()).toInt())
+                if (n < 0) throw java.io.EOFException("study model")
+                to?.write(buf, 0, n)
+                left -= n
+            }
+        }
+        var at = 0L
+        for ((start, len) in shared.chunked(2).map { it[0] to it[1] }) {
+            move(own, start - at, out)
+            move(base, start - at, null)
+            move(base, len, out)
+            at = start + len
+        }
+        own.copyTo(out, buf.size)
     }
 
     private suspend fun open(m: Model): Engine {

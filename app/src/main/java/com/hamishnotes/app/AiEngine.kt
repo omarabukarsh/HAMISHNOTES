@@ -27,7 +27,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * نموذج الدراسة المدرَّب: يصل داخل التطبيق نفسه (assets/study)، بلا تنزيل ولا إنترنت.
+ * نموذج الدراسة المدرَّب، ومعه نموذج يحكم على البطاقات: يصلان داخل التطبيق نفسه (assets/study)، بلا تنزيل ولا إنترنت.
  * يُنسخ مرة واحدة إلى مساحة التطبيق لأن المشغّل يفتحه بمساره. لا يخرج أي نص من الجهاز.
  */
 object Ai {
@@ -37,7 +37,10 @@ object Ai {
 
     private lateinit var ctx: Context
     private val dispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
-    private var engine: Engine? = null
+    /** نموذج داخل الحزمة، وملف نصي بجانبه فيه «بصمة-حجم». */
+    private class Model(val asset: String, val stamp: String) { var version = ""; var engine: Engine? = null }
+    private val study = Model("model.litertlm", "version.txt")
+    private val judge = Model("judge.litertlm", "judge.txt")
     private var idleJob: Job? = null
 
     /** الجهاز 64 بت وذاكرته تكفي، والنموذج داخل الحزمة. */
@@ -54,7 +57,7 @@ object Ai {
     @Volatile var loaded = false
         private set
 
-    /** بصمة النموذج وحجمه بالبايت: «بصمة-حجم». تدخل في مفاتيح الذاكرة، فنموذج جديد لا يأخذ أجوبة القديم. */
+    /** بصمة النموذجين. تدخل في مفاتيح الذاكرة، فنموذج جديد لا يأخذ أجوبة القديم. */
     var version = ""
         private set
 
@@ -62,34 +65,35 @@ object Ai {
         if (::ctx.isInitialized) return
         ctx = context.applicationContext
         val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        version = try { ctx.assets.open("$DIR/version.txt").bufferedReader().use { it.readText().trim() } } catch (t: Throwable) { "" }
-        ready = version.isNotEmpty() && !am.isLowRamDevice && Build.SUPPORTED_ABIS.any { it == "arm64-v8a" || it == "x86_64" }
+        for (m in listOf(study, judge)) m.version = try { ctx.assets.open("$DIR/${m.stamp}").bufferedReader().use { it.readText().trim() } } catch (t: Throwable) { "" }
+        version = study.version + "|" + judge.version
+        ready = study.version.isNotEmpty() && judge.version.isNotEmpty() && !am.isLowRamDevice && Build.SUPPORTED_ABIS.any { it == "arm64-v8a" || it == "x86_64" }
         // النماذج الكبيرة التي كانت تُنزَّل أُلغيت: تُحذف ملفاتها لتعود مساحتها (غيغابايتات)
         AppController.scope.launch(Dispatchers.IO) { try { File(ctx.filesDir, "models").deleteRecursively() } catch (t: Throwable) {} }
     }
 
-    private fun file(): File {
-        val size = version.substringAfter('-').toLong()
+    private fun file(m: Model): File {
+        val size = m.version.substringAfter('-').toLong()
         val dir = File(ctx.noBackupFilesDir, DIR).apply { mkdirs() }
-        val out = File(dir, "$version.litertlm")
+        val out = File(dir, "${m.version}.litertlm")
         if (out.length() == size) return out
         // نسخة أقدم من النموذج، أو نسخ لم يكتمل
-        dir.listFiles()?.forEach { it.delete() }
+        dir.listFiles()?.filter { it.name != "${study.version}.litertlm" && it.name != "${judge.version}.litertlm" }?.forEach { it.delete() }
         val tmp = File(dir, "part")
-        tmp.outputStream().use { o -> ctx.assets.open("$DIR/model.litertlm").use { it.copyTo(o, 1 shl 20) } }
+        tmp.outputStream().use { o -> ctx.assets.open("$DIR/${m.asset}").use { it.copyTo(o, 1 shl 20) } }
         check(tmp.length() == size && tmp.renameTo(out)) { "study model copy" }
         return out
     }
 
-    private suspend fun open(): Engine {
-        engine?.let { return it }
+    private suspend fun open(m: Model): Engine {
+        m.engine?.let { return it }
         engineStatus = L("تجهيز النموذج…", "Preparing the model…")
         try {
             RichReader.release()
             return withContext(dispatcher) {
                 val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
                 val cache = File(ctx.cacheDir, DIR).apply { mkdirs() }
-                val e = Engine(EngineConfig(modelPath = file().path, backend = Backend.CPU(threads), maxNumTokens = CONTEXT, cacheDir = cache.path))
+                val e = Engine(EngineConfig(modelPath = file(m).path, backend = Backend.CPU(threads), maxNumTokens = CONTEXT, cacheDir = cache.path))
                 try {
                     e.initialize()
                 } catch (t: Throwable) {
@@ -97,7 +101,7 @@ object Ai {
                     throw t
                 }
                 loaded = true
-                engine = e
+                m.engine = e
                 e
             }
         } finally {
@@ -105,13 +109,13 @@ object Ai {
         }
     }
 
-    /** سؤال واحد وجواب واحد بالصيغة التي دُرّب عليها النموذج (StudyGen). الأول فالأول. */
+    /** سؤال واحد وجواب واحد بالصيغة التي دُرّب عليها النموذج (StudyGen). الأول فالأول. الحكم على البطاقات له نموذجه. */
     suspend fun ask(prompt: String, maxChars: Int): String {
         running.incrementAndGet()
         idleJob?.cancel()
         try {
             return turn.withLock {
-                val e = open()
+                val e = open(if (prompt.startsWith("judge\n")) judge else study)
                 withContext(dispatcher) { run(e, prompt, maxChars) }
             }
         } finally {
@@ -150,8 +154,7 @@ object Ai {
     }
 
     suspend fun closeEngine() = withContext(dispatcher) {
-        engine?.close()
-        engine = null
+        for (m in listOf(study, judge)) { m.engine?.close(); m.engine = null }
         loaded = false
     }
 

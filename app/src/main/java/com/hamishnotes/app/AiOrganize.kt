@@ -1058,20 +1058,49 @@ fun AiToggle(label: String, on: Boolean, onToggle: () -> Unit) {
     }
 }
 
-/** جمل النص [near] التي تتحدث عن [text] (وما بعد كل منها)، ليشرح النموذج منها. */
+/** جمل النص [near] التي تتحدث عن [text] وما بعد كل منها (بعد العنوان: نقاطه)، ليشرح النموذج منها. */
 internal fun about(text: String, near: String): String {
     val want = TrustedSources.terms(text).toSet()
     val ss = StudyGen.sentences(near)
     if (want.isEmpty()) return ""
     val hit = ss.indices.filter { i -> TrustedSources.terms(ss[i]).toSet().count { it in want } >= minOf(2, want.size) }
-    return hit.flatMap { listOf(it, it + 1) }.distinct().filter { it in ss.indices }.take(10).joinToString("\n") { ss[it] }
+    return hit.flatMap { i -> if (StudyGen.words(ss[i]) <= 6 && ss[i].last() !in ".!?؟") (i..i + 4).toList() else listOf(i, i + 1) }
+        .distinct().sorted().filter { it in ss.indices }.take(10).joinToString("\n") { ss[it] }
+}
+
+/** صفحة من ملف المستخدم: كلماتها للبحث السريع، ونصها المرتب عند الحاجة. */
+internal class FilePage(val page: Int, val words: String, val text: () -> String)
+
+private val defining = Regex("^(?: \\S+){0,3} (?:is|are|was|were|means?|refers|هو|هي|هم|تعني|يعني|عباره)(?: |$)")
+
+/** ما قاله الملف نفسه عن [term]: أفضل [max] صفحات، وأولها التي تعرّفه. [here] الصفحة التي حُدّد فيها النص. */
+internal fun fileSources(term: String, pages: List<FilePage>, here: Int, max: Int = 3): List<ExplainSource> {
+    val want = TrustedSources.terms(term).toSet()
+    if (want.isEmpty()) return emptyList()
+    val name = TrustedSources.norm(term)
+    val need = if (want.size <= 4) 1.0 else 0.5
+    return pages.filter { TrustedSources.cover(want, it.words) >= need }.mapNotNull { p ->
+        val clean = p.text().lines().map { it.replace("**", "").replace(" | ", " — ").trim().trimStart('#', '•', '-', '*', ' ') }.filter { it.isNotBlank() && isContent(it) }
+        // النص المحدد نفسه لا يشرح نفسه
+        val told = StudyGen.sentences(about(term, clean.joinToString("\n"))).filter { x -> TrustedSources.terms(x).toSet().let { it.isNotEmpty() && TrustedSources.cover(it, term) < 1.0 } }
+        if (told.isEmpty()) return@mapNotNull null
+        val defines = told.any { StudyGen.words(it) >= 5 && defining.containsMatchIn(TrustedSources.norm(it).removePrefix("the ").removePrefix("a ").removePrefix("an ").takeIf { x -> x.startsWith("$name ") }?.removePrefix(name) ?: "") }
+        val score = told.count { TrustedSources.cover(want, it) >= need }.coerceAtMost(4) + (if (defines) 5 else 0) + (if (p.page == here) 2 else 0)
+        score to ExplainSource(L("صفحة ${p.page + 1}", "Page ${p.page + 1}"), "", told.joinToString("\n"), p.page)
+    }.sortedWith(compareBy({ -it.first }, { kotlin.math.abs(it.second.page - here) })).take(max).map { it.second }
+}
+
+/** صفحات الملف المقروءة حتى الآن (النص الرقمي أو القراءة الضوئية، ومعها خط اليد). */
+internal fun filePages(s: DocSession): List<FilePage> = s.ocr.toMap().toSortedMap().map { (p, o) ->
+    FilePage(p, o.words.joinToString(" ") { it.text }) { s.richOf(p)?.let { AiRich.pageText(it) }?.takeIf { it.isNotBlank() } ?: TextLayout.buildText(o.words, o.words.indices.toList()) }
 }
 
 /** سطر ليس من المادة: رابط أو بريد أو حقوق نشر أو رقم صفحة. */
 private val notContent = Regex("(?i)https?://|www\\.|\\S+@\\S+\\.\\S+|\\b[\\w-]+\\.(?:com|org|net|edu)\\b|privacy.?policy|copyright|all rights reserved|©|(?:جميع )?الحقوق محفوظ|^[\\d\\s./-]+$|^(?:learn|read|find out|discover|see|shop|buy|get|click|skip|reviewed|sign up|subscribe|watch)\\b(?!ing)[^.]*(?:\\b(?:how|more|about|info|here|now|online|our|what)\\b)")
 internal fun isContent(line: String) = !notContent.containsMatchIn(line)
 
-internal class ExplainSource(val title: String, val url: String, val text: String)
+/** [page] رقم صفحة في ملف المستخدم، أو -1 لمصدر من الإنترنت. */
+internal class ExplainSource(val title: String, val url: String, val text: String, val page: Int = -1)
 
 internal fun explainSources(e: WebSearch.Evidence): List<ExplainSource> {
     if (e.empty) return emptyList()
@@ -1090,7 +1119,7 @@ internal fun explainPoints(term: String, made: List<String>, sources: List<Expla
     fun put(p: String) {
         val t = p.trim().trimStart('•', '-', ' ')
         val w = TrustedSources.terms(t).toSet()
-        if (w.size >= 2 && isContent(t) && t.last() !in "?؟" && out.none { TrustedSources.cover(w, it) > 0.8 }) out.add(t)
+        if (w.size >= 2 && isContent(t) && t.last() !in "?؟" && TrustedSources.cover(w, term) < 1.0 && out.none { TrustedSources.cover(w, it) > 0.8 }) out.add(t)
     }
     // التعريف أولًا: أول جملة في أول مصدر تذكر المصطلح، إن لم تكن بين نقاط النموذج
     val want = TrustedSources.terms(term).toSet()
@@ -1105,14 +1134,30 @@ internal fun explainPoints(term: String, made: List<String>, sources: List<Expla
 }
 
 /**
- * «اشرح» لنص محدد، في تبويبين: «الشرح» نقاط يكتبها النموذج من الصفحة ومن المصادر، و«المصادر» نصوصها وروابطها.
+ * «اشرح» لنص محدد، في تبويبين: «الشرح» نقاط من ملف المستخدم ثم من المصادر المعتمدة، و«المصادر» صفحات الملف والمواقع.
  * كل نقطة تُفحص مقابل النص الذي أُخذت منه، فلا يُكتب شيء من خارجه.
  */
 @Composable
-fun AiExplainDialog(text: String, near: String = "", onDismiss: () -> Unit) {
+fun AiExplainDialog(text: String, s: DocSession, here: Int, onDismiss: () -> Unit) {
+    var own by remember { mutableStateOf<List<String>?>(null) }
+    var pages by remember { mutableStateOf<List<ExplainSource>>(emptyList()) }
     var said by remember { mutableStateOf<List<String>?>(null) }
     var found by remember { mutableStateOf<List<ExplainSource>?>(null) }
     val on = WebSearch.enabled
+    val gen = remember { StudyGen { p, n -> Ai.ask(p, n) } }
+    suspend fun points(from: List<ExplainSource>, max: Int): List<String> {
+        if (from.isEmpty()) return emptyList()
+        val made = if (!Ai.ready) emptyList() else try {
+            gen.points(from.take(2).joinToString("\n") { it.text }, max)
+        } catch (e: CancellationException) { throw e } catch (t: Throwable) { emptyList() }
+        return explainPoints(text, made, from).take(max)
+    }
+    // الملف أولًا: يظهر شرحه ولو كان البحث بطيئًا أو بلا اتصال
+    androidx.compose.runtime.LaunchedEffect(text) {
+        val all = filePages(s)
+        pages = withContext(Dispatchers.Default) { fileSources(text, all, here) }
+        own = points(pages, 4)
+    }
     androidx.compose.runtime.LaunchedEffect(text, on) {
         said = null
         found = if (!on) emptyList() else null
@@ -1120,18 +1165,18 @@ fun AiExplainDialog(text: String, near: String = "", onDismiss: () -> Unit) {
             explainSources(WebSearch.evidence(text.split(Regex("\\s+")).take(14).joinToString(" "), 2600, pages = 2, claims = text, explain = true))
         } catch (e: CancellationException) { throw e } catch (t: Throwable) { emptyList() }
         found = src
-        val made = if (!Ai.ready) emptyList() else try {
-            val gen = StudyGen { p, n -> Ai.ask(p, n) }
-            val page = about(text, near.lines().filter(::isContent).joinToString("\n"))
-            gen.points(src.take(2).joinToString("\n") { it.text }, 4) + gen.points(page, 3)
-        } catch (e: CancellationException) { throw e } catch (t: Throwable) { emptyList() }
-        said = explainPoints(text, made, src)
+        said = points(src, 4)
     }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Palette.Surface,
-        title = { Text(L("✦ شرح", "✦ Explain"), color = Palette.TextPrimary) },
-        text = { ExplainBody(text, said, found, on) },
+        title = { ExplainTitle() },
+        text = {
+            ExplainBody(text, own, pages, said, found, on, unread = (s.pdf?.count ?: 0) - s.ocr.size) { p ->
+                onDismiss()
+                AppController.openPage(s.id, p)
+            }
+        },
         confirmButton = {
             if (on) TextButton(onClick = onDismiss) { Text(L("إغلاق", "Close"), color = Palette.NavyText) }
             else TextButton(onClick = { WebSearch.toggle(true) }) { Text(L("تشغيل البحث", "Turn on search"), color = Palette.NavyText) }
@@ -1149,9 +1194,14 @@ private fun OwnDirection(t: String, content: @Composable () -> Unit) {
     ) { content() }
 }
 
-/** said أو found بقيمة null: ما زال يُجهَّز. */
 @Composable
-internal fun ExplainBody(text: String, said: List<String>?, found: List<ExplainSource>?, on: Boolean, first: Int = 0) {
+internal fun ExplainTitle() = OwnDirection(L("شرح", "Explain")) { Text(L("✦ شرح", "✦ Explain"), color = Palette.TextPrimary, modifier = Modifier.fillMaxWidth()) }
+
+/** own وpages من الملف، وsaid وfound من الإنترنت. القيمة null: ما زال يُجهَّز. [unread] صفحات لم تُقرأ بعد. */
+@Composable
+internal fun ExplainBody(
+    text: String, own: List<String>?, pages: List<ExplainSource>, said: List<String>?, found: List<ExplainSource>?, on: Boolean, first: Int = 0, unread: Int = 0, onPage: (Int) -> Unit = {}
+) = OwnDirection(L("شرح", "Explain")) {
     var tab by remember { mutableStateOf(first) }
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
     @Composable
@@ -1170,7 +1220,7 @@ internal fun ExplainBody(text: String, said: List<String>?, found: List<ExplainS
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, Palette.Divider, RoundedCornerShape(12.dp)).padding(4.dp)) {
-            val n = found?.size ?: 0
+            val n = pages.size + (found?.size ?: 0)
             listOf(L("الشرح", "Explanation"), L("المصادر", "Sources") + if (n > 0) " ($n)" else "").forEachIndexed { i, name ->
                 Text(
                     name, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -1183,46 +1233,62 @@ internal fun ExplainBody(text: String, said: List<String>?, found: List<ExplainS
         Spacer(Modifier.height(14.dp))
         androidx.compose.runtime.key(tab) {
             Column(Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 380.dp).verticalScroll(rememberScrollState())) {
-                if (tab == 0) when {
-                    said == null -> waiting(if (found == null) L("جارٍ البحث في المصادر…", "Searching the sources…") else L("جارٍ كتابة الشرح…", "Writing the explanation…"))
-                    said.isEmpty() -> Text(
-                        if (on) L("لم يُوجد شرح لهذا النص. جرّب تحديد المصطلح وحده.", "No explanation found for this text. Try selecting only the term.")
-                        else L("لا يوجد في الصفحة ما يكفي لشرحه. شغّل البحث لشرح من مصادر معتمدة.", "The page does not say enough about it. Turn on search for an explanation from trusted sources."),
-                        fontSize = 14.sp, lineHeight = 22.sp, color = Palette.TextPrimary
-                    )
-                    else -> {
-                        said.forEach { p ->
-                            OwnDirection(p) {
-                                Row(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-                                    androidx.compose.foundation.layout.Box(Modifier.padding(top = 9.dp).size(6.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Palette.Navy))
-                                    Spacer(Modifier.width(12.dp))
-                                    Text(p, fontSize = 15.sp, lineHeight = 24.sp, color = Palette.TextPrimary, modifier = Modifier.weight(1f))
-                                }
-                            }
+                val small = Modifier.fillMaxWidth()
+                @Composable
+                fun head(t: String) = Text(t, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText, modifier = small.padding(bottom = 8.dp))
+                @Composable
+                fun note(t: String) = Text(t, fontSize = 14.sp, lineHeight = 22.sp, color = Palette.TextPrimary, modifier = small.padding(bottom = 12.dp))
+                @Composable
+                fun list(ps: List<String>) = ps.forEach { p ->
+                    OwnDirection(p) {
+                        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                            androidx.compose.foundation.layout.Box(Modifier.padding(top = 9.dp).size(6.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Palette.Navy))
+                            Spacer(Modifier.width(12.dp))
+                            Text(p, fontSize = 15.sp, lineHeight = 24.sp, color = Palette.TextPrimary, modifier = Modifier.weight(1f))
                         }
-                        Text(L("راجع الشرح قبل الاعتماد عليه.", "Review the explanation before relying on it."), fontSize = 12.sp, color = Palette.TextSecondary, modifier = Modifier.fillMaxWidth())
                     }
-                } else when {
-                    !on -> Text(
-                        L("مصادر معتمدة على الإنترنت (مثل ويكيبيديا وMedlinePlus). تُرسل كلمات النص المحدد للبحث فقط، لا ملفاتك.",
-                            "Trusted internet sources (such as Wikipedia and MedlinePlus). Only the words of the selected text are sent to search, never your files."),
-                        fontSize = 14.sp, lineHeight = 22.sp, color = Palette.TextPrimary
-                    )
-                    found == null -> waiting(L("جارٍ البحث في المصادر…", "Searching the sources…"))
-                    found.isEmpty() -> Text(L("لم يُوجد مصدر عن هذا النص، أو لا اتصال بالإنترنت.", "No source found for this text, or no internet connection."), fontSize = 14.sp, lineHeight = 22.sp, color = Palette.TextPrimary)
-                    else -> found.forEach { s ->
-                        OwnDirection(s.text) {
-                            Column(
-                                Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, Palette.Divider, RoundedCornerShape(12.dp))
-                                    .clickable { try { uri.openUri(s.url) } catch (t: Throwable) {} }.padding(14.dp)
-                            ) {
-                                Text(s.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText, modifier = Modifier.fillMaxWidth())
-                                Spacer(Modifier.height(6.dp))
-                                Text(s.text, fontSize = 14.sp, lineHeight = 22.sp, color = Palette.TextPrimary, maxLines = 8, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
-                                Spacer(Modifier.height(8.dp))
-                                Text(L("افتح المصدر ↗", "Open source ↗"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
-                            }
+                }
+                // ما قاله الملف لا يُعاد من الإنترنت
+                val more = said?.filter { p -> own.orEmpty().none { TrustedSources.cover(TrustedSources.terms(p).toSet().ifEmpty { setOf("-") }, it) > 0.8 } }
+                if (tab == 0) {
+                    if (own == null) waiting(L("جارٍ القراءة من ملفك…", "Reading your file…"))
+                    else if (own.isNotEmpty()) { head(L("من ملفك", "From your file")); list(own) }
+                    if (more == null) waiting(if (found == null) L("جارٍ البحث في المصادر…", "Searching the sources…") else L("جارٍ كتابة الشرح…", "Writing the explanation…"))
+                    else if (more.isNotEmpty()) { head(L("من مصادر معتمدة", "From trusted sources")); list(more) }
+                    if (own != null && more != null) {
+                        if (own.isEmpty() && more.isEmpty()) note(
+                            if (on) L("لم يُوجد شرح لهذا النص في ملفك ولا في المصادر. جرّب تحديد المصطلح وحده.", "No explanation found in your file or in the sources. Try selecting only the term.")
+                            else L("لا يوجد في ملفك ما يكفي لشرحه. شغّل البحث لشرح من مصادر معتمدة.", "Your file does not say enough about it. Turn on search for an explanation from trusted sources.")
+                        ) else Text(L("راجع الشرح قبل الاعتماد عليه.", "Review the explanation before relying on it."), fontSize = 12.sp, color = Palette.TextSecondary, modifier = small)
+                    }
+                    if (unread > 0) Text(L("لم تُقرأ $unread صفحة من ملفك بعد.", "$unread pages of your file are not read yet."), fontSize = 12.sp, color = Palette.TextSecondary, modifier = small)
+                } else {
+                    @Composable
+                    fun card(x: ExplainSource, open: String, go: () -> Unit) = OwnDirection(x.text) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, Palette.Divider, RoundedCornerShape(12.dp)).clickable { go() }.padding(14.dp)
+                        ) {
+                            Text(x.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText, modifier = small)
+                            Spacer(Modifier.height(6.dp))
+                            Text(x.text, fontSize = 14.sp, lineHeight = 22.sp, color = Palette.TextPrimary, maxLines = 8, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = small)
+                            Spacer(Modifier.height(8.dp))
+                            Text(open, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.NavyText)
                         }
+                    }
+                    if (pages.isNotEmpty()) {
+                        head(L("من ملفك", "From your file"))
+                        pages.forEach { x -> card(x, L("افتح الصفحة", "Open page")) { onPage(x.page) } }
+                        Spacer(Modifier.height(4.dp))
+                    }
+                    if (pages.isNotEmpty() || on) head(L("من الإنترنت", "From the internet"))
+                    when {
+                        !on -> note(
+                            L("مصادر معتمدة على الإنترنت (مثل ويكيبيديا وMedlinePlus). تُرسل كلمات النص المحدد للبحث فقط، لا ملفاتك.",
+                                "Trusted internet sources (such as Wikipedia and MedlinePlus). Only the words of the selected text are sent to search, never your files.")
+                        )
+                        found == null -> waiting(L("جارٍ البحث في المصادر…", "Searching the sources…"))
+                        found.isEmpty() -> note(L("لم يُوجد مصدر عن هذا النص، أو لا اتصال بالإنترنت.", "No source found for this text, or no internet connection."))
+                        else -> found.forEach { x -> card(x, L("افتح المصدر ↗", "Open source ↗")) { try { uri.openUri(x.url) } catch (t: Throwable) {} } }
                     }
                 }
             }

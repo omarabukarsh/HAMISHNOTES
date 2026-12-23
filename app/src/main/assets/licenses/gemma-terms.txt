@@ -2,7 +2,7 @@ NOTICE
 
 Gemma is provided under and subject to the Gemma Terms of Use found at gemma.ai/resources/terms
 
-HAMISH PRO includes a Model Derivative of Gemma 3 270M. MODIFIED: the model files in this app were changed by
+HAMISH PRO includes two Model Derivatives of Gemma 3 270M (study points and flashcards; card checking). MODIFIED: the model files in this app were changed by
 Hamish Studio (vocabulary reduced to Arabic and English, fine-tuned for study points, flashcards,
 headings, sentence splitting, and source comparison, then quantized and converted to the LiteRT-LM format).
 The use restrictions in Section 3.2 of the agreement below apply to you when you use the AI features of this app.

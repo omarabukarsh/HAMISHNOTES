@@ -38,8 +38,12 @@ class StudyGen(private val ask: suspend (prompt: String, maxChars: Int) -> Strin
         val na = norm(a)
         val ok = q.last() in "?؟" && words(q) >= 3 && na.isNotEmpty() && " $na " in " ${norm(units[at])} " && na !in norm(q) &&
             asks(q, ctx) && numbersFrom(q, ctx) && words(q) <= 16 && !cut.containsMatchIn(a) && fits(q, a)
-        return if (ok && answers(ctx, q, a)) q to a else null
+        return if (ok && answers(ctx, q, a) && fitting(ctx, q, a)) q to a else null
     }
+
+    /** حكم صارم من نموذج منفصل: هل الجواب جواب هذا السؤال؟ تُترك البطاقة ما لم يقل نعم. */
+    private suspend fun fitting(ctx: String, q: String, a: String): Boolean =
+        ask(prompt("judge", ctx) + "\n>> " + q + "\n= " + a, 20).trim().lowercase() == "yes"
 
     /** يجيب النموذج عن السؤال من النص دون أن يرى الجواب: إن اختلف الجوابان فالسؤال ليس عن هذا الجواب. */
     private suspend fun answers(ctx: String, q: String, a: String): Boolean {
@@ -97,7 +101,7 @@ class StudyGen(private val ask: suspend (prompt: String, maxChars: Int) -> Strin
         private val defAr = Regex("^((?:[^\\s،,:؛.«»()]+\\s+){0,4}?[^\\s،,:؛.«»()]+)\\s+(هو|هي)\\s+(.+)$")
         private val defEn = Regex("^((?:(?:The|A|An)\\s+)?(?:[^\\s,:;.()]+\\s+){0,3}[^\\s,:;.()]+)\\s+(is|are)\\s+((?:an?|the|one of|any|form of|type of)\\s.+)$")
         /** ما لا يصلح اسمًا يُسأل عنه: ضمير أو إشارة أو أداة أو جملة. */
-        private val vague = Regex("(?i)^(?:it|its|this|that|these|those|they|there|he|she|we|you|here|such|both|all|some|many|most|one|each|other|another|what|which|if|when|while|although|however|in|on|at|for|from|with|by|as|but|and|or|because|since|to)\\b|\\b(?:who|which|that|not|if|when|because|but)\\b|^[وف]?(?:هذا|هذه|ذلك|تلك|هؤلاء|كل|بعض|أحد|إحدى|أهم|أما|إذا|إن|أن|كما|ولكن|لكن|بل|ثم|حيث|هناك|من|في|على|إلى|عن|مع|بعد|قبل|عند|كان|كانت|قال|وقال|يعتبر|تعتبر|ليس|لا|لم|لن|قد|الذي|التي|ما|هو|هي|هم)(?!\\p{L})|(?<!\\p{L})(?:الذي|التي|ليس|ليست|لا|لم|كان|كانت|بأن|أن)(?!\\p{L})")
+        private val vague = Regex("(?i)^(?:it|its|this|that|these|those|they|there|he|she|we|you|here|such|both|all|some|many|most|one|each|other|another|what|which|if|when|while|although|however|in|on|at|for|from|with|by|as|but|and|or|because|since|to|sometimes|often|usually|generally|today|now|also|then|thus|therefore)\\b|\\b(?:who|which|that|not|if|when|because|but|there)\\b|^[وف]?(?:هذا|هذه|ذلك|تلك|هؤلاء|كل|بعض|أحد|إحدى|أهم|أما|إذا|إن|أن|كما|ولكن|لكن|بل|ثم|حيث|هناك|من|في|على|إلى|عن|مع|بعد|قبل|عند|كان|كانت|قال|وقال|يعتبر|تعتبر|ليس|لا|لم|لن|قد|الذي|التي|ما|هو|هي|هم)(?!\\p{L})|(?<!\\p{L})(?:الذي|التي|ليس|ليست|لا|لم|كان|كانت|بأن|أن)(?!\\p{L})")
 
         /** «س هو ص» ← «ما هو س؟» وجوابه ص، بكلمات النقطة نفسها. */
         fun definition(line: String, src: String = ""): Pair<String, String>? {
@@ -105,7 +109,7 @@ class StudyGen(private val ask: suspend (prompt: String, maxChars: Int) -> Strin
             val ar = defAr.find(t)
             val m = ar ?: defEn.find(t) ?: return null
             val (x, be, rest) = m.destructured
-            if (vague.containsMatchIn(marks.replace(x, "")) || x.split(' ').any { w -> w.none { it.isLetterOrDigit() } } || Regex("^(?:أيضا|كذلك|من)(?!\\p{L})").containsMatchIn(norm(rest)) || Regex("(?<!\\p{L})[أا]يض").containsMatchIn(marks.replace(a0(rest), "")) || x.none { it.isLetter() } || x.first() == 'و' && ar != null && !x.startsWith("ور") ) return null
+            if (vague.containsMatchIn(marks.replace(x, "")) || x.split(' ').any { w -> w.none { it.isLetterOrDigit() } } || Regex("^(?:أيضا|كذلك|من)(?!\\p{L})").containsMatchIn(norm(rest)) || Regex("(?<!\\p{L})[أا]يض").containsMatchIn(marks.replace(a0(rest), "")) || x.none { it.isLetter() } || twice(x) || x.first() == 'و' && ar != null && !x.startsWith("ور") ) return null
             // الجواب ينتهي عند أول فاصلة بعد أربع كلمات، إلا أن تكون فاصلة في قائمة
             var a = rest
             Regex("[،؛;,](?=\\s)").findAll(rest).firstOrNull { !Regex("^[,،](?:[^,،]{1,40}[,،])*?[^,،]{0,40}[,،]?\\s+(?:and|or)\\s").containsMatchIn(rest.substring(it.range.first)) && words(rest.substring(0, it.range.first)) >= 4 && rest.substring(0, it.range.first).let { p -> p.count { c -> c == '(' } == p.count { c -> c == ')' } } }?.let { a = rest.substring(0, it.range.first) }
@@ -113,6 +117,9 @@ class StudyGen(private val ask: suspend (prompt: String, maxChars: Int) -> Strin
             val name = if (ar == null) x.replace(Regex("^(The|A|An)\\s")) { it.value.lowercase() }.let { n -> n.replaceFirstChar { it.lowercase() }.takeIf { " $it " in " $src " } ?: n } else x
             return (if (ar == null) "What ${be.lowercase()} $name?" else "ما $be $name؟") to a.trim()
         }
+
+        /** عنوان التصق بأول الجملة («Tobacco use Using tobacco»): الكلمة نفسها مرتان، فليس اسمًا. */
+        private fun twice(x: String) = content(x).let { w -> w.toSet().size < w.size }
 
         private fun a0(rest: String) = rest.split(' ').take(4).joinToString(" ")
 

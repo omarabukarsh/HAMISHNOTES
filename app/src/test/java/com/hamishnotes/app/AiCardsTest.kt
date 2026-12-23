@@ -22,7 +22,7 @@ class AiCardsTest {
 
     /** جواب النموذج المصطنع: من نص الجملة المطلوبة بعد «>> »، وعند سؤاله عن سؤاله يعيد الجواب نفسه. */
     private fun fake(vararg answers: Pair<String, String>, asked: MutableList<String> = ArrayList()): suspend (String, Int) -> String = { p, _ ->
-        if (p.startsWith("answer\n")) answers.firstOrNull()?.second?.substringAfter('\n') ?: "" else {
+        if (p.startsWith("judge\n")) "yes" else if (p.startsWith("answer\n")) answers.firstOrNull()?.second?.substringAfter('\n') ?: "" else {
             asked.add(p)
             answers.firstOrNull { p.substringAfter(">> ").contains(it.first) }?.second ?: ""
         }

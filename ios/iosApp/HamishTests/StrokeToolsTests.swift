@@ -60,10 +60,10 @@ final class StrokeToolsTests: XCTestCase {
 
     func testHandwritingIsSplitIntoLinesAndWords() {
         let d = Date()
-        // سطران، في الأول كلمتان (فجوة كبيرة)، والكتابة من اليمين لليسار
-        let s1 = stroke([CGPoint(x: 300, y: 100), CGPoint(x: 340, y: 120)], at: d)
-        let s2 = stroke([CGPoint(x: 200, y: 102), CGPoint(x: 240, y: 118)], at: d.addingTimeInterval(1))
-        let s3 = stroke([CGPoint(x: 210, y: 200), CGPoint(x: 330, y: 220)], at: d.addingTimeInterval(2))
+        // سطران، في الأول كلمتان (فجوة كبيرة)، والقلم يتحرك من اليمين لليسار (الاتجاه يُعرف لكل كلمة من حركته)
+        let s1 = stroke([CGPoint(x: 340, y: 100), CGPoint(x: 300, y: 120)], at: d)
+        let s2 = stroke([CGPoint(x: 240, y: 102), CGPoint(x: 200, y: 118)], at: d.addingTimeInterval(1))
+        let s3 = stroke([CGPoint(x: 330, y: 200), CGPoint(x: 210, y: 220)], at: d.addingTimeInterval(2))
         let (_, ink) = InkReader.inks([s3, s1, s2], pageW: 600)
         let lines = HandwritingLayout.lines(ink, lang: 2, defaultRtl: true)
         XCTAssertEqual(lines.count, 2)

@@ -162,6 +162,9 @@ final class ShotsUITests: XCTestCase {
             result("Penicilline", "لا ترجمة بعد التنزيل")
             // تعديل العربية بقي محفوظًا لها
             a.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "إلى: ")).firstMatch.tap()
+            XCTAssertTrue(a.buttons["المنزّلة"].firstMatch.waitForExistence(timeout: 6))
+            sleep(1)
+            a.buttons["المنزّلة"].firstMatch.tap()
             let ar = a.buttons.matching(NSPredicate(format: "label CONTAINS %@", "العربية")).firstMatch
             XCTAssertTrue(ar.waitForExistence(timeout: 6))
             sleep(1)

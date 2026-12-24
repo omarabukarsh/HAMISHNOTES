@@ -24,11 +24,11 @@ struct TranslateWindow: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             EditBox(side: L("من", "From"), lang: s.from.map(TranslateLang.name) ?? L("اختر اللغة", "Choose language"), onLang: { pickFrom = true },
-                    value: s.source, onChange: { s.editSource($0) }, id: "translate-source", tight: tight,
+                    text: Binding(get: { s.source }, set: { s.editSource($0) }), id: "translate-source", tight: tight,
                     action: s.canRestore ? (L("استعادة النص", "Restore text"), { s.restore() }) : nil) { EmptyView() }
                 .padding(.top, gap)
             EditBox(side: L("إلى", "To"), lang: TranslateLang.name(s.to), onLang: { pickTo = true },
-                    value: s.out?.text, onChange: { s.editOut($0) }, id: "translate-result", tight: tight,
+                    text: s.out == nil ? nil : Binding(get: { s.out?.text ?? "" }, set: { s.editOut($0) }), id: "translate-result", tight: tight,
                     faded: s.busy && s.out?.edited != true, strong: true) { status.padding(.top, 4) }
                 .padding(.top, tight ? 6 : 10)
             HStack(spacing: 10) {
@@ -152,9 +152,8 @@ private struct EditBox<Footer: View>: View {
     let side: String
     let lang: String
     let onLang: () -> Void
-    /// nil: لا نص بعد.
-    let value: String?
-    let onChange: (String) -> Void
+    /// nil: لا نص بعد. تقرأ الحالة مباشرة: القيمة المنسوخة تتأخر عن الكتابة السريعة فتضيع حروف.
+    let text: Binding<String>?
     let id: String
     let tight: Bool
     var faded = false
@@ -181,7 +180,7 @@ private struct EditBox<Footer: View>: View {
                 if let action { LinkText(label: action.0, action: action.1) }
             }
             .frame(minHeight: 32)
-            if let value { editor(value) }
+            if let text { editor(text) }
             footer()
         }
         .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, tight ? 6 : 10)
@@ -190,10 +189,11 @@ private struct EditBox<Footer: View>: View {
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(focused ? Dlg.focus : Dlg.fieldBorder, lineWidth: 1.5))
     }
 
-    private func editor(_ value: String) -> some View {
+    private func editor(_ text: Binding<String>) -> some View {
+        let value = text.wrappedValue
         let font = Fonts.sans(strong ? 16 : 15, strong ? .medium : .regular)
         let h = min(max(textH, tight ? 34 : 56), 220)
-        return TextEditor(text: Binding(get: { value }, set: onChange))
+        return TextEditor(text: text)
             .font(font).foregroundColor(Dlg.text).lineSpacing(4).tint(Dlg.focus)
             .scrollContentBackground(.hidden)
             .multilineTextAlignment(.leading)

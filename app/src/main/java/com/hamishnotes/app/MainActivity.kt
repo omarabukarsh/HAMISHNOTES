@@ -348,27 +348,14 @@ fun MyNotesApp() {
         Column(Modifier.fillMaxSize()) {
             if (c.tabs.isNotEmpty() && !(c.focusMode && c.activeId != null)) TabBar()
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                // انتقال ناعم بين المكتبة والمستندات (وبين التبويبات)
-                // التنقل بين التبويبات: القديم يختفي بسرعة ثم يظهر الجديد، فلا يتداخل نصّا المستندين
-                androidx.compose.animation.AnimatedContent(
-                    targetState = c.activeId,
-                    transitionSpec = {
-                        androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(160, delayMillis = 90)) togetherWith
-                            androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90))
-                    },
-                    label = "screen"
-                ) { id ->
-                    val active = c.tabs.firstOrNull { it.id == id }
-                    if (active == null) {
-                        LibraryScreen()
-                    } else {
-                        val second = c.tabs.firstOrNull { it.id == c.splitId && it.id != active.id }
-                        if (second == null || c.focusMode) {
-                            key(active.id) { ReaderScreen(active) }
-                        } else {
-                            SplitReaders(active, second)
-                        }
-                    }
+                // الانتقال بين المكتبة والمستندات وبين التبويبات: القديم يبقى حتى يجهز الجديد (ScreenSwitch.kt)
+                val active = c.tabs.firstOrNull { it.id == c.activeId }
+                ScreenHost(Screen(active, active?.let { a -> c.tabs.firstOrNull { it.id == c.splitId && it.id != a.id } })) { sc ->
+                    val first = sc.first
+                    val second = sc.second
+                    if (first == null) LibraryScreen()
+                    else if (second == null || c.focusMode) key(first.id) { ReaderScreen(first) }
+                    else SplitReaders(first, second)
                 }
             }
         }

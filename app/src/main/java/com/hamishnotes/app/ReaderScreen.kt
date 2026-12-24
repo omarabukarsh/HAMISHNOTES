@@ -321,7 +321,7 @@ private fun FailedView(session: DocSession, message: String) {
 
 @Composable
 private fun ReaderContent(s: DocSession) {
-    val pdf = s.pdf ?: return
+    val pdf = s.shownPdf ?: return
     val c = AppController
     // مكان واحد: أي أداة أخرى تُفعَّل (قلم، ممحاة، تحديد، أشكال، شريط، ملاحظة) تطفئ أداة النص
     // وتحفظ مربع الكتابة المفتوح
@@ -2051,7 +2051,7 @@ private fun ReaderSearchBar(s: DocSession) {
         } catch (e: Throwable) {
         }
     }
-    val total = s.pdf?.count ?: 0
+    val total = s.shownPdf?.count ?: 0
     // شريط عائم تحت الشريط العلوي بألوان شريط الإدراج: الكلمة، «1 من 3»، السابق والتالي، والإغلاق
     val pill = RoundedCornerShape(24.dp)
     FloatingBarSlot(side = 16.dp) {
@@ -2120,9 +2120,9 @@ private fun SearchRoundButton(description: String, onClick: () -> Unit, content:
 /** علامات نتائج البحث على حافة الشاشة: مكان كل نتيجة في المستند، والحالية أغمق. الضغط ينقل إليها. */
 @Composable
 private fun BoxScope.SearchHitRail(s: DocSession) {
-    val count = s.pdf?.count ?: 0
+    val count = s.shownPdf?.count ?: 0
     if (!s.searchOpen || s.hits.isEmpty() || count <= 0) return
-    val pdf = s.pdf ?: return
+    val pdf = s.shownPdf ?: return
     fun pos(h: SearchHit): Float {
         val t = s.ocr[h.page]?.words?.getOrNull(h.start)?.t ?: 0f
         return ((h.page + (t * pdf.ratio(h.page)).coerceIn(0f, 1f)) / count).coerceIn(0f, 1f)
@@ -3022,8 +3022,11 @@ private fun PageView(
                 }
             }
             if (b != null) value = b
+            // جاهزة للظهور (والصفحة التالفة كذلك: لن تتحسن)
+            session.sharpPages[index] = true
         }
     }
+    DisposableEffect(session, index) { onDispose { session.sharpPages.remove(index) } }
 
     val paperColor = remember(ref) { paperOf(ref) }
 

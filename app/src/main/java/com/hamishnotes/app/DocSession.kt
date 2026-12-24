@@ -472,6 +472,18 @@ class DocSession(entry: DocEntry) {
 
     /** النص الرقمي داخل ملفات PDF (يدعم العربية). يُنشأ عند فتح المستند. */
     private var textLayer: PdfTextLayer? = null
+    /** الصفحات الموجودة في القائمة التي رُسمت بوضوحها. */
+    val sharpPages = androidx.compose.runtime.mutableStateMapOf<Int, Boolean>()
+    /** ما يعرضه القارئ: يبقى بعد الإغلاق حتى تحل محله الشاشة التالية (صوره في الذاكرة، ولا يُرسم منه جديد). */
+    val shownPdf: PdfDoc? get() = pdf ?: closedPdf
+    private var closedPdf: PdfDoc? = null
+
+    /** يفرغ ذاكرة قارئ النص إن لم تكن هناك قراءة جارية؛ يُفتح الملف من جديد عند الحاجة. */
+    fun releaseText() {
+        val layer = textLayer ?: return
+        if (ocrJob?.isActive == true || richJob?.isActive == true) return
+        AppController.scope.launch(Dispatchers.IO) { layer.release() }
+    }
 
     /** فهرس عناوين الملف الأصلي (فارغ إن لم يكن فيه فهرس). */
     var outline by mutableStateOf<List<PdfTextLayer.OutlineItem>>(emptyList())
@@ -1507,6 +1519,8 @@ class DocSession(entry: DocEntry) {
                 p++
             }
             ocrRunning = false
+            ocrJob = null
+            if (AppController.activeId != id) releaseText()
             if (searchOpen && searchQuery.isNotBlank()) runSearch(searchQuery, navigate = false)
         }
         ocrJob = job
@@ -2273,9 +2287,17 @@ class DocSession(entry: DocEntry) {
         ocrJob?.cancel()
         inkReadJob?.cancel()
         richJob?.cancel()
-        textLayer?.close()
+        val layer = textLayer
+        val doc = pdf
         textLayer = null
-        pdf?.close()
+        closedPdf = doc
         pdf = null
+        // الإغلاق ينتظر الصفحة التي تُرسم أو تُقرأ الآن: لا ينتظرها الخيط الرئيسي (كان التطبيق يتوقف عن الاستجابة)
+        layer?.stop()
+        doc?.stop()
+        if (layer != null || doc != null) AppController.scope.launch(Dispatchers.IO + NonCancellable) {
+            layer?.close()
+            doc?.close()
+        }
     }
 }

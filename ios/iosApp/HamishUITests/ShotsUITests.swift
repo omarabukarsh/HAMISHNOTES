@@ -35,6 +35,7 @@ final class ShotsUITests: XCTestCase {
         let go = sb.alerts.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "متابعة"])).firstMatch
         XCTAssertTrue(go.waitForExistence(timeout: 15), "نافذة النظام لم تظهر")
         save("161-signin-system-alert")
+        XCTAssertTrue(sb.alerts.firstMatch.label.contains("Special notebook"), "اسم التطبيق في نافذة النظام: " + sb.alerts.firstMatch.label)
         go.tap()
         let web = a.webViews.firstMatch
         XCTAssertTrue(web.waitForExistence(timeout: 40), "صفحة Google لم تفتح")

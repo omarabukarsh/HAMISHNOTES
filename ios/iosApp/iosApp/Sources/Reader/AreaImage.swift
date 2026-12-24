@@ -192,10 +192,10 @@ struct AsImageBtn: View {
     @ObservedObject var session: DocSession
     @EnvironmentObject var app: AppController
     var body: some View {
-        CtxMore(label: L("كصورة", "As image") + " ▾") { close in
-            if app.summariesOn { CtxItem(label: L("إلى الملخصات", "To summaries")) { close(); session.areaToSummary() } }
-            CtxItem(label: L("نسخ كصورة", "Copy as image")) { close(); session.areaCopy() }
-            CtxItem(label: L("حفظ في الجهاز", "Save to device")) { close(); session.areaSave() }
+        CtxMenu(label: L("كصورة", "As image") + " ▾") { close in
+            if app.summariesOn { CtxMenuRow(icon: "ph_summary", label: L("إلى الملخصات", "To summaries")) { close(); session.areaToSummary() } }
+            CtxMenuRow(icon: "ph_copy", label: L("نسخ كصورة", "Copy as image")) { close(); session.areaCopy() }
+            CtxMenuRow(icon: "ph_export", label: L("حفظ في الجهاز", "Save to device")) { close(); session.areaSave() }
         }
     }
 }

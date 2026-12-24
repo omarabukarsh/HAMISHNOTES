@@ -130,6 +130,8 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
     var configProvider: (() -> InkToolConfig)?
     /// نقرة بالقلم (بلا حركة) تخص أداة أخرى الآن (وضع ملاحظة أو نص أو ملصق): لا تُرسم نقطة.
     var tapBelongsElsewhere: () -> Bool = { false }
+    /// إصبع يكتب نزل على شيء يُنقر (علامة تسجيل): لا يبدأ خطًا.
+    var fingerBelongsElsewhere: (CGPoint) -> Bool = { _ in false }
     /// نقاط آخر خط كما رسمها القلم (بلا تثبيت)، بنقاط الصفحة: للتعرف على الأشكال.
     private(set) var lastRaw: [CGPoint] = []
     /// عرض الصفحة بنقاطها (لحدة الطرف وسرعة الإصبع).
@@ -272,7 +274,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
 
     func accepts(_ t: UITouch) -> Bool {
         guard writingEnabled, isUserInteractionEnabled, !isHidden else { return false }
-        return t.type == .pencil || (fingerWrites && t.type == .direct)
+        return t.type == .pencil || (fingerWrites && t.type == .direct && !fingerBelongsElsewhere(t.location(in: self)))
     }
 
     private func pagePoint(_ t: UITouch) -> CGPoint {

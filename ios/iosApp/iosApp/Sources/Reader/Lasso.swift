@@ -564,43 +564,68 @@ struct LassoBar: View {
 
     var body: some View {
         CtxBar {
-            CtxBtn(label: "Aa " + L("تغيير الخط", "Change font"), primary: true) { if pm.require(.toText) { sheet = .changeFont } }
-            CtxBtn(label: L("إلى نص", "To text")) { if pm.require(.toText) { sheet = .lassoToText } }
+            // تشغيل التسجيل الصوتي من لحظة كتابة أول خط محدد (يختفي بلا تسجيل)
+            if let t = session.lassoFirstTime(),
+               let rec = session.data.recordings.first(where: { t >= $0.start && t <= $0.start + $0.durationMs }) {
+                RecordingBtn(session: session, rec: rec, first: t)
+            }
             CtxBtn(label: L("نسخ", "Copy")) { session.lassoCopy() }
             AsImageBtn(session: session)
             CtxBtn(label: L("حذف", "Delete"), color: Palette.ctxDanger) { session.lassoDelete() }
-            CtxMore { close in
-                CtxItem(label: L("تكرار", "Duplicate")) { close(); session.lassoDuplicate() }
-                CtxItem(label: "☺ " + L("ملصق", "Sticker")) {
+            CtxMenu(label: "⋯", description: L("المزيد", "More")) { close in
+                CtxMenuRow(icon: "ph_text", label: L("تغيير الخط", "Change font")) { close(); if pm.require(.toText) { sheet = .changeFont } }
+                CtxMenuRow(icon: "ph_text_scan", label: L("إلى نص", "To text")) { close(); if pm.require(.toText) { sheet = .lassoToText } }
+                CtxMenuRow(icon: "ph_copy", label: L("تكرار", "Duplicate")) { close(); session.lassoDuplicate() }
+                CtxMenuRow(icon: "ph_sticker", label: L("ملصق", "Sticker")) {
                     close()
                     if let img = session.lassoImage() { StickerStore.shared.add(img) }
                 }
-                if let t = session.lassoFirstTime(),
-                   let rec = session.data.recordings.first(where: { t >= $0.start && t <= $0.start + $0.durationMs }) {
-                    CtxItem(label: L("▶ الصوت", "▶ Audio"), color: Palette.navy) {
-                        close()
-                        AudioNotes.shared.play(session, rec, at: max(0, TimeInterval(t - rec.start) / 1000 - 2))
-                    }
-                }
-                HStack(spacing: 4) {
+                CtxMenuDivider()
+                HStack(spacing: 0) {
+                    PhIcon("ph_palette", Dlg.sub, 19).padding(.trailing, 8)
                     ForEach(Array(app.penPalette.prefix(6)), id: \.self) { col in
                         Button { session.lassoRecolor(col); close() } label: {
                             Circle().fill(Color(hex: col)).frame(width: 22, height: 22)
-                                .overlay(Circle().stroke(Palette.divider, lineWidth: 1))
-                                .frame(width: 34, height: 34)
+                                .overlay(Circle().stroke(Dlg.border, lineWidth: 1))
+                                .frame(width: 36, height: 36)
+                                .contentShape(Circle())
                         }
+                        .buttonStyle(PressScale())
                     }
                 }
-                .padding(.horizontal, 12).padding(.vertical, 4)
-                CtxItem(label: L("تم", "Done")) { close(); session.lassoSel = nil }
+                .padding(.horizontal, 12).padding(.vertical, 5)
+                CtxMenuDivider()
+                CtxMenuRow(icon: "ph_check", label: L("تم", "Done")) { close(); session.lassoSel = nil }
             }
         }
     }
+}
 
-    private func barButton(_ label: String, color: Color = Palette.navy, bold: Bool = false, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label).font(Fonts.sans(14, bold ? .bold : .regular)).foregroundColor(color).padding(.horizontal, 10).padding(.vertical, 10)
+/// يشغّل التسجيل من لحظة كتابة أول خط محدد، ويصير «إيقاف مؤقت» ما دام هذا التسجيل يعمل.
+private struct RecordingBtn: View {
+    let session: DocSession
+    let rec: AudioRec
+    let first: Int64
+    @ObservedObject private var audio = AudioNotes.shared
+    /// الكتابة التي بدأ التشغيل منها: بعد الإيقاف المؤقت يكمل من حيث توقف، وكتابة أخرى تبدأ من وقتها.
+    @State private var from: Int64 = 0
+
+    var body: some View {
+        let mine = audio.playing?.0 == session.id && audio.playing?.1.id == rec.id
+        let running = mine && !audio.isPaused
+        ZStack {
+            if running {
+                CtxBtn(label: L("إيقاف مؤقت", "Pause"), primary: true, icon: "ph_pause") { audio.togglePause() }.transition(.opacity)
+            } else {
+                CtxBtn(label: L("تشغيل التسجيل", "Play recording"), primary: true, icon: "ph_play") {
+                    if mine && from == first { audio.togglePause(); return }
+                    from = first
+                    audio.play(session, rec, at: TimeInterval(first - rec.start - AudioMarks.lead) / 1000)
+                }
+                .transition(.opacity)
+            }
         }
+        .animation(.easeInOut(duration: 0.2), value: running)
     }
 }
 

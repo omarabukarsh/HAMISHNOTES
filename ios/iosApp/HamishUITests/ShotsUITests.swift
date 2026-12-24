@@ -61,6 +61,73 @@ final class ShotsUITests: XCTestCase {
         save("164-library-after-skip")
     }
 
+    /// علامة التسجيل وشريط التحديد بنقرات حقيقية: التشغيل والإيقاف والقائمتان.
+    func testAudioMarks() {
+        let play = "تشغيل تسجيل هذه الفقرة", pause = "إيقاف التسجيل مؤقتًا"
+        for (tag, theme) in [("", ["-hamishLight"]), ("-night", ["-hamishDark", "-hamishNight"])] {
+            let a = launch("marks", theme)
+            let marks = a.descendants(matching: .any).matching(NSPredicate(format: "label == %@", play))
+            XCTAssertTrue(marks.firstMatch.waitForExistence(timeout: 25), "لا علامة بجانب الكتابة")
+            sleep(1)
+            XCTAssertEqual(marks.count, 3, "عدد العلامات")
+            save("170-audio-marks" + tag)
+            marks.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            let on = a.descendants(matching: .any).matching(NSPredicate(format: "label == %@", pause)).firstMatch
+            XCTAssertTrue(on.waitForExistence(timeout: 6), "النقرة لم تشغّل التسجيل")
+            sleep(2)
+            save("171-audio-mark-playing" + tag)
+            on.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            sleep(1)
+            XCTAssertFalse(on.exists, "النقرة الثانية لم توقف التسجيل")
+            a.terminate()
+        }
+        for (tag, theme) in [("", ["-hamishLight"]), ("-dark", ["-hamishDark"])] {
+            let a = launch("markslasso", theme)
+            let btn = a.buttons["تشغيل التسجيل"].firstMatch
+            XCTAssertTrue(btn.waitForExistence(timeout: 25), "زر التشغيل ليس في الشريط")
+            sleep(1)
+            save("172-lasso-bar" + tag)
+            a.buttons["المزيد"].firstMatch.tap()
+            for t in ["تغيير الخط", "إلى نص", "تكرار", "ملصق", "تم"] { XCTAssertTrue(a.buttons[t].firstMatch.waitForExistence(timeout: 4), t) }
+            sleep(1)
+            save("173-lasso-more" + tag)
+            a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.93)).tap()
+            sleep(1)
+            XCTAssertFalse(a.buttons["تكرار"].exists, "القائمة لم تُغلق بالنقر خارجها")
+            a.buttons["كصورة ▾"].firstMatch.tap()
+            XCTAssertTrue(a.buttons["نسخ كصورة"].firstMatch.waitForExistence(timeout: 4))
+            sleep(1)
+            save("174-lasso-image" + tag)
+            a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.93)).tap()
+            sleep(1)
+            btn.tap()
+            XCTAssertTrue(a.buttons["إيقاف مؤقت"].firstMatch.waitForExistence(timeout: 5))
+            sleep(1)
+            save("175-lasso-playing" + tag)
+            a.terminate()
+        }
+    }
+
+    /// تكبير ثم تصغير بطيء بإصبعين (الإصبعان على الشاشة طوال الحركة): يُصوَّر فيديو ويُبحث فيه عن السواد.
+    func testZoomOut() {
+        for theme in [["-hamishLight"], ["-hamishDark", "-hamishNight"]] {
+            let a = launch("reader", theme)
+            sleep(8)
+            let page = a.scrollViews.firstMatch.exists ? a.scrollViews.firstMatch : a.windows.firstMatch
+            page.pinch(withScale: 4, velocity: 2)
+            sleep(3)
+            a.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).press(forDuration: 0.05, thenDragTo: a.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)))
+            sleep(2)
+            page.pinch(withScale: 0.1, velocity: -0.4)
+            sleep(3)
+            page.pinch(withScale: 4, velocity: 2)
+            sleep(2)
+            page.pinch(withScale: 0.1, velocity: -1.5)
+            sleep(3)
+            a.terminate()
+        }
+    }
+
     func testNewMenu() {
         for (name, theme) in [("130-new-menu", "-hamishLight"), ("131-new-menu-dark", "-hamishDark")] {
             let a = launch("library", [theme])

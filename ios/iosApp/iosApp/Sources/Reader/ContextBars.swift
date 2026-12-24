@@ -101,20 +101,67 @@ struct CtxBtn: View {
     let label: String
     var primary = false
     var color: Color = Palette.barFg
+    var icon: String? = nil
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Text(label)
-                .font(Fonts.sans(13.5, primary ? .bold : .medium))
-                .foregroundColor(primary ? .white : color)
-                .lineLimit(1).fixedSize()
+            HStack(spacing: 6) {
+                if let icon { PhIcon(icon, primary ? .white : color, 16) }
+                Text(label)
+                    .font(Fonts.sans(13.5, primary ? .bold : .medium))
+                    .foregroundColor(primary ? .white : color)
+                    .lineLimit(1).fixedSize()
+            }
                 .padding(.horizontal, 11).frame(height: 34)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(primary ? Palette.navy : Color.clear))
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressScale())
     }
+}
+
+/// زر يفتح قائمة أوامر بشكل قوائم التطبيق (أيقونة ثم الاسم)، تخرج منه وتنكمش إليه بحركتها نفسها (Dropdown).
+struct CtxMenu<Content: View>: View {
+    let label: String
+    var description: String? = nil
+    @ViewBuilder let content: (_ close: @escaping () -> Void) -> Content
+    @State private var open = false
+
+    var body: some View {
+        CtxBtn(label: label) { open.toggle() }
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(open ? Palette.navySoft : Color.clear))
+            .accessibilityLabel(description ?? label)
+            .dropdown(isPresented: $open, width: 290) {
+                VStack(alignment: .leading, spacing: 0) { content { open = false } }
+                    .padding(6)
+                    .environment(\.layoutDirection, AppController.shared.english ? .leftToRight : .rightToLeft)
+            }
+    }
+}
+
+/// سطر في قائمة الشريط.
+struct CtxMenuRow: View {
+    let icon: String
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                PhIcon(icon, Dlg.sub, 19)
+                Text(label).font(Fonts.sans(14.5)).foregroundColor(Dlg.text).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 11)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScale())
+    }
+}
+
+struct CtxMenuDivider: View {
+    var body: some View { Rectangle().fill(Dlg.border).frame(height: 1).padding(.horizontal, 10).padding(.vertical, 4) }
 }
 
 /// «⋯»: بقية الأوامر في نافذة صغيرة.

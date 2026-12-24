@@ -206,7 +206,7 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
     func pdfView(_ pdfView: PDFView, willEndDisplayingOverlayView overlayView: UIView, for page: PDFPage) {
         guard let o = overlayView as? PageOverlayView else { return }
         // الكانفاس يحفظ حبره في الجلسة عند كل تغيير، فيمكن إسقاطه
-        if overlays[o.pageId] === o { overlays.removeValue(forKey: o.pageId) }
+        if overlays[o.pageId] === o { overlays.removeValue(forKey: o.pageId); o.gone() }
     }
 
     /// يعيد تطبيق الأداة على الصفحات الظاهرة إن تغيّرت.

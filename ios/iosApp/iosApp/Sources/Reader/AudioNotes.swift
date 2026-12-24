@@ -179,6 +179,7 @@ final class AudioNotes: NSObject, ObservableObject, AVAudioPlayerDelegate {
         p.currentTime = max(0, min(p.duration - 0.5, offset))
         p.play()
         player = p
+        position = p.currentTime
         playing = (s.id, rec)
         isPaused = false
         timer?.invalidate()

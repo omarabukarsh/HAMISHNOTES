@@ -19,6 +19,11 @@ extension Demo {
             c.library.append(n)
             c.openDocument(n.id)
             if let s = c.tabs.first(where: { $0.id == n.id }) { after(1.5) { handLine(s) } }
+        case "marks", "markslasso":
+            guard let n = c.repo.createNote(name: L("محاضرة مسجلة", "Recorded lecture"), choice: PaperChoice(kind: "lined", color: 0xFFFFF8E1, size: "a4", landscape: false), folder: "") else { return true }
+            c.library.append(n)
+            c.openDocument(n.id)
+            if let s = c.tabs.first(where: { $0.id == n.id }) { after(1.5) { marks(s, lasso: parts[0] == "markslasso") } }
         case "colsel", "read", "readpdf":
             guard let r = c.repo.importPDF(from: folder.appendingPathComponent("reading.pdf"), name: L("المحاضرة", "Lecture"), folder: "") else { return true }
             c.library.append(r)
@@ -33,6 +38,51 @@ extension Demo {
     }
 
     private static func after(_ t: Double, _ f: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + t, execute: f) }
+
+    /// ثلاث فقرات كُتبت أثناء تسجيل (صوته صمت قصير)، ورابعة قبله فلا علامة لها.
+    private static func marks(_ s: DocSession, lasso: Bool) {
+        guard let pid = s.pageId(0) else { return }
+        let W = s.pageSize(0).width, start = nowMs() - 3_600_000
+        let file = "demo-marks.wav", rate = 8000, secs = 180
+        var wav = Data("RIFF".utf8)
+        func num<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { wav.append(contentsOf: $0) } }
+        let bytes = rate * secs * 2
+        num(UInt32(36 + bytes)); wav.append(Data("WAVEfmt ".utf8)); num(UInt32(16)); num(UInt16(1)); num(UInt16(1))
+        num(UInt32(rate)); num(UInt32(rate * 2)); num(UInt16(2)); num(UInt16(16)); wav.append(Data("data".utf8)); num(UInt32(bytes))
+        wav.append(Data(count: bytes))
+        try? wav.write(to: Repository.shared.mediaDir(s.id).appendingPathComponent(file))
+        s.edit { $0.recordings = [AudioRec(id: "marks", start: start, durationMs: Int64(secs) * 1000, file: file)] }
+
+        // كلمة متصلة: عقد صغيرة تتقدم في اتجاه الكتابة
+        func word(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, rtl: Bool, _ seed: CGFloat, _ t: Int64) -> InkStroke {
+            let pts = (0...46).map { k -> InkPt in
+                let u = CGFloat(k) / 46
+                let a = u * (5 + seed.truncatingRemainder(dividingBy: 3)) * 2 * CGFloat.pi
+                let dx = u * w + 0.004 * sin(a)
+                let dy = 0.0065 * cos(a) * (1 + 0.5 * sin(seed + u * 5))
+                return InkPt((x + (rtl ? -dx : dx)) * W, (y + dy) * W, 0.35 + 0.3 * abs(sin(a / 2)))
+            }
+            return InkStroke(pts: pts, color: 0xFF1A2A4A, width: 1.5, tool: .fountain, t: t)
+        }
+        func para(_ x: CGFloat, _ y: CGFloat, _ lines: Int, rtl: Bool, _ t: Int64) -> [InkStroke] {
+            var out: [InkStroke] = [], at = t
+            for l in 0..<lines {
+                var p: CGFloat = 0
+                for k in 0..<(l == lines - 1 ? 4 : 6) {
+                    let w = 0.05 + 0.02 * CGFloat((k * 7 + l * 3) % 3)
+                    out.append(word(rtl ? x - p : x + p, y + CGFloat(l) * 0.034, w, rtl: rtl, CGFloat(k + l * 5), at))
+                    p += w + 0.018
+                    at += 900
+                }
+            }
+            return out
+        }
+        s.addStrokes(pid, para(0.84, 0.22, 3, rtl: true, start + 10_000) + para(0.16, 0.42, 2, rtl: false, start + 45_000)
+            + para(0.84, 0.60, 4, rtl: true, start + 80_000) + para(0.16, 0.85, 1, rtl: false, start - 500_000))
+        if lasso {
+            after(1.5) { s.lassoSel = LassoSel(pageId: pid, strokes: Array(16..<26)) }
+        }
+    }
 
     private static func tools(_ screen: String, _ s: DocSession) {
         let c = AppController.shared, audio = AudioNotes.shared

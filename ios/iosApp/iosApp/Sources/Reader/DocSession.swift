@@ -114,6 +114,9 @@ final class DocSession: ObservableObject, Identifiable {
     @Published private(set) var undoStack: [EditStep] = []
     @Published private(set) var redoStack: [EditStep] = []
 
+    /// بدايات الفقرات المربوطة بتسجيل في الصفحات المعروضة: (التسجيل، البداية بالملّي ثانية).
+    var audioStarts: [String: [(String, Int64)]] = [:]
+
     var drawings: [String: InkDrawing] = [:]
     var dirtyInk: Set<String> = []
     var dataDirty = false

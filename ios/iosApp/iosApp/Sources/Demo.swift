@@ -22,6 +22,7 @@ enum Demo {
         c.setEnglish(args.contains("-hamishEnglish"))
         if args.contains("-hamishLight") { c.setTheme(.light) }
         if args.contains("-hamishDark") { c.setTheme(.navy) }
+        c.nightPages = args.contains("-hamishNight")
         UserDefaults.standard.set(true, forKey: "test_premium")
         Task { await Premium.shared.refresh() }
 

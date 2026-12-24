@@ -95,6 +95,8 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
     private let hold = HoldTracker()
     private let marksView = MarksView()
     private let imagesLayer = UIView()
+    /// علامات التسجيل بجانب ما كُتب أثناءه (تحت الكتابة).
+    private let audioMarks: AudioMarksView
     private let topLayer = PassThroughView()
     /// لقطات العرض: أثر ليزر بنقاط الصفحة.
     func demoLaser(_ pts: [CGPoint]) {
@@ -139,6 +141,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         self.pdfView = pdfView
         self.page = page
         self.pageSize = size
+        audioMarks = AudioMarksView(pageId: pageId, session: session, page: page, size: size)
         super.init(frame: CGRect(origin: .zero, size: size))
         backgroundColor = .clear
         isOpaque = false
@@ -152,6 +155,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         content.addSubview(marksView)
         imagesLayer.isUserInteractionEnabled = false
         content.addSubview(imagesLayer)
+        content.addSubview(audioMarks)
 
         canvas.pageW = size.width
         canvas.onBegin = { [weak self] in self?.inkBegan() }
@@ -168,6 +172,8 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
             guard let s = session else { return false }
             return c.textActive || c.stickyActive || s.pendingPlace != nil || s.pastingNote || s.zoomBox != nil
         }
+        // إصبع يكتب ونزل على علامة تسجيل: يشغّلها ولا يرسم نقطة فوقها
+        canvas.fingerBelongsElsewhere = { [weak self] p in self?.audioMark(at: p) != nil }
         // إفلات ملصق أو صورة من الدرج على الصفحة نفسها (فلا يعترضه عارض PDF)
         addInteraction(UIDropInteraction(delegate: self))
         hold.cancelsTouchesInView = false
@@ -373,9 +379,10 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         content.bounds = CGRect(origin: .zero, size: size)
         content.center = CGPoint(x: bounds.midX, y: bounds.midY)
         content.transform = CGAffineTransform(scaleX: 1 / s, y: 1 / s)
-        for v in [marksView, imagesLayer, canvas, topLayer, tapeView, laser, shapes, lasso] as [UIView] { v.frame = content.bounds }
+        for v in [marksView, imagesLayer, audioMarks, canvas, topLayer, tapeView, laser, shapes, lasso] as [UIView] { v.frame = content.bounds }
         // الليزر أثر عابر: دقة محدودة تكفيه
         laser.contentScaleFactor = min(UIScreen.main.scale, 2400 / max(1, max(size.width, size.height)))
+        audioMarks.setPageWidth(size.width)
         let nk = size.width / max(1, pageSize.width)
         guard abs(nk - k) > 0.0001 else { return false }
         k = nk
@@ -538,6 +545,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         inkPending = false
         canvas.k = k
         canvas.setDrawing(d)
+        audioMarks.schedule()
     }
 
     /// التمرير جارٍ الآن في أي قارئ: الصفحات الجديدة تؤجّل رسم حبرها.
@@ -578,6 +586,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
     private func erased(_ d: InkDrawing) {
         guard let s = session else { return }
         s.inkChanged(pageId, d)
+        audioMarks.schedule()
         if s.pruneFills(pageId) { reloadMarks() }
     }
 
@@ -612,6 +621,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         }
         canvas.append(add)
         s.inkChanged(pageId, canvas.drawing)
+        audioMarks.schedule()
         if !shape && st.tool.isPen { AutoFont.shared.onStroke(s, pageId: pageId, stroke: st) }
     }
 
@@ -714,6 +724,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
     func reloadItems() {
         guard let s = session else { return }
         reloadMarks()
+        audioMarks.schedule()
         tapeView.k = k
         tapeView.tapes = s.data.tapes.filter { $0.page == pageId }
         tapeView.erasing = tapeView.erasing.filter { id in tapeView.tapes.contains { $0.id == id } }
@@ -1054,6 +1065,16 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         }
     }
 
+    /// علامة التسجيل تحت إصبع: مساحة لمس مريحة حولها، والإصبع الذي يكتب الدائرة نفسها فقط.
+    private func audioMark(at p: CGPoint) -> AudioPara? {
+        guard let s = session, !s.drawerOpen, !s.summaryOpen, !s.pageMenuOpen, !PalmGuard.pencilRecently() else { return nil }
+        let c = AppController.shared
+        return audioMarks.para(at: p, reach: c.fingerWrites && c.tool.isWriting && !c.readOnly ? 14 : 24)
+    }
+
+    /// الصفحة غابت عن الشاشة.
+    func gone() { audioMarks.gone() }
+
     @objc private func onTap(_ g: UITapGestureRecognizer) {
         guard let s = session else { return }
         // نقرة في أي مكان تغلق فقاعة «لصق»
@@ -1062,6 +1083,8 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         let p = g.location(in: content)
         let pp = CGPoint(x: p.x / k, y: p.y / k)
         if let idx = s.index(of: pageId) { s.setCurrent(idx) }
+        // نقرة إصبع على علامة تسجيل تشغّله أو توقفه (وفي وضع القراءة أيضًا)
+        if lastTouchType == .direct, let m = audioMark(at: p) { s.tapAudioMark(m); return }
         // والملخص مفتوح: نقرة إصبع على تظليل تنقل الملخص إلى نصه ولا تغلقه
         if lastTouchType == .direct, s.summaryOpen, c.summariesOn, let m = s.markAt(pageId, pp, width: pageSize.width) {
             s.summaryFocus = m.id

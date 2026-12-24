@@ -14,7 +14,7 @@ final class ShotsUITests: XCTestCase {
 
     private func launch(_ screen: String, _ extra: [String]) -> XCUIApplication {
         let a = XCUIApplication()
-        a.launchArguments = ["-hamishDemo", env["DEMO_PDF"] ?? "", "-hamishScreen", screen] + extra
+        a.launchArguments = ["-hamishDemo", env["DEMO_PDF"] ?? "", "-hamishScreen", screen, "-test_premium", "YES"] + extra
         a.launch()
         return a
     }

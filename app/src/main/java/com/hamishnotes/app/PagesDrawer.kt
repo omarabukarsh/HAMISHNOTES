@@ -342,7 +342,7 @@ fun PagesDrawer(s: DocSession, pdf: PdfDoc, modifier: Modifier = Modifier) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            L("نُقلت الصفحة إلى ${at + 1}", "Page moved to ${at + 1}"),
+                            L("نُقلت الصفحة إلى ${at + 1}", "Page moved to {1}", at + 1),
                             fontSize = 13.sp, color = Color.White, modifier = Modifier.padding(horizontal = 8.dp)
                         )
                         TextButton(onClick = { lastMove = null; movePage(at, back) }) {
@@ -360,7 +360,7 @@ fun PagesDrawer(s: DocSession, pdf: PdfDoc, modifier: Modifier = Modifier) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            L("${picked.size} محددة", "${picked.size} selected"),
+                            L("${picked.size} محددة", "{1} selected", picked.size),
                             fontSize = 13.sp, color = Palette.TextSecondary, modifier = Modifier.padding(horizontal = 8.dp)
                         )
                         TextButton(enabled = picked.isNotEmpty(), onClick = {
@@ -399,7 +399,7 @@ fun PagesDrawer(s: DocSession, pdf: PdfDoc, modifier: Modifier = Modifier) {
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text(L("حذف ${picked.size} صفحة؟", "Delete ${picked.size} pages?")) },
+            title = { Text(L("حذف ${picked.size} صفحة؟", "Delete {1} pages?", picked.size)) },
             text = { Text(L("ستُحذف الصفحات المحددة وكل ما كتبته عليها.", "The selected pages and everything written on them will be deleted.")) },
             confirmButton = {
                 TextButton(onClick = {
@@ -586,7 +586,7 @@ private fun PageThumb(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text(L("حذف الصفحة ${i + 1}؟", "Delete page ${i + 1}?")) },
+            title = { Text(L("حذف الصفحة ${i + 1}؟", "Delete page {1}?", i + 1)) },
             text = { Text(L("ستُحذف الصفحة وكل ما كتبته عليها، ولا يمكن التراجع.", "The page and everything written on it will be deleted. This cannot be undone.")) },
             confirmButton = {
                 TextButton(onClick = {
@@ -740,7 +740,7 @@ private fun OutlineList(s: DocSession, current: Int, onGo: (Int) -> Unit) {
             TextButton(onClick = { adding = true }) {
                 PhIcon(R.drawable.ph_plus, Palette.NavyText, 18.dp)
                 Spacer(Modifier.width(6.dp))
-                Text(L("عنوان للصفحة ${current + 1}", "Heading for page ${current + 1}"), color = Palette.NavyText)
+                Text(L("عنوان للصفحة ${current + 1}", "Heading for page {1}", current + 1), color = Palette.NavyText)
             }
             Spacer(Modifier.weight(1f))
             if (s.outlineCustom != null && s.outline.isNotEmpty()) {
@@ -756,7 +756,7 @@ private fun OutlineList(s: DocSession, current: Int, onGo: (Int) -> Unit) {
         }
     }
     if (adding) {
-        OutlineTitleDialog(L("عنوان للصفحة ${current + 1}", "Heading for page ${current + 1}"), "", onDismiss = { adding = false }) { t ->
+        OutlineTitleDialog(L("عنوان للصفحة ${current + 1}", "Heading for page {1}", current + 1), "", onDismiss = { adding = false }) { t ->
             adding = false
             s.addOutlineEntry(current, t)
         }

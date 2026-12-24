@@ -279,7 +279,7 @@ fun NewCardDialog(initial: CardPlace, onDismiss: () -> Unit) {
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        L("بطاقة جديدة", "New card") + if (added > 0) L(" · أُضيفت $added", " · $added added") else "",
+                        L("بطاقة جديدة", "New card") + if (added > 0) L(" · أُضيفت $added", " · {1} added", added) else "",
                         fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = DlgColors.text
                     )
                     Text(L("اكتب السؤال والجواب", "Type the question and the answer"), fontSize = 12.5.sp, color = DlgColors.sub)
@@ -377,7 +377,7 @@ fun CardsScreen(initial: CardPlace, onDismiss: () -> Unit) {
                             TopChip(R.drawable.ph_plus, L("بطاقة جديدة", "New card")) { adding = true }
                             if (place.kind != CardPlace.HARD) {
                                 val hardN = (loaded ?: emptyList()).count { it.starred }
-                                TopChip(R.drawable.ph_star, L("الصعبة فقط · $hardN", "Hard only · $hardN"), selected = hardOnly) { hardOnly = !hardOnly; restart() }
+                                TopChip(R.drawable.ph_star, L("الصعبة فقط · $hardN", "Hard only · {1}", hardN), selected = hardOnly) { hardOnly = !hardOnly; restart() }
                             }
                             if (deck.size > 1) TopChip(R.drawable.ph_rotate, L("خلط", "Shuffle")) {
                                 shuffled = deck.map { it.card.id }.shuffled(); restart()

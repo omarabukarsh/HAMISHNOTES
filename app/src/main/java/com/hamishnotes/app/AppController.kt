@@ -220,8 +220,8 @@ object AppController {
         val sub = '/' in name
         deleteFolder(name)
         UndoBar.show(
-            if (sub) L("حُذف المجلد «${leafOf(name)}»", "Deleted folder “${leafOf(name)}”") else L("حُذفت المادة «$name»", "Deleted subject “$name”"),
-            if (sub) L("مستنداته رجعت إلى «${folderLabel(parentOf(name))}»", "Its documents moved to “${folderLabel(parentOf(name))}”")
+            if (sub) L("حُذف المجلد «${leafOf(name)}»", "Deleted folder “{1}”", leafOf(name)) else L("حُذفت المادة «$name»", "Deleted subject “{1}”", name),
+            if (sub) L("مستنداته رجعت إلى «${folderLabel(parentOf(name))}»", "Its documents moved to “{1}”", folderLabel(parentOf(name)))
             else L("مستنداتها باقية في «كل المستندات»", "Its documents stay in All documents"),
             onUndo = restore
         )
@@ -247,8 +247,8 @@ object AppController {
         deleteFolder(name)
         val n = docs.size
         UndoBar.show(
-            L("حُذفت المادة «$name» وكل ما بداخلها", "Deleted “$name” and everything in it"),
-            L("${docsAr(n)} و${removedLoose.size} بطاقة بلا ملف", "$n ${docsEn(n)}, ${removedLoose.size} cards without a file"),
+            L("حُذفت المادة «$name» وكل ما بداخلها", "Deleted “{1}” and everything in it", name),
+            L("${docsAr(n)} و${removedLoose.size} بطاقة بلا ملف", "{1} {1|document|documents}, {2} cards without a file", n, removedLoose.size),
             onUndo = {
                 pendingDocs.removeAll { p -> p.id in ids }
                 savePendingIds()
@@ -304,7 +304,7 @@ object AppController {
         if (newParent.isNotEmpty() && newParent !in expandedSubjects) expandedSubjects.add(newParent)
         saveFolders()
         saveLibrary()
-        say(MsgKind.DONE, L("نُقل المجلد إلى «${if (newParent.isEmpty()) L("المواد", "Subjects") else folderLabel(newParent)}»", "Folder moved to “${if (newParent.isEmpty()) "Subjects" else folderLabel(newParent)}”"))
+        say(MsgKind.DONE, L("نُقل المجلد إلى «${if (newParent.isEmpty()) L("المواد", "Subjects") else folderLabel(newParent)}»", "Folder moved to “{1}”", if (newParent.isEmpty()) L("المواد", "Subjects") else folderLabel(newParent)))
     }
 
     /** ينقل مستندًا واحدًا. */
@@ -330,12 +330,12 @@ object AppController {
         val label = folderLabel(folder)
         val text = when {
             moved == 0 && folder.isEmpty() -> L("المستندات بلا مادة من قبل", "Already without a subject")
-            moved == 0 -> L("المستندات في «$label» من قبل", "Already in “$label”")
+            moved == 0 -> L("المستندات في «$label» من قبل", "Already in “{1}”", label)
             ids.size == 1 && folder.isEmpty() -> L("أُزيل المستند من المادة", "Document removed from the subject")
-            ids.size == 1 -> L("نُقل المستند إلى «$label»", "Document moved to “$label”")
-            folder.isEmpty() -> L("أُزيل ${docsAr(moved)} من المادة", "$moved ${docsEn(moved)} removed from their subject")
-            else -> L("${movedAr(moved)} إلى «$label»", "$moved ${docsEn(moved)} moved to “$label”")
-        } + if (moved > 0 && skipped > 0) L(" · $skipped كانت فيه من قبل", if (skipped == 1) " · 1 was already there" else " · $skipped were already there") else ""
+            ids.size == 1 -> L("نُقل المستند إلى «$label»", "Document moved to “{1}”", label)
+            folder.isEmpty() -> L("أُزيل ${docsAr(moved)} من المادة", "{1} {1|document|documents} removed from their subject", moved)
+            else -> L("${movedAr(moved)} إلى «$label»", "{1} {1|document|documents} moved to “{2}”", moved, label)
+        } + if (moved > 0 && skipped > 0) L(" · $skipped كانت فيه من قبل", " · {1} {1|was|were} already there", skipped) else ""
         if (moved == 0) { say(MsgKind.DONE, text); return }
         say(MsgKind.DONE, text, L("تراجع", "Undo")) {
             prev.forEach { (id, f) ->
@@ -347,7 +347,6 @@ object AppController {
         }
     }
 
-    private fun docsEn(n: Int) = if (n == 1) "document" else "documents"
     /** «مستند واحد / مستندان / 3 مستندات / 11 مستندًا». */
     private fun docsAr(n: Int) = when {
         n == 1 -> "مستند واحد"
@@ -810,14 +809,14 @@ object AppController {
             pomoBreakNow = if (pomoLongBreak && pomoSession % 4 == 0) LONG_BREAK_MIN else breakMin
             pomoEndsAt = now + pomoBreakNow * 60_000L
             if (!skipped) say(MsgKind.DONE,
-                if (pomoAutoNext) L("انتهت جلسة الدراسة. استرح $pomoBreakNow دقائق", "Study session finished. Take a $pomoBreakNow-minute break")
+                if (pomoAutoNext) L("انتهت جلسة الدراسة. استرح $pomoBreakNow دقائق", "Study session finished. Take a {1}-minute break", pomoBreakNow)
                 else L("انتهت جلسة الدراسة. اضغط «متابعة» لبدء الراحة", "Study session finished. Tap Resume to start your break"))
         } else {
             pomoPhase = 1
             pomoSession++
             pomoEndsAt = now + STUDY_MS
             if (!skipped) say(MsgKind.DONE,
-                if (pomoAutoNext) L("انتهت الراحة. جلسة دراسة جديدة $studyMin دقيقة", "Break over. New $studyMin-minute study session")
+                if (pomoAutoNext) L("انتهت الراحة. جلسة دراسة جديدة $studyMin دقيقة", "Break over. New {1}-minute study session", studyMin)
                 else L("انتهت الراحة. اضغط «متابعة» لبدء الجلسة", "Break over. Tap Resume to start the session"))
         }
         pomoLeftMs = pomoEndsAt - now
@@ -1194,9 +1193,9 @@ object AppController {
     }
 
     /** لغة الواجهة. */
-    fun setEnglish(en: Boolean) {
-        I18n.english = en
-        prefs.edit().putBoolean("lang_en", en).apply()
+    fun setLanguage(code: String) {
+        I18n.use(appContext, code)
+        prefs.edit().putString("lang", I18n.lang).apply()
     }
 
     fun togglePenDoubleTap() {
@@ -1391,7 +1390,8 @@ object AppController {
         penDoubleTapEnabled = prefs.getBoolean("pen_dtap", true)
         fingerUndo = prefs.getBoolean("finger_undo", true)
         penKeyCode = prefs.getInt("pen_key", -1)
-        I18n.english = prefs.getBoolean("lang_en", false)
+        I18n.load(app, prefs)
+        TranslatePrefs.init(prefs)
         studyMin = prefs.getInt("pomo_study", 25)
         breakMin = prefs.getInt("pomo_break", 5)
         loadPomoOptions()
@@ -1718,9 +1718,9 @@ object AppController {
                         if (blocks.isEmpty()) null else Exporter.Section(e.name, e.id, blocks)
                     }
                     if (sections.isEmpty()) 0
-                    else Exporter.exportSummarySections(context.applicationContext, L("ملخص مادة: $folder", "Subject summary: $folder"), sections, uri)
+                    else Exporter.exportSummarySections(context.applicationContext, L("ملخص مادة: $folder", "Subject summary: {1}", folder), sections, uri)
                 }
-                say(MsgKind.ERROR, if (pages == 0) L("لا توجد ملخصات في مستندات هذه المادة", "No summaries in this subject’s documents") else L("تم حفظ ملخص المادة ($pages صفحة)", "Subject summary saved ($pages pages)"))
+                say(MsgKind.ERROR, if (pages == 0) L("لا توجد ملخصات في مستندات هذه المادة", "No summaries in this subject’s documents") else L("تم حفظ ملخص المادة ($pages صفحة)", "Subject summary saved ({1} pages)", pages))
             } catch (t: Throwable) {
                 say(MsgKind.ERROR, L("تعذر حفظ ملخص المادة", "Could not save the subject summary"))
             } finally {
@@ -1947,12 +1947,12 @@ object AppController {
                         src.startsWith("part:") -> File(partsDir, src.removePrefix("part:"))
                         else -> null
                     }
-                }, uri, { i -> if (onPage != null) onPage((i + 1f) / total.coerceAtLeast(1)) else exporting = L("جارٍ تجهيز PDF: صفحة ${i + 1} من $total", "Preparing PDF: page ${i + 1} of $total") }, data, imgs, extras)
+                }, uri, { i -> if (onPage != null) onPage((i + 1f) / total.coerceAtLeast(1)) else exporting = L("جارٍ تجهيز PDF: صفحة ${i + 1} من $total", "Preparing PDF: page {1} of {2}", i + 1, total) }, data, imgs, extras)
                 true
             } catch (t: Throwable) {
                 // احتياط: صفحات كصور (نسخة نهائية فقط)
                 Exporter.exportAnnotated(context.applicationContext, snap, uri) { i ->
-                    if (onPage != null) onPage((i + 1f) / total.coerceAtLeast(1)) else exporting = L("جارٍ تجهيز PDF كصور: صفحة ${i + 1} من $total", "Preparing PDF as images: page ${i + 1} of $total")
+                    if (onPage != null) onPage((i + 1f) / total.coerceAtLeast(1)) else exporting = L("جارٍ تجهيز PDF كصور: صفحة ${i + 1} من $total", "Preparing PDF as images: page {1} of {2}", i + 1, total)
                 }
                 false
             }
@@ -2044,7 +2044,7 @@ object AppController {
                     withContext(Dispatchers.IO) { Exporter.exportSummary(context.applicationContext, title, docId, blocks, target) }
                 } ?: throw IllegalStateException("not ready")
                 if (file != null) launchShare(context, file)
-                else say(MsgKind.DONE, L("تم حفظ الملخصات ($pages صفحة)", "Summaries saved ($pages pages)"))
+                else say(MsgKind.DONE, L("تم حفظ الملخصات ($pages صفحة)", "Summaries saved ({1} pages)", pages))
             } catch (t: Throwable) {
                 say(MsgKind.ERROR, L("تعذر تجهيز الملخصات", "Could not prepare the summaries"))
             } finally {
@@ -2067,7 +2067,7 @@ object AppController {
         }
         val task = startBg(
             true,
-            if (folderUri != null || saveUri != null) L("حفظ ${open.size} ملفات", "Saving ${open.size} files") else L("مشاركة ${open.size} ملفات", "Sharing ${open.size} files"),
+            if (folderUri != null || saveUri != null) L("حفظ ${open.size} ملفات", "Saving {1} files", open.size) else L("مشاركة ${open.size} ملفات", "Sharing {1} files", open.size),
             open.map { it.name }
         ) ?: return
         scope.launch {
@@ -2119,11 +2119,11 @@ object AppController {
                     say(
                         MsgKind.DONE,
                         if (saveUri != null) L("حُفظ الملف", "File saved")
-                        else L("حُفظت $saved ملفات في المجلد الذي اخترته", "Saved $saved files to the folder you chose")
+                        else L("حُفظت $saved ملفات في المجلد الذي اخترته", "Saved {1} files to the folder you chose", saved)
                     )
                 }
-                if (failed > 0) say(MsgKind.ERROR, L("تعذر تجهيز $failed من الملفات", "Could not prepare $failed of the files"))
-                if (skipped > 0) say(MsgKind.ERROR, L("تُخطي $skipped مستند مقفل", "Skipped $skipped locked document(s)"))
+                if (failed > 0) say(MsgKind.ERROR, L("تعذر تجهيز $failed من الملفات", "Could not prepare {1} of the files", failed))
+                if (skipped > 0) say(MsgKind.ERROR, L("تُخطي $skipped مستند مقفل", "Skipped {1} locked document(s)", skipped))
             } catch (c: kotlinx.coroutines.CancellationException) {
                 throw c
             } catch (t: Throwable) {
@@ -2197,7 +2197,7 @@ object AppController {
         val ratio = pageRatio ?: doc.ratio(base)
         s.insertPages(after, listOf(PageRef(Templates.src(template, color), 0, ratio)))
         scope.launch { s.listState.scrollToItem((after + 1).coerceAtLeast(0)) }
-        say(MsgKind.DONE, L("أُضيفت صفحة جديدة (${doc.count} صفحة الآن)", "New page added (${doc.count} pages now)"))
+        say(MsgKind.DONE, L("أُضيفت صفحة جديدة (${doc.count} صفحة الآن)", "New page added ({1} pages now)", doc.count))
     }
 
     /** يضيف كل صفحات ملف PDF آخر إلى هذا المستند بعد الصفحة رقم after. */
@@ -2211,7 +2211,7 @@ object AppController {
                 }
                 s.insertPages(after, refs)
                 s.listState.scrollToItem((after + 1).coerceAtLeast(0))
-                say(MsgKind.DONE, L("أُضيفت ${refs.size} صفحة من الملف (${doc.count} صفحة الآن)", "Added ${refs.size} pages from the file (${doc.count} pages now)"))
+                say(MsgKind.DONE, L("أُضيفت ${refs.size} صفحة من الملف (${doc.count} صفحة الآن)", "Added {1} pages from the file ({2} pages now)", refs.size, doc.count))
             } catch (t: Throwable) {
                 say(MsgKind.ERROR, L("تعذر إضافة الملف. تأكد أنه PDF سليم.", "Could not add the file. Make sure it is a valid PDF."))
             }
@@ -2293,9 +2293,9 @@ object AppController {
             }
             val msg = when {
                 failed == 0 && ok == 1 -> L("تم استيراد المستند، وتبدأ قراءة نصه تلقائيًا", "Document imported; its text is read automatically")
-                failed == 0 -> L("تم استيراد $ok مستندات، وتبدأ قراءة نصوصها تلقائيًا", "Imported $ok documents; their text is read automatically")
+                failed == 0 -> L("تم استيراد $ok مستندات، وتبدأ قراءة نصوصها تلقائيًا", "Imported {1} documents; their text is read automatically", ok)
                 ok == 0 -> L("تعذر الاستيراد. تأكد أن الملف PDF سليم.", "Import failed. Make sure the file is a valid PDF.")
-                else -> L("تم استيراد $ok وتعذر استيراد $failed", "Imported $ok, failed to import $failed")
+                else -> L("تم استيراد $ok وتعذر استيراد $failed", "Imported {1}, failed to import {2}", ok, failed)
             }
             say(MsgKind.DONE, msg)
             added.forEach { queueOcr(it) }
@@ -2325,8 +2325,8 @@ object AppController {
                 val joined = uris.size - failed
                 say(
                     MsgKind.DONE,
-                    if (failed == 0) L("جُمعت الملفات في مستند واحد (${pages.size} صفحة)", "Combined the files into one document (${pages.size} pages)")
-                    else L("جُمعت الملفات (${pages.size} صفحة)، وتعذرت إضافة $failed من ${uris.size}", "Combined $joined files (${pages.size} pages); $failed could not be added")
+                    if (failed == 0) L("جُمعت الملفات في مستند واحد (${pages.size} صفحة)", "Combined the files into one document ({1} pages)", pages.size)
+                    else L("جُمعت الملفات (${pages.size} صفحة)، وتعذرت إضافة $failed من ${uris.size}", "Combined {1} files ({2} pages); {3} could not be added", joined, pages.size, failed)
                 )
             } catch (t: Throwable) {
                 if (importCancel) say(MsgKind.TIP, L("أُلغيت إضافة الملفات", "Adding the files was cancelled"))
@@ -2381,7 +2381,7 @@ object AppController {
                     say(MsgKind.ERROR, L("تعذر تحويل العروض إلى PDF", "Could not convert the presentations to PDF"))
                     return@launch
                 }
-                if (failedPres > 0) say(MsgKind.ERROR, L("تعذر تحويل $failedPres من العروض، وتُستورد البقية", "$failedPres presentations could not be converted; importing the rest"))
+                if (failedPres > 0) say(MsgKind.ERROR, L("تعذر تحويل $failedPres من العروض، وتُستورد البقية", "{1} presentations could not be converted; importing the rest", failedPres))
                 val pdfs = ok.map { conv[it]!! }
                 // ننتظر انتهاء الاستيراد لحذف الصور الأصلية المختارة (لكل مستند نسخته)
                 if (merged) importMerged(pdfs, name, folder, covers.firstOrNull())
@@ -2439,7 +2439,7 @@ object AppController {
             val title = L("جارٍ إنشاء الملاحظة…", "Creating the note…")
             fun step(i: Int) = ImportProgress(
                 name, i.toFloat() / uris.size,
-                L("الصورة ${i + 1} من ${uris.size}", "Photo ${i + 1} of ${uris.size}"), 0, 1, title
+                L("الصورة ${i + 1} من ${uris.size}", "Photo {1} of {2}", i + 1, uris.size), 0, 1, title
             )
             importProgress = step(0)
             try {
@@ -2451,8 +2451,8 @@ object AppController {
                 openDocument(e.id)
                 say(
                     MsgKind.DONE,
-                    if (failed == 0) L("أُنشئت الملاحظة من الصور (${e.pageCount} صفحة)", "Created the note from your photos (${e.pageCount} pages)")
-                    else L("أُنشئت الملاحظة (${e.pageCount} صفحة)، وتعذرت قراءة $failed من ${uris.size}", "Created the note (${e.pageCount} pages); $failed photos could not be read")
+                    if (failed == 0) L("أُنشئت الملاحظة من الصور (${e.pageCount} صفحة)", "Created the note from your photos ({1} pages)", e.pageCount)
+                    else L("أُنشئت الملاحظة (${e.pageCount} صفحة)، وتعذرت قراءة $failed من ${uris.size}", "Created the note ({1} pages); {2} photos could not be read", e.pageCount, failed)
                 )
             } catch (t: Throwable) {
                 if (importCancel) say(MsgKind.TIP, L("أُلغي إنشاء الملاحظة", "Creating the note was cancelled"))
@@ -2581,7 +2581,7 @@ object AppController {
                 if (importCancel) throw kotlinx.coroutines.CancellationException()
                 scope.launch {
                     importProgress = ImportProgress(title, i / n.toFloat().coerceAtLeast(1f),
-                        L("تحويل الشريحة ${i + 1} من $n", "Converting slide ${i + 1} of $n"), 0, 1)
+                        L("تحويل الشريحة ${i + 1} من $n", "Converting slide {1} of {2}", i + 1, n), 0, 1)
                 }
             }
             val pages = withContext(Dispatchers.Default) {
@@ -2684,7 +2684,7 @@ object AppController {
         saveLibrary()
         val n = removed.size
         UndoBar.show(
-            if (n == 1) L("حُذف «${removed[0].name}»", "Deleted “${removed[0].name}”") else L("حُذف ${docsAr(n)}", "Deleted $n ${docsEn(n)}"),
+            if (n == 1) L("حُذف «${removed[0].name}»", "Deleted “{1}”", removed[0].name) else L("حُذف ${docsAr(n)}", "Deleted {1} {1|document|documents}", n),
             L("يُحذف نهائيًا عند انتهاء العدّاد", "Removed for good when the timer ends"),
             onUndo = {
                 pendingDocs.removeAll { p -> p.id in ids }

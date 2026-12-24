@@ -144,11 +144,11 @@ object StudyTimer {
         val paused = c.pomoPaused
         val total = c.pomoPhaseMin * 60_000L
         val left = if (paused) c.pomoLeftMs else (c.pomoEndsAtMs - System.currentTimeMillis()).coerceAtLeast(0L)
-        val title = if (study) L("دراسة · الجلسة ${c.pomoSession}", "Studying · Session ${c.pomoSession}") else L("راحة", "Break")
+        val title = if (study) L("دراسة · الجلسة ${c.pomoSession}", "Studying · Session {1}", c.pomoSession) else L("راحة", "Break")
         val text = when {
-            paused -> L("متوقف مؤقتًا · ${mmss(left)} متبقية", "Paused · ${mmss(left)} left")
-            study -> L("بعدها: راحة ${c.breakMin} دقائق", "Next: ${c.breakMin}-minute break")
-            else -> L("بعدها: جلسة ${c.studyMin} دقيقة", "Next: ${c.studyMin}-minute session")
+            paused -> L("متوقف مؤقتًا · ${mmss(left)} متبقية", "Paused · {1} left", mmss(left))
+            study -> L("بعدها: راحة ${c.breakMin} دقائق", "Next: {1}-minute break", c.breakMin)
+            else -> L("بعدها: جلسة ${c.studyMin} دقيقة", "Next: {1}-minute session", c.studyMin)
         }
         val b = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(ctx, CH_LIVE) else @Suppress("DEPRECATION") Notification.Builder(ctx))
             .setSmallIcon(R.drawable.ph_timer)
@@ -233,10 +233,10 @@ object StudyTimer {
         val c = AppController
         try {
             channels(ctx)
-            val title = if (studyDone) L("انتهت الجلسة ${c.pomoSession}، استرح ${c.pomoBreakNow} دقائق", "Session ${c.pomoSession} finished — take a ${c.pomoBreakNow}-minute break")
-            else L("انتهت الراحة، ابدأ الجلسة ${c.pomoSession}", "Break over — start session ${c.pomoSession}")
-            val text = if (studyDone) L("ذاكرت ${c.studyMin} دقيقة", "You studied ${c.studyMin} min")
-            else if (c.pomoAutoNext) L("جلسة دراسة ${c.studyMin} دقيقة بدأت", "A ${c.studyMin}-minute study session has started")
+            val title = if (studyDone) L("انتهت الجلسة ${c.pomoSession}، استرح ${c.pomoBreakNow} دقائق", "Session {1} finished — take a {2}-minute break", c.pomoSession, c.pomoBreakNow)
+            else L("انتهت الراحة، ابدأ الجلسة ${c.pomoSession}", "Break over — start session {1}", c.pomoSession)
+            val text = if (studyDone) L("ذاكرت ${c.studyMin} دقيقة", "You studied {1} min", c.studyMin)
+            else if (c.pomoAutoNext) L("جلسة دراسة ${c.studyMin} دقيقة بدأت", "A {1}-minute study session has started", c.studyMin)
             else L("اضغط «متابعة» لبدء الجلسة", "Tap Resume to start the session")
             val b = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(ctx, alertChannel()) else @Suppress("DEPRECATION") Notification.Builder(ctx).setPriority(Notification.PRIORITY_HIGH).setDefaults(legacyDefaults()))
                 .setSmallIcon(R.drawable.ph_timer)

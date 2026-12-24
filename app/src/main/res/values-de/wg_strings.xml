@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wg_goal">Tagesziel</string>
+    <string name="wg_goal_desc">Dein heutiger Lernfortschritt und deine Serie</string>
+    <string name="wg_timer">Fokustimer</string>
+    <string name="wg_timer_desc">Die laufende Lernphase, mit Pause und Beenden</string>
+    <string name="wg_cards">Fällige Karten</string>
+    <string name="wg_cards_desc">Karteikarten, die auf dich warten</string>
+    <string name="wg_exam">Nächste Prüfung</string>
+    <string name="wg_exam_desc">Tage bis zur nächsten Prüfung</string>
+    <string name="wg_quick">Kurzbefehle</string>
+    <string name="wg_quick_desc">Mindmap, Karte, Notiz und PDF-Import</string>
+    <string name="wg_streak">Lernserie</string>
+    <string name="wg_streak_desc">Tage in Folge, an denen du gelernt hast</string>
+    <string name="wg_week">Diese Woche</string>
+    <string name="wg_week_desc">Lernzeit diese Woche</string>
+    <string name="wg_recent">Zuletzt gelesen</string>
+    <string name="wg_recent_desc">Deine letzten Dateien, mit einem Tipp weiterlesen</string>
+    <string name="wg_review">Kurz wiederholen</string>
+    <string name="wg_review_desc">Karten direkt auf dem Startbildschirm wiederholen</string>
+    <string name="wg_heat">Lernkalender</string>
+    <string name="wg_heat_desc">Deine Lerntage der letzten Wochen</string>
+    <string name="wg_subjects">Fächer diesen Monat</string>
+    <string name="wg_subjects_desc">Lernzeit pro Fach diesen Monat</string>
+</resources>

@@ -311,7 +311,7 @@ fun CardImportDialog(initialFolder: String, onDismiss: () -> Unit) {
                         }
                         Text(
                             if (count == 0) L("يختار الذكاء الاصطناعي العدد حسب الملف", "The AI picks how many from the file")
-                            else L("سيطلب الموجّه $count بطاقة بالضبط", "The prompt asks for exactly $count cards"),
+                            else L("سيطلب الموجّه $count بطاقة بالضبط", "The prompt asks for exactly {1} cards", count),
                             fontSize = 12.sp, color = DlgColors.sub, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp)
                         )
                         DlgButton(L("نسخ الموجّه", "Copy the prompt"), primary = true, modifier = Modifier.fillMaxWidth()) {
@@ -378,7 +378,7 @@ fun CardImportDialog(initialFolder: String, onDismiss: () -> Unit) {
                     val existing = if (toDoc) docExisting else CardDeck.countExisting(p.cards, folder)
                     val dupInFile = p.cards.size - p.cards.map { it.first.trim() + "\u0000" + it.second.trim() }.toSet().size
                     val toAdd = (p.cards.size - existing - dupInFile).coerceAtLeast(0)
-                    CiTitle(L("${p.cards.size} بطاقة جاهزة", "${p.cards.size} cards ready"), L("من ", "From ") + source)
+                    CiTitle(L("${p.cards.size} بطاقة جاهزة", "{1} cards ready", p.cards.size), L("من ", "From ") + source)
                     Text(L("حفظ في", "Save to"), fontSize = 13.sp, color = DlgColors.sub)
                     Spacer(Modifier.height(6.dp))
                     CardPlaceField(place, L("مادة أو فرع أو ملف", "Subject, folder or document")) { if (it.savable) place = it }
@@ -396,22 +396,22 @@ fun CardImportDialog(initialFolder: String, onDismiss: () -> Unit) {
                         }
                     }
                     if (p.cards.size > 5) Text(
-                        L("و${p.cards.size - 5} غيرها", "and ${p.cards.size - 5} more"), fontSize = 13.sp, color = DlgColors.sub,
+                        L("و${p.cards.size - 5} غيرها", "and {1} more", p.cards.size - 5), fontSize = 13.sp, color = DlgColors.sub,
                         modifier = Modifier.padding(bottom = 6.dp)
                     )
                     val broken = remember(p, place) { if (toDoc) emptyList() else CardDeck.brokenFrom(p.raw, p.cards, folder) }
                     if (p.joined || broken.isNotEmpty()) Text(
                         buildList {
-                            add(L("✓ ${p.cards.size} بطاقة", "✓ ${p.cards.size} cards"))
+                            add(L("✓ ${p.cards.size} بطاقة", "✓ {1} cards", p.cards.size))
                             if (p.joined) add(L("جُمعت الأسطر المكسورة", "broken lines were joined"))
-                            if (broken.isNotEmpty()) add(L("تُستبدل ${broken.size} بطاقة مكسورة من استيراد سابق", "replaces ${broken.size} broken cards from an earlier import"))
+                            if (broken.isNotEmpty()) add(L("تُستبدل ${broken.size} بطاقة مكسورة من استيراد سابق", "replaces {1} broken cards from an earlier import", broken.size))
                         }.joinToString(" · "),
                         fontSize = 12.sp, color = if (ThemeState.light) Color(0xFF1E8E5A) else Color(0xFF4CC38A),
                         modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)
                     )
                     val notes = buildList {
-                        if (p.skipped > 0) add(L("تُخطي ${p.skipped} سطر لم يُفهم", "Skipped ${p.skipped} line(s) that couldn’t be read"))
-                        if (existing + dupInFile > 0) add(L("${existing + dupInFile} مكررة لا تُضاف مرتين", "${existing + dupInFile} duplicate(s) won’t be added twice"))
+                        if (p.skipped > 0) add(L("تُخطي ${p.skipped} سطر لم يُفهم", "Skipped {1} line(s) that couldn’t be read", p.skipped))
+                        if (existing + dupInFile > 0) add(L("${existing + dupInFile} مكررة لا تُضاف مرتين", "{1} duplicate(s) won’t be added twice", existing + dupInFile))
                     }
                     if (notes.isNotEmpty()) Text(
                         notes.joinToString(" · "), fontSize = 12.sp, color = if (ThemeState.light) Color(0xFFB26A00) else Color(0xFFE0A040),
@@ -421,14 +421,14 @@ fun CardImportDialog(initialFolder: String, onDismiss: () -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         DlgButton(L("رجوع", "Back"), primary = false, modifier = Modifier.weight(1f)) { stage = CiStage.START }
                         DlgButton(
-                            L("إضافة $toAdd بطاقة", "Add $toAdd cards"), primary = true, enabled = toAdd > 0, modifier = Modifier.weight(1f)
+                            L("إضافة $toAdd بطاقة", "Add {1} cards", toAdd), primary = true, enabled = toAdd > 0, modifier = Modifier.weight(1f)
                         ) {
                             if (toDoc) {
                                 val docId = place.key
                                 val name = placeShort(place)
                                 AppController.scope.launch {
                                     val ids = CardDeck.addToDoc(docId, p.cards)
-                                    AppController.say(MsgKind.DONE, L("أُضيفت ${ids.size} بطاقة إلى $name", "Added ${ids.size} cards to $name"), L("تراجع", "Undo")) {
+                                    AppController.say(MsgKind.DONE, L("أُضيفت ${ids.size} بطاقة إلى $name", "Added {1} cards to {2}", ids.size, name), L("تراجع", "Undo")) {
                                         AppController.scope.launch { CardDeck.removeFromDoc(docId, ids.toSet()) }
                                     }
                                 }
@@ -441,8 +441,8 @@ fun CardImportDialog(initialFolder: String, onDismiss: () -> Unit) {
                             // «تراجع»: تُحذف البطاقات المضافة وتعود المكسورة التي استُبدلت
                             AppController.say(
                                 MsgKind.DONE,
-                                if (folder.isEmpty()) L("أُضيفت $n بطاقة", "Added $n cards")
-                                else L("أُضيفت $n بطاقة إلى ${folderLabel(folder)}", "Added $n cards to ${folderLabel(folder)}"),
+                                if (folder.isEmpty()) L("أُضيفت $n بطاقة", "Added {1} cards", n)
+                                else L("أُضيفت $n بطاقة إلى ${folderLabel(folder)}", "Added {1} cards to {2}", n, folderLabel(folder)),
                                 L("تراجع", "Undo")
                             ) {
                                 CardDeck.removeLooseIds(ids.toSet())
@@ -484,8 +484,8 @@ private fun CiStep(n: Int, title: String, desc: String, content: @Composable () 
 @Composable
 private fun CiChip(label: String, on: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
-    Text(
-        label, fontSize = 13.sp, maxLines = 1,
+    FitText(
+        label, fontSize = 13.sp,
         fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
         color = if (on) Color.White else DlgColors.text,
         modifier = Modifier.clip(shape).background(if (on) Lib.accent else Color.Transparent)

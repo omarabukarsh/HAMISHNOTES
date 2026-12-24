@@ -778,7 +778,7 @@ fun AutoFontChip(s: DocSession) {
                 CtxBtn(L("إلغاء", "Cancel")) { AutoFont.cancelInsert() }
             }
             manual -> {
-                CtxBtn("✓ " + L("حوّل إلى ${AutoFont.font}", "Convert to ${AutoFont.font}"), primary = true) { AutoFont.flush() }
+                CtxBtn("✓ " + L("حوّل إلى ${AutoFont.font}", "Convert to {1}", AutoFont.font), primary = true) { AutoFont.flush() }
                 CtxBtn(L("إبقاء بخط يدي", "Keep handwriting")) { AutoFont.discard() }
             }
             else -> {

@@ -164,7 +164,7 @@ internal fun PolicyWindow(start: PolicyTab, onDismiss: () -> Unit) {
                         .clickable(role = Role.Tab) { tab = k }.heightIn(min = 40.dp).padding(horizontal = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (on) PolicyColors.accent else DlgColors.sub, maxLines = 1)
+                    FitText(name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (on) PolicyColors.accent else DlgColors.sub)
                 }
             }
         }

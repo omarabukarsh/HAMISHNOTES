@@ -121,7 +121,7 @@ fun ChangeFontDialog(s: DocSession, onDismiss: () -> Unit) {
                             }
                         }
                         TextButton(onClick = { library = true }) {
-                            Text(L("مكتبة الخطوط كاملة (${FontStore.catalog.size})…", "Full font library (${FontStore.catalog.size})…"), color = Palette.GoldDeep, fontWeight = FontWeight.Bold)
+                            Text(L("مكتبة الخطوط كاملة (${FontStore.catalog.size})…", "Full font library ({1})…", FontStore.catalog.size), color = Palette.GoldDeep, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

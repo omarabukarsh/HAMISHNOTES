@@ -188,7 +188,7 @@ fun LibrarySearchPage(onClose: () -> Unit) {
             ) {
                 if (nothing) item(span = { GridItemSpan(maxLineSpan) }) {
                     Text(
-                        L("لا نتائج لـ «$query»", "No results for “$query”"), color = Lib.muted, fontSize = 15.sp,
+                        L("لا نتائج لـ «$query»", "No results for “{1}”", query), color = Lib.muted, fontSize = 15.sp,
                         modifier = Modifier.padding(top = 30.dp)
                     )
                 }
@@ -242,7 +242,7 @@ fun LibrarySearchPage(onClose: () -> Unit) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         SearchHeading(
                             L("داخل النوتس", "Inside notes"), null,
-                            L("${h.size} مواضع في ${groups.size} ملف", "${h.size} matches in ${groups.size} files")
+                            L("${h.size} مواضع في ${groups.size} ملف", "{1} matches in {2} files", h.size, groups.size)
                         )
                     }
                     items(groups.entries.toList(), key = { "h-" + it.key }, span = { GridItemSpan(maxLineSpan) }) { (id, list) ->
@@ -283,7 +283,7 @@ internal fun HitGroupCard(
                         Spacer(Modifier.width(8.dp))
                     }
                     Text(
-                        if (hits.size == 1) L("موضع واحد", "1 match") else L("${hits.size} مواضع", "${hits.size} matches"),
+                        if (hits.size == 1) L("موضع واحد", "1 match") else L("${hits.size} مواضع", "{1} matches", hits.size),
                         fontSize = 12.sp, color = Lib.muted
                     )
                 }
@@ -297,7 +297,7 @@ internal fun HitGroupCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    L("ص ${hit.page + 1}", "p. ${hit.page + 1}"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Lib.accentDeep, maxLines = 1,
+                    L("ص ${hit.page + 1}", "p. {1}", hit.page + 1), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Lib.accentDeep, maxLines = 1,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Lib.accentSoft).padding(horizontal = 8.dp, vertical = 3.dp)
                 )
                 Spacer(Modifier.width(12.dp))

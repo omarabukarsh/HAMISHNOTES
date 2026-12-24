@@ -183,7 +183,7 @@ fun StatsDialog(onDismiss: () -> Unit) {
     }
     var detail by remember { mutableStateOf<SubjectReport?>(null) }
 
-    val locale = if (I18n.english) Locale.ENGLISH else Locale("ar")
+    val locale = I18n.locale
     OriginDialog(onDismiss = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) { close ->
         Surface(
             Modifier.fillMaxWidth(0.92f).widthIn(max = 900.dp).heightIn(max = 800.dp),
@@ -220,10 +220,10 @@ fun StatsDialog(onDismiss: () -> Unit) {
                     val tiles = listOf(
                         Kpi(R.drawable.ph_timer, KpiGold, formatReading(monthTotal), L("مجموع الشهر", "Total this month")),
                         Kpi(R.drawable.ph_books, KpiBlue, "$studied", L("أيام الدراسة", "Study days")),
-                        Kpi(R.drawable.ph_check_circle, KpiGreen, L("$goalDays يوم", "$goalDays days"), L("حققت الهدف", "Goal reached")),
+                        Kpi(R.drawable.ph_check_circle, KpiGreen, L("$goalDays يوم", "{1} days", goalDays), L("حققت الهدف", "Goal reached")),
                         Kpi(R.drawable.ph_recent, KpiPurple, if (studied > 0) formatReading(monthTotal / studied) else "—", L("متوسط يوم الدراسة", "Avg study day")),
                         Kpi(R.drawable.ph_timer_fill, KpiRed, formatReading(focusMonth).takeIf { focusMonth >= 60_000L } ?: "0", L("ساعات التركيز", "Focus time"),
-                            L("$pomos ${if (pomos == 1L) "جلسة" else "جلسات"}", "$pomos ${if (pomos == 1L) "session" else "sessions"}"))
+                            L("$pomos ${if (pomos == 1L) "جلسة" else "جلسات"}", "{1} {1|session|sessions}", pomos))
                     )
                     val perRow = if (wide) 5 else 2
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -303,13 +303,13 @@ private fun GoalDialog(current: Int, onSave: (Int) -> Unit, onDismiss: () -> Uni
     AppDialog(
         icon = R.drawable.ph_timer,
         title = L("الهدف اليومي", "Daily goal"),
-        subtitle = L("${formatReading(total * 60_000L)} يوميًا", "${formatReading(total * 60_000L)} a day"),
+        subtitle = L("${formatReading(total * 60_000L)} يوميًا", "{1} a day", formatReading(total * 60_000L)),
         confirm = L("حفظ", "Save"),
         onConfirm = { onSave(total) },
         onDismiss = onDismiss
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            DlgNumberField(L("الساعات", "Hours"), hours, { hours = it }, 0..24, { n -> L(if (n in 3..10) "ساعات" else "ساعة", if (n == 1) "hour" else "hours") }, Modifier.weight(1f))
+            DlgNumberField(L("الساعات", "Hours"), hours, { hours = it }, 0..24, { n -> L(if (n in 3..10) "ساعات" else "ساعة", "{1|hour|hours}", n) }, Modifier.weight(1f))
             DlgNumberField(L("الدقائق", "Minutes"), minutes, { minutes = it }, 0..59, ::minutesUnit, Modifier.weight(1f))
         }
     }
@@ -334,8 +334,8 @@ private fun KpiTile(k: Kpi, modifier: Modifier) {
         ) { PhIcon(k.icon, k.color, 18.dp) }
         Spacer(Modifier.height(10.dp))
         Text(k.value, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Lib.text, maxLines = 1)
-        Text(k.label, fontSize = 12.sp, color = Lib.muted, maxLines = 1, lineHeight = 16.sp)
-        if (k.sub != null) Text(k.sub, fontSize = 11.sp, color = Lib.muted.copy(alpha = 0.75f), maxLines = 1, lineHeight = 14.sp)
+        FitText(k.label, fontSize = 12.sp, color = Lib.muted, lineHeight = 16.sp)
+        if (k.sub != null) FitText(k.sub, fontSize = 11.sp, color = Lib.muted.copy(alpha = 0.75f), lineHeight = 14.sp)
     }
 }
 
@@ -382,19 +382,19 @@ private fun TodayHero(todayMs: Long, goalMs: Long, streak: Int, showWeek: Boolea
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(formatReading(todayMs), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Color.White, maxLines = 1)
-                Text(L("من ${formatReading(goalMs)}", "of ${formatReading(goalMs)}"), fontSize = 12.sp, color = Color.White.copy(alpha = 0.75f), maxLines = 1)
+                Text(L("من ${formatReading(goalMs)}", "of {1}", formatReading(goalMs)), fontSize = 12.sp, color = Color.White.copy(alpha = 0.75f), maxLines = 1)
             }
         }
         Spacer(Modifier.width(24.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                if (todayMs >= goalMs) L("حققت هدف اليوم", "Today’s goal reached") else L("باقي ${formatReading(goalMs - todayMs)} لهدف اليوم", "${formatReading(goalMs - todayMs)} left for today’s goal"),
+                if (todayMs >= goalMs) L("حققت هدف اليوم", "Today’s goal reached") else L("باقي ${formatReading(goalMs - todayMs)} لهدف اليوم", "{1} left for today’s goal", formatReading(goalMs - todayMs)),
                 fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Color.White, lineHeight = 26.sp
             )
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    L("هدفك اليومي: ${formatReading(goalMs)}", "Daily goal: ${formatReading(goalMs)}"),
+                    L("هدفك اليومي: ${formatReading(goalMs)}", "Daily goal: {1}", formatReading(goalMs)),
                     fontSize = 13.sp, color = Color.White.copy(alpha = 0.8f), modifier = Modifier.weight(1f, fill = false)
                 )
                 Spacer(Modifier.width(10.dp))
@@ -413,7 +413,7 @@ private fun TodayHero(todayMs: Long, goalMs: Long, streak: Int, showWeek: Boolea
                 Text(
                     if (streak > 0) L(
                         "سلسلة دراسة: $streak ${if (streak == 1) "يوم" else "أيام"} متتالية",
-                        "$streak-day study streak"
+                        "{1}-day study streak", streak
                     ) else L("ابدأ سلسلة دراسة اليوم", "Start a study streak today"),
                     fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFFE7A3)
                 )
@@ -471,7 +471,7 @@ private fun Flame(size: Dp) {
 /** «بدون تركيز · تركيز» تحت اسم المادة. */
 private fun splitLine(r: SubjectReport): String =
     if (r.focus <= 0L) L("قراءة فقط", "Reading only")
-    else L("بدون تركيز ${formatReading(r.reading)} · تركيز ${formatReading(r.focus)}", "Without focus ${formatReading(r.reading)} · Focus ${formatReading(r.focus)}")
+    else L("بدون تركيز ${formatReading(r.reading)} · تركيز ${formatReading(r.focus)}", "Without focus {1} · Focus {2}", formatReading(r.reading), formatReading(r.focus))
 
 /** سطر المادة: اللون والاسم، ووقتها بدون التركيز ومع التركيز، وشريط نسبتها، والمجموع. الضغط يفتح التفاصيل. */
 @Composable
@@ -522,7 +522,7 @@ private fun SubjectDetailDialog(r: SubjectReport, onDismiss: () -> Unit) {
         text = {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                 Text(
-                    splitLine(r) + if (r.days > 0) L(" · ${r.days} ${if (r.days == 1) "يوم" else "أيام"}", " · ${r.days} ${if (r.days == 1) "day" else "days"}") else "",
+                    splitLine(r) + if (r.days > 0) L(" · ${r.days} ${if (r.days == 1) "يوم" else "أيام"}", " · {1} {1|day|days}", r.days) else "",
                     fontSize = 13.sp, color = Lib.muted
                 )
                 val shown = r.docs.filter { it.second >= 60_000L }
@@ -540,7 +540,7 @@ private fun SubjectDetailDialog(r: SubjectReport, onDismiss: () -> Unit) {
                     }
                 }
                 if (small > 0) Text(
-                    L("+ $small ${if (small == 1) "مستند" else "مستندات"} أقل من دقيقة", "+ $small ${if (small == 1) "document" else "documents"} under a minute"),
+                    L("+ $small ${if (small == 1) "مستند" else "مستندات"} أقل من دقيقة", "+ {1} {1|document|documents} under a minute", small),
                     fontSize = 12.sp, color = Lib.muted, modifier = Modifier.padding(top = 6.dp)
                 )
             }
@@ -554,7 +554,7 @@ private fun LegendDot(color: Color, label: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))
         Spacer(Modifier.width(6.dp))
-        Text(label, fontSize = 12.sp, color = Lib.muted, maxLines = 1)
+        FitText(label, fontSize = 12.sp, color = Lib.muted)
     }
 }
 
@@ -605,7 +605,7 @@ private fun MonthBars(values: List<Long>, goalMs: Long, todayIndex: Int?) {
             }
             // وسم خط الهدف
             Text(
-                L("الهدف ${formatReading(goalMs)}", "Goal ${formatReading(goalMs)}"),
+                L("الهدف ${formatReading(goalMs)}", "Goal {1}", formatReading(goalMs)),
                 fontSize = 10.sp, fontWeight = FontWeight.Bold, color = goldText(), maxLines = 1,
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = (chartH * (1f - goalFrac) - 20.dp).coerceAtLeast(0.dp))
                     .clip(RoundedCornerShape(6.dp)).background(Lib.accentSoft).padding(horizontal = 6.dp, vertical = 2.dp)

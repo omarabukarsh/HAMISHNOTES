@@ -27,7 +27,7 @@ internal object WidgetData {
 
     /** لغة الواجهة كما اختارها المستخدم داخل التطبيق. */
     fun applyLang(ctx: Context) {
-        I18n.english = prefs(ctx).getBoolean("lang_en", false)
+        I18n.load(ctx, prefs(ctx))
     }
 
     // ---------- وقت الدراسة ----------
@@ -63,24 +63,24 @@ internal object WidgetData {
         val h = m / 60
         val mm = m % 60
         return when {
-            h == 0L -> L("$mm د", "${mm}m")
-            mm == 0L -> L("${h}س", "${h}h")
-            else -> L("${h}س ${mm}د", "${h}h ${mm}m")
+            h == 0L -> L("$mm د", "{1}m", mm)
+            mm == 0L -> L("${h}س", "{1}h", h)
+            else -> L("${h}س ${mm}د", "{1}h {2}m", h, mm)
         }
     }
 
     fun dayName(d: LocalDate): String {
         val ar = listOf("إثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة", "سبت", "أحد")
-        val en = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-        return L(ar[d.dayOfWeek.value - 1], en[d.dayOfWeek.value - 1])
+        return if (I18n.english) d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, I18n.locale).removeSuffix(".")
+        else ar[d.dayOfWeek.value - 1]
     }
 
     fun longDate(d: LocalDate): String =
-        d.format(DateTimeFormatter.ofPattern("EEEE d MMMM", if (I18n.english) Locale.ENGLISH else Locale("ar")))
+        d.format(DateTimeFormatter.ofPattern("EEEE d MMMM", I18n.locale))
 
     /** «Fri 18 Dec» للمقاسات الضيقة. */
     fun shortDate(d: LocalDate): String =
-        d.format(DateTimeFormatter.ofPattern(if (I18n.english) "EEE d MMM" else "EEEE d MMMM", if (I18n.english) Locale.ENGLISH else Locale("ar")))
+        d.format(DateTimeFormatter.ofPattern(if (I18n.english) "EEE d MMM" else "EEEE d MMMM", I18n.locale))
 
     // ---------- المكتبة ----------
 
@@ -101,12 +101,12 @@ internal object WidgetData {
         val days = LocalDate.now().toEpochDay() - day.toEpochDay()
         return when {
             min < 2 -> L("الآن", "now")
-            min < 60 -> L("قبل $min د", "${min}m ago")
-            days == 0L -> { val h = min / 60; if (h <= 1) L("قبل ساعة", "an hour ago") else L("قبل $h ساعات", "${h}h ago") }
+            min < 60 -> L("قبل $min د", "{1}m ago", min)
+            days == 0L -> { val h = min / 60; if (h <= 1) L("قبل ساعة", "an hour ago") else L("قبل $h ساعات", "{1}h ago", h) }
             days == 1L -> L("أمس", "yesterday")
             days == 2L -> L("قبل يومين", "2 days ago")
             days < 7 -> dayName(day).let { if (I18n.english) it else "ال$it" }
-            else -> L("قبل $days يومًا", "$days days ago")
+            else -> L("قبل $days يومًا", "{1} days ago", days)
         }
     }
 
@@ -131,7 +131,7 @@ internal object WidgetData {
     }
 
     fun daysWord(n: Long): String = when {
-        I18n.english -> if (n == 1L) "day" else "days"
+        I18n.english -> L("", "{1|day|days}", n)
         n == 1L -> "يوم"
         n == 2L -> "يومان"
         n in 3..10 -> "أيام"

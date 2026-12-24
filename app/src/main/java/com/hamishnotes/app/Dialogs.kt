@@ -139,8 +139,8 @@ fun DlgButton(label: String, primary: Boolean, modifier: Modifier = Modifier, en
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            label, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+        FitText(
+            label, fontSize = 15.sp, fontWeight = FontWeight.Bold,
             color = if (primary) Color.White.copy(alpha = if (enabled) 1f else 0.8f) else DlgColors.secondaryText
         )
     }
@@ -255,4 +255,4 @@ private fun StepBtn(sign: String, enabled: Boolean, onClick: () -> Unit) {
 }
 
 /** «دقيقة / دقائق» بحسب العدد. */
-fun minutesUnit(n: Int): String = L(if (n in 3..10) "دقائق" else "دقيقة", if (n == 1) "minute" else "minutes")
+fun minutesUnit(n: Int): String = L(if (n in 3..10) "دقائق" else "دقيقة", "{1|minute|minutes}", n)

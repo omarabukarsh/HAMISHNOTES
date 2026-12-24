@@ -601,7 +601,7 @@ private fun TapeMenu(s: DocSession, page: Int) {
                     ) {
                         TapeStylePreview(st, TapeTool.color, TapeStyle.name(st), Modifier.width(56.dp).height(26.dp))
                         Spacer(Modifier.height(6.dp))
-                        Text(TapeStyle.name(st), fontSize = 13.sp, color = Palette.TextPrimary, maxLines = 1)
+                        FitText(TapeStyle.name(st), fontSize = 13.sp, color = Palette.TextPrimary)
                     }
                 }
             }

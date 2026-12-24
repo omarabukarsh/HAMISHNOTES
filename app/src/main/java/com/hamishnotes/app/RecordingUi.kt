@@ -138,7 +138,7 @@ internal fun RecordNoticeDialog(onStart: () -> Unit, onDismiss: () -> Unit) {
                 Box(
                     Modifier.weight(1.6f).height(46.dp).clip(RoundedCornerShape(14.dp)).background(Palette.Danger).clickable(onClick = onStart),
                     contentAlignment = Alignment.Center
-                ) { Text(L("بدء التسجيل", "Start recording"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+                ) { FitText(L("بدء التسجيل", "Start recording"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
             }
         }
     } }
@@ -226,7 +226,7 @@ private fun RecordingPanel(docName: String) {
             ) {
                 PhIcon(R.drawable.ph_stop, Color.White, 16.dp)
                 Spacer(Modifier.width(6.dp))
-                Text(L("إنهاء وحفظ", "Stop & save"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                FitText(L("إنهاء وحفظ", "Stop & save"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
             Box(
                 Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Palette.SoftFill)

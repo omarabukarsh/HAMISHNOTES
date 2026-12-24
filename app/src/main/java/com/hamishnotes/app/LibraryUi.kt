@@ -154,7 +154,7 @@ fun FolderTile(
         }
         Spacer(Modifier.height(if (small) 3.dp else 6.dp))
         Text(name, fontSize = if (small) 12.sp else 15.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (small) Text(L("$count مستند", if (count == 1) "1 doc" else "$count docs"), fontSize = 10.sp, color = Lib.muted, maxLines = 1)
+        if (small) Text(L("$count مستند", "{1} {1|doc|docs}", count), fontSize = 10.sp, color = Lib.muted, maxLines = 1)
     }
 }
 
@@ -260,7 +260,7 @@ fun NewMenuButton(onNewNote: () -> Unit, onImport: () -> Unit, onNewMap: () -> U
 private fun MenuTwoLines(title: String, sub: String) {
     Column {
         Text(title, color = Lib.text)
-        Text(sub, color = Lib.muted, fontSize = 11.5.sp, maxLines = 1)
+        FitText(sub, color = Lib.muted, fontSize = 11.5.sp)
     }
 }
 

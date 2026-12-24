@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wg_goal">Meta diaria</string>
+    <string name="wg_goal_desc">Tu progreso de estudio de hoy y tu racha</string>
+    <string name="wg_timer">Temporizador</string>
+    <string name="wg_timer_desc">La sesión en curso, con pausa y fin</string>
+    <string name="wg_cards">Tarjetas pendientes</string>
+    <string name="wg_cards_desc">Tarjetas que esperan repaso</string>
+    <string name="wg_exam">Próximo examen</string>
+    <string name="wg_exam_desc">Días hasta tu próximo examen</string>
+    <string name="wg_quick">Accesos directos</string>
+    <string name="wg_quick_desc">Mapa mental, tarjeta, nota e importar PDF</string>
+    <string name="wg_streak">Racha de estudio</string>
+    <string name="wg_streak_desc">Días seguidos que estudiaste</string>
+    <string name="wg_week">Esta semana</string>
+    <string name="wg_week_desc">Tiempo de estudio de esta semana</string>
+    <string name="wg_recent">Leído hace poco</string>
+    <string name="wg_recent_desc">Tus últimos archivos, sigue con un toque</string>
+    <string name="wg_review">Repaso rápido</string>
+    <string name="wg_review_desc">Repasa tarjetas desde la pantalla de inicio</string>
+    <string name="wg_heat">Mapa de estudio</string>
+    <string name="wg_heat_desc">Tus días de estudio de las últimas semanas</string>
+    <string name="wg_subjects">Materias de este mes</string>
+    <string name="wg_subjects_desc">Tiempo de estudio por materia este mes</string>
+</resources>

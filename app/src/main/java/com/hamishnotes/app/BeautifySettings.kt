@@ -416,7 +416,7 @@ fun FontPickerSheet(current: String, lang: Int, onPick: (String) -> Unit, onDism
                     Text("⌕", fontSize = 18.sp, color = Muted)
                     Spacer(Modifier.width(8.dp))
                     Box(Modifier.weight(1f)) {
-                        if (query.isEmpty()) Text(L("ابحث في ${FontStore.catalog.size} خطاً", "Search ${FontStore.catalog.size} fonts"), color = Muted, fontSize = 15.sp)
+                        if (query.isEmpty()) Text(L("ابحث في ${FontStore.catalog.size} خطاً", "Search {1} fonts", FontStore.catalog.size), color = Muted, fontSize = 15.sp)
                         BasicTextField(
                             query, { query = it }, singleLine = true,
                             textStyle = TextStyle(fontSize = 15.sp, color = Palette.TextPrimary), modifier = Modifier.fillMaxWidth()

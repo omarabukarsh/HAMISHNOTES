@@ -307,7 +307,7 @@ fun LibraryScreen() {
                             else if (c.libraryFilter == LibraryFilter.FAVORITES && query.isEmpty())
                                 L("لا توجد مستندات مفضلة بعد. اختر «إضافة إلى المفضلة» من قائمة أي مستند.", "No favorites yet. Choose “Add to favorites” from any document’s menu.")
                             else
-                                L("لا يوجد مستند باسم «$query»", "No document named “$query”")
+                                L("لا يوجد مستند باسم «$query»", "No document named “{1}”", query)
                         )
                         else -> LazyVerticalGrid(
                             state = gridState,
@@ -350,7 +350,7 @@ fun LibraryScreen() {
                                     } else if (folder == null && c.libraryFilter == LibraryFilter.ALL && query.isEmpty() && c.folders.isNotEmpty()) {
                                         DocsToggle(
                                             L("خارج المواد", "Not in a subject"), c.allLooseOnly, { c.allLooseOnly = true },
-                                            L("الكل ${c.library.size}", "All ${c.library.size}"), { c.allLooseOnly = false }
+                                            L("الكل ${c.library.size}", "All {1}", c.library.size), { c.allLooseOnly = false }
                                         )
                                         Spacer(Modifier.width(10.dp))
                                     }
@@ -510,15 +510,15 @@ internal fun docsCount(n: Int): String = when {
     n == 0 -> L("لا مستندات", "No documents")
     n == 1 -> L("مستند واحد", "1 document")
     n == 2 -> L("مستندان", "2 documents")
-    n % 100 in 3..10 -> L("$n مستندات", "$n documents")
-    else -> L("$n مستندًا", "$n documents")
+    n % 100 in 3..10 -> L("$n مستندات", "{1} documents", n)
+    else -> L("$n مستندًا", "{1} documents", n)
 }
 
 private fun pagesCount(n: Int): String = when {
     n == 1 -> L("صفحة واحدة", "1 page")
     n == 2 -> L("صفحتان", "2 pages")
-    n % 100 in 3..10 -> L("$n صفحات", "$n pages")
-    else -> L("$n صفحة", "$n pages")
+    n % 100 in 3..10 -> L("$n صفحات", "{1} pages", n)
+    else -> L("$n صفحة", "{1} pages", n)
 }
 
 // ---------------------------------------------------------------- الكعب (الشريط الجانبي)
@@ -615,8 +615,8 @@ private fun PremiumRow() {
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(L("جرّب Premium", "Try Premium"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Lib.text, maxLines = 1)
-            Text(L("${Premium.TRIAL_DAYS} أيام مجانًا", "${Premium.TRIAL_DAYS} days free"), fontSize = 12.sp, color = Lib.muted, maxLines = 1)
+            FitText(L("جرّب Premium", "Try Premium"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Lib.text)
+            FitText(L("${Premium.TRIAL_DAYS} أيام مجانًا", "{1} days free", Premium.TRIAL_DAYS), fontSize = 12.sp, color = Lib.muted)
         }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Lib.accentDeep, modifier = Modifier.size(22.dp))
     }
@@ -734,7 +734,7 @@ private fun FolderSection() {
                 onSavePdf = {
                     exportFolder = f
                     val safeF = f.replace(Regex("[\\\\/:*?\"<>|]"), "-")
-                    saver.launch(L("ملخص مادة $safeF.pdf", "Subject summary $safeF.pdf"))
+                    saver.launch(L("ملخص مادة $safeF.pdf", "Subject summary {1}.pdf", safeF))
                 }
             )
         }
@@ -797,7 +797,7 @@ private fun FolderMenu(expanded: Boolean, onDismiss: () -> Unit, path: String, a
     val c = AppController
     FolderActionMenu(
         expanded, onDismiss, leafOf(path),
-        docsCountLabel(c.countIn(path)) + L(" · في ${folderLabel(parentOf(path))}", " · in ${folderLabel(parentOf(path))}"),
+        docsCountLabel(c.countIn(path)) + L(" · في ${folderLabel(parentOf(path))}", " · in {1}", folderLabel(parentOf(path))),
         quick = listOf(
             MenuQuick(R.drawable.ph_export, L("مشاركة", "Share")) { act(FolderAct.SHARE, path) },
             MenuQuick(R.drawable.ph_pencil, L("تسمية", "Rename")) { act(FolderAct.RENAME, path) },
@@ -854,7 +854,7 @@ private fun SubjectMenu(
 fun MoveFolderDialog(path: String, onDismiss: () -> Unit) {
     val c = AppController
     FolderPickDialog(
-        title = L("نقل «${leafOf(path)}»", "Move “${leafOf(path)}”"),
+        title = L("نقل «${leafOf(path)}»", "Move “{1}”", leafOf(path)),
         subtitle = L("اختر المجلد الذي سيوضع بداخله", "Choose the folder to put it in"),
         selected = parentOf(path),
         noneLabel = L("مادة مستقلة (المستوى الأعلى)", "Its own subject (top level)"),
@@ -869,7 +869,7 @@ fun MoveFolderDialog(path: String, onDismiss: () -> Unit) {
 fun examLabel(days: Long): String = when (days) {
     0L -> L("الامتحان اليوم", "Exam today")
     1L -> L("الامتحان غدًا", "Exam tomorrow")
-    else -> L("الامتحان بعد $days يومًا", "Exam in $days days")
+    else -> L("الامتحان بعد $days يومًا", "Exam in {1} days", days)
 }
 
 /** اختيار موعد امتحان المادة (أو حذفه). */
@@ -907,7 +907,7 @@ fun ExamDateDialog(folder: String, onDismiss: () -> Unit) {
             state = state,
             title = {
                 Text(
-                    L("موعد امتحان $folder", "$folder exam date"),
+                    L("موعد امتحان $folder", "{1} exam date", folder),
                     modifier = Modifier.padding(start = 24.dp, end = 12.dp, top = 16.dp)
                 )
             }
@@ -986,7 +986,7 @@ private fun NameDialog(title: String, initial: String, onSave: (String) -> Unit,
     AppDialog(
         icon = R.drawable.ph_folder,
         title = title,
-        subtitle = L("الاسم الحالي: $initial", "Current name: $initial"),
+        subtitle = L("الاسم الحالي: $initial", "Current name: {1}", initial),
         confirm = L("حفظ", "Save"),
         confirmEnabled = name.isNotBlank(),
         onConfirm = { onSave(name) },
@@ -1003,8 +1003,8 @@ internal fun MoveToFolderDialog(entries: List<DocEntry>, onDismiss: () -> Unit) 
     val one = entries.singleOrNull()
     val cur = if (entries.map { it.folder }.distinct().size == 1) entries.first().folder else null
     FolderPickDialog(
-        title = if (one != null) L("نقل «${one.name}»", "Move “${one.name}”")
-        else L("نقل ${entries.size} مستندات", "Move ${entries.size} documents"),
+        title = if (one != null) L("نقل «${one.name}»", "Move “{1}”", one.name)
+        else L("نقل ${entries.size} مستندات", "Move {1} documents", entries.size),
         subtitle = L("اختر مادة أو مجلدًا", "Choose a subject or a folder"),
         selected = cur,
         noneLabel = L("بدون مادة", "No subject"),
@@ -1029,14 +1029,14 @@ private fun StudyCard() {
         GoalRing(40.dp, 4.dp, Lib.line, flame = true)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(L("اليوم ${formatReading(today)}", "Today ${formatReading(today)}"), color = Lib.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(L("اليوم ${formatReading(today)}", "Today {1}", formatReading(today)), color = Lib.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             val streak = studyStreak()
             Text(
                 if (streak > 0) L(
                     "سلسلة $streak ${if (streak == 1) "يوم" else "أيام"}، الهدف ${formatReading(c.goalMinutes * 60_000L)}",
-                    "Streak $streak ${if (streak == 1) "day" else "days"}, goal ${formatReading(c.goalMinutes * 60_000L)}"
+                    "Streak {1} {1|day|days}, goal {2}", streak, formatReading(c.goalMinutes * 60_000L)
                 )
-                else L("الهدف ${formatReading(c.goalMinutes * 60_000L)}", "Goal ${formatReading(c.goalMinutes * 60_000L)}"),
+                else L("الهدف ${formatReading(c.goalMinutes * 60_000L)}", "Goal {1}", formatReading(c.goalMinutes * 60_000L)),
                 color = Lib.muted, fontSize = 11.sp
             )
         }
@@ -1292,7 +1292,7 @@ private fun SelectionBar(
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f, fill = false)) {
             Text(
-                if (count == 0) L("اختر المستندات", "Choose documents") else L("$count محدد", "$count selected"),
+                if (count == 0) L("اختر المستندات", "Choose documents") else L("$count محدد", "{1} selected", count),
                 fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = DlgColors.text, maxLines = 1
             )
             Text(
@@ -1501,8 +1501,8 @@ private fun ResumeCard(entry: DocEntry, wide: Boolean, modifier: Modifier, onOpe
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    L("الصفحة $page من $total", "Page $page of $total") +
-                        (if (readMin >= 1) " · " + L("$readMin د قراءة", "$readMin min read") else ""),
+                    L("الصفحة $page من $total", "Page {1} of {2}", page, total) +
+                        (if (readMin >= 1) " · " + L("$readMin د قراءة", "{1} min read", readMin) else ""),
                     fontSize = 13.sp, color = Lib.muted, modifier = Modifier.weight(1f)
                 )
                 if (wide) {
@@ -1627,7 +1627,7 @@ private fun DocCard(
                         Column(Modifier.weight(1f, fill = false)) {
                             Text(entry.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                L("${entry.pageCount} صفحة", "${entry.pageCount} pages") + if (entry.folder.isNotEmpty()) " · " + folderLabel(entry.folder) else "",
+                                L("${entry.pageCount} صفحة", "{1} pages", entry.pageCount) + if (entry.folder.isNotEmpty()) " · " + folderLabel(entry.folder) else "",
                                 fontSize = 12.sp, color = Lib.muted, maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -1646,7 +1646,7 @@ private fun DocCard(
                     DocMenuDivider()
                     DocMenuItem(L("الغلاف والورق…", "Cover & paper…"), R.drawable.ph_palette) { menu = false; coverOpen = true }
                     DocMenuItem(
-                        if (entry.folder.isEmpty()) L("نقل إلى مادة…", "Move to subject…") else L("المادة: ${folderLabel(entry.folder)}…", "Subject: ${folderLabel(entry.folder)}…"),
+                        if (entry.folder.isEmpty()) L("نقل إلى مادة…", "Move to subject…") else L("المادة: ${folderLabel(entry.folder)}…", "Subject: {1}…", folderLabel(entry.folder)),
                         R.drawable.ph_folder
                     ) { menu = false; onMove() }
                     DocMenuItem(if (entry.locked) L("إلغاء القفل", "Unlock") else L("قفل المستند", "Lock document"), R.drawable.ph_lock) {
@@ -1752,8 +1752,8 @@ private fun formatRelative(ts: Long): String {
     return when {
         d <= 0 -> L("اليوم", "today")
         d == 1 -> L("أمس", "yesterday")
-        d < 7 -> L("قبل $d أيام", "$d days ago")
-        else -> SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(ts))
+        d < 7 -> L("قبل $d أيام", "{1} days ago", d)
+        else -> SimpleDateFormat("d MMM yyyy", if (I18n.english) I18n.locale else Locale.getDefault()).format(Date(ts))
     }
 }
 
@@ -1822,7 +1822,7 @@ private fun SectionFolders(subject: String, sections: List<String>, wide: Boolea
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(L("مجلد جديد", "New folder"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1)
-                Text(L("داخل ${leafOf(subject)}", "in ${leafOf(subject)}"), fontSize = 12.sp, color = Lib.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(L("داخل ${leafOf(subject)}", "in {1}", leafOf(subject)), fontSize = 12.sp, color = Lib.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -1844,7 +1844,7 @@ fun NewSectionDialog(subject: String, onDismiss: () -> Unit) {
     AppDialog(
         icon = R.drawable.ph_folder,
         title = L("مجلد جديد", "New folder"),
-        subtitle = L("داخل ${leafOf(subject)}", "Inside ${leafOf(subject)}"),
+        subtitle = L("داخل ${leafOf(subject)}", "Inside {1}", leafOf(subject)),
         confirm = L("إنشاء", "Create"),
         confirmEnabled = name.isNotBlank(),
         onConfirm = { create() },
@@ -1863,11 +1863,11 @@ private fun DeleteSectionDialog(path: String, onDismiss: () -> Unit) {
     val kids = c.childrenOf(path).size
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(L("حذف مجلد «${leafOf(path)}»؟", "Delete folder “${leafOf(path)}”?")) },
+        title = { Text(L("حذف مجلد «${leafOf(path)}»؟", "Delete folder “{1}”?", leafOf(path))) },
         text = {
             Text(
                 if (n == 0 && kids == 0) L("المجلد فارغ.", "The folder is empty.")
-                else L("لن يُحذف ما بداخله ($n مستند)، سيرجع إلى «$parent».", "What’s inside ($n documents) won’t be deleted; it returns to “$parent”.")
+                else L("لن يُحذف ما بداخله ($n مستند)، سيرجع إلى «$parent».", "What’s inside ({1} documents) won’t be deleted; it returns to “{2}”.", n, parent)
             )
         },
         confirmButton = {
@@ -1885,7 +1885,7 @@ private fun SectionDocsToggle(subject: String) {
     val c = AppController
     DocsToggle(
         L("خارج المجلدات", "Not in a folder"), !c.subjectShowAll, { c.subjectShowAll = false },
-        L("الكل ${c.countIn(subject)}", "All ${c.countIn(subject)}"), { c.subjectShowAll = true }
+        L("الكل ${c.countIn(subject)}", "All {1}", c.countIn(subject)), { c.subjectShowAll = true }
     )
 }
 
@@ -2109,7 +2109,7 @@ private fun DeleteSubjectDialog(name: String, onDismiss: () -> Unit) {
     }
     AppDialog(
         icon = R.drawable.ph_trash,
-        title = L("حذف المادة «$name»؟", "Delete subject “$name”?"),
+        title = L("حذف المادة «$name»؟", "Delete subject “{1}”?", name),
         subtitle = L("اختر ماذا يحدث لما بداخلها", "Choose what happens to what’s inside it"),
         confirm = if (everything) L("حذف كل شيء", "Delete everything") else L("حذف", "Delete"),
         danger = true,
@@ -2133,9 +2133,9 @@ private fun DeleteSubjectDialog(name: String, onDismiss: () -> Unit) {
             everything = true
         }
         Row(Modifier.padding(start = 46.dp, top = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SubjectDeletePill(R.drawable.ph_note, L("$files مستند", "$files documents"))
-            SubjectDeletePill(R.drawable.ph_cards, cards?.let { L("$it بطاقة", "$it cards") } ?: "…")
-            SubjectDeletePill(R.drawable.ph_mindmap, L("$maps خريطة ذهنية", "$maps mind maps"))
+            SubjectDeletePill(R.drawable.ph_note, L("$files مستند", "{1} documents", files))
+            SubjectDeletePill(R.drawable.ph_cards, cards?.let { L("$it بطاقة", "{1} cards", it) } ?: "…")
+            SubjectDeletePill(R.drawable.ph_mindmap, L("$maps خريطة ذهنية", "{1} mind maps", maps))
         }
         Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             PhIcon(R.drawable.ph_undo, DlgColors.sub, 14.dp)

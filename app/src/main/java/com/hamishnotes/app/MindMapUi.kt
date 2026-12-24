@@ -105,7 +105,7 @@ fun MapSelectBar(count: Int, onPlace: () -> Unit, onCancel: () -> Unit, onCard: 
     Column(Modifier.fillMaxWidth().background(BarDark).padding(horizontal = 12.dp, vertical = 10.dp)) {
         Text(
             if (count == 0) L("اختر النصوص بالترتيب الذي تريده في الخريطة", "Pick texts in the order you want on the map")
-            else L("اخترت $count · تُوضع كلها في المكان الذي تختاره، بنفس الترتيب", "$count selected · they go where you choose, in this order"),
+            else L("اخترت $count · تُوضع كلها في المكان الذي تختاره، بنفس الترتيب", "{1} selected · they go where you choose, in this order", count),
             fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.Bold
         )
         Spacer(Modifier.height(8.dp))
@@ -194,7 +194,7 @@ fun CardRoleBar(titles: Int, contents: Int, onBack: () -> Unit, onNext: () -> Un
     Column(Modifier.fillMaxWidth().background(Color(0xFF123B37)).padding(horizontal = 12.dp, vertical = 10.dp)) {
         Text(
             L("بطاقة · اختر عنوان أو محتوى على كل نص", "Card · tap Title or Content on each text") +
-                L("  ($titles عنوان، $contents محتوى)", "  ($titles title, $contents content)"),
+                L("  ($titles عنوان، $contents محتوى)", "  ({1} title, {2} content)", titles, contents),
             fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.Bold
         )
         Spacer(Modifier.height(8.dp))
@@ -357,7 +357,7 @@ fun MindMapDialog(
         val k = keys ?: return
         val t = target ?: return
         s.mapPlace(k, t)
-        c.say(MsgKind.DONE, if (k.size == 1) L("وُضع النص في الخريطة", "Placed on the map") else L("وُضعت ${k.size} نصوص في الخريطة", "${k.size} texts placed on the map"))
+        c.say(MsgKind.DONE, if (k.size == 1) L("وُضع النص في الخريطة", "Placed on the map") else L("وُضعت ${k.size} نصوص في الخريطة", "{1} texts placed on the map", k.size))
         if (fromSummary) onPlaced() else {
             placingKeys = null
             target = null
@@ -515,7 +515,7 @@ fun MindMapDialog(
                                 onRemove = {
                                     val n = s.mapRemoveMany(roots)
                                     multi = null
-                                    c.say(MsgKind.DONE, L("أُزيل $n من الخريطة (نصوص الملخص تبقى في الملخص)", "Removed $n from the map (summary texts stay in the summary)"))
+                                    c.say(MsgKind.DONE, L("أُزيل $n من الخريطة (نصوص الملخص تبقى في الملخص)", "Removed {1} from the map (summary texts stay in the summary)", n))
                                 },
                                 onClose = { multi = null }
                             )
@@ -539,9 +539,9 @@ fun MindMapDialog(
                                     selectedKey = null
                                     c.say(MsgKind.DONE, 
                                         when {
-                                            free && n > 1 -> L("حُذف النص مع ما تحته (${n - 1})", "Deleted with ${n - 1} under it")
+                                            free && n > 1 -> L("حُذف النص مع ما تحته (${n - 1})", "Deleted with {1} under it", n - 1)
                                             free -> L("حُذف النص", "Text deleted")
-                                            n > 1 -> L("أُزيل من الخريطة مع ما تحته (${n - 1})، ويبقى في الملخص", "Removed from the map with ${n - 1} under it; it stays in the summary")
+                                            n > 1 -> L("أُزيل من الخريطة مع ما تحته (${n - 1})، ويبقى في الملخص", "Removed from the map with {1} under it; it stays in the summary", n - 1)
                                             else -> L("أُزيل من الخريطة، ويبقى في الملخص", "Removed from the map; it stays in the summary")
                                         }
                                     )
@@ -602,7 +602,7 @@ private fun NodeTextDialog(node: MapNode, onSave: (String) -> Unit, onRestore: (
                 Text(
                     (if (node.isFree) L("نص حر في الخريطة، غير مرتبط بالملخص", "A free text on the map, not linked to the summary")
                     else L("يتغيّر في الخريطة فقط، والملخص يبقى كما هو", "Changes the map only; the summary stays as it is")) +
-                        if (edited) L("\nالنص الأصلي: «${MindMap.quote(node.original, 12)}» · ص ${(node.mark?.page ?: 0) + 1}", "\nOriginal: “${MindMap.quote(node.original, 12)}” · p. ${(node.mark?.page ?: 0) + 1}") else "",
+                        if (edited) L("\nالنص الأصلي: «${MindMap.quote(node.original, 12)}» · ص ${(node.mark?.page ?: 0) + 1}", "\nOriginal: “{1}” · p. {2}", MindMap.quote(node.original, 12), (node.mark?.page ?: 0) + 1) else "",
                     fontSize = 12.sp, lineHeight = 17.sp, color = Palette.TextSecondary
                 )
             }
@@ -628,9 +628,9 @@ private fun describe(model: MindMapModel, t: MapTarget): String {
     return when {
         p == null -> if (model.branches.size <= 1) L("أول فرع", "the first branch") else L("فرع جديد", "a new branch")
         model.branches.any { it.key == p.key } ->
-            L("نقطة تحت «${MindMap.quote(p.text)}»", "a point under “${MindMap.quote(p.text)}”") +
-                if (before != null) L(" قبل «${MindMap.quote(before.text)}»", " before “${MindMap.quote(before.text)}”") else L(" في آخرها", " at the end")
-        else -> L("نقطة فرعية تحت «${MindMap.quote(p.text)}»", "a sub-point under “${MindMap.quote(p.text)}”")
+            L("نقطة تحت «${MindMap.quote(p.text)}»", "a point under “{1}”", MindMap.quote(p.text)) +
+                if (before != null) L(" قبل «${MindMap.quote(before.text)}»", " before “{1}”", MindMap.quote(before.text)) else L(" في آخرها", " at the end")
+        else -> L("نقطة فرعية تحت «${MindMap.quote(p.text)}»", "a sub-point under “{1}”", MindMap.quote(p.text))
     }
 }
 
@@ -643,7 +643,7 @@ private fun PlacingHeader(texts: List<MindMap.Item>, onCancel: () -> Unit) {
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                if (texts.size > 1) L("اختر مكان ${texts.size} نصوص", "Choose where ${texts.size} texts go") else L("اختر مكان النص", "Choose where the text goes"),
+                if (texts.size > 1) L("اختر مكان ${texts.size} نصوص", "Choose where {1} texts go", texts.size) else L("اختر مكان النص", "Choose where the text goes"),
                 fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Palette.NavyText
             )
             Spacer(Modifier.height(8.dp))
@@ -663,7 +663,7 @@ private fun PlacingHeader(texts: List<MindMap.Item>, onCancel: () -> Unit) {
                         maxLines = if (texts.size > 1) 1 else 4, overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (texts.size > 3) Text(L("و${texts.size - 3} غيرها", "and ${texts.size - 3} more"), fontSize = 12.sp, color = Palette.TextSecondary)
+                if (texts.size > 3) Text(L("و${texts.size - 3} غيرها", "and {1} more", texts.size - 3), fontSize = 12.sp, color = Palette.TextSecondary)
             }
         }
         Spacer(Modifier.width(12.dp))
@@ -821,7 +821,7 @@ private fun NodeActions(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        node.mark?.let { m -> ActionChip(L("ص ${m.page + 1} · انتقال", "p. ${m.page + 1} · Go"), primary = true, onClick = onJump) }
+        node.mark?.let { m -> ActionChip(L("ص ${m.page + 1} · انتقال", "p. {1} · Go", m.page + 1), primary = true, onClick = onJump) }
         ActionChip("✎ " + L("تعديل النص", "Edit text"), onClick = onEdit)
         ActionChip("＋ " + L("نقطة فرعية", "Sub-point"), onClick = onAddSub)
         ActionChip(L("نقل إلى مكان آخر", "Move elsewhere"), onClick = onMove)
@@ -866,7 +866,7 @@ private fun MultiActions(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            L("$count محددة", "$count selected"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = BarDark, maxLines = 1,
+            L("$count محددة", "{1} selected", count), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = BarDark, maxLines = 1,
             modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Palette.Gold).padding(horizontal = 11.dp, vertical = 8.dp)
         )
         ActionChip(L("نقل إلى مكان آخر", "Move elsewhere"), onClick = onMove)
@@ -1115,7 +1115,7 @@ private fun CenterNode(model: MindMapModel) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(model.title, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-        if (model.total > 0) Text(L("${model.total} نصوص", "${model.total} texts"), fontSize = 12.sp, color = Color(0xFFC9D4E6))
+        if (model.total > 0) Text(L("${model.total} نصوص", "{1} texts", model.total), fontSize = 12.sp, color = Color(0xFFC9D4E6))
     }
 }
 

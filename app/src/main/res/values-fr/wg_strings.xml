@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wg_goal">Objectif quotidien</string>
+    <string name="wg_goal_desc">Vos progrès du jour et votre série</string>
+    <string name="wg_timer">Minuteur</string>
+    <string name="wg_timer_desc">La session en cours, avec pause et fin</string>
+    <string name="wg_cards">Cartes à réviser</string>
+    <string name="wg_cards_desc">Cartes en attente de révision</string>
+    <string name="wg_exam">Prochain examen</string>
+    <string name="wg_exam_desc">Jours avant votre prochain examen</string>
+    <string name="wg_quick">Raccourcis</string>
+    <string name="wg_quick_desc">Carte mentale, carte, note et import de PDF</string>
+    <string name="wg_streak">Série d’étude</string>
+    <string name="wg_streak_desc">Jours d’étude à la suite</string>
+    <string name="wg_week">Cette semaine</string>
+    <string name="wg_week_desc">Temps d’étude cette semaine</string>
+    <string name="wg_recent">Lus récemment</string>
+    <string name="wg_recent_desc">Vos derniers fichiers, à reprendre d’une touche</string>
+    <string name="wg_review">Révision rapide</string>
+    <string name="wg_review_desc">Révisez vos cartes depuis l’écran d’accueil</string>
+    <string name="wg_heat">Carte d’étude</string>
+    <string name="wg_heat_desc">Vos jours d’étude des dernières semaines</string>
+    <string name="wg_subjects">Matières du mois</string>
+    <string name="wg_subjects_desc">Temps d’étude par matière ce mois-ci</string>
+</resources>

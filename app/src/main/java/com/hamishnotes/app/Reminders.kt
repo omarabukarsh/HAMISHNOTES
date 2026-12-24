@@ -49,7 +49,7 @@ object Reminders {
     /** نص الإشعار حسب هدف اليوم وأقرب امتحان. */
     fun message(context: Context): Pair<String, String> {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        I18n.english = prefs.getBoolean("lang_en", false)
+        I18n.load(context, prefs)
         val goalMs = prefs.getInt("goal_min", 60) * 60_000L
         val today = try {
             LibraryRepository(context.applicationContext).loadStats()[LocalDate.now().toString()] ?: 0L
@@ -59,7 +59,7 @@ object Reminders {
         val parts = ArrayList<String>()
         parts.add(
             if (today >= goalMs) L("حققت هدف اليوم، أحسنت", "You reached today’s goal, well done")
-            else L("باقي ${formatReading(goalMs - today)} لهدف اليوم", "${formatReading(goalMs - today)} left for today’s goal")
+            else L("باقي ${formatReading(goalMs - today)} لهدف اليوم", "{1} left for today’s goal", formatReading(goalMs - today))
         )
         try {
             val o = org.json.JSONObject(prefs.getString("exam_dates", "{}") ?: "{}")
@@ -72,9 +72,9 @@ object Reminders {
             best?.let { (name, left) ->
                 parts.add(
                     when (left) {
-                        0L -> L("امتحان $name اليوم", "$name exam is today")
-                        1L -> L("امتحان $name غدًا", "$name exam is tomorrow")
-                        else -> L("امتحان $name بعد $left أيام", "$name exam in $left days")
+                        0L -> L("امتحان $name اليوم", "{1} exam is today", name)
+                        1L -> L("امتحان $name غدًا", "{1} exam is tomorrow", name)
+                        else -> L("امتحان $name بعد $left أيام", "{1} exam in {2} days", name, left)
                     }
                 )
             }

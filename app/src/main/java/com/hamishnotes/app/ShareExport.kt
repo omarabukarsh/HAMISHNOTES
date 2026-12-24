@@ -136,16 +136,16 @@ fun ShareManyDialog(ids: List<String>, onDismiss: () -> Unit, onStarted: () -> U
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(L("مشاركة أو حفظ ${entries.size} مستندات", "Share or save ${entries.size} documents")) },
+        title = { Text(L("مشاركة أو حفظ ${entries.size} مستندات", "Share or save {1} documents", entries.size)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    entries.take(4).joinToString("، ") { it.name } + if (entries.size > 4) L(" و${entries.size - 4} غيرها", " and ${entries.size - 4} more") else "",
+                    entries.take(4).joinToString("، ") { it.name } + if (entries.size > 4) L(" و${entries.size - 4} غيرها", " and {1} more", entries.size - 4) else "",
                     fontSize = 13.sp, color = Palette.TextSecondary, maxLines = 2
                 )
                 if (locked > 0) {
                     Text(
-                        L("$locked مستند مقفل سيُتخطى", "$locked locked document(s) will be skipped"),
+                        L("$locked مستند مقفل سيُتخطى", "{1} locked document(s) will be skipped", locked),
                         fontSize = 12.sp, color = Palette.Danger, modifier = Modifier.padding(top = 4.dp)
                     )
                 }

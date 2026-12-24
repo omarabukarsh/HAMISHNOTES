@@ -90,7 +90,7 @@ enum class PremiumFeature(val icon: Int) {
             SNAP -> L("يلتصق الهايلايتر بالكلمات ويُضاف نصها إلى الملخص.", "The highlighter snaps to words and adds their text to your summary.")
             OCR -> L("اقرأ نص الصفحات ليعمل البحث والتقاط النص في أي ملف.", "Read page text so search and text snap work in any file.")
             TO_TEXT -> L("حوّل كتابتك اليدوية إلى نص مكتوب بلمسة.", "Turn your handwriting into typed text in one tap.")
-            TRANSLATE -> L("حدد أي نص إنجليزي واحصل عليه بالعربية فورًا، على جهازك.", "Select any English text and get it in Arabic instantly, right on your device.")
+            TRANSLATE -> L("حدد أي نص واحصل عليه فورًا باللغة التي تختارها، على جهازك مباشرة.", "Select any text and get it instantly in the language you choose, right on your device.")
             RECORD -> L("سجّل المحاضرة واسمع ما قيل لحظة كتابة كل سطر.", "Record the lecture and hear what was said as you wrote each line.")
             SPLIT -> L("اعرض الكتاب والملخص جنبًا إلى جنب.", "Show your book and notes side by side.")
             STATS -> L("مخطط الشهر الكامل وتقرير وقتك في كل مادة.", "The full monthly chart and a report of your time in each subject.")
@@ -439,13 +439,13 @@ private fun LockedFeatureSheet(f: PremiumFeature, onDismiss: () -> Unit, onSee: 
             FeatureIcon(f.icon)
             Spacer(Modifier.height(18.dp))
             Text(
-                L("${f.title} من مزايا Premium", "${f.title} is part of Premium"), fontFamily = Fonts.Display,
+                L("${f.title} من مزايا Premium", "{1} is part of Premium", f.title), fontFamily = Fonts.Display,
                 fontWeight = FontWeight.Bold, fontSize = 20.sp, color = PwInk, textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(8.dp))
             Text(f.benefit, fontSize = 14.sp, lineHeight = 21.sp, color = PwMuted, textAlign = TextAlign.Center)
             Spacer(Modifier.height(22.dp))
-            GoldButton(L("شاهد Premium · ${Premium.TRIAL_DAYS} أيام مجانًا", "See Premium · ${Premium.TRIAL_DAYS} days free"), onSee)
+            GoldButton(L("شاهد Premium · ${Premium.TRIAL_DAYS} أيام مجانًا", "See Premium · {1} days free", Premium.TRIAL_DAYS), onSee)
             QuietButton(L("ليس الآن", "Not now"), close)
         }
     }
@@ -458,14 +458,14 @@ private fun LimitSheet(onDismiss: () -> Unit, onUpgrade: () -> Unit) {
             FeatureIcon(R.drawable.ph_books)
             Spacer(Modifier.height(18.dp))
             Text(
-                L("وصلت إلى ${Premium.FREE_DOCS} مستندات", "You’ve reached ${Premium.FREE_DOCS} documents"), fontFamily = Fonts.Display,
+                L("وصلت إلى ${Premium.FREE_DOCS} مستندات", "You’ve reached {1} documents", Premium.FREE_DOCS), fontFamily = Fonts.Display,
                 fontWeight = FontWeight.Bold, fontSize = 20.sp, color = PwInk, textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 L(
                     "الخطة المجانية تتسع لـ ${Premium.FREE_DOCS} مستندات. مستنداتك الحالية بأمان، واشترك لتضيف ما تشاء.",
-                    "The free plan keeps up to ${Premium.FREE_DOCS} documents. Your current documents stay safe. Upgrade to add as many as you like."
+                    "The free plan keeps up to {1} documents. Your current documents stay safe. Upgrade to add as many as you like.", Premium.FREE_DOCS
                 ),
                 fontSize = 14.sp, lineHeight = 21.sp, color = PwMuted, textAlign = TextAlign.Center
             )
@@ -479,7 +479,7 @@ private fun LimitSheet(onDismiss: () -> Unit, onUpgrade: () -> Unit) {
             }
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth()) {
-                Text(L("$used من ${Premium.FREE_DOCS}", "$used of ${Premium.FREE_DOCS} used"), fontSize = 12.sp, color = PwMuted, modifier = Modifier.weight(1f))
+                Text(L("$used من ${Premium.FREE_DOCS}", "{1} of {2} used", used, Premium.FREE_DOCS), fontSize = 12.sp, color = PwMuted, modifier = Modifier.weight(1f))
                 Text(L("الخطة المجانية", "Free plan"), fontSize = 12.sp, color = PwMuted)
             }
             Spacer(Modifier.height(20.dp))
@@ -630,7 +630,7 @@ private fun PlanSide(modifier: Modifier, scroll: Boolean, close: () -> Unit, onT
             }
             Text(L("خطة Premium", "Your Premium plan"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = PwInk)
             Text(
-                L("جرّب كل شيء مجانًا ${Premium.TRIAL_DAYS} أيام، وألغِ متى شئت.", "Try everything free for ${Premium.TRIAL_DAYS} days. Cancel anytime."),
+                L("جرّب كل شيء مجانًا ${Premium.TRIAL_DAYS} أيام، وألغِ متى شئت.", "Try everything free for {1} days. Cancel anytime.", Premium.TRIAL_DAYS),
                 fontSize = 13.sp, color = PwMuted
             )
             Spacer(Modifier.height(20.dp))
@@ -648,7 +648,7 @@ private fun PlanSide(modifier: Modifier, scroll: Boolean, close: () -> Unit, onT
                     Column(Modifier.weight(1f)) {
                         Text(L("سنوي", "Yearly"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = PwInk)
                         Text(
-                            L("${Premium.TRIAL_DAYS} أيام مجانًا، ثم $price في السنة", "${Premium.TRIAL_DAYS}-day free trial, then $price/year"),
+                            L("${Premium.TRIAL_DAYS} أيام مجانًا، ثم $price في السنة", "{1}-day free trial, then {2}/year", Premium.TRIAL_DAYS, price),
                             fontSize = 12.sp, color = PwMuted
                         )
                     }
@@ -658,7 +658,7 @@ private fun PlanSide(modifier: Modifier, scroll: Boolean, close: () -> Unit, onT
                     }
                 }
                 Text(
-                    L("${Premium.TRIAL_DAYS} أيام مجانًا", "${Premium.TRIAL_DAYS} DAYS FREE"), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White,
+                    L("${Premium.TRIAL_DAYS} أيام مجانًا", "{1} DAYS FREE", Premium.TRIAL_DAYS), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White,
                     modifier = Modifier.padding(start = 18.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Navy)
                         .padding(horizontal = 9.dp, vertical = 3.dp)
                 )
@@ -671,7 +671,7 @@ private fun PlanSide(modifier: Modifier, scroll: Boolean, close: () -> Unit, onT
             GoldButton(
                 when {
                     PlayBilling.busy -> L("جارٍ التحقق…", "Verifying…")
-                    trial -> L("ابدأ ${Premium.TRIAL_DAYS} أيام مجانًا", "Start ${Premium.TRIAL_DAYS}-day free trial")
+                    trial -> L("ابدأ ${Premium.TRIAL_DAYS} أيام مجانًا", "Start {1}-day free trial", Premium.TRIAL_DAYS)
                     else -> L("اشترك الآن", "Subscribe now")
                 }
             ) {

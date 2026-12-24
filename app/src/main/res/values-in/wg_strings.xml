@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wg_goal">Target harian</string>
+    <string name="wg_goal_desc">Kemajuan hari ini dan hari beruntun Anda</string>
+    <string name="wg_timer">Timer fokus</string>
+    <string name="wg_timer_desc">Sesi yang berjalan, dengan jeda dan akhiri</string>
+    <string name="wg_cards">Kartu untuk diulang</string>
+    <string name="wg_cards_desc">Kartu yang menunggu diulang</string>
+    <string name="wg_exam">Ujian berikutnya</string>
+    <string name="wg_exam_desc">Hari menuju ujian berikutnya</string>
+    <string name="wg_quick">Pintasan</string>
+    <string name="wg_quick_desc">Peta pikiran, kartu, catatan, dan impor PDF</string>
+    <string name="wg_streak">Belajar beruntun</string>
+    <string name="wg_streak_desc">Hari berturut-turut Anda belajar</string>
+    <string name="wg_week">Minggu ini</string>
+    <string name="wg_week_desc">Waktu belajar minggu ini</string>
+    <string name="wg_recent">Terakhir dibaca</string>
+    <string name="wg_recent_desc">File terakhir Anda, lanjutkan dengan satu ketukan</string>
+    <string name="wg_review">Ulangan cepat</string>
+    <string name="wg_review_desc">Ulangi kartu langsung dari layar utama</string>
+    <string name="wg_heat">Peta belajar</string>
+    <string name="wg_heat_desc">Hari belajar Anda beberapa minggu terakhir</string>
+    <string name="wg_subjects">Mapel bulan ini</string>
+    <string name="wg_subjects_desc">Waktu belajar per mapel bulan ini</string>
+</resources>

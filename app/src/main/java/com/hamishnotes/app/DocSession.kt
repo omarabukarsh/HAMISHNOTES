@@ -305,7 +305,7 @@ class DocSession(entry: DocEntry) {
     fun toggleBookmark(page: Int) {
         bookmarks = if (page in bookmarks) bookmarks - page else bookmarks + page
         persist()
-        AppController.say(MsgKind.DONE, if (page in bookmarks) L("أُضيفت علامة على الصفحة ${page + 1}", "Bookmarked page ${page + 1}") else L("أُزيلت العلامة", "Bookmark removed"))
+        AppController.say(MsgKind.DONE, if (page in bookmarks) L("أُضيفت علامة على الصفحة ${page + 1}", "Bookmarked page {1}", page + 1) else L("أُزيلت العلامة", "Bookmark removed"))
     }
 
     /** تضبطهما شاشة القراءة: الانتقال إلى موضع تمييز، وملاءمة الصفحة كاملة/عرض الشاشة. */

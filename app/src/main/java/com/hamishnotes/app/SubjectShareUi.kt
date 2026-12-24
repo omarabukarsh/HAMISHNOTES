@@ -133,7 +133,7 @@ internal fun approxSize(b: Long): String {
         mb < 10 -> String.format(java.util.Locale.US, "%.1f MB", mb)
         else -> "${mb.toLong()} MB"
     }
-    return L("نحو $s", "About $s")
+    return L("نحو $s", "About {1}", s)
 }
 
 /** إطار النوافذ بتصميم التطبيق (بطاقة بحواف 24، عنوان وسطر صغير). */
@@ -194,15 +194,15 @@ private fun PkgCancelLink(onClick: () -> Unit) {
 private fun filesWord(n: Int) = when {
     n == 1 -> L("ملف واحد", "1 file")
     n == 2 -> L("ملفان", "2 files")
-    n in 3..10 -> L("$n ملفات", "$n files")
-    else -> L("$n ملفًا", "$n files")
+    n in 3..10 -> L("$n ملفات", "{1} files", n)
+    else -> L("$n ملفًا", "{1} files", n)
 }
 
 private fun foldersWord(n: Int) = when {
     n == 1 -> L("مجلد واحد", "1 folder")
     n == 2 -> L("مجلدين", "2 folders")
-    n in 3..10 -> L("$n مجلدات", "$n folders")
-    else -> L("$n مجلدًا", "$n folders")
+    n in 3..10 -> L("$n مجلدات", "{1} folders", n)
+    else -> L("$n مجلدًا", "{1} folders", n)
 }
 
 /** مشاركة مادة أو مجلد داخلها كملف واحد: الملفات فقط، أو مع ما يختاره المستخدم من عمله. */
@@ -232,7 +232,7 @@ fun SubjectShareDialog(scope: String, onDismiss: () -> Unit) {
         }
         append(L("تُفتح في Special notebook كمادة واحدة", "Opens in Special notebook as one subject"))
     }
-    PkgDialogFrame(L("مشاركة ${leafOf(scope)}", "Share ${leafOf(scope)}"), sub, onDismiss) {
+    PkgDialogFrame(L("مشاركة ${leafOf(scope)}", "Share {1}", leafOf(scope)), sub, onDismiss) {
         PkgOption(
             L("الملفات فقط", "Files only"),
             L("الملفات الأصلية في مجلداتها، بلا كتابتك.", "The original files in their folders, without your writing."),
@@ -253,7 +253,7 @@ fun SubjectShareDialog(scope: String, onDismiss: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        L("${parts.count} من ${SubjectPackage.Parts.TOTAL} أجزاء", "${parts.count} of ${SubjectPackage.Parts.TOTAL} parts"),
+                        L("${parts.count} من ${SubjectPackage.Parts.TOTAL} أجزاء", "{1} of {2} parts", parts.count, SubjectPackage.Parts.TOTAL),
                         fontSize = 13.sp, color = DlgColors.text, modifier = Modifier.weight(1f)
                     )
                     Text(L("اختيار ›", "Choose ›"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Lib.accentDeep)
@@ -262,7 +262,7 @@ fun SubjectShareDialog(scope: String, onDismiss: () -> Unit) {
         ) { withWriting = true }
         if (st != null && st.locked > 0) {
             Text(
-                L("${st.locked} مستند مقفل لن يُضاف", "${st.locked} locked document(s) won’t be included"),
+                L("${st.locked} مستند مقفل لن يُضاف", "{1} locked document(s) won’t be included", st.locked),
                 fontSize = 12.sp, color = DlgColors.danger, modifier = Modifier.padding(top = 8.dp)
             )
         }
@@ -302,7 +302,7 @@ private fun SharePartsDialog(
     val withSubject = listOf(
         Part(
             R.drawable.ph_cards, L("البطاقات", "Flashcards"),
-            st?.let { L("${it.cards} بطاقة", if (it.cards == 1) "1 card" else "${it.cards} cards") } ?: L("بطاقات المادة", "Subject cards"), p.cards
+            st?.let { L("${it.cards} بطاقة", "{1} {1|card|cards}", it.cards) } ?: L("بطاقات المادة", "Subject cards"), p.cards
         ) { p = p.copy(cards = it) },
         Part(
             R.drawable.ph_timer, L("موعد الامتحان", "Exam date"),
@@ -340,7 +340,7 @@ private fun SharePartsDialog(
             PartsGroup(L("مع المادة", "WITH THE SUBJECT"), withSubject.map { PartRowData(it.icon, it.title, it.desc, it.on, it.set) })
             Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(L("$onCount من ${all.size} أجزاء", "$onCount of ${all.size} parts"), fontSize = 12.5.sp, color = DlgColors.sub, modifier = Modifier.weight(1f))
+                Text(L("$onCount من ${all.size} أجزاء", "{1} of {2} parts", onCount, all.size), fontSize = 12.5.sp, color = DlgColors.sub, modifier = Modifier.weight(1f))
                 DlgButton(L("تم", "Done"), primary = true, modifier = Modifier.width(120.dp)) {
                     onChange(p)
                     onDismiss()
@@ -414,13 +414,13 @@ fun SubjectImportConflictDialog() {
     val folders = p.manifest.optJSONArray("sections")?.length() ?: 0
     val sub = L("الملف المستلَم: ", "Received file: ") + filesWord(p.count) +
         if (folders > 0) L(" في ", " in ") + foldersWord(folders) else ""
-    val title = if (p.conflict) L("عندك مادة باسم ${p.subject}", "You already have ${p.subject}") else L("استيراد ${p.subject}", "Import ${p.subject}")
+    val title = if (p.conflict) L("عندك مادة باسم ${p.subject}", "You already have {1}", p.subject) else L("استيراد ${p.subject}", "Import {1}", p.subject)
     PkgDialogFrame(title, sub, { SubjectPackage.pending = null }) {
         if (p.conflict) {
             PkgOption(
                 L("مادة جديدة", "New subject"),
                 L("تُضاف باسم «${SubjectPackage.freeName(p.subject)}»، ولا يتغير شيء في مادتك.",
-                    "Added as “${SubjectPackage.freeName(p.subject)}”; nothing changes in your subject."),
+                    "Added as “{1}”; nothing changes in your subject.", SubjectPackage.freeName(p.subject)),
                 null, !merge
             ) { merge = false }
             Spacer(Modifier.height(10.dp))
@@ -442,7 +442,7 @@ fun SubjectImportConflictDialog() {
                 Column {
                     Text(L("إضافة بطاقاتها", "Add its flashcards"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = DlgColors.text)
                     Text(
-                        if (p.cards > 0) L("${p.cards} بطاقة مع هذه المادة", "${p.cards} cards come with this subject")
+                        if (p.cards > 0) L("${p.cards} بطاقة مع هذه المادة", "{1} cards come with this subject", p.cards)
                         else L("البطاقات التي داخل ملفاتها", "The cards inside its files"),
                         fontSize = 12.sp, color = DlgColors.sub
                     )

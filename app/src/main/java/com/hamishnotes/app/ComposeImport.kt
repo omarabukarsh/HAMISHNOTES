@@ -120,9 +120,9 @@ private fun ComposeReviewDialog(pdf: Boolean, uris: List<Uri>, initialFolder: St
     var combine by remember { mutableStateOf(true) }
     var folder by remember { mutableStateOf(initialFolder.takeIf { it in c.folders || it in c.sections }.orEmpty()) }
     val dateName = remember {
-        SimpleDateFormat("d MMMM", Locale(if (I18n.english) "en" else "ar")).format(Date())
+        SimpleDateFormat("d MMMM", I18n.locale).format(Date())
     }
-    var name by remember { mutableStateOf(if (pdf) "" else L("صور $dateName", "Photos $dateName")) }
+    var name by remember { mutableStateOf(if (pdf) "" else L("صور $dateName", "Photos {1}", dateName)) }
     var nameEdited by remember { mutableStateOf(false) }
     // الاسم المقترح لملفات PDF: اسم أول ملف بالترتيب الحالي، ما لم يكتب المستخدم اسمًا
     val firstName = items.firstOrNull()?.let { info[it]?.name }
@@ -173,7 +173,7 @@ private fun ComposeReviewDialog(pdf: Boolean, uris: List<Uri>, initialFolder: St
                     IconCircleButton(R.drawable.ph_close, L("إغلاق", "Close"), onClick = close)
                 }
                 Text(
-                    if (pdf) L("اخترت ${items.size} من الملفات. اجمعها في مستند واحد، أو استورد كل ملف وحده.", "You picked ${items.size} files. Combine them into one document, or import each one on its own.")
+                    if (pdf) L("اخترت ${items.size} من الملفات. اجمعها في مستند واحد، أو استورد كل ملف وحده.", "You picked {1} files. Combine them into one document, or import each one on its own.", items.size)
                     else L("كل صورة تصبح صفحة على مقاسها، بالترتيب الظاهر هنا.", "Each photo becomes a page in its own shape, in the order shown here."),
                     fontSize = 14.sp, lineHeight = 20.sp, color = Lib.muted,
                     modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 4.dp, bottom = 6.dp)
@@ -237,7 +237,7 @@ private fun ComposeReviewDialog(pdf: Boolean, uris: List<Uri>, initialFolder: St
                                     Text(
                                         if (merge) L("غلاف المستند المجمّع", "Cover of the combined document")
                                         else if (coverOf.isEmpty()) L("لكل الملفات، ويمكن تخصيص غلاف أي ملف من قائمته", "For every file; tap a file's cover below to customise it")
-                                        else L("لكل الملفات عدا ${coverOf.size} مخصّصة", "For every file except ${coverOf.size} customised"),
+                                        else L("لكل الملفات عدا ${coverOf.size} مخصّصة", "For every file except {1} customised", coverOf.size),
                                         fontSize = 12.sp, lineHeight = 17.sp, color = Lib.muted, maxLines = 2
                                     )
                                 }
@@ -249,8 +249,8 @@ private fun ComposeReviewDialog(pdf: Boolean, uris: List<Uri>, initialFolder: St
                     item(key = "listLabel") {
                         ReviewLabel(
                             when {
-                                !pdf -> L("الصفحات بالترتيب (${items.size})", "Pages in order (${items.size})")
-                                merge && totalPages > 0 -> L("الملفات بالترتيب (${totalPages} صفحة)", "Files in order (${totalPages} pages)")
+                                !pdf -> L("الصفحات بالترتيب (${items.size})", "Pages in order ({1})", items.size)
+                                merge && totalPages > 0 -> L("الملفات بالترتيب (${totalPages} صفحة)", "Files in order ({1} pages)", totalPages)
                                 merge -> L("الملفات بالترتيب", "Files in order")
                                 else -> L("الملفات", "Files")
                             }
@@ -288,11 +288,11 @@ private fun ComposeReviewDialog(pdf: Boolean, uris: List<Uri>, initialFolder: St
                     Spacer(Modifier.width(14.dp))
                     Text(
                         when {
-                            !pdf -> L("${items.size} صفحة", "${items.size} pages")
-                            merge && totalPages > 0 -> L("$totalPages صفحة في مستند واحد", "$totalPages pages in one document")
-                            merge && anyPres -> L("${items.size} ملفات في مستند واحد", "${items.size} files in one document")
+                            !pdf -> L("${items.size} صفحة", "{1} pages", items.size)
+                            merge && totalPages > 0 -> L("$totalPages صفحة في مستند واحد", "{1} pages in one document", totalPages)
+                            merge && anyPres -> L("${items.size} ملفات في مستند واحد", "{1} files in one document", items.size)
                             merge -> ""
-                            else -> L("${items.size} مستندات منفصلة", "${items.size} separate documents")
+                            else -> L("${items.size} مستندات منفصلة", "{1} separate documents", items.size)
                         },
                         fontSize = 14.sp, color = Lib.muted, modifier = Modifier.weight(1f)
                     )
@@ -404,7 +404,7 @@ private fun ReviewRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                if (pdf) info?.name ?: "…" else L("صفحة ${index + 1}", "Page ${index + 1}"),
+                if (pdf) info?.name ?: "…" else L("صفحة ${index + 1}", "Page {1}", index + 1),
                 fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Lib.text,
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
@@ -415,7 +415,7 @@ private fun ReviewRow(
                     (if (info.size > 0) " · " + android.text.format.Formatter.formatShortFileSize(ctx, info.size) else "") +
                     if (customCover) " · " + L("غلاف مخصّص", "Custom cover") else ""
                 info.pages < 0 -> L("تعذرت قراءة الملف", "Could not read the file")
-                else -> L("${info.pages} صفحة", "${info.pages} pages") +
+                else -> L("${info.pages} صفحة", "{1} pages", info.pages) +
                     (if (info.size > 0) " · " + android.text.format.Formatter.formatShortFileSize(ctx, info.size) else "") +
                     if (customCover) " · " + L("غلاف مخصّص", "Custom cover") else ""
             }
@@ -555,9 +555,9 @@ private fun ReviewSegmented(options: List<String>, selected: Int, onSelect: (Int
                     .clickable { onSelect(i) },
                 contentAlignment = Alignment.Center
             ) {
-                Text(
+                FitText(
                     label, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                    color = if (on) OnAccent else Lib.muted, maxLines = 1
+                    color = if (on) OnAccent else Lib.muted
                 )
             }
         }

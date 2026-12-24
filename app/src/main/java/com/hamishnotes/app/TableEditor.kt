@@ -136,7 +136,7 @@ fun TableEditorDialog(
                         for (c in 0 until cols) {
                             Box(Modifier.width(180.dp), contentAlignment = Alignment.Center) {
                                 AxisMenu(
-                                    label = L("العمود ${c + 1}", "Column ${c + 1}"),
+                                    label = L("العمود ${c + 1}", "Column {1}", c + 1),
                                     items = listOfNotNull(
                                         if (c > 0) L("تحريك يسارًا", "Move left") to { moveCol(c, -1) } else null,
                                         if (c < cols - 1) L("تحريك يمينًا", "Move right") to { moveCol(c, 1) } else null,

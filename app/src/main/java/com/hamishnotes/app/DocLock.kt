@@ -235,7 +235,7 @@ private fun SetPinDialog(id: String) {
         PinDots(p2, { p2 = it }, error = mismatch, focus = f2, onDone = { save() })
         Row(Modifier.fillMaxWidth().padding(top = 8.dp, start = 2.dp, end = 2.dp)) {
             Text(
-                if (p1.isEmpty()) L("4 إلى 8 أرقام", "4–8 digits") else L("${p1.length} أرقام", "${p1.length} digits"),
+                if (p1.isEmpty()) L("4 إلى 8 أرقام", "4–8 digits") else L("${p1.length} أرقام", "{1} digits", p1.length),
                 fontSize = 12.sp, color = DlgColors.sub, modifier = Modifier.weight(1f)
             )
             when {
@@ -308,7 +308,7 @@ private fun UnlockDialog(id: String) {
         runCatching {
             prompt.authenticate(
                 BiometricPrompt.PromptInfo.Builder()
-                    .setTitle(if (c.unlockPurpose == 2) L("تغيير رمز القفل", "Change lock PIN") else L("فتح «$name»", "Open “$name”"))
+                    .setTitle(if (c.unlockPurpose == 2) L("تغيير رمز القفل", "Change lock PIN") else L("فتح «$name»", "Open “{1}”", name))
                     .setNegativeButtonText(L("استعمال الرمز", "Use PIN"))
                     .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
                     .build()
@@ -351,8 +351,8 @@ private fun UnlockDialog(id: String) {
     LockShell(
         title = when (purpose) {
             2 -> L("الرمز الحالي", "Current PIN")
-            1 -> L("إلغاء قفل «$name»", "Remove the lock from “$name”")
-            else -> L("«$name» مقفل", "“$name” is locked")
+            1 -> L("إلغاء قفل «$name»", "Remove the lock from “{1}”", name)
+            else -> L("«$name» مقفل", "“{1}” is locked", name)
         },
         subtitle = when {
             purpose == 2 -> L("تحقق من نفسك قبل تعيين رمز جديد", "Confirm it’s you before setting a new PIN")

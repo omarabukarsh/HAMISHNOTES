@@ -182,6 +182,8 @@ dependencies {
     implementation("com.google.mlkit:text-recognition:16.0.1")
     // ترجمة مصطلح بالضغط المطول (حزمة لغة تُنزَّل مرة واحدة ثم تعمل دون إنترنت)
     implementation("com.google.mlkit:translate:17.0.3")
+    // التعرّف على لغة النص المحدد (على الجهاز، مضمّن في التطبيق)
+    implementation("com.google.mlkit:language-id:17.0.6")
     // تحويل الخط اليدوي إلى نص (حزمة لغة تُنزَّل مرة واحدة)
     // 19.0.0: مكتبتها الأصلية تدعم صفحات الذاكرة 16 KB (شرط Google Play)
     implementation("com.google.mlkit:digital-ink-recognition:19.0.0")

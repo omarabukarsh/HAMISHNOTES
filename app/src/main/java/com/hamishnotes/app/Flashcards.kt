@@ -93,8 +93,8 @@ object Flashcards {
     fun intervalLabel(days: Int): String = when {
         days <= 0 -> L("الآن", "now")
         days == 1 -> L("غدًا", "tomorrow")
-        days < 30 -> L("$days يوم", "$days days")
-        else -> L("${days / 30} شهر", "${days / 30} months")
+        days < 30 -> L("$days يوم", "{1} days", days)
+        else -> L("${days / 30} شهر", "{1} months", days / 30)
     }
 
     /** البطاقات المستحقة اليوم، والجديدة بحد 20 بطاقة جديدة في اليوم (لا في كل جلسة). */
@@ -203,7 +203,7 @@ fun DeleteCardsDialog(current: CardPlace, onDismiss: () -> Unit) {
         icon = R.drawable.ph_trash,
         title = L("حذف البطاقات", "Delete cards"),
         subtitle = L("يمكنك التراجع خلال 10 ثوانٍ من اللوحة التي تظهر في الأسفل", "You can undo this for 10 seconds from the panel at the bottom"),
-        confirm = L("حذف ${target.size} بطاقة", "Delete ${target.size} cards"),
+        confirm = L("حذف ${target.size} بطاقة", "Delete {1} cards", target.size),
         confirmEnabled = target.isNotEmpty(),
         danger = true,
         onConfirm = {
@@ -212,7 +212,7 @@ fun DeleteCardsDialog(current: CardPlace, onDismiss: () -> Unit) {
             onDismiss()
             scope.launch {
                 CardDeck.deleteWithUndo(list) { n ->
-                    if (where != null) L("حُذفت $n بطاقة من $where", "Deleted $n cards from $where") else L("حُذفت $n بطاقة", "Deleted $n cards")
+                    if (where != null) L("حُذفت $n بطاقة من $where", "Deleted {1} cards from {2}", n, where) else L("حُذفت $n بطاقة", "Deleted {1} cards", n)
                 }
             }
         },
@@ -226,7 +226,7 @@ fun DeleteCardsDialog(current: CardPlace, onDismiss: () -> Unit) {
         }
         if (hasTopic) {
             DeleteScopeOption(
-                L("هذا الموضوع · ${loaded.count { current.matches(it) }}", "This topic · ${loaded.count { current.matches(it) }}"),
+                L("هذا الموضوع · ${loaded.count { current.matches(it) }}", "This topic · {1}", loaded.count { current.matches(it) }),
                 placeLabel(current), mode == 0
             ) { mode = 0 }
             Spacer(Modifier.height(8.dp))
@@ -241,13 +241,13 @@ fun DeleteCardsDialog(current: CardPlace, onDismiss: () -> Unit) {
                 Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp)
             ) { picked = it }
             Text(
-                L("${loaded.count { picked.matches(it) }} بطاقة هنا", "${loaded.count { picked.matches(it) }} cards here"),
+                L("${loaded.count { picked.matches(it) }} بطاقة هنا", "{1} cards here", loaded.count { picked.matches(it) }),
                 fontSize = 12.sp, color = DlgColors.sub, modifier = Modifier.padding(start = 14.dp, top = 4.dp)
             )
         }
         Spacer(Modifier.height(8.dp))
         DeleteScopeOption(
-            L("كل بطاقات التطبيق · ${loaded.size}", "All cards in the app · ${loaded.size}"),
+            L("كل بطاقات التطبيق · ${loaded.size}", "All cards in the app · {1}", loaded.size),
             L("كل المواد، والبطاقات بلا مادة", "Every subject, and cards without a subject"), mode == 2
         ) { mode = 2 }
         if (docCount > 0 && !docOnly) {
@@ -261,7 +261,7 @@ fun DeleteCardsDialog(current: CardPlace, onDismiss: () -> Unit) {
                     colors = androidx.compose.material3.CheckboxDefaults.colors(checkedColor = DlgColors.danger, uncheckedColor = DlgColors.sub)
                 )
                 Column(Modifier.weight(1f)) {
-                    Text(L("ومعها بطاقات الملفات · $docCount", "Also cards made inside documents · $docCount"), fontSize = 14.sp, color = DlgColors.text)
+                    Text(L("ومعها بطاقات الملفات · $docCount", "Also cards made inside documents · {1}", docCount), fontSize = 14.sp, color = DlgColors.text)
                     Text(L("البطاقات التي أضفتها داخل ملف أو من الملخصات", "Cards you added inside a file or from summaries"), fontSize = 12.sp, color = DlgColors.sub)
                 }
             }

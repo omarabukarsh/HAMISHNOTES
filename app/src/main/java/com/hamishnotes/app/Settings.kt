@@ -131,7 +131,7 @@ object ToolCatalog {
         ToolInfo("presets", L("أقلامي المفضلة", "Favorite pens"), L("النجمة في شريط الأقلام تفتح أقلامك المفضلة تحته: «+» يحفظ القلم الحالي بلونه وحجمه، ونقرة على قلم تعيده. اضغط مطولًا على قلم لحذفه.", "The star in the pen bar opens your favorite pens below it: “+” saves the current pen with its color and size, and tapping a pen brings it back. Long-press a pen to remove it."), R.drawable.ph_star, Demo.PEN, tourOnly = true),
         ToolInfo("outline", L("فهرس المحاضرة", "Lecture contents"), L("إن كان في ملف PDF فهرس عناوين يظهر في درج الصفحات تحت «الفهرس»، والنقر ينقلك للفصل.", "If the PDF has a table of contents it appears under “Contents” in the pages drawer; tap to jump."), R.drawable.ph_list, Demo.NAV, tourOnly = true),
         ToolInfo("pages", L("ترتيب الصفحات", "Arrange pages"), L("اضغط مطولًا على صفحة في درج الصفحات لتحريكها أو نسخها أو حذفها.", "Long-press a page in the pages drawer to move, duplicate or delete it."), R.drawable.ph_pages, Demo.ADD_PAGE, tourOnly = true),
-        ToolInfo("translate", L("الترجمة", "Translation"), L("حدد نصًا بالضغط المطول واختر «ترجمة»: إنجليزي ↔ عربي على الجهاز.", "Long-press to select text and choose “Translate”: English ↔ Arabic on the device."), R.drawable.ph_translate, Demo.TEXT, tourOnly = true),
+        ToolInfo("translate", L("الترجمة", "Translation"), L("حدد نصًا بالضغط المطول واختر «ترجمة»: يُترجم على جهازك إلى لغة الترجمة التي تختارها من الإعدادات.", "Long-press to select text and choose “Translate”: it’s translated on your device into the translation language you pick in Settings."), R.drawable.ph_translate, Demo.TEXT, tourOnly = true),
         ToolInfo("exam", L("موعد الامتحان", "Exam countdown"), L("اضغط مطولًا على المادة واختر «موعد الامتحان»: ترى الأيام المتبقية وكم صفحة تحتاج يوميًا.", "Long-press a subject and choose “Exam date”: see days left and pages needed per day."), R.drawable.ph_timer, Demo.TIMER, tourOnly = true),
         ToolInfo("cards", L("البطاقات", "Cards"), L("اصنع بطاقة بعنوان ومحتوى تكتبهما بنفسك، واقلبها للمراجعة. من «بطاقات» في درج الملخصات.", "Make cards with your own title and content and flip them to review. From “Cards” in the summaries drawer."), R.drawable.ph_cards, Demo.CARDS, tourOnly = true)
     )
@@ -373,16 +373,16 @@ private fun SettingsPane(
                             } else if (Premium.active) {
                                 val g = Premium.grant
                                 val ctx = LocalContext.current
-                                val end = g?.let { java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale(if (I18n.english) "en" else "ar")).format(java.util.Date(it.exp)) }
+                                val end = g?.let { java.text.SimpleDateFormat("d MMM yyyy", I18n.locale).format(java.util.Date(it.exp)) }
                                 GroupRow(
                                     R.drawable.ph_star_fill, TileGold,
                                     L("Special notebook Premium", "Special notebook Premium"),
                                     when {
                                         g?.founder == true -> L("هدية للمستخدمين الأوائل · كل المزايا مفتوحة", "Early-user gift · every feature unlocked")
                                     end == null -> L("كل المزايا مفتوحة", "Every feature unlocked")
-                                        g?.trial == true -> L("فترة تجربة · تنتهي $end", "Free trial · ends $end")
-                                        g?.renewing == true -> L("يتجدد في $end", "Renews on $end")
-                                        else -> L("ينتهي في $end", "Ends on $end")
+                                        g?.trial == true -> L("فترة تجربة · تنتهي $end", "Free trial · ends {1}", end)
+                                        g?.renewing == true -> L("يتجدد في $end", "Renews on {1}", end)
+                                        else -> L("ينتهي في $end", "Ends on {1}", end)
                                     }
                                 ) {
                                     Text(
@@ -403,7 +403,7 @@ private fun SettingsPane(
                                 GroupRow(
                                     R.drawable.ph_star, TileGold,
                                     L("الخطة المجانية", "Free plan"),
-                                    L("${c.library.size} من ${Premium.FREE_DOCS} مستندات", "${c.library.size} of ${Premium.FREE_DOCS} documents"),
+                                    L("${c.library.size} من ${Premium.FREE_DOCS} مستندات", "{1} of {2} documents", c.library.size, Premium.FREE_DOCS),
                                     onClick = { Premium.paywallOpen = true }
                                 ) {
                                     Text(
@@ -428,12 +428,21 @@ private fun SettingsPane(
                     }
                 }
                 SettingsPage.GENERAL -> {
+                    var appLangs by remember { mutableStateOf(false) }
+                    var trLangs by remember { mutableStateOf(false) }
                     GroupLabel(L("اللغة", "Language"))
                     SettingsGroup {
-                        GroupRow(R.drawable.ph_translate, TileBlue, L("لغة التطبيق", "App language")) {
-                            Segmented(listOf("العربية", "English"), if (I18n.english) 1 else 0) { c.setEnglish(it == 1) }
+                        GroupRow(R.drawable.ph_globe, TileBlue, L("لغة التطبيق", "App language"), onClick = { appLangs = true }) {
+                            ChosenLang(I18n.of(I18n.lang).native)
                         }
+                        GroupDivider()
+                        GroupRow(
+                            R.drawable.ph_translate, TileGreen, L("لغة الترجمة", "Translation language"),
+                            L("يُترجم إليها النص الذي تحدده", "Text you select is translated into it"), onClick = { trLangs = true }
+                        ) { ChosenLang(I18n.nameOf(TranslatePrefs.target)) }
                     }
+                    if (appLangs) AppLanguageSheet { appLangs = false }
+                    if (trLangs) TranslateLanguageSheet(L("لغة الترجمة", "Translation language"), TranslatePrefs.target, { TranslatePrefs.change(it) }) { trLangs = false }
                     // الرسائل المنبثقة أسفل الشاشة: كل نوع بمفتاح
                     GroupLabel(L("الرسائل المنبثقة", "Pop-up messages"))
                     SettingsGroup {
@@ -727,6 +736,16 @@ private fun GroupRow(
 @Composable
 private fun SwitchRow(icon: Int, color: Color, title: String, desc: String, checked: Boolean, onToggle: () -> Unit) {
     GroupRow(icon, color, title, desc, onClick = onToggle) { NavySwitch(checked) { onToggle() } }
+}
+
+/** اسم اللغة المختارة ثم السهم. */
+@Composable
+private fun ChosenLang(name: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(name, fontSize = 14.sp, fontFamily = Fonts.of(name), color = Palette.TextSecondary, maxLines = 1)
+        Spacer(Modifier.width(8.dp))
+        Chevron()
+    }
 }
 
 @Composable
@@ -1064,7 +1083,7 @@ private fun ToolbarLivePreview() {
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            L("معاينة حية · ${shown.size} أداة في شريطك", "Live preview · ${shown.size} tools in your toolbar"),
+            L("معاينة حية · ${shown.size} أداة في شريطك", "Live preview · {1} tools in your toolbar", shown.size),
             fontSize = 12.sp, color = Palette.TextSecondary
         )
     }
@@ -1101,7 +1120,7 @@ private fun ToolExplainer(index: Int, modifier: Modifier, showNav: Boolean = tru
         Row(verticalAlignment = Alignment.CenterVertically) {
             RoundArrow(if (I18n.english) "‹" else "›", index > 0) { onSelect(index - 1) }
             Text(
-                L("${index + 1} من ${tools.size}", "${index + 1} of ${tools.size}"), fontSize = 12.sp, color = Palette.TextSecondary,
+                L("${index + 1} من ${tools.size}", "{1} of {2}", index + 1, tools.size), fontSize = 12.sp, color = Palette.TextSecondary,
                 textAlign = TextAlign.Center, modifier = Modifier.weight(1f)
             )
             RoundArrow(if (I18n.english) "›" else "‹", index < tools.size - 1) { onSelect(index + 1) }
@@ -1240,7 +1259,7 @@ private fun SignOutDialog(name: String, email: String, onDismiss: () -> Unit, on
             Spacer(Modifier.height(10.dp))
             Text(
                 L("سيتم تسجيل خروجك من $email.\nملاحظاتك تبقى على هذا الجهاز، ويمكنك تسجيل الدخول مرة أخرى في أي وقت.",
-                    "You'll be signed out of $email.\nYour notes stay on this device, and you can sign in again anytime."),
+                    "You'll be signed out of {1}.\nYour notes stay on this device, and you can sign in again anytime.", email),
                 fontSize = 14.sp, lineHeight = 21.sp, color = Palette.TextSecondary, textAlign = TextAlign.Center
             )
             if (Premium.grant != null) {
@@ -2108,7 +2127,7 @@ private fun PomodoroSettings() {
     SettingsGroup {
         GroupRow(
             R.drawable.ph_timer, TileGreen, L("الدراسة والراحة", "Study and break"),
-            L("دراسة ${c.studyMin} دقيقة، ثم راحة ${c.breakMin} دقائق", "Study ${c.studyMin} min, then a ${c.breakMin}-min break"),
+            L("دراسة ${c.studyMin} دقيقة، ثم راحة ${c.breakMin} دقائق", "Study {1} min, then a {2}-min break", c.studyMin, c.breakMin),
             onClick = { open = true }
         ) {
             Box {
@@ -2140,7 +2159,7 @@ private fun PomodoroSettings() {
                                         modifier = Modifier.width(72.dp),
                                         style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr)
                                     )
-                                    Text(note ?: "", fontSize = 12.sp, color = Palette.TextSecondary, modifier = Modifier.width(110.dp), maxLines = 1)
+                                    FitText(note ?: "", fontSize = 12.sp, color = Palette.TextSecondary, modifier = Modifier.width(110.dp))
                                     Box(Modifier.width(20.dp)) {
                                         if (p == current) PhIcon(R.drawable.ph_check, Palette.NavyText, 16.dp)
                                     }
@@ -2175,7 +2194,7 @@ private fun PomodoroSettings() {
         AppDialog(
             icon = R.drawable.ph_bookmark,
             title = L("حفظ هذه المدة دائمًا؟", "Always keep this duration?"),
-            subtitle = L("دراسة $st ${minutesUnit(st)} · راحة $br ${minutesUnit(br)}", "Study $st min · break $br min"),
+            subtitle = L("دراسة $st ${minutesUnit(st)} · راحة $br ${minutesUnit(br)}", "Study {1} min · break {2} min", st, br),
             confirm = L("حفظ دائمًا", "Always keep"),
             dismissLabel = L("هذه المرة فقط", "Just this time"),
             onConfirm = { c.saveCustomPomodoro(st, br); askSave = null },

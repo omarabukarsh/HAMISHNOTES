@@ -208,7 +208,7 @@ fun SummaryDrawer(
                     ) {
                         PhIcon(R.drawable.ph_books, Palette.GoldDeep, 16.dp)
                         Spacer(Modifier.width(6.dp))
-                        Text(L("بطاقات ${cards.size}", "Cards ${cards.size}"), fontSize = 13.sp, color = Palette.GoldDeep, fontWeight = FontWeight.Bold)
+                        Text(L("بطاقات ${cards.size}", "Cards {1}", cards.size), fontSize = 13.sp, color = Palette.GoldDeep, fontWeight = FontWeight.Bold)
                     }
                 }
                 IconButton(onClick = { s.summaryOpen = false }) {
@@ -291,9 +291,9 @@ fun SummaryDrawer(
                     Text(
                         when {
                             target != null && selected.isEmpty() -> L("اختر النصوص التي تريد ضمها إلى الجدول", "Choose the texts to add to the table")
-                            target != null -> L("اخترت ${selected.size}، وستُضاف كصفوف في آخر الجدول", "${selected.size} selected; they will be added as rows at the end of the table")
+                            target != null -> L("اخترت ${selected.size}، وستُضاف كصفوف في آخر الجدول", "{1} selected; they will be added as rows at the end of the table", selected.size)
                             selected.isEmpty() -> L("اختر النصوص بالترتيب الذي تريده في الجدول", "Choose texts in the order you want in the table")
-                            else -> L("اخترت ${selected.size}. النصوص تملأ الصفوف بالترتيب حسب عدد الأعمدة", "${selected.size} selected. Texts fill the rows in order by column count")
+                            else -> L("اخترت ${selected.size}. النصوص تملأ الصفوف بالترتيب حسب عدد الأعمدة", "{1} selected. Texts fill the rows in order by column count", selected.size)
                         },
                         fontSize = 13.sp, color = Palette.NavyText, fontWeight = FontWeight.Bold
                     )
@@ -463,7 +463,7 @@ fun SummaryDrawer(
                         ) {
                             PhIcon(R.drawable.ph_map_pin, Palette.BarFg, 19.dp, L("نصوص هذه الصفحة", "This page's texts"))
                             Spacer(Modifier.width(6.dp))
-                            Text(L("ص ${curPage + 1}", "p.${curPage + 1}"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.BarFg)
+                            Text(L("ص ${curPage + 1}", "p.{1}", curPage + 1), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.BarFg)
                         }
                         if (pinShown && downShown) Box(Modifier.width(1.dp).height(22.dp).background(Palette.BarFg.copy(alpha = 0.12f)))
                         if (downShown) Box(

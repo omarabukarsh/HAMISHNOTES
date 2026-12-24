@@ -265,7 +265,7 @@ fun FontLibraryDialog(sample: String, current: String, onPick: (String) -> Unit,
                 }
                 OutlinedTextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
-                    placeholder = { Text(L("ابحث عن خط… (${FontStore.catalog.size})", "Search fonts… (${FontStore.catalog.size})")) },
+                    placeholder = { Text(L("ابحث عن خط… (${FontStore.catalog.size})", "Search fonts… ({1})", FontStore.catalog.size)) },
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(

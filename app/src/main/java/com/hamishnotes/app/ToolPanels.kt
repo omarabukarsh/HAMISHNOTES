@@ -104,7 +104,7 @@ private fun OptionCard(label: String, selected: Boolean, modifier: Modifier, onC
     ) {
         art()
         Spacer(Modifier.height(4.dp))
-        Text(label, fontSize = 11.sp, color = if (selected) Color.White else Palette.TextPrimary, maxLines = 1)
+        FitText(label, fontSize = 11.sp, color = if (selected) Color.White else Palette.TextPrimary)
     }
 }
 
@@ -183,7 +183,7 @@ fun SizeSlots(t: Tool) {
                 ) {
                     Column(Modifier.width(260.dp).padding(horizontal = 16.dp, vertical = 8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(L("الحجم ${i + 1}", "Size ${i + 1}"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary, modifier = Modifier.weight(1f))
+                            Text(L("الحجم ${i + 1}", "Size {1}", i + 1), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary, modifier = Modifier.weight(1f))
                             Text(PenPrefs.mm(Sizes.width(t, slots[i])), fontSize = 12.sp, color = Palette.TextSecondary)
                         }
                         Spacer(Modifier.height(8.dp))
@@ -253,7 +253,7 @@ fun EraserAdvancedSection() {
         val page = s?.currentPage() ?: 0
         AlertDialog(
             onDismissRequest = { confirm = false },
-            title = { Text(L("مسح الصفحة ${page + 1}؟", "Clear page ${page + 1}?")) },
+            title = { Text(L("مسح الصفحة ${page + 1}؟", "Clear page {1}?", page + 1)) },
             text = { Text(L("تُحذف الكتابة والتمييز والنصوص والصور من هذه الصفحة. يمكنك التراجع.", "Handwriting, highlights, text and images on this page are removed. You can undo.")) },
             confirmButton = {
                 TextButton(onClick = { confirm = false; s?.clearPageItems(page, true, true, true, true) }) {
@@ -343,7 +343,7 @@ private fun LassoAction(label: String, enabled: Boolean, modifier: Modifier, col
         modifier.clip(RoundedCornerShape(10.dp)).background(Palette.Background)
             .clickable(enabled = enabled, onClick = onClick).padding(vertical = 9.dp),
         contentAlignment = Alignment.Center
-    ) { Text(label, fontSize = 12.5.sp, color = color, maxLines = 1) }
+    ) { FitText(label, fontSize = 12.5.sp, color = color) }
 }
 
 // ---------------------------------------------------------------- الأشكال

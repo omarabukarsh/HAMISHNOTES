@@ -78,7 +78,7 @@ fun PomodoroControl(showStartLabel: Boolean = true) {
                 PhIcon(R.drawable.ph_timer, Palette.NavyText, 20.dp, L("تشغيل مؤقت الدراسة", "Start study timer"))
                 if (showStartLabel) {
                     Spacer(Modifier.width(6.dp))
-                    Text(L("مؤقت ${c.studyMin} د", "Timer ${c.studyMin} min"), color = Palette.NavyText, fontSize = 13.sp)
+                    Text(L("مؤقت ${c.studyMin} د", "Timer {1} min", c.studyMin), color = Palette.NavyText, fontSize = 13.sp)
                 }
             }
         } else {
@@ -242,8 +242,8 @@ private fun TimerPanel(onOpenApp: (() -> Unit)? = null) {
                     style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr)
                 )
                 Text(
-                    (if (c.pomoPhase == 2) L("ثم الجلسة ${c.pomoSession + 1}", "Then session ${c.pomoSession + 1}")
-                    else L("الجلسة ${c.pomoSession}", "Session ${c.pomoSession}")) +
+                    (if (c.pomoPhase == 2) L("ثم الجلسة ${c.pomoSession + 1}", "Then session {1}", c.pomoSession + 1)
+                    else L("الجلسة ${c.pomoSession}", "Session {1}", c.pomoSession)) +
                         (if (onOpenApp != null) c.activeDocTitle?.let { " · $it" } ?: "" else ""),
                     color = Palette.BarMuted, fontSize = 12.sp, maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
@@ -267,7 +267,7 @@ private fun TimerPanel(onOpenApp: (() -> Unit)? = null) {
                 val fg = if (lightMode) Color.White else Color(0xFF111111)
                 PhIcon(if (c.pomoPaused) R.drawable.ph_play else R.drawable.ph_pause, fg, 16.dp)
                 Spacer(Modifier.width(6.dp))
-                Text(if (c.pomoPaused) L("متابعة", "Resume") else L("إيقاف", "Pause"), color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                FitText(if (c.pomoPaused) L("متابعة", "Resume") else L("إيقاف", "Pause"), color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
             // إنهاء
             Row(
@@ -278,7 +278,7 @@ private fun TimerPanel(onOpenApp: (() -> Unit)? = null) {
                 val red = if (lightMode) Color(0xFFB0413E) else Color(0xFFFF8A80)
                 PhIcon(R.drawable.ph_stop, red, 16.dp)
                 Spacer(Modifier.width(6.dp))
-                Text(L("إنهاء", "End"), color = red, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                FitText(L("إنهاء", "End"), color = red, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
             // خارج التطبيق: العودة إلى الدفتر
             if (onOpenApp != null) Box(
@@ -383,7 +383,7 @@ fun PipTimer() {
                         c.pomoPhase == 0 -> L("انتهى المؤقت", "Timer ended")
                         c.pomoPaused -> L("متوقف مؤقتًا", "Paused")
                         c.pomoPhase == 2 -> L("راحة", "Break")
-                        else -> L("دراسة · الجلسة ${c.pomoSession}", "Studying · Session ${c.pomoSession}")
+                        else -> L("دراسة · الجلسة ${c.pomoSession}", "Studying · Session {1}", c.pomoSession)
                     },
                     color = Color(0xFFB8BEC9), fontSize = (h * 0.09f).coerceIn(10f, 16f).sp, maxLines = 1
                 )

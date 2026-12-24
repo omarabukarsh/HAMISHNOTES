@@ -102,7 +102,7 @@ fun FolderPickDialog(
             val canCreate = allowCreate && q.isNotEmpty() && c.folders.none { it.equals(q, ignoreCase = true) }
             LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (canCreate) item(key = "+create") {
-                    PickRow(depth = 0, label = L("إنشاء مادة «$q» والنقل إليها", "Create subject “$q” and move"), count = null,
+                    PickRow(depth = 0, label = L("إنشاء مادة «$q» والنقل إليها", "Create subject “{1}” and move", q), count = null,
                         selected = false, accent = true, icon = { Icon(Icons.Filled.Add, null, tint = Lib.accentDeep, modifier = Modifier.size(20.dp)) }) {
                         c.addFolder(q)?.let(onPick)
                     }

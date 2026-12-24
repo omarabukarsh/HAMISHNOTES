@@ -280,7 +280,7 @@ object SubjectPackage {
         val checking = L("فحص الملف", "Checking the file")
         val task = c.startBg(
             true,
-            if (saveUri == null) L("مشاركة $label", "Sharing $label") else L("حفظ $label", "Saving $label"),
+            if (saveUri == null) L("مشاركة $label", "Sharing {1}", label) else L("حفظ $label", "Saving {1}", label),
             docs.map { it.name } + checking
         ) ?: return
         val sections = sectionsIn(scope).map { rel(subject, it) }.filter { it.isNotEmpty() }
@@ -358,7 +358,7 @@ object SubjectPackage {
                             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                     )
                 } else {
-                    c.say(MsgKind.DONE, L("حُفظت «$label» في ملف واحد وفُحص وهو سليم", "Saved “$label” as one file, checked and intact"))
+                    c.say(MsgKind.DONE, L("حُفظت «$label» في ملف واحد وفُحص وهو سليم", "Saved “{1}” as one file, checked and intact", label))
                 }
             } catch (x: Cancelled) {
                 tmp?.delete()
@@ -549,7 +549,7 @@ object SubjectPackage {
             return
         }
         val pos = HashMap<Int, Int>().apply { wanted.forEachIndexed { k, i -> put(i, k) } }
-        val task = c.startBg(false, L("استيراد $target", "Importing $target"), wanted.map { metas[it].optString("name") }) ?: return
+        val task = c.startBg(false, L("استيراد $target", "Importing {1}", target), wanted.map { metas[it].optString("name") }) ?: return
         c.scope.launch {
             val newIds = HashMap<Int, String>()
             val coverMap = HashMap<String, String>()
@@ -734,22 +734,22 @@ object SubjectPackage {
                 when {
                     damagedDocs.isNotEmpty() -> c.say(
                         MsgKind.ERROR,
-                        L("أُضيفت ${added.size} ملفات إلى «$target». ${damagedDocs.size} تالفة في الملف ولم تُضف: ", "Added ${added.size} files to “$target”. ${damagedDocs.size} are damaged in the file and weren’t added: ") +
+                        L("أُضيفت ${added.size} ملفات إلى «$target». ${damagedDocs.size} تالفة في الملف ولم تُضف: ", "Added {1} files to “{2}”. {3} are damaged in the file and weren’t added: ", added.size, target, damagedDocs.size) +
                             names(damagedDocs) +
                             if (partlyDocs.isNotEmpty()) L(". وبعض الصور مفقودة في ", ". Some pictures are missing in ") + names(partlyDocs) else ""
                     )
                     truncated && lost > 0 -> c.say(
                         MsgKind.ERROR,
-                        L("ملف المادة ناقص (انقطع حفظه): أُضيفت ${added.size} ملفات إلى «$target»، وتعذر $lost", "The subject file is incomplete: added ${added.size} files to “$target”; $lost couldn’t be recovered")
+                        L("ملف المادة ناقص (انقطع حفظه): أُضيفت ${added.size} ملفات إلى «$target»، وتعذر $lost", "The subject file is incomplete: added {1} files to “{2}”; {3} couldn’t be recovered", added.size, target, lost)
                     )
                     partlyDocs.isNotEmpty() -> c.say(
                         MsgKind.DONE,
-                        L("أُضيفت «$target» (${added.size} ملفات)، وبعض الصور مفقودة في ", "Added “$target” (${added.size} files); some pictures are missing in ") + names(partlyDocs)
+                        L("أُضيفت «$target» (${added.size} ملفات)، وبعض الصور مفقودة في ", "Added “{1}” ({2} files); some pictures are missing in ", target, added.size) + names(partlyDocs)
                     )
                     else -> c.say(
                         MsgKind.DONE,
-                        if (dupes > 0) L("أُضيفت ${added.size} ملفات إلى «$target»، وتُخطي $dupes موجود", "Added ${added.size} files to “$target”; skipped $dupes already there")
-                        else L("أُضيفت «$target» (${added.size} ملفات)", "Added “$target” (${added.size} files)")
+                        if (dupes > 0) L("أُضيفت ${added.size} ملفات إلى «$target»، وتُخطي $dupes موجود", "Added {1} files to “{2}”; skipped {3} already there", added.size, target, dupes)
+                        else L("أُضيفت «$target» (${added.size} ملفات)", "Added “{1}” ({2} files)", target, added.size)
                     )
                 }
             } catch (x: Throwable) {
@@ -789,7 +789,7 @@ object SubjectPackage {
     fun check(context: Context, uri: Uri) {
         val app = context.applicationContext
         val name = CardImport.nameOf(app, uri, uri.lastPathSegment ?: "subject.$EXT")
-        val task = c.startBg(false, L("فحص $name", "Checking $name"), listOf(name)) ?: return
+        val task = c.startBg(false, L("فحص $name", "Checking {1}", name), listOf(name)) ?: return
         c.scope.launch {
             var tmp: File? = null
             val sb = StringBuilder()

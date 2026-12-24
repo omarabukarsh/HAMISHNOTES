@@ -362,14 +362,14 @@ class GoalWidget : BaseWidget() {
         val geo = geo()
         val frac = (g.today.toFloat() / g.goal).coerceIn(0f, 1f)
         val left = (g.goal - g.today).coerceAtLeast(0L)
-        val title = if (left > 0) L("باقي ${WidgetData.short(left)}", "${WidgetData.short(left)} left")
+        val title = if (left > 0) L("باقي ${WidgetData.short(left)}", "{1} left", WidgetData.short(left))
         else L("أتممت الهدف", "Goal done")
         val ringCenter: @Composable ColumnScope.() -> Unit = {
             T(WidgetData.short(g.today), 18, WC.white, true, align = TextAlign.Center)
             T(L("من ", "of ") + WidgetData.short(g.goal), 11, WC.white85, align = TextAlign.Center)
         }
         val pct: @Composable ColumnScope.() -> Unit = { T("${(frac * 100).toInt()}%", 13, WC.white, true, align = TextAlign.Center) }
-        val streakLine = L("${g.streak} ${WidgetData.daysWord(g.streak.toLong())} متتالية", "${g.streak}-day streak")
+        val streakLine = L("${g.streak} ${WidgetData.daysWord(g.streak.toLong())} متتالية", "{1}-day streak", g.streak)
         val streakShort = "${g.streak} ${WidgetData.daysWord(g.streak.toLong())}"
         val flame: @Composable () -> Unit = { Icon(R.drawable.wg_flame, WC.flameOnHero, 12) }
 
@@ -384,7 +384,7 @@ class GoalWidget : BaseWidget() {
                     {
                         Column(GlanceModifier.defaultWeight(), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
                             if (geo.iw(12) - rs >= 150) {
-                                T(L("${WidgetData.short(g.today)} من ${WidgetData.short(g.goal)} اليوم", "${WidgetData.short(g.today)} of ${WidgetData.short(g.goal)} today"), 16, WC.white, true, GlanceModifier.fillMaxWidth())
+                                T(L("${WidgetData.short(g.today)} من ${WidgetData.short(g.goal)} اليوم", "{1} of {2} today", WidgetData.short(g.today), WidgetData.short(g.goal)), 16, WC.white, true, GlanceModifier.fillMaxWidth())
                                 Gap(h = 2)
                                 DRow(items = listOf({ flame() }, { Gap(w = 4) }, { T(streakLine, 12, WC.white85) }))
                             } else {
@@ -456,7 +456,7 @@ class GoalWidget : BaseWidget() {
                     {
                         val e = g.exam
                         Mini(if (e != null) "${e.daysLeft} ${WidgetData.daysWord(e.daysLeft)}" else "—",
-                            if (e != null) L("امتحان ${e.subject}", "${e.subject} exam") else L("لا امتحانات", "No exams"), GlanceModifier.defaultWeight())
+                            if (e != null) L("امتحان ${e.subject}", "{1} exam", e.subject) else L("لا امتحانات", "No exams"), GlanceModifier.defaultWeight())
                     }
                 ))
             }
@@ -532,7 +532,7 @@ class TimerWidget : BaseWidget() {
         val brk = t.phase == 2
         val accent = if (brk) WC.green else WC.blue
         val ringColor = if (brk) 0xFF3FB97A.toInt() else 0xFF4D8EF0.toInt()
-        val label = if (brk) L("استراحة", "Break") else L("دراسة · ${(t.session - 1) % 4 + 1}/4", "Study · ${(t.session - 1) % 4 + 1}/4")
+        val label = if (brk) L("استراحة", "Break") else L("دراسة · ${(t.session - 1) % 4 + 1}/4", "Study · {1}/4", (t.session - 1) % 4 + 1)
         @Composable
         fun Clock(big: Boolean) {
             if (t.paused) T(WidgetData.clock(t.leftMs), if (big) 27 else 22, WC.text, true, align = TextAlign.Center)
@@ -597,7 +597,7 @@ class TimerWidget : BaseWidget() {
                     DRow(GlanceModifier.fillMaxWidth(), items = listOf(
                         {
                             Column(GlanceModifier.defaultWeight(), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
-                                T(if (brk) L("استراحة قصيرة", "Short break") else L("الجلسة ${t.session}", "Session ${t.session}"), 12, WC.sub, modifier = GlanceModifier.fillMaxWidth())
+                                T(if (brk) L("استراحة قصيرة", "Short break") else L("الجلسة ${t.session}", "Session {1}", t.session), 12, WC.sub, modifier = GlanceModifier.fillMaxWidth())
                                 T(t.subject.ifEmpty { L("بدون مادة", "No subject") }, 16, WC.text, true, GlanceModifier.fillMaxWidth())
                             }
                         },
@@ -617,7 +617,7 @@ class TimerWidget : BaseWidget() {
                     { Gap(w = 16) },
                     {
                         Column(GlanceModifier.defaultWeight(), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
-                            T(if (brk) L("استراحة قصيرة", "Short break") else L("الجلسة ${t.session}", "Session ${t.session}"), 13, WC.sub, modifier = GlanceModifier.fillMaxWidth())
+                            T(if (brk) L("استراحة قصيرة", "Short break") else L("الجلسة ${t.session}", "Session {1}", t.session), 13, WC.sub, modifier = GlanceModifier.fillMaxWidth())
                             T(L("المادة: ", "Subject: ") + t.subject.ifEmpty { L("بدون مادة", "No subject") }, 17, WC.text, true, GlanceModifier.fillMaxWidth(), lines = 2)
                             Gap(h = 12)
                             DRow(items = listOf({ stopBtn() }, { Gap(w = 12) }, { pauseBtn() }))
@@ -723,7 +723,7 @@ class ExamWidget : BaseWidget() {
                     { Badge(R.drawable.ph_bookmark_fill, WC.red, WC.redBg, 40) }, { Gap(w = 10) },
                     {
                         Column(GlanceModifier.defaultWeight(), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
-                            T(L("امتحان ${e.subject}", "${e.subject} exam"), 12, WC.sub, modifier = GlanceModifier.fillMaxWidth())
+                            T(L("امتحان ${e.subject}", "{1} exam", e.subject), 12, WC.sub, modifier = GlanceModifier.fillMaxWidth())
                             if (e.daysLeft == 0L) T(L("اليوم!", "Today!"), 22, WC.red, true)
                             else DRow(vertical = Alignment.Bottom, items = listOf({ T("${e.daysLeft}", 24, WC.red, true) }, { Gap(w = 4) }, { T(dw, 14, WC.text) }))
                         }
@@ -837,7 +837,7 @@ class StreakWidget : BaseWidget() {
     override fun Draw(ctx: Context, data: Any?) {
         val n = data as Int
         SmallStat(ctx, R.drawable.wg_flame, WC.fire, WC.fireBg, "$n",
-            L("${WidgetData.daysWord(n.toLong())} متتالية", if (n == 1) "day streak" else "days in a row"))
+            L("${WidgetData.daysWord(n.toLong())} متتالية", "{1|day streak|days in a row}", n))
     }
 }
 
@@ -864,7 +864,7 @@ class RecentWidget : BaseWidget() {
         @Suppress("UNCHECKED_CAST") val docs = data as List<DocEntry>
         val geo = geo()
         fun color(i: Int, e: DocEntry) = ColorProvider(Color(if (e.coverColor != 0) e.coverColor.toLong() and 0xFFFFFFFFL else CoverColors[i % CoverColors.size]))
-        fun pages(e: DocEntry) = L("ص ${e.lastPage + 1} من ${e.pageCount}", "p. ${e.lastPage + 1} of ${e.pageCount}")
+        fun pages(e: DocEntry) = L("ص ${e.lastPage + 1} من ${e.pageCount}", "p. {1} of {2}", e.lastPage + 1, e.pageCount)
         fun frac(e: DocEntry) = if (e.pageCount <= 0) 0f else (e.lastPage + 1f) / e.pageCount
         @Composable
         fun DocRow(i: Int, e: DocEntry, modifier: GlanceModifier = GlanceModifier.fillMaxWidth()) {
@@ -1113,7 +1113,7 @@ class HeatWidget : BaseWidget() {
     override fun Draw(ctx: Context, data: Any?) {
         val h = data as HeatData
         val geo = geo()
-        val streak = L("${h.streak} ${WidgetData.daysWord(h.streak.toLong())} متتالية", "${h.streak}-day streak")
+        val streak = L("${h.streak} ${WidgetData.daysWord(h.streak.toLong())} متتالية", "{1}-day streak", h.streak)
         if (geo.rows == 1) {
             // صف واحد: السلسلة ووقت الأسبوع، وأيام هذا الأسبوع صفًّا واحدًا
             val cell = 9f

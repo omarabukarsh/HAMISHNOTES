@@ -74,12 +74,12 @@ fun PagePanel(s: DocSession, pdf: PdfDoc, modifier: Modifier = Modifier) {
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        L("الصفحة ${page + 1}", "Page ${page + 1}"), fontFamily = Fonts.Display, fontSize = 24.sp,
+                        L("الصفحة ${page + 1}", "Page {1}", page + 1), fontFamily = Fonts.Display, fontSize = 24.sp,
                         fontWeight = FontWeight.Bold, color = Palette.NavyText
                     )
                     Text(
                         (if (blank) Templates.labelOf(Templates.parse(ref!!.src).first) else L("صفحة من الملف", "Page from the file")) +
-                            L(" · من $n", " · of $n"),
+                            L(" · من $n", " · of {1}", n),
                         fontSize = 12.sp, color = Palette.TextSecondary
                     )
                 }
@@ -99,7 +99,7 @@ fun PagePanel(s: DocSession, pdf: PdfDoc, modifier: Modifier = Modifier) {
                 PanelDivider()
                 PanelRow(L("تكرار الصفحة", "Duplicate page"), R.drawable.ph_copy) {
                     s.rearrangePages(order { add(page + 1, page) })
-                    c.say(MsgKind.DONE, L("كُرّرت الصفحة ${page + 1}", "Page ${page + 1} duplicated"))
+                    c.say(MsgKind.DONE, L("كُرّرت الصفحة ${page + 1}", "Page {1} duplicated", page + 1))
                 }
                 PanelDivider()
                 PanelRow(L("إضافة صفحة بعدها", "Add page after"), R.drawable.ph_add_page) { addPage = true }
@@ -162,7 +162,7 @@ fun PagePanel(s: DocSession, pdf: PdfDoc, modifier: Modifier = Modifier) {
     if (jump) PageJumpDialog(n, page, onGo = { p -> jump = false; go(p) }, onDismiss = { jump = false })
 
     if (outlineAdd) {
-        OutlineTitleDialog(L("عنوان للصفحة ${page + 1}", "Heading for page ${page + 1}"), "", onDismiss = { outlineAdd = false }) { t ->
+        OutlineTitleDialog(L("عنوان للصفحة ${page + 1}", "Heading for page {1}", page + 1), "", onDismiss = { outlineAdd = false }) { t ->
             outlineAdd = false
             s.addOutlineEntry(page, t)
             c.say(MsgKind.DONE, L("أُضيفت الصفحة إلى الفهرس", "Page added to the outline"))
@@ -202,7 +202,7 @@ fun PagePanel(s: DocSession, pdf: PdfDoc, modifier: Modifier = Modifier) {
         var im by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { itemsDialog = false },
-            title = { Text(L("حذف عناصر من الصفحة ${page + 1}", "Delete items from page ${page + 1}")) },
+            title = { Text(L("حذف عناصر من الصفحة ${page + 1}", "Delete items from page {1}", page + 1)) },
             text = {
                 Column {
                     CheckRow(L("الكتابة اليدوية والرسم", "Handwriting and drawings"), ink) { ink = it }
@@ -225,7 +225,7 @@ fun PagePanel(s: DocSession, pdf: PdfDoc, modifier: Modifier = Modifier) {
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text(L("مسح الصفحة ${page + 1}؟", "Clear page ${page + 1}?")) },
+            title = { Text(L("مسح الصفحة ${page + 1}؟", "Clear page {1}?", page + 1)) },
             text = { Text(L("تُمسح الكتابة والتظليل والنصوص والصور من هذه الصفحة، وتبقى الصفحة نفسها. يمكنك التراجع.", "Writing, highlights, text and images are removed from this page; the page itself stays. You can undo.")) },
             confirmButton = {
                 TextButton(onClick = { confirmClear = false; s.clearPageItems(page, true, true, true, true) }) {
@@ -239,7 +239,7 @@ fun PagePanel(s: DocSession, pdf: PdfDoc, modifier: Modifier = Modifier) {
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text(L("حذف الصفحة ${page + 1}؟", "Delete page ${page + 1}?")) },
+            title = { Text(L("حذف الصفحة ${page + 1}؟", "Delete page {1}?", page + 1)) },
             text = { Text(L("ستُحذف الصفحة وكل ما كتبته عليها، ولا يمكن التراجع.", "The page and everything written on it will be deleted. This cannot be undone.")) },
             confirmButton = {
                 TextButton(onClick = {

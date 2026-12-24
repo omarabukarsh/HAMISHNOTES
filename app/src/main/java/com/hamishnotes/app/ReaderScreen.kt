@@ -277,7 +277,7 @@ internal fun OpeningPage(s: DocSession, doc: PdfDoc) {
             }
         }
         val rail = Palette.ChromeRail
-        Canvas(Modifier.fillMaxSize().semantics { contentDescription = L("صفحة ${first + 1}", "Page ${first + 1}") }) {
+        Canvas(Modifier.fillMaxSize().semantics { contentDescription = L("صفحة ${first + 1}", "Page {1}", first + 1) }) {
             for ((i, y) in tops) {
                 val src = doc.pages.getOrNull(i)?.src ?: continue
                 val paper = if (src.startsWith("blank:")) Color(Templates.parse(src).second) else Color.White
@@ -306,7 +306,7 @@ private fun FailedView(session: DocSession, message: String) {
         verticalArrangement = Arrangement.Center
     ) {
         Text(
-            L("تعذر فتح «${session.title}»", "Could not open “${session.title}”"),
+            L("تعذر فتح «${session.title}»", "Could not open “{1}”", session.title),
             fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Palette.TextPrimary
         )
         Spacer(Modifier.height(8.dp))
@@ -348,10 +348,10 @@ private fun ReaderContent(s: DocSession) {
         ActivityResultContracts.CreateDocument("application/pdf")
     ) { uri: Uri? -> if (uri != null) c.exportSummary(context, s, uri) }
     val safeTitle = s.title.replace(Regex("[\\\\/:*?\"<>|]"), "-").trim().ifEmpty { L("مستند", "Document") }
-    val exportDoc: () -> Unit = { docSaver.launch(L("$safeTitle - مع التعليقات.pdf", "$safeTitle - annotated.pdf")) }
+    val exportDoc: () -> Unit = { docSaver.launch(L("$safeTitle - مع التعليقات.pdf", "{1} - annotated.pdf", safeTitle)) }
     val exportSummary: () -> Unit = {
         if (s.allMarks().isEmpty()) c.say(MsgKind.ERROR, L("لا توجد ملخصات لحفظها بعد", "No summaries to save yet"))
-        else summarySaver.launch(L("ملخص $safeTitle.pdf", "Summary $safeTitle.pdf"))
+        else summarySaver.launch(L("ملخص $safeTitle.pdf", "Summary {1}.pdf", safeTitle))
     }
 
     // إيقاف أداة التحديد الحر يلغي التحديد
@@ -430,7 +430,7 @@ private fun ReaderContent(s: DocSession) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(onClick = { c.linkBack = null; c.openPage(backId, backPage) }) {
-                        Text(L("↩ رجوع إلى $backName ص ${backPage + 1}", "↩ Back to $backName p. ${backPage + 1}"), color = Palette.NavyText, maxLines = 1)
+                        Text(L("↩ رجوع إلى $backName ص ${backPage + 1}", "↩ Back to {1} p. {2}", backName, backPage + 1), color = Palette.NavyText, maxLines = 1)
                     }
                     IconButton(onClick = { c.linkBack = null }) { PhIcon(R.drawable.ph_close, Palette.TextSecondary, 16.dp) }
                 }
@@ -1854,7 +1854,7 @@ private fun ToolSettingsPanel(onCustomColor: () -> Unit) {
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         PhIcon(toolIcon(pt, sel), if (sel) Color.White else Palette.TextPrimary, 18.dp)
-                        Text(penShortName(pt), fontSize = 11.sp, maxLines = 1, softWrap = false, color = if (sel) Color.White else Palette.TextPrimary)
+                        FitText(penShortName(pt), fontSize = 11.sp, color = if (sel) Color.White else Palette.TextPrimary)
                     }
                 }
             }
@@ -2091,7 +2091,7 @@ private fun ReaderSearchBar(s: DocSession) {
             when {
                 s.searchQuery.isBlank() -> ""
                 s.hits.isEmpty() -> L("لا نتائج", "No results")
-                else -> L("${s.hitIndex + 1} من ${s.hits.size}", "${s.hitIndex + 1} of ${s.hits.size}")
+                else -> L("${s.hitIndex + 1} من ${s.hits.size}", "{1} of {2}", s.hitIndex + 1, s.hits.size)
             },
             fontSize = 13.sp, color = Palette.BarMuted, maxLines = 1
         )
@@ -4645,7 +4645,7 @@ private fun LinkDialog(s: DocSession, cur: Int, onDismiss: () -> Unit) {
                 }
                 OutlinedTextField(
                     value = pageText, onValueChange = { pageText = it.filter { ch -> ch.isDigit() }.take(4) },
-                    label = { Text(L("رقم الصفحة (من ${target?.pageCount ?: 1})", "Page (of ${target?.pageCount ?: 1})")) },
+                    label = { Text(L("رقم الصفحة (من ${target?.pageCount ?: 1})", "Page (of {1})", target?.pageCount ?: 1)) },
                     singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(

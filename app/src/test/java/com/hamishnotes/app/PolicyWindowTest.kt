@@ -41,8 +41,8 @@ class PolicyWindowTest {
     @Test fun everyLineInArabic() = checkText()
 
     @Test fun everyLineOfThePublishedPoliciesIsInTheWindow_english() {
-        I18n.english = true
-        try { checkText() } finally { I18n.english = false }
+        I18n.use(androidx.test.core.app.ApplicationProvider.getApplicationContext(), "en")
+        try { checkText() } finally { I18n.use(androidx.test.core.app.ApplicationProvider.getApplicationContext(), "ar") }
     }
 
     private fun checkText() {

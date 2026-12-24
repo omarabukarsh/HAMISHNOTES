@@ -500,8 +500,8 @@ private fun NewNoteDialog(
                                     )
                                 }
                                 Spacer(Modifier.height(6.dp))
-                                Text(
-                                    k.label(), fontSize = 13.sp, textAlign = TextAlign.Center, maxLines = 1,
+                                FitText(
+                                    k.label(), fontSize = 13.sp, textAlign = TextAlign.Center,
                                     fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
                                     color = if (sel) Palette.GoldDeep else Palette.TextPrimary
                                 )

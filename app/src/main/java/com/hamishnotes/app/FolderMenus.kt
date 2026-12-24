@@ -122,5 +122,5 @@ fun docsCountLabel(n: Int): String = L(
         n in 3..10 -> "$n مستندات"
         else -> "$n مستند"
     },
-    if (n == 1) "1 document" else "$n documents"
+    "{1} {1|document|documents}", n
 )

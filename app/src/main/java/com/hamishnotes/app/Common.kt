@@ -78,9 +78,9 @@ fun formatReading(ms: Long): String {
     val h = m / 60L
     val mm = m % 60L
     return when {
-        h == 0L -> L("$mm د", "$mm min")
-        mm == 0L -> L("$h س", "$h h")
-        else -> L("$h س $mm د", "$h h $mm min")
+        h == 0L -> L("$mm د", "{1} min", mm)
+        mm == 0L -> L("$h س", "{1} h", h)
+        else -> L("$h س $mm د", "{1} h {2} min", h, mm)
     }
 }
 

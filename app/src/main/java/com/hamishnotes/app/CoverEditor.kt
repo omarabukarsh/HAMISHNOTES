@@ -94,7 +94,7 @@ class CoverDraft(init: CoverSpec, /** الصفحة تُرسم بعد الاست�
     /** وصف قصير للمصدر (في القائمة الجانبية). */
     fun label(): String = when (toSpec().kind) {
         Covers.KIND_IMAGE -> L("صورة", "Image")
-        Covers.KIND_PAGE -> L("الصفحة ${page + 1}", "Page ${page + 1}")
+        Covers.KIND_PAGE -> L("الصفحة ${page + 1}", "Page {1}", page + 1)
         else -> Covers.style(style).label()
     }
 }
@@ -323,7 +323,7 @@ fun CoverPageSection(draft: CoverDraft, entry: DocEntry?, thumb: androidx.compos
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Chip("−", false) { if (draft.page > 0 && !busy) render(draft.page - 1) }
-                    Text(L("${draft.page + 1} من $pages", "${draft.page + 1} of $pages"), fontSize = 15.sp, color = Palette.TextPrimary,
+                    Text(L("${draft.page + 1} من $pages", "{1} of {2}", draft.page + 1, pages), fontSize = 15.sp, color = Palette.TextPrimary,
                         modifier = Modifier.widthIn(min = 64.dp))
                     Chip("+", false) { if (draft.page < pages - 1 && !busy) render(draft.page + 1) }
                     if (draft.page != 0) Chip(L("الأولى", "First"), false) { if (!busy) render(0) }
@@ -652,7 +652,7 @@ fun CoverEditorContent(draft: CoverDraft, title: String, entry: DocEntry?, showP
                                         st.isEmpty() -> Text(L("بدون", "None"), fontSize = 11.sp, color = Palette.TextSecondary, textAlign = TextAlign.Center)
                                         st == ADD_STICKER -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                             Text("+", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.GoldDeep)
-                                            Text(L("من صورة", "Image"), fontSize = 10.sp, color = Palette.TextSecondary, maxLines = 1)
+                                            FitText(L("من صورة", "Image"), fontSize = 10.sp, color = Palette.TextSecondary)
                                         }
                                         else -> StickerIcon(st, 30.dp)
                                     }

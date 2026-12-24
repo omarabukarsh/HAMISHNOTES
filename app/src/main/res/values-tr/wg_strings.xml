@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wg_goal">Günlük hedef</string>
+    <string name="wg_goal_desc">Bugünkü ilerlemeniz ve seriniz</string>
+    <string name="wg_timer">Odak zamanlayıcı</string>
+    <string name="wg_timer_desc">Süren oturum; duraklatma ve bitirme ile</string>
+    <string name="wg_cards">Tekrar edilecek kartlar</string>
+    <string name="wg_cards_desc">Tekrar bekleyen kartlar</string>
+    <string name="wg_exam">Sonraki sınav</string>
+    <string name="wg_exam_desc">Yaklaşan sınavınıza kalan gün</string>
+    <string name="wg_quick">Kısayollar</string>
+    <string name="wg_quick_desc">Zihin haritası, kart, not ve PDF aktarma</string>
+    <string name="wg_streak">Çalışma serisi</string>
+    <string name="wg_streak_desc">Üst üste çalıştığınız günler</string>
+    <string name="wg_week">Bu hafta</string>
+    <string name="wg_week_desc">Bu haftaki çalışma süresi</string>
+    <string name="wg_recent">Son okunanlar</string>
+    <string name="wg_recent_desc">Son dosyalarınız, tek dokunuşla sürdürün</string>
+    <string name="wg_review">Hızlı tekrar</string>
+    <string name="wg_review_desc">Kartları ana ekrandan tekrar edin</string>
+    <string name="wg_heat">Çalışma haritası</string>
+    <string name="wg_heat_desc">Son haftalardaki çalışma günleriniz</string>
+    <string name="wg_subjects">Bu ayın dersleri</string>
+    <string name="wg_subjects_desc">Bu ay ders başına çalışma süresi</string>
+</resources>

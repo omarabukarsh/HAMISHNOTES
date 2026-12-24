@@ -202,7 +202,7 @@ object Lib {
  * Display = نفس العائلة بوزن أثقل للعناوين وأسماء المستندات.
  */
 object Fonts {
-    val Sans = FontFamily(
+    private val almarai = FontFamily(
         Font(R.font.almarai_light, FontWeight.Light),
         Font(R.font.almarai_regular, FontWeight.Normal),
         Font(R.font.almarai_bold, FontWeight.Bold),
@@ -210,10 +210,19 @@ object Fonts {
     )
     /** خط يدوي للنصوص الصغيرة المائلة (Caveat). */
     val Script = FontFamily(Font(R.font.caveat_medium, FontWeight.Medium))
-    val Display = FontFamily(
+    private val almaraiDisplay = FontFamily(
         Font(R.font.almarai_bold, FontWeight.Normal),
         Font(R.font.almarai_extrabold, FontWeight.Bold)
     )
+
+    /** لغات تنقص حروفها من Almarai (ğ ı İ ş): خط الجهاز كاملًا، فلا يجتمع خطان في كلمة. */
+    private val lacking: Boolean get() = I18n.lang == "tr"
+    val Sans: FontFamily get() = if (lacking) FontFamily.SansSerif else almarai
+    val Display: FontFamily get() = if (lacking) FontFamily.SansSerif else almaraiDisplay
+
+    /** خط نص بأي لغة: خط التطبيق إن كانت حروفه كلها فيه، وإلا خط الجهاز. */
+    fun of(text: String): FontFamily =
+        if (text.all { it.code < 0x100 || it in '\u0600'..'\u065F' || it in '\u2010'..'\u2026' }) Sans else FontFamily.SansSerif
 }
 
 private fun appColors() = (if (ThemeState.light) lightColorScheme() else androidx.compose.material3.darkColorScheme()).copy(
@@ -247,7 +256,7 @@ private fun serif(size: Int, line: Int, weight: FontWeight = FontWeight.Bold) =
     TextStyle(fontFamily = Fonts.Display, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight)
 
 /** مقياس الخطوط: العربية تحتاج ارتفاع سطر أكبر من اللاتينية. */
-private val AppType = Typography(
+private fun appType() = Typography(
     displayLarge = serif(48, 64),
     displayMedium = serif(40, 54),
     displaySmall = serif(34, 46),
@@ -278,5 +287,5 @@ fun MyNotesTheme(content: @Composable () -> Unit) {
     val theme = ThemeState.theme
     // كل الألوان (والنوافذ المنسدلة والرسائل) تتبع المظهر: فاتح أو داكن
     val scheme = remember(theme) { appColors() }
-    MaterialTheme(colorScheme = scheme, typography = AppType, shapes = AppShapes, content = content)
+    MaterialTheme(colorScheme = scheme, typography = androidx.compose.runtime.remember(I18n.lang == "tr") { appType() }, shapes = AppShapes, content = content)
 }

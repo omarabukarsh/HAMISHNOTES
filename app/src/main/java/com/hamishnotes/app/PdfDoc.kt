@@ -18,8 +18,12 @@ import java.io.File
  *  "blank:<قالب>"  صفحة فارغة
  */
 data class PageRef(val src: String, val index: Int, val ratio: Float) {
-    /** الصفحة نفسها، ولو تغيّر مقاسها المؤقت إلى الحقيقي. */
-    fun samePage(o: PageRef?): Boolean = o != null && src == o.src && index == o.index
+    /**
+     * الصفحة نفسها، ولو تغيّر مقاسها المؤقت إلى الحقيقي. الصفحات الفارغة لا رقم يميّزها (قالب واحد لصفحات كثيرة)،
+     * ومقاسها معروف دائمًا، فتُقارن بالكائن نفسه.
+     */
+    fun samePage(o: PageRef?): Boolean =
+        this === o || o != null && !src.startsWith("blank:") && src == o.src && index == o.index
 }
 
 /**

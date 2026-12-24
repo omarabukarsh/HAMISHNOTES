@@ -180,18 +180,109 @@ class PinchPagesTest {
         assertEquals(n, drawn.size)
     }
 
-    @Test fun layersBelongToTheirPageAndMode() {
+    private fun line(y: Float, tool: Tool = Tool.BALLPOINT) = Ink(listOf(Pt(0.1f, y, 1f), Pt(0.4f, y + 0.1f, 1f)), Color.Black, 0.004f, tool)
+
+    @Test fun savedLayersShowOnlyWhatIsOnThePageNow() {
         val (s, pdf) = open("layers")
-        s.annotations = mapOf(4 to listOf(Ink(listOf(Pt(0.1f, 0.1f, 1f), Pt(0.4f, 0.3f, 1f)), Color.Black, 0.004f)))
-        val key = s.layersKey(pdf, 4)
-        assertTrue(PinchLayers.has(key))
-        assertTrue(!PinchLayers.has(s.layersKey(pdf, 5)))
-        for (night in listOf(false, true)) PinchLayers.put(s.id, 4, PinchLayers.render(s.id, key, 0.7f, night))
-        assertTrue(PinchLayers.ready(s.id, 4, key, true))
-        assertNotNull(PinchLayers.get(s.id, 4, pdf.pages[4], true))
-        assertNull(PinchLayers.get(s.id, 4, pdf.pages[4], false))
-        // صفحة أخرى أخذت الرقم نفسه بعد حذف أو نقل
-        assertNull(PinchLayers.get(s.id, 4, pdf.pages[5], true))
+        s.annotations = mapOf(4 to listOf(line(0.1f), line(0.3f)))
+        fun get(page: Int = 4, night: Boolean = false) = PinchLayers.get(s.id, page, s.layersKey(pdf, page), night, whole = true)
+        PinchLayers.put(s.id, 4, PinchLayers.render(s.id, s.layersKey(pdf, 4), 0.7f, false, whole = true))
+        assertNotNull(get())
+        assertNull(get(night = true))
+        // مسح جزئي ثم مسح الكل
+        s.annotations = mapOf(4 to s.annotations[4]!!.drop(1))
+        assertNull(get())
+        s.annotations = emptyMap()
+        assertNull(get())
+        assertTrue(!PinchLayers.has(s.layersKey(pdf, 4), whole = true))
+    }
+
+    /** ما في الفيديو: كتابة ثم تكبير ثم مسح ثم تصغير دون إفلات. */
+    @Test fun erasedInkNeverComesBackAndInkIsNotRedrawnWhilePinching() {
+        val (s, pdf) = open("erase")
+        s.annotations = mapOf(8 to listOf(line(0.1f), line(0.9f), line(0.5f, Tool.HIGHLIGHTER)))
+        rule.setContent { Box(Modifier.fillMaxSize().testTag("area")) { PageArea(s, pdf) {} } }
+        fun bmp() = s.readyInk(8, false)?.let { it.first.bitmap to it.second.bitmap }
+        until("ink") { bmp()?.let { it.first != null && it.second != null } == true }
+        settle()
+        val old = bmp()!!
+        // خطوط الصفحة المفتوحة لا تُجهَّز مرة ثانية للقرصة
+        assertEquals(0, PinchLayers.renders.get() - layersBefore)
+        rule.runOnUiThread { s.zoomHook?.invoke(3f) }
+        settle()
+        // مسح جزئي: صورة جديدة هي نفسها ما تعرضه الصفحة
+        rule.runOnUiThread { s.annotations = mapOf(8 to s.annotations[8]!!.filterIndexed { i, _ -> i != 1 }) }
+        until("partial") { bmp()?.second?.let { it !== old.second } == true }
+        settle()
+        // مسح الكل
+        rule.runOnUiThread { s.annotations = emptyMap() }
+        settle()
+        val n = inkRenders.get()
+        val m = PinchLayers.renders.get()
+        rule.mainClock.autoAdvance = false
+        pinchOut()
+        assertEquals("لا رسم للخطوط أثناء القرصة", n, inkRenders.get())
+        assertEquals(m, PinchLayers.renders.get())
+        assertEquals(null to null, bmp())
+        assertNull(PinchLayers.get(s.id, 8, s.layersKey(pdf, 8), false, whole = true))
+        assertNull(PinchLayers.get(s.id, 8, s.layersKey(pdf, 8), false, whole = false))
+        rule.onNodeWithTag("area").performTouchInput { up(0); up(1) }
+        rule.mainClock.autoAdvance = true
+    }
+
+    /** صفحة مكتوبة: القرصة تعرض صورة خطوطها نفسها كل مرة، بلا رسم. */
+    @Test fun writtenPagePinchesWithItsOwnInkImage() {
+        val (s, pdf) = open("written")
+        s.annotations = mapOf(8 to List(300) { line(it / 400f) }, 9 to listOf(line(0.2f)))
+        rule.setContent { Box(Modifier.fillMaxSize().testTag("area")) { PageArea(s, pdf) {} } }
+        until("ink") { s.readyInk(8, false)?.second?.bitmap != null }
+        settle()
+        val b = s.readyInk(8, false)!!.second.bitmap
+        val n = inkRenders.get()
+        val m = PinchLayers.renders.get()
+        rule.mainClock.autoAdvance = false
+        repeat(3) {
+            pinchOut()
+            picture()
+            assertSame(b, s.readyInk(8, false)!!.second.bitmap)
+            assertEquals(n, inkRenders.get())
+            assertEquals(m, PinchLayers.renders.get())
+            rule.onNodeWithTag("area").performTouchInput {
+                for (i in 19 downTo 0) {
+                    updatePointerTo(0, Offset(400f, 200f + i * 11f))
+                    updatePointerTo(1, Offset(400f, 800f - i * 11f))
+                    move(16)
+                }
+                up(0); up(1)
+            }
+        }
+        rule.mainClock.autoAdvance = true
+    }
+
+    private val layersBefore = PinchLayers.renders.get()
+
+    /** وقت كافٍ لكل ما يعمل في الخلفية بعد السكون. */
+    private fun settle() {
+        repeat(80) {
+            shadowOf(Looper.getMainLooper()).idle()
+            rule.mainClock.advanceTimeBy(32)
+            Thread.sleep(8)
+        }
+    }
+
+    private fun pinchOut() {
+        rule.onNodeWithTag("area").performTouchInput {
+            down(0, Offset(400f, 200f))
+            down(1, Offset(400f, 800f))
+            for (i in 1..20) {
+                updatePointerTo(0, Offset(400f, 200f + i * 11f))
+                updatePointerTo(1, Offset(400f, 800f - i * 11f))
+                move(16)
+            }
+        }
+        rule.mainClock.advanceTimeBy(600)
+        Thread.sleep(300)
+        rule.mainClock.advanceTimeBy(600)
     }
 
     /** أوامر الرسم على الشاشة الآن. */
@@ -213,18 +304,7 @@ class PinchPagesTest {
         val scale0 = s.scale
         val n = drawn.size
         rule.mainClock.autoAdvance = false
-        rule.onNodeWithTag("area").performTouchInput {
-            down(0, Offset(400f, 200f))
-            down(1, Offset(400f, 800f))
-            for (i in 1..20) {
-                updatePointerTo(0, Offset(400f, 200f + i * 11f))
-                updatePointerTo(1, Offset(400f, 800f - i * 11f))
-                move(16)
-            }
-        }
-        rule.mainClock.advanceTimeBy(600)
-        Thread.sleep(300)
-        rule.mainClock.advanceTimeBy(600)
+        pinchOut()
         // المجاورات مرسومة في أماكنها متتابعة بلا فراغ غير الفاصل (صفحات القائمة نفسها تُرسم من الصفر)
         val at = Regex("""at \(12,(-?\d+)\) with height=(\d+)""").findAll(picture()).map { it.groupValues[1].toInt() to it.groupValues[2].toInt() }.sortedBy { it.first }.toList()
         assertTrue("$at", at.size >= 4 && at.first().first < 0 && at.last().first > 1000)

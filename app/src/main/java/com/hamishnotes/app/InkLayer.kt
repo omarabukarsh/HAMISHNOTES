@@ -91,6 +91,7 @@ private data class Spec(val w: Int, val h: Int, val scale: Float, val dx: Float,
 
 /** يرسم الخطوط فوق صورة موجودة (نفس drawInk المستعمل على الشاشة). */
 private fun drawStrokesInto(bmp: Bitmap, strokes: List<Ink>, night: Boolean, spec: Spec, under: Boolean, check: () -> Unit = {}) {
+    inkRenders.incrementAndGet()
     val canvas = androidx.compose.ui.graphics.Canvas(bmp.asImageBitmap())
     CanvasDrawScope().draw(
         Density(1f), LayoutDirection.Ltr, canvas, Size(bmp.width.toFloat(), bmp.height.toFloat())
@@ -132,8 +133,50 @@ private object InkStore {
 
     fun take(key: String): StoredInk? = cache.remove(key)
 
+    /** نظرة فقط: الصورة تبقى للذاكرة، وقد تُحرَّر لاحقًا. */
+    fun peek(key: String): StoredInk? = cache.get(key)
+
     fun put(key: String, v: StoredInk) {
         cache.put(key, v)
+    }
+}
+
+/** كم مرة رُسمت صورة خطوط (للاختبارات). */
+internal val inkRenders = java.util.concurrent.atomic.AtomicInteger()
+
+/**
+ * صور الخطوط الجاهزة كما هي الآن، لمن يعرض الصفحة خارج مكانها (القرصة) دون رسمها من جديد:
+ * صورة الصفحة الموجودة في القائمة، أو المحفوظة لصفحة خرجت منها. على الخيط الرئيسي.
+ */
+internal object ReadyInk {
+    class Result(val bitmap: Bitmap?, val image: ImageBitmap?)
+
+    private val none = Result(null, null)
+    private val live = HashMap<String, Raster>()
+
+    private fun attach(key: String, r: Raster) { live[key] = r }
+
+    private fun detach(key: String, r: Raster) { if (live[key] === r) live.remove(key) }
+
+    @Composable
+    fun Track(key: String, r: Any) {
+        DisposableEffect(key, r) {
+            attach(key, r as Raster)
+            onDispose { detach(key, r) }
+        }
+    }
+
+    /** null = لا صورة تطابق [strokes]؛ ونتيجة بلا صورة = لا خطوط. */
+    fun of(key: String, strokes: List<Ink>, night: Boolean): Result? {
+        if (strokes.isEmpty()) return none
+        live[key]?.let { r ->
+            // تتبع الكتابة والمسح بنفسها في الخلفية
+            val b = r.bitmap ?: return null
+            return if (b.isRecycled) null else Result(b, r.image)
+        }
+        val s = InkStore.peek(key) ?: return null
+        if (s.bitmap.isRecycled || s.night != night || s.drawn.size != strokes.size || !extends(s.drawn, strokes)) return null
+        return Result(s.bitmap, s.bitmap.asImageBitmap())
     }
 }
 
@@ -330,6 +373,7 @@ fun InkLayer(
             }
         }
     }
+    ReadyInk.Track(key, base)
     val sharp = remember { Raster(scope, SHARP_DELAY_MS, under) { version++ } }
     var layout by remember { mutableStateOf(IntSize.Zero) }
 

@@ -123,50 +123,78 @@ internal fun zoomSpot(
 }
 
 /**
- * ما أُضيف فوق الصفحة (صور، هايلايتر، نص، خط اليد، ملاحظات) في صورة شفافة واحدة، تُجهَّز وقت السكون.
- * التمييز والأشرطة اللاصقة ليست فيها: تُرسم مباشرة، فلا ينكشف ما تحت شريط لم تجهز صورته.
+ * ما أُضيف فوق الصفحة في صور شفافة تُجهَّز وقت السكون، وتُعرض فقط إن طابقت الصفحة الآن.
+ * خط اليد يُؤخذ من صورته الجاهزة ([ReadyInk]) فلا يُرسم مرة ثانية؛ الصفحة التي لا صورة لخطوطها بعد
+ * (لم تُفتح منذ فتح الملف) لها صورة واحدة بكل ما عليها.
+ * التمييز والأشرطة اللاصقة ليست هنا: تُرسم مباشرة، فلا ينكشف ما تحت شريط لم تجهز صورته.
  */
 internal object PinchLayers {
     const val WIDTH = 900
 
-    class Entry(val key: ThumbKey, val night: Boolean, val bmp: Bitmap) {
-        val img: ImageBitmap = bmp.asImageBitmap()
+    class Entry(val key: ThumbKey, val night: Boolean, /** كل ما على الصفحة بما فيه الخطوط */ val whole: Bitmap?, val images: Bitmap?, val texts: Bitmap?, val notes: Bitmap?) {
+        val wholeImg = whole?.asImageBitmap()
+        val imagesImg = images?.asImageBitmap()
+        val textsImg = texts?.asImageBitmap()
+        val notesImg = notes?.asImageBitmap()
+        val bytes = listOfNotNull(whole, images, texts, notes).sumOf { it.byteCount }.coerceAtLeast(1)
     }
 
     private val cache = object : LruCache<String, Entry>(
         (Runtime.getRuntime().maxMemory() / 10L).coerceAtMost(48L * 1024L * 1024L).toInt()
     ) {
-        override fun sizeOf(key: String, value: Entry): Int = value.bmp.byteCount
+        override fun sizeOf(key: String, value: Entry): Int = value.bytes
     }
 
-    fun has(k: ThumbKey): Boolean = !k.ink.isNullOrEmpty() || !k.texts.isNullOrEmpty() || !k.images.isNullOrEmpty() || !k.notes.isNullOrEmpty()
+    /** كم صورة جُهّزت (للاختبارات). */
+    val renders = java.util.concurrent.atomic.AtomicInteger()
 
-    fun ready(doc: String, page: Int, key: ThumbKey, night: Boolean): Boolean =
-        cache.get("$doc/$page")?.let { it.night == night && it.key == key } == true
+    private fun same(a: List<*>?, b: List<*>?) = a === b || a.isNullOrEmpty() && b.isNullOrEmpty()
 
-    /** صورة هذه الصفحة، ولو سبقت آخر تعديل عليها بلحظات؛ لا صورة صفحة أخرى أخذت رقمها. */
-    fun get(doc: String, page: Int, ref: PageRef?, night: Boolean): Entry? =
-        cache.get("$doc/$page")?.takeIf { it.night == night && ref != null && it.key.ref?.samePage(ref) == true }
+    private fun rest(k: ThumbKey) = !k.texts.isNullOrEmpty() || !k.images.isNullOrEmpty() || !k.notes.isNullOrEmpty()
+
+    fun has(k: ThumbKey, whole: Boolean): Boolean = rest(k) || whole && !k.ink.isNullOrEmpty()
+
+    /** الصورة المطابقة لما على الصفحة الآن، أو null. */
+    fun get(doc: String, page: Int, k: ThumbKey, night: Boolean, whole: Boolean): Entry? {
+        val e = cache.get("$doc/$page") ?: return null
+        val ok = e.night == night && (e.whole != null) == whole && k.ref != null && e.key.ref?.samePage(k.ref) == true &&
+            same(e.key.texts, k.texts) && same(e.key.images, k.images) && same(e.key.notes, k.notes) && (!whole || same(e.key.ink, k.ink))
+        return if (ok) e else null
+    }
 
     fun put(doc: String, page: Int, e: Entry) { cache.put("$doc/$page", e) }
 
-    fun render(doc: String, k: ThumbKey, ratio: Float, night: Boolean): Entry {
-        val b = Bitmap.createBitmap(WIDTH, (WIDTH / ratio).roundToInt().coerceIn(1, 4 * WIDTH), Bitmap.Config.ARGB_8888)
+    fun drop(doc: String, page: Int) { cache.remove("$doc/$page") }
+
+    fun render(doc: String, k: ThumbKey, ratio: Float, night: Boolean, whole: Boolean): Entry {
+        renders.incrementAndGet()
         fun c(col: Color) = if (night) nightOf(col) else col
         fun inks(l: List<Ink>) = if (night) l.map { it.copy(color = nightOf(it.color)) } else l
-        Exporter.drawPageLayers(
-            android.graphics.Canvas(b), WIDTH.toFloat(), doc, emptyList(), k.images ?: emptyList(), inks(k.ink ?: emptyList()),
-            // الملاحظة المطوية والرابط أيقونتان في القارئ، لا نص على الصفحة
-            (k.texts ?: emptyList()).filter { !it.sticky && it.linkDoc == null }.map { it.copy(color = c(it.color)) },
-            (k.notes ?: emptyList()).map { it.copy(color = c(Color(it.color)).toArgb(), ink = inks(it.ink)) },
-            emptyList()
-        )
-        return Entry(k, night, b)
+        val images = k.images ?: emptyList()
+        // الملاحظة المطوية والرابط أيقونتان في القارئ، لا نص على الصفحة
+        val texts = (k.texts ?: emptyList()).filter { !it.sticky && it.linkDoc == null }.map { it.copy(color = c(it.color)) }
+        val notes = (k.notes ?: emptyList()).map { it.copy(color = c(Color(it.color)).toArgb(), ink = inks(it.ink)) }
+        fun paint(im: List<ImageItem>, ink: List<Ink>, tx: List<TextBox>, nt: List<StickyNote>): Bitmap? {
+            if (im.isEmpty() && ink.isEmpty() && tx.isEmpty() && nt.isEmpty()) return null
+            val b = Bitmap.createBitmap(WIDTH, (WIDTH / ratio).roundToInt().coerceIn(1, 4 * WIDTH), Bitmap.Config.ARGB_8888)
+            Exporter.drawPageLayers(android.graphics.Canvas(b), WIDTH.toFloat(), doc, emptyList(), im, ink, tx, nt, emptyList())
+            return b
+        }
+        return if (whole) Entry(k, night, paint(images, inks(k.ink ?: emptyList()), texts, notes), null, null, null)
+        else Entry(k, night, null, paint(images, emptyList(), emptyList(), emptyList()), paint(emptyList(), emptyList(), texts, emptyList()), paint(emptyList(), emptyList(), emptyList(), notes))
     }
 }
 
 internal fun DocSession.layersKey(pdf: PdfDoc, i: Int) =
     ThumbKey(pdf.pages.getOrNull(i), annotations[i], marks[i], texts[i], images[i], notes[i], tapes[i])
+
+/** صورتا خطوط الصفحة الجاهزتان (تحت النص وفوقه)، أو null إن لم تكونا جاهزتين معًا. */
+internal fun DocSession.readyInk(page: Int, night: Boolean): Pair<ReadyInk.Result, ReadyInk.Result>? {
+    val all = annotations[page] ?: emptyList()
+    val under = ReadyInk.of("$id:$page:u", all.filter { it.inUnderlay() }, night) ?: return null
+    val over = ReadyInk.of("$id:$page", all.filter { it.inOverlay() }, night) ?: return null
+    return under to over
+}
 
 /** لون ورق الصفحة: أبيض، أو لون قالب الصفحة الفارغة. */
 internal fun paperOf(ref: PageRef?): Color {
@@ -200,11 +228,16 @@ internal fun PinchBackdrop(s: DocSession, pdf: PdfDoc, k: () -> Float, tx: () ->
                 .sortedBy { if (it < first) first - it else if (it > last) it - last else 0 }
             for (i in order) {
                 val key = s.layersKey(pdf, i)
-                if (key.ref == null || !PinchLayers.has(key) || PinchLayers.ready(s.id, i, key, night)) continue
+                val whole = s.readyInk(i, night) == null
+                if (key.ref == null || !PinchLayers.has(key, whole)) {
+                    PinchLayers.drop(s.id, i)
+                    continue
+                }
+                if (PinchLayers.get(s.id, i, key, night, whole) != null) continue
                 val ratio = pdf.ratio(i)
                 val e = withContext(PageThumbs.dispatcher) {
                     try {
-                        PinchLayers.render(s.id, key, ratio, night)
+                        PinchLayers.render(s.id, key, ratio, night, whole)
                     } catch (t: Throwable) {
                         null
                     }
@@ -264,8 +297,21 @@ private fun DrawScope.drawSavedPage(s: DocSession, pdf: PdfDoc, p: PinchPage, ni
             if (m.level < 2) for (r in m.strongRects) drawMarkRect(strong, r, w, night)
         }
     }
-    PinchLayers.get(s.id, p.index, ref, night)?.let {
-        drawImage(it.img, IntOffset.Zero, IntSize(it.img.width, it.img.height), at, dst)
+    fun layer(im: ImageBitmap?) {
+        if (im != null) drawImage(im, IntOffset.Zero, IntSize(im.width, im.height), at, dst)
+    }
+    val key = s.layersKey(pdf, p.index)
+    val ink = s.readyInk(p.index, night)
+    if (ink == null) {
+        layer(PinchLayers.get(s.id, p.index, key, night, whole = true)?.wholeImg)
+    } else {
+        // بترتيب طبقات الصفحة نفسه
+        val e = PinchLayers.get(s.id, p.index, key, night, whole = false)
+        layer(e?.imagesImg)
+        layer(ink.first.image)
+        layer(e?.textsImg)
+        layer(ink.second.image)
+        layer(e?.notesImg)
     }
     val tapes = s.tapes[p.index]
     if (!tapes.isNullOrEmpty()) translate(p.left.toFloat(), p.top.toFloat()) {

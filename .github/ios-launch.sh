@@ -34,6 +34,9 @@ xcrun simctl boot $ID; xcrun simctl bootstatus $ID
 xcrun simctl install $ID $APP
 mkdir -p out
 (xcrun simctl launch --console --terminate-running-process $ID com.specialnotebooks.app > out/console.txt 2>&1 &)
+# المحاكي البطيء قد يتأخر في بدء البرنامج: ننتظر رقم العملية (حتى 3 دقائق)، ثم نراقب 25 ثانية بعد البدء
+for i in $(seq 90); do grep -q "com.specialnotebooks.app: [0-9]" out/console.txt && break; sleep 2; done
+grep -q "com.specialnotebooks.app: [0-9]" out/console.txt || echo "::warning::the simulator never started the app"
 sleep 25
 cat out/console.txt
 xcrun simctl io $ID screenshot out/shot.png

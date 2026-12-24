@@ -26,6 +26,10 @@ targets:
       - path: iosApp
       # أنواع مشتركة مع الأداة (النشاط المباشر للمؤقت)
       - path: Shared
+      # ترجمات الواجهة
+      - path: Resources/lang
+        type: folder
+        buildPhase: resources
       # الموارد: الخطوط وشعار التطبيق ونصوص الرخص
       - path: Resources/font
         type: folder
@@ -88,6 +92,9 @@ targets:
     sources:
       - path: HamishWidget
       - path: Shared
+      - path: Resources/langw
+        type: folder
+        buildPhase: resources
     settings:
       base:
         PRODUCT_NAME: HamishWidget

@@ -19,5 +19,6 @@ struct HamishTimerAttributes: ActivityAttributes {
         var subject: String
     }
     var english: Bool
+    var lang: String? = nil
 }
 #endif

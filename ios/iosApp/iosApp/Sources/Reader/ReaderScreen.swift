@@ -313,6 +313,9 @@ private struct ReaderContent: View {
             }
         }
         // قبل أول تسجيل فقط: تنبيه الإذن بالتسجيل
+        .appDialog(isPresented: Binding(get: { s.demoTranslate != nil }, set: { if !$0 { s.demoTranslate = nil } })) { close in
+            TranslateWindow(text: s.demoTranslate ?? "", close: close).environmentObject(app)
+        }
         .appDialog(isPresented: Binding(get: { audio.noticeFor === s }, set: { if !$0 && audio.noticeFor === s { audio.noticeFor = nil } })) { close in
             NoticeCard(icon: "ph_mic", title: L("قبل أن تسجّل", "Before you record"),
                        text: L("تأكد أن لديك إذنًا بالتسجيل من المحاضر أو وفق أنظمة جامعتك.", "Make sure you have permission to record from the lecturer or under your university's rules."),

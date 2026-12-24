@@ -4,6 +4,8 @@ platform :ios, '17.4'
 
 target 'Hamish' do
   pod 'GoogleMLKit/DigitalInkRecognition'
+  # الترجمة على الجهاز (59 لغة)، تعمل على iPadOS 17.4
+  pod 'GoogleMLKit/Translate'
 end
 
 post_install do |installer|

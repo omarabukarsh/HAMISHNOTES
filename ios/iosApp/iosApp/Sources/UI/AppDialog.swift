@@ -66,6 +66,7 @@ private struct DialogHost<C: View>: View {
                 .modifier(PopReveal(p: p, k: k, from: 0.86))
                 .padding(24)
         }
+        .dropdownHost()
         .environment(\.layoutDirection, .leftToRight)
         // النوافذ عاجية دائمًا: عناصر النظام (الحقول) بألوان الوضع الفاتح
         .environment(\.colorScheme, .light)

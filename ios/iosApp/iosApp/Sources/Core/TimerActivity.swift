@@ -18,7 +18,7 @@ enum TimerActivity {
         if let act = Activity<HamishTimerAttributes>.activities.first {
             Task { await act.update(content) }
         } else {
-            _ = try? Activity.request(attributes: HamishTimerAttributes(english: I18n.english), content: content, pushType: nil)
+            _ = try? Activity.request(attributes: HamishTimerAttributes(english: I18n.english, lang: I18n.lang.rawValue), content: content, pushType: nil)
         }
     }
 

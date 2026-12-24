@@ -24,6 +24,16 @@ extension Demo {
             c.library.append(n)
             c.openDocument(n.id)
             if let s = c.tabs.first(where: { $0.id == n.id }) { after(1.5) { marks(s, lasso: parts[0] == "markslasso") } }
+        case "translate":
+            // المحاكي بلا مكتبة الترجمة: ترجمة مكتوبة سلفًا بنفس مسار النافذة
+            TranslateEngine.fake = { text, _, to in
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                return to == "de" ? "Penicilline hemmen die Synthese der bakteriellen Zellwand."
+                    : text.contains("vancomycin") ? "تثبط البنسلينات والفانكومايسين بناء جدار الخلية البكتيرية." : "تثبط البنسلينات بناء جدار الخلية البكتيرية."
+            }
+            c.translateTo = "ar"
+            c.openDocument(e.id)
+            if let s = c.tabs.first(where: { $0.id == e.id }) { after(1.5) { s.demoTranslate = "Penicillins inhibit the synthesis of the bacterial cell wall." } }
         case "colsel", "read", "readpdf":
             guard let r = c.repo.importPDF(from: folder.appendingPathComponent("reading.pdf"), name: L("المحاضرة", "Lecture"), folder: "") else { return true }
             c.library.append(r)

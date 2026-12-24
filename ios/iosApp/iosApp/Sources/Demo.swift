@@ -19,7 +19,8 @@ enum Demo {
         let c = AppController.shared
         c.skipLogin()
         // اللغة لكل تشغيل: الإنجليزية بالوسيط، وإلا العربية (لا تبقى لغة تشغيل سابق)
-        c.setEnglish(args.contains("-hamishEnglish"))
+        let lang = args.firstIndex(of: "-hamishLang").flatMap { $0 + 1 < args.count ? AppLang(rawValue: args[$0 + 1]) : nil }
+        c.setLanguage(lang ?? (args.contains("-hamishEnglish") ? .en : .ar))
         if args.contains("-hamishLight") { c.setTheme(.light) }
         if args.contains("-hamishDark") { c.setTheme(.navy) }
         c.nightPages = args.contains("-hamishNight")

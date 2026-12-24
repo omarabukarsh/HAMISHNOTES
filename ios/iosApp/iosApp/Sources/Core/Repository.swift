@@ -34,6 +34,9 @@ final class Repository {
     /// فيحفظها التطبيق فورًا ويخبر المستخدم.
     private(set) var libraryRepaired = false
 
+    /// للتطبيق مكتبة محفوظة من قبل (ليس أول تثبيت).
+    var hasLibrary: Bool { FileManager.default.fileExists(atPath: libraryURL.path) }
+
     func loadLibrary() -> [DocEntry] {
         libraryRepaired = false
         var list: [DocEntry] = []

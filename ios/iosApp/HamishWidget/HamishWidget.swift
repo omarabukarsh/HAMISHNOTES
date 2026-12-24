@@ -15,19 +15,23 @@ struct StudyEntry: TimelineEntry {
     let english: Bool
 }
 
-private func L(_ ar: String, _ en: String, _ english: Bool) -> String { english ? en : ar }
+private func L(_ ar: String, _ en: LText, _ english: Bool) -> String { english ? I18n.text(en) : ar }
+
+/// لغة الواجهة كما كتبها التطبيق.
+func loadWidgetLang(_ d: UserDefaults?) { I18n.readWidget(d) }
 
 private func reading(_ ms: Int64, _ en: Bool) -> String {
     let m = Int(ms / 60_000)
-    if m < 60 { return en ? "\(m) min" : "\(m) د" }
+    if m < 60 { return L("\(m) د", "\(m) min", en) }
     let h = m / 60, r = m % 60
-    if r == 0 { return en ? "\(h) h" : "\(h) س" }
-    return en ? "\(h) h \(r) min" : "\(h) س \(r) د"
+    if r == 0 { return L("\(h) س", "\(h) h", en) }
+    return L("\(h) س \(r) د", "\(h) h \(r) min", en)
 }
 
 struct StudyProvider: TimelineProvider {
     func load() -> StudyEntry {
         let d = UserDefaults(suiteName: appGroup)
+        loadWidgetLang(d)
         return StudyEntry(date: Date(),
                           todayMs: Int64(d?.integer(forKey: "w_today") ?? 0),
                           goalMs: Int64(d?.integer(forKey: "w_goal") ?? 3_600_000),

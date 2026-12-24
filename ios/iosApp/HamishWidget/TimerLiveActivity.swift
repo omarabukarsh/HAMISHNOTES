@@ -6,7 +6,7 @@ import ActivityKit
 struct TimerLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: HamishTimerAttributes.self) { ctx in
-            TimerActivityView(st: ctx.state, en: ctx.attributes.english)
+            TimerActivityView(st: ctx.state, en: ctx.attributes.english, lang: ctx.attributes.lang)
                 .padding(16)
                 .activityBackgroundTint(Color(red: 0.07, green: 0.14, blue: 0.25))
                 .activitySystemActionForegroundColor(.white)
@@ -15,7 +15,7 @@ struct TimerLiveActivity: Widget {
             // iPad بلا جزيرة ديناميكية، لكن الواجهة مطلوبة
             DynamicIsland {
                 DynamicIslandExpandedRegion(.center) {
-                    TimerActivityView(st: ctx.state, en: ctx.attributes.english)
+                    TimerActivityView(st: ctx.state, en: ctx.attributes.english, lang: ctx.attributes.lang)
                 }
             } compactLeading: {
                 Image(systemName: ctx.state.study ? "book.fill" : "cup.and.saucer.fill")
@@ -46,7 +46,12 @@ struct TimerCountdown: View {
 struct TimerActivityView: View {
     let st: HamishTimerAttributes.ContentState
     let en: Bool
-    private func L(_ ar: String, _ en2: String) -> String { en ? en2 : ar }
+    var lang: String? = nil
+    private func L(_ ar: String, _ en2: LText) -> String {
+        guard en else { return ar }
+        I18n.lang = lang.flatMap(AppLang.init) ?? .en
+        return I18n.text(en2)
+    }
 
     var body: some View {
         HStack(spacing: 14) {

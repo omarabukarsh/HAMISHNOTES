@@ -1,12 +1,10 @@
 import SwiftUI
 
-/// لغة الواجهة: العربية (الافتراضية) أو الإنجليزية. تُختار من الإعدادات.
-enum I18n {
-    static var english = false
-}
+/// نص الواجهة باللغة المختارة (اللغات الأخرى من ملفات الترجمة: Shared/Lang.swift).
+func L(_ ar: String, _ en: LText) -> String { I18n.lang == .ar ? ar : I18n.text(en) }
 
-/// نص الواجهة باللغة المختارة.
-func L(_ ar: String, _ en: String) -> String { I18n.english ? en : ar }
+/// نص بالعربية والإنجليزية فقط (السياسة والشروط): بقية اللغات تعرض الإنجليزية.
+func LEn(_ ar: String, _ en: String) -> String { I18n.lang == .ar ? ar : en }
 
 /// وقت القراءة بصيغة مختصرة: «45 د»، «2 س 15 د».
 func formatReading(_ ms: Int64) -> String {
@@ -59,7 +57,7 @@ func formatRelative(_ ts: Int64) -> String {
     if days == 1 { return L("أمس", "yesterday") }
     if days < 7 { return L("قبل \(days) أيام", "\(days) days ago") }
     let f = DateFormatter()
-    f.locale = Locale(identifier: I18n.english ? "en" : "ar")
+    f.locale = I18n.locale
     f.dateFormat = "d MMM yyyy"
     return f.string(from: d)
 }

@@ -46,6 +46,7 @@ struct StudyBoardEntry: TimelineEntry {
     static func load() -> StudyBoardEntry {
         let d = StudyBoardKeys.defaults
         var e = StudyBoardEntry()
+        I18n.readWidget(d)
         e.en = d?.bool(forKey: "w_en") ?? false
         e.examSubject = d?.string(forKey: "w_exam_subject") ?? ""
         e.examDays = d?.object(forKey: "w_exam_days") as? Int ?? -1
@@ -126,10 +127,10 @@ enum StudyBoard {
 
     static func short(_ ms: Int, _ en: Bool) -> String {
         let m = ms / 60_000
-        if m < 60 { return en ? "\(m) min" : "\(m) د" }
+        if m < 60 { return T("\(m) د", "\(m) min", en) }
         let h = m / 60, r = m % 60
-        if r == 0 { return en ? "\(h) h" : "\(h) س" }
-        return en ? "\(h) h \(r) m" : "\(h) س \(r) د"
+        if r == 0 { return T("\(h) س", "\(h) h", en) }
+        return T("\(h) س \(r) د", "\(h) h \(r) m", en)
     }
 }
 
@@ -205,7 +206,7 @@ enum WX {
                            Color(red: 0.61, green: 0.48, blue: 0.95), Color(red: 0.91, green: 0.42, blue: 0.37)]
 }
 
-private func T(_ ar: String, _ en: String, _ english: Bool) -> String { english ? en : ar }
+private func T(_ ar: String, _ en: LText, _ english: Bool) -> String { english ? I18n.text(en) : ar }
 
 /// شارة: أيقونة في مربع ملوّن.
 private struct WBadge: View {

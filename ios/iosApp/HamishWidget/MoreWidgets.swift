@@ -29,6 +29,7 @@ struct HubProvider: TimelineProvider {
     func load() -> HubEntry {
         let d = UserDefaults(suiteName: appGroup)
         var e = HubEntry(date: Date())
+        loadWidgetLang(d)
         e.en = d?.bool(forKey: "w_en") ?? false
         e.due = d?.integer(forKey: "w_due") ?? 0
         e.cards = d?.integer(forKey: "w_cards") ?? 0
@@ -52,7 +53,7 @@ struct HubProvider: TimelineProvider {
     }
 }
 
-private func T(_ ar: String, _ en: String, _ english: Bool) -> String { english ? en : ar }
+private func T(_ ar: String, _ en: LText, _ english: Bool) -> String { english ? I18n.text(en) : ar }
 
 private enum WColor {
     static let gold = Color(red: 0.85, green: 0.65, blue: 0.23)

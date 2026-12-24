@@ -108,6 +108,42 @@ final class ShotsUITests: XCTestCase {
         }
     }
 
+    /// نافذة الترجمة: تعديل الأصل يحدّث الترجمة، والاستعادة، وتعديل الترجمة لا يُستبدل، وقائمة اللغات.
+    func testTranslate() {
+        for (tag, theme) in [("", "-hamishLight"), ("-dark", "-hamishDark")] {
+            let a = launch("translate", [theme])
+            let src = a.textViews["translate-source"], res = a.textViews["translate-result"]
+            XCTAssertTrue(src.waitForExistence(timeout: 25), "النافذة لم تفتح")
+            func result(_ part: String, _ why: String) {
+                let ok = expectation(for: NSPredicate(format: "value CONTAINS %@", part), evaluatedWith: res)
+                XCTAssertEqual(XCTWaiter().wait(for: [ok], timeout: 10), .completed, why + ": " + String(describing: res.value))
+            }
+            result("جدار الخلية", "لا ترجمة")
+            save("190-translate" + tag)
+            src.tap()
+            src.typeText(" and vancomycin")
+            result("الفانكومايسين", "الترجمة لم تتحدّث بعد الكتابة")
+            save("191-translate-edited" + tag)
+            a.buttons["استعادة النص"].firstMatch.tap()
+            result("تثبط البنسلينات بناء", "الاستعادة")
+            res.tap()
+            res.typeText(" ملاحظتي")
+            let again = a.buttons["ترجم من جديد"].firstMatch
+            XCTAssertTrue(again.waitForExistence(timeout: 5))
+            src.tap()
+            src.typeText(" vancomycin")
+            sleep(3)
+            XCTAssertTrue((res.value as? String ?? "").contains("ملاحظتي"), "تعديل المستخدم استُبدل")
+            save("192-translate-manual" + tag)
+            again.tap()
+            result("الفانكومايسين", "ترجم من جديد")
+            a.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "لغة الترجمة")).firstMatch.tap()
+            sleep(2)
+            save("193-translate-languages" + tag)
+            a.terminate()
+        }
+    }
+
     /// تكبير ثم تصغير بطيء بإصبعين (الإصبعان على الشاشة طوال الحركة): يُصوَّر فيديو ويُبحث فيه عن السواد.
     func testZoomOut() {
         for theme in [["-hamishLight"], ["-hamishDark", "-hamishNight"]] {

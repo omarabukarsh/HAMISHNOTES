@@ -163,7 +163,7 @@ struct StatsView: View {
 
     private func monthTitle(_ d: Date) -> String {
         let f = DateFormatter()
-        f.locale = Locale(identifier: app.english ? "en" : "ar")
+        f.locale = I18n.locale
         f.dateFormat = "LLLL yyyy"
         return f.string(from: d)
     }
@@ -244,7 +244,7 @@ struct StatsView: View {
 
     private func weekday(_ d: Date) -> String {
         let f = DateFormatter()
-        f.locale = Locale(identifier: app.english ? "en" : "ar")
+        f.locale = I18n.locale
         f.dateFormat = "EEE"
         return f.string(from: d)
     }

@@ -3,3 +3,4 @@ NSMicrophoneUsageDescription = "To record the lecture audio and link it to what 
 NSFaceIDUsageDescription = "To open locked documents.";
 NSPhotoLibraryUsageDescription = "To add pictures to your pages.";
 NSCameraUsageDescription = "To scan documents with the camera and add them to your library.";
+NSPhotoLibraryAddUsageDescription = "To save what you cut from the page to your photos.";

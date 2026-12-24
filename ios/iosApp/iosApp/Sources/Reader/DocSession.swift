@@ -114,6 +114,8 @@ final class DocSession: ObservableObject, Identifiable {
     @Published private(set) var undoStack: [EditStep] = []
     @Published private(set) var redoStack: [EditStep] = []
 
+    /// لقطات العرض: نص يُفتح في نافذة الترجمة مباشرة.
+    @Published var demoTranslate: String? = nil
     /// بدايات الفقرات المربوطة بتسجيل في الصفحات المعروضة: (التسجيل، البداية بالملّي ثانية).
     var audioStarts: [String: [(String, Int64)]] = [:]
 

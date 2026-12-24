@@ -13,6 +13,7 @@ enum WidgetBridge {
         d.set(Int(today), forKey: "w_today")
         d.set(c.goalMinutes * 60_000, forKey: "w_goal")
         d.set(c.english, forKey: "w_en")
+        d.set(c.lang.rawValue, forKey: "w_lang")
         // أقرب امتحان
         let now = AppController.civilDay()
         var exam = ""
@@ -66,7 +67,7 @@ enum WidgetBridge {
 
     private static func dateText(_ d: Date, long: Bool) -> String {
         let f = DateFormatter()
-        f.locale = Locale(identifier: AppController.shared.english ? "en_US" : "ar")
+        f.locale = I18n.locale
         f.calendar = Calendar(identifier: .gregorian)
         f.setLocalizedDateFormatFromTemplate(long ? "EEEEdMMMM" : "dMMM")
         // أرقام غربية كباقي التطبيق
@@ -123,7 +124,7 @@ enum WidgetBridge {
             .map { [$0.key.isEmpty ? L("بدون مادة", "No subject") : $0.key, String($0.value)] }
         d.set(subjects, forKey: "w_subjects")
         let mf = DateFormatter()
-        mf.locale = Locale(identifier: c.english ? "en_US" : "ar")
+        mf.locale = I18n.locale
         mf.calendar = Calendar(identifier: .gregorian)
         mf.setLocalizedDateFormatFromTemplate("MMMM")
         d.set(latinDigits(mf.string(from: Date())), forKey: "w_month")

@@ -94,6 +94,7 @@ struct SettingsView: View {
                 }
             }
         }
+        .dropdownHost()
         .background(Palette.background.ignoresSafeArea())
         .onAppear {
             guard SettingsView.demoToolbar else { return }
@@ -190,7 +191,13 @@ struct SettingsView: View {
             GroupLabel(L("اللغة", "Language"))
             SettingsGroup {
                 GroupRow(icon: "ph_translate", color: TileBlue, title: L("لغة التطبيق", "App language")) {
-                    Segmented(options: ["العربية", "English"], selected: app.english ? 1 : 0) { app.setEnglish($0 == 1) }
+                    ListPicker(title: app.lang.title, hint: L("لغة التطبيق", "App language"), options: { AppLang.allCases.map { ($0.rawValue, $0.title) } },
+                               selected: app.lang.rawValue) { if let l = AppLang(rawValue: $0) { app.setLanguage(l) } }
+                }
+                GroupDivider()
+                GroupRow(icon: "ph_translate", color: TileGreen, title: L("لغة الترجمة", "Translation language"),
+                         desc: L("اللغة التي يُترجم إليها النص المحدد في الكتاب", "The language selected text is translated into")) {
+                    LangPicker(code: app.translateTo, hint: L("لغة الترجمة", "Translation language")) { app.translateTo = $0 }
                 }
             }
             GroupLabel(L("المستندات", "Documents"))

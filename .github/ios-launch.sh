@@ -48,4 +48,9 @@ cp $DIAG/*Hamish* out/ 2>/dev/null || true
 ls -la out
 for c in out/*.ips; do echo "::error::crashed: $c"; head -c 1500 "$c"; exit 1; done
 test "$ALIVE" -ge 1 || { echo "::error::app is not running"; exit 1; }
+# محرك الترجمة الحقيقي (ML Kit): ينزّل حزمة اللغة ويترجم جملتين
+(xcrun simctl launch --console --terminate-running-process $ID com.specialnotebooks.app -translateCheck > out/translate.txt 2>&1 &)
+for i in $(seq 60); do grep -q "TRANSLATE-CHECK end" out/translate.txt && break; sleep 3; done
+grep "TRANSLATE-CHECK" out/translate.txt || echo "::warning::no translation result"
+test "$(grep -c "TRANSLATE-CHECK.* ok: ." out/translate.txt)" = 2 || echo "::error::translation engine failed"
 xcrun simctl shutdown $ID

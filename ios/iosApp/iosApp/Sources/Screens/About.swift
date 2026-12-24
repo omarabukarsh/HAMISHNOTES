@@ -26,7 +26,7 @@ private let ossItems: [OssItem] = [
 ]
 
 func privacyText() -> String {
-    L("""
+    LEn("""
 سياسة الخصوصية — Special notebook لـ iPad
 
 المطوّر: Hamish Notes · للتواصل: noteshamish@gmail.com
@@ -74,7 +74,7 @@ Contact: noteshamish@gmail.com
 }
 
 func termsText() -> String {
-    L("""
+    LEn("""
 شروط الاستخدام — Special notebook
 
 • التطبيق أداة دراسة شخصية. أنت مسؤول عن الملفات التي تضيفها وعن حقك في استخدامها.

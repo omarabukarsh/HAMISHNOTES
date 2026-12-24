@@ -1,5 +1,4 @@
 import SwiftUI
-import Translation
 
 /// درج «ملخصات»: كل ما ظُلّل في هذا المستند فقط، كمستند واحد متصل على ورق عاجي (مثل أندرويد).
 /// لا تظهر أسماء الصفحات؛ النص الأكبر على الصفحة يظهر عنوانًا، والجداول جداول، والمظلل مرتين بخط عريض.
@@ -558,24 +557,6 @@ struct TableEditorSheet: View {
 struct IdURL: Identifiable {
     let url: URL
     var id: String { url.absoluteString }
-}
-
-/// الترجمة على الجهاز (iPadOS 17.4 وما بعده).
-struct TranslateModifier: ViewModifier {
-    let text: String
-    @Binding var isPresented: Bool
-    func body(content: Content) -> some View {
-        if #available(iOS 17.4, *) {
-            content.translationPresentation(isPresented: $isPresented, text: text)
-        } else {
-            content.onChange(of: isPresented) { _, v in
-                guard v else { return }
-                isPresented = false
-                let q = text.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-                if let u = URL(string: "https://translate.google.com/?sl=auto&tl=ar&text=\(q)") { UIApplication.shared.open(u) }
-            }
-        }
-    }
 }
 
 /// تعديل نص التمييز.

@@ -1,0 +1,6 @@
+CFBundleDisplayName = "Special notebook";
+NSMicrophoneUsageDescription = "Um den Ton der Vorlesung aufzunehmen und mit deinen Notizen zu verknüpfen.";
+NSFaceIDUsageDescription = "Um gesperrte Dokumente zu öffnen.";
+NSPhotoLibraryUsageDescription = "Um deinen Seiten Bilder hinzuzufügen.";
+NSCameraUsageDescription = "Um Dokumente mit der Kamera zu scannen und deiner Bibliothek hinzuzufügen.";
+NSPhotoLibraryAddUsageDescription = "Um Seitenausschnitte in deinen Fotos zu sichern.";

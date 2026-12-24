@@ -98,7 +98,9 @@ struct TextSelectionBar: View {
             }
         }
         }
-        .modifier(TranslateModifier(text: text, isPresented: $translating))
+        .appDialog(isPresented: $translating) { close in
+            TranslateWindow(text: text, close: close).environmentObject(app)
+        }
         .dialogSheet(item: $card) { d in
             CardEditorSheet(card: Card(id: UUID().uuidString, front: d.front, back: d.back, folder: app.entry(session.id)?.folder ?? "",
                                        docId: session.id, source: session.title),

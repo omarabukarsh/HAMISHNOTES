@@ -297,7 +297,7 @@ struct ExamDateSheet: View {
                 DatePicker("", selection: $date, in: Date()..., displayedComponents: .date)
                     .datePickerStyle(.graphical)
                     .tint(Palette.navy)
-                    .environment(\.locale, Locale(identifier: app.english ? "en" : "ar"))
+                    .environment(\.locale, I18n.locale)
                 HStack {
                     if app.examDates[folder] != nil {
                         NavyButton(label: L("حذف الموعد", "Remove date"), filled: false, danger: true) { app.setExamDate(folder, nil); dismiss() }

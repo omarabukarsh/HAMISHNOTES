@@ -127,7 +127,7 @@ struct ComposeReviewView: View {
             if !pdf {
                 let f = DateFormatter()
                 f.dateFormat = "d MMMM"
-                f.locale = Locale(identifier: app.english ? "en" : "ar")
+                f.locale = I18n.locale
                 name = L("صور ", "Photos ") + f.string(from: Date())
             }
         }

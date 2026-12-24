@@ -200,7 +200,11 @@ final class AppController: ObservableObject {
 
     // ---------- المظهر واللغة ----------
     @Published var theme: AppTheme = .navy
-    @Published var english = false
+    @Published private(set) var lang: AppLang = .ar
+    /// لغة الترجمة (الافتراضية لغة الواجهة).
+    @Published var translateTo = "ar" { didSet { prefs.set(translateTo, forKey: "translate_to") } }
+    /// واجهة من اليسار إلى اليمين (كل اللغات غير العربية).
+    var english: Bool { lang != .ar }
     @Published var toolbarScale: CGFloat = 1 { didSet { prefs.set(Double(toolbarScale), forKey: "toolbar_scale") } }
     @Published var textScale: CGFloat = 1 { didSet { prefs.set(Double(textScale), forKey: "text_scale"); Fonts.scale = textScale } }
     @Published var nightPages = false { didSet { prefs.set(nightPages, forKey: "night_pages") } }
@@ -295,8 +299,10 @@ final class AppController: ObservableObject {
         theme = AppTheme(rawValue: p.string(forKey: "theme") ?? "") ?? .navy
         ThemeState.theme = theme
         themeFollowsSystem = p.bool(forKey: "theme_system")
-        english = p.bool(forKey: "english")
-        I18n.english = english
+        lang = AppController.firstLang(p, existing: repo.hasLibrary)
+        I18n.lang = lang
+        p.set(lang.rawValue, forKey: "app_lang")
+        translateTo = p.string(forKey: "translate_to") ?? TranslateLang.code(lang.rawValue) ?? "en"
         toolbarScale = CGFloat(p.object(forKey: "toolbar_scale") as? Double ?? 1)
         if toolbarScale > 1.2 { toolbarScale = 1.15 } // الحجم 1.3 أُزيل: يصبح «أكبر»
         textScale = CGFloat(p.object(forKey: "text_scale") as? Double ?? 1)
@@ -580,11 +586,19 @@ final class AppController: ObservableObject {
         withAnimation(Motion.enter) { theme = t }
     }
 
-    func setEnglish(_ en: Bool) {
-        I18n.english = en
-        english = en
-        prefs.set(en, forKey: "english")
-        objectWillChange.send()
+    func setLanguage(_ l: AppLang) {
+        I18n.lang = l
+        lang = l
+        prefs.set(l.rawValue, forKey: "app_lang")
+        WidgetBridge.update(force: true)
+    }
+
+    /// اللغة عند الفتح: المختارة، ثم اختيار النسخ السابقة، ثم العربية لمن يستعمل التطبيق من قبل
+    /// (كانت لغته دون أن يختار)، ثم لغة الجهاز لأول تثبيت.
+    static func firstLang(_ p: UserDefaults, existing: Bool, device: [String] = Locale.preferredLanguages) -> AppLang {
+        if let l = p.string(forKey: "app_lang").flatMap(AppLang.init) { return l }
+        if p.object(forKey: "english") != nil { return p.bool(forKey: "english") ? .en : .ar }
+        return existing ? .ar : AppLang.device(device)
     }
 
     // ======================================================== المواد
@@ -1218,7 +1232,7 @@ final class AppController: ObservableObject {
         guard !images.isEmpty, Premium.shared.canAdd() else { return }
         let f = DateFormatter()
         f.dateFormat = "d MMM HH:mm"
-        f.locale = Locale(identifier: english ? "en" : "ar")
+        f.locale = I18n.locale
         if let e = repo.importImages(images, name: L("مسح ", "Scan ") + f.string(from: Date()), folder: libraryFolder ?? "") {
             library.append(e)
             saveLibrary()

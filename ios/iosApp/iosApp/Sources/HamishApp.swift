@@ -16,7 +16,7 @@ struct HamishApp: App {
                 .background(TouchOriginInstaller())
                 .environmentObject(app)
                 .environment(\.layoutDirection, .leftToRight)
-                .environment(\.locale, Locale(identifier: app.english ? "en" : "ar"))
+                .environment(\.locale, I18n.locale)
                 .onOpenURL { url in
                     if url.scheme == "hamish" {
                         WidgetBridge.handle(url)
@@ -60,6 +60,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         InkCut.install()
         AppController.shared.initialize()
         _ = Premium.shared
+        #if TEST_PREMIUM
+        TranslateEngine.selfTest()
+        #endif
         // تشغيل تجريبي (لقطات المحاكي): -hamishDemo /path/file.pdf -hamishScreen <name>
         Demo.run(args: ProcessInfo.processInfo.arguments)
         return true

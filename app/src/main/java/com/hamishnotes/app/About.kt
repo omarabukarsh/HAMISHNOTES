@@ -1,14 +1,8 @@
 package com.hamishnotes.app
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -17,16 +11,30 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** مكتبة مفتوحة المصدر أو مكوّن مستخدم في التطبيق، وترخيصه. */
-private class OssItem(val name: String, val owner: String, val license: String, val asset: String?)
+internal class OssItem(val name: String, val owner: String, val license: String, val asset: String?) {
+    val kind: Kind = when {
+        name.endsWith(" font") || name.endsWith(" fonts") || name.startsWith("Google Fonts") -> Kind.FONT
+        " models" in name || "model)" in name -> Kind.MODEL
+        else -> Kind.TOOL
+    }
+    /** اسم الرخصة المختصر بجانب المكوّن. */
+    val badge: String = when {
+        " or " in license -> "OFL / Apache"
+        license.startsWith("Apache") -> "Apache 2.0"
+        license.startsWith("SIL") -> "OFL 1.1"
+        license.startsWith("MIT") -> "MIT"
+        else -> "Google"
+    }
 
-private val ossItems = listOf(
+    enum class Kind { TOOL, MODEL, FONT }
+}
+
+internal val ossItems = listOf(
     OssItem("Jetpack Compose, AndroidX (Activity, Core, Fragment, Biometric, Profile Installer)", "The Android Open Source Project / Google", "Apache License 2.0", "apache-2.0.txt"),
     OssItem("Kotlin, kotlinx.coroutines", "JetBrains s.r.o.", "Apache License 2.0", "apache-2.0.txt"),
     OssItem("PdfBox-Android (based on Apache PDFBox)", "Tom Roush; The Apache Software Foundation", "Apache License 2.0", "apache-2.0.txt"),
@@ -60,68 +68,17 @@ private val ossItems = listOf(
     OssItem("Pix2Text MFR 1.5 (formula model)", "Breezedeus", "MIT License", "mit-pix2text.txt")
 )
 
-/** «تراخيص المكتبات المفتوحة»: قائمة بالمكوّنات وتراخيصها مع النص الكامل للترخيص. */
-@Composable
-fun LicensesDialog(onDismiss: () -> Unit) {
-    val ctx = LocalContext.current
-    var shown by remember { mutableStateOf<Pair<String, String>?>(null) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(L("تراخيص المكتبات المفتوحة", "Open-source licenses")) },
-        text = {
-            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-                Text(
-                    L("يستخدم «Special notebook» المكوّنات التالية وفق تراخيصها. انقر على أي منها لقراءة نص الترخيص.",
-                        "Special notebook uses the following components under their licenses. Tap one to read its license text."),
-                    fontSize = 13.sp, color = Palette.TextSecondary
-                )
-                Spacer(Modifier.height(10.dp))
-                ossItems.forEach { it ->
-                    Column(
-                        Modifier.fillMaxWidth().clickable(enabled = it.asset != null) {
-                            val txt = try {
-                                ctx.assets.open("licenses/" + it.asset).bufferedReader().readText()
-                            } catch (t: Throwable) {
-                                it.license
-                            }
-                            shown = it.name to txt
-                        }.padding(vertical = 8.dp)
-                    ) {
-                        Text(it.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Palette.TextPrimary)
-                        Text(it.owner, fontSize = 12.sp, color = Palette.TextSecondary)
-                        Text(it.license, fontSize = 12.sp, color = Palette.NavyText)
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(L("إغلاق", "Close")) } }
-    )
-    shown?.let { (name, txt) ->
-        AlertDialog(
-            onDismissRequest = { shown = null },
-            title = { Text(name, fontSize = 16.sp) },
-            text = {
-                Text(
-                    txt, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())
-                )
-            },
-            confirmButton = { TextButton(onClick = { shown = null }) { Text(L("رجوع", "Back")) } }
-        )
-    }
-}
-
 /** نص سياسة الخصوصية (يُولَّد من نفس مصدر PRIVACY_POLICY.md و site/privacy). */
 fun privacyText(): String = L(
-    """سياسة الخصوصية — Special notebook
+    """سياسة الخصوصية — special notebooks
 
-آخر تحديث: 9 ديسمبر 2026
-التطبيق: Special notebook (com.hamishnotes.app) · المطوّر: Hamish Studio · للتواصل: studio.hamish@gmail.com
+آخر تحديث: 24 ديسمبر 2026
+التطبيق: special notebooks (com.hamishnotes.app) · المطوّر: Hamish Studio · للتواصل: studio.hamish@gmail.com
 
 الخلاصة
 • ملفاتك وملاحظاتك على جهازك فقط، ولا نرفعها ولا نطّلع عليها.
 • نحفظ على خادمنا الحد الأدنى اللازم لحسابك واشتراكك فقط.
-• لا إعلانات، ولا بيع للبيانات، ولا أدوات تتبّع أو تحليلات.
+• لا إعلانات، ولا بيع للبيانات، ولا تتبّع، ولا أدوات تحليلات خاصة بنا.
 • يمكنك حذف حسابك وبياناته في أي وقت، من التطبيق أو من موقعنا.
 
 1. ما يبقى على جهازك فقط
@@ -135,6 +92,7 @@ fun privacyText(): String = L(
 • معرّف الجهاز: رمز مستعار ناتج عن تشفير معرّف التطبيق في جهازك. لا يتضمن اسمك، ونعامله كبيانات شخصية. يُستخدم لربط Premium بجهازك ومنع نسخه.
 • فحص سلامة التطبيق (Google Play Integrity): يؤكد أن التطبيق نسخة أصلية من Google Play وأن الجهاز سليم. لا نحفظ نتيجته مع معرّف الجهاز إلا إذا فشل، لمنع النسخ المعدّلة والاحتيال.
 • سجلات تقنية: يحفظ مزوّد الخادم سجلات قصيرة المدة (مثل وقت الطلب وعنوان IP) للأمان وتشخيص الأعطال، ولا نستخدمها لتحديد موقعك أو تكوين ملف عنك.
+• قائمة الأوائل: إن سجّلت الدخول قبل تقديم Premium، نحفظ معرّف حسابك وترتيب تسجيلك لنمنحك هدية الأوائل، وتُحذف مع حسابك.
 
 3. الأسس القانونية
 تنفيذ ما تطلبه (حسابك واشتراكك)، ومصلحتنا المشروعة في الأمان ومنع الاحتيال (فحص السلامة والسجلات)، والتزاماتنا القانونية.
@@ -144,13 +102,16 @@ fun privacyText(): String = L(
 • Google: تسجيل الدخول بحساب Google، والدفع عبر Google Play، وPlay Integrity، وفق سياسة خصوصية Google: https://policies.google.com/privacy
 • RevenueCat (الولايات المتحدة): يدير الاشتراك نيابة عنا. يصله معرّف حسابك (نفس المعرّف العشوائي في خادمنا، لا بريدك)، وسجلات شرائك من Google Play، ومعلومات تقنية عن الجهاز والتطبيق (مثل طراز الجهاز وإصدار النظام والتطبيق والبلد ومعرّف التثبيت)، للتحقق من الاشتراك ومتابعته. سياسة خصوصيته: https://www.revenuecat.com/privacy
 • Google ML Kit: قراءة النص والترجمة وتحويل الكتابة إلى نص تعمل على جهازك، ولا يُرسل محتوى ملفاتك. تُنزَّل حزم اللغات من Google مرة واحدة، وترسل المكتبة إلى Google بيانات تشخيصية تقنية لا تتضمن اسمك ولا محتواك (https://developers.google.com/ml-kit/android-data-disclosure).
+• نماذج القراءة على الجهاز: قراءة النصوص والجداول والمعادلات في صفحاتك تتم بنماذج تعمل على جهازك (PaddleOCR وPix2Text)، ولا تُرسل صور الصفحات أو نصوصها إلى أي جهة.
 • مكتبة الخطوط: عند تنزيل خط يجلبه التطبيق من مكتبة Google Fonts العامة عبر GitHub (raw.githubusercontent.com) أو jsDelivr (cdn.jsdelivr.net). يصلهما عنوان IP ووقت الطلب كأي تنزيل، ولا نرسل شيئًا آخر.
 • تطبيقات تختارها: عند مشاركة ملف أو تصديره أو تحويل ملف باوربوينت، يذهب الملف إلى التطبيق الذي تختاره، وفق سياسته.
+
 يعالج هؤلاء المزوّدون البيانات فقط لتقديم خدمتهم. لا نبيع بياناتك ولا نشاركها مع المعلنين أو غيرهم، إلا إذا ألزمنا القانون بذلك.
 
 5. الأذونات
 • الميكروفون: فقط عند تسجيل المحاضرة، والتسجيل يبقى على جهازك.
-• الإشعارات: فقط لتذكير المذاكرة اليومي الاختياري.
+• الإشعارات: لتذكير المذاكرة اليومي الاختياري، ولإظهار مؤقت المذاكرة أثناء جلستك.
+• الظهور فوق التطبيقات الأخرى: فقط إن فعّلت المؤقت العائم من إعدادات Android، وهو يعرض المؤقت ولا يقرأ شيئًا من شاشتك.
 • الصور: لا إذن للصور؛ تُختار الصور بأداة اختيار الصور في Android.
 • البصمة أو قفل الجهاز: يتحقق منها نظام Android عند فتح مستند مقفل، ولا نحصل على بصمتك. الرمز السري محفوظ مشفّرًا على جهازك.
 • الإنترنت: فقط للحساب والاشتراك وحزم اللغات والخطوط.
@@ -174,22 +135,22 @@ fun privacyText(): String = L(
 يمكنك الاطلاع على بياناتك أو تصحيحها أو حذفها أو تصديرها، والاعتراض على معالجتها أو تقييدها. راسلنا على studio.hamish@gmail.com ونرد خلال 30 يومًا. إن كنت في الاتحاد الأوروبي أو المملكة المتحدة أو ما يماثلهما فيمكنك أيضًا تقديم شكوى إلى هيئة حماية البيانات لديك.
 
 10. الأطفال
-Special notebook أداة دراسة عامة، غير موجّهة للأطفال دون 13 عامًا. لا نجمع عن علم بيانات أطفال دون 13 عامًا؛ إن علمت أن طفلًا أنشأ حسابًا فراسلنا لنحذفه.
+special notebooks أداة دراسة عامة، غير موجّهة للأطفال دون 13 عامًا. لا نجمع عن علم بيانات أطفال دون 13 عامًا؛ إن علمت أن طفلًا أنشأ حسابًا فراسلنا لنحذفه.
 
 11. التغييرات
 نغيّر تاريخ «آخر تحديث» كلما تغيّرت هذه السياسة، ونخبرك داخل التطبيق بالتغييرات المهمة.
 
 12. التواصل
 Hamish Studio · studio.hamish@gmail.com""",
-    """Privacy Policy — Special notebook
+    """Privacy Policy — special notebooks
 
-Last updated: December 9, 2026
-App: Special notebook (com.hamishnotes.app) · Developer: Hamish Studio · Contact: studio.hamish@gmail.com
+Last updated: December 24, 2026
+App: special notebooks (com.hamishnotes.app) · Developer: Hamish Studio · Contact: studio.hamish@gmail.com
 
 Summary
 • Your files and notes stay on your device. We never upload or see them.
 • Our server keeps only the minimum needed for your account and subscription.
-• No ads, no selling of data, no tracking or analytics tools.
+• No ads, no selling of data, no tracking, and no analytics tools of our own.
 • You can delete your account and its data at any time, in the app or on our website.
 
 1. What stays on your device only
@@ -203,6 +164,7 @@ Summary
 • Device identifier: a pseudonymous code made by hashing the app's identifier on your device. It does not contain your name, and we treat it as personal data. Used to bind Premium to your device and prevent copying.
 • App integrity check (Google Play Integrity): confirms the app is the genuine copy from Google Play and the device is not compromised. Only if the check fails do we store its result with the device identifier, to prevent modified copies and fraud.
 • Technical logs: our hosting provider keeps short-lived logs (such as request time and IP address) for security and troubleshooting. We do not use them to locate or profile you.
+• Early-user list: if you signed in before Premium is offered, we store your account identifier and your sign-in order to give you the early-user gift. It is deleted with your account.
 
 3. Legal bases
 Performing what you ask for (your account and subscription), our legitimate interest in security and fraud prevention (integrity checks and logs), and our legal obligations.
@@ -212,13 +174,16 @@ Performing what you ask for (your account and subscription), our legitimate inte
 • Google: Google sign-in, Google Play billing and Play Integrity, under the Google Privacy Policy: https://policies.google.com/privacy
 • RevenueCat (United States): manages the subscription for us. It receives your account identifier (the same random ID as on our server, not your email), your Google Play purchase records, and technical device and app information (such as device model, OS and app version, country and an install identifier), to verify and track the subscription. Privacy policy: https://www.revenuecat.com/privacy
 • Google ML Kit: page text reading, translation and handwriting-to-text run on your device; the content of your files is not sent. Language packs are downloaded from Google once, and the library sends Google technical diagnostics that do not include your name or content (https://developers.google.com/ml-kit/android-data-disclosure).
+• On-device reading models: reading text, tables and formulas on your pages uses models that run on your device (PaddleOCR, Pix2Text). Page images and their text are not sent anywhere.
 • Font library: when you download a font, the app fetches it from the public Google Fonts library through GitHub (raw.githubusercontent.com) or jsDelivr (cdn.jsdelivr.net). They receive your IP address and the request time like any download; we send nothing else.
 • Apps you choose: when you share, export or convert a PowerPoint file, the file goes to the app you pick, under that app's policy.
+
 These providers process data only to provide their service. We do not sell your data or share it with advertisers or anyone else, except where the law requires it.
 
 5. Permissions
 • Microphone: only when you use lecture recording; recordings stay on your device.
-• Notifications: only for the optional daily study reminder.
+• Notifications: for the optional daily study reminder, and to show the running study timer while you study.
+• Display over other apps: only if you turn on the floating study timer in Android settings; it shows the timer and reads nothing on your screen.
 • Photos: no photo permission; photos are chosen with the Android photo picker.
 • Fingerprint or device lock: Android verifies you when you open a locked document; the app never receives your fingerprint. The PIN is stored hashed on your device.
 • Internet: only for your account, subscription, language packs and fonts.
@@ -242,7 +207,7 @@ Encrypted connections (HTTPS), database access restricted so each user can reach
 You can access, correct, delete or export your data, and object to or restrict its processing. Email studio.hamish@gmail.com and we will reply within 30 days. If you are in the EU/EEA, the UK or a similar jurisdiction, you can also complain to your data protection authority.
 
 10. Children
-Special notebook is a general study tool and is not directed at children under 13. We do not knowingly collect data from children under 13; if you believe a child has created an account, contact us and we will delete it.
+special notebooks is a general study tool and is not directed at children under 13. We do not knowingly collect data from children under 13; if you believe a child has created an account, contact us and we will delete it.
 
 11. Changes
 We update the "Last updated" date whenever this policy changes, and tell you in the app about important changes.
@@ -251,25 +216,12 @@ We update the "Last updated" date whenever this policy changes, and tell you in 
 Hamish Studio · studio.hamish@gmail.com"""
 )
 
-@Composable
-fun PrivacyDialog(onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(L("سياسة الخصوصية", "Privacy policy")) },
-        text = {
-            Text(privacyText(), fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()))
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(L("إغلاق", "Close")) } }
-    )
-}
-
-
 /** نص شروط الاستخدام (يُولَّد من نفس مصدر TERMS.md و site/terms). */
 fun termsText(): String = L(
-    """شروط الاستخدام — Special notebook
+    """شروط الاستخدام — special notebooks
 
-آخر تحديث: 9 ديسمبر 2026
-التطبيق: Special notebook (com.hamishnotes.app) · المطوّر: Hamish Studio · للتواصل: studio.hamish@gmail.com
+آخر تحديث: 24 ديسمبر 2026
+التطبيق: special notebooks (com.hamishnotes.app) · المطوّر: Hamish Studio · للتواصل: studio.hamish@gmail.com
 
 1. القبول
 بتثبيت التطبيق أو استخدامه فأنت توافق على هذه الشروط وعلى سياسة الخصوصية. إن لم توافق فلا تستخدم التطبيق.
@@ -289,7 +241,8 @@ fun termsText(): String = L(
 6. الحفظ والنسخ الاحتياطي
 ملفاتك وملاحظاتك محفوظة على جهازك. أنت مسؤول عن عمل نسخ احتياطية منها؛ قد تضيع عند حذف التطبيق أو تعطل الجهاز.
 
-7. Special notebook Premium
+7. special notebooks Premium
+• **الإطلاق المجاني وهدية الأوائل.** كل المزايا مجانية عند الإطلاق. قد نقدّم لاحقًا اشتراك Premium، وقبل أن يُطلب منك الدفع يُظهر التطبيق و Google Play المزايا التي تصبح ضمن Premium وسعرها. أول 1000 حساب يسجّل الدخول بحساب Google قبل أن نبدأ تقديم Premium، بترتيب التسجيل، يحصل على Premium دون مقابل ما دام Premium متاحًا في التطبيق وما دام الحساب موجودًا. الهدية شخصية، لا تُنقل ولا تُستبدل بمال، وتنتهي بحذف الحساب أو بمخالفة هذه الشروط.
 • Premium اشتراك سنوي اختياري يُباع عبر Google Play. المزايا المجانية تبقى مجانية.
 • يظهر السعر ومدة الفوترة والتجربة المجانية بعملتك في Google Play قبل أن تؤكد، ويُخصم المبلغ من حسابك في Google Play.
 • للمشتركين الجدد تجربة مجانية 7 أيام، مرة واحدة لكل حساب. ألغِ قبل انتهائها حتى لا يُخصم أي مبلغ.
@@ -321,10 +274,10 @@ fun termsText(): String = L(
 
 15. التواصل
 Hamish Studio · studio.hamish@gmail.com""",
-    """Terms of Use — Special notebook
+    """Terms of Use — special notebooks
 
-Last updated: December 9, 2026
-App: Special notebook (com.hamishnotes.app) · Developer: Hamish Studio · Contact: studio.hamish@gmail.com
+Last updated: December 24, 2026
+App: special notebooks (com.hamishnotes.app) · Developer: Hamish Studio · Contact: studio.hamish@gmail.com
 
 1. Acceptance
 By installing or using the app you agree to these terms and to the Privacy Policy. If you do not agree, do not use the app.
@@ -344,7 +297,8 @@ Translation, page text reading, handwriting-to-text and summaries are produced a
 6. Storage and backup
 Your files and notes are stored on your device. You are responsible for backing them up; they may be lost if the app is uninstalled or the device fails.
 
-7. Special notebook Premium
+7. special notebooks Premium
+• **Free launch and early-user gift.** All features are free at launch. We may later offer special notebooks Premium; before you are asked to pay, the app and Google Play will show which features are Premium and the price. The first 1,000 accounts that sign in with Google before we start offering Premium, counted in sign-in order, receive Premium at no charge for as long as Premium is offered in the app and the account exists. The gift is personal, cannot be transferred or exchanged for money, and ends if the account is deleted or these terms are broken.
 • Premium is an optional yearly subscription sold through Google Play. The free features stay free.
 • The price, billing period and free trial are shown in your currency in Google Play before you confirm, and are charged to your Google Play account.
 • New subscribers get a 7-day free trial, once per account. Cancel before it ends to avoid being charged.
@@ -378,25 +332,13 @@ We may update these terms. We will tell you in the app about important changes b
 Hamish Studio · studio.hamish@gmail.com"""
 )
 
-@Composable
-fun TermsDialog(onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(L("شروط الاستخدام", "Terms of use")) },
-        text = {
-            Text(termsText(), fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()))
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(L("إغلاق", "Close")) } }
-    )
-}
-
 /**
  * تنبيه «حدّثنا سياسة الخصوصية وشروط الاستخدام» (وعد في السياسة والشروط: نبلغك داخل التطبيق بالتغييرات الجوهرية).
  * عند أي تغيير جوهري في privacyText أو termsText: غيّر VERSION إلى تاريخ التحديث، فيظهر التنبيه مرة واحدة لمن ثبّت نسخة أقدم.
  * التثبيت الجديد يحفظ النسخة الحالية دون تنبيه.
  */
 object PolicyNotice {
-    const val VERSION = "2026-12-09"
+    const val VERSION = "2026-12-24"
     var pending by mutableStateOf(false); private set
     private var sp: android.content.SharedPreferences? = null
 

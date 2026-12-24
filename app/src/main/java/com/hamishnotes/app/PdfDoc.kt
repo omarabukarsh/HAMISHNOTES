@@ -61,6 +61,9 @@ object PageCache {
 /** عرض نسخة المعاينة السريعة (تظهر فورًا أثناء التمرير السريع، ثم تُستبدل بالنسخة الواضحة). */
 const val PREVIEW_W = 360
 
+/** كل عروض الصفحات التي قد تكون محفوظة (المعاينة، ونتائج [renderWidthFor])، من الأصغر. */
+private val cachedWidths = (listOf(PREVIEW_W) + (200..2400 step 200)).sorted()
+
 /** عرض الرسم الواضح لصفحة معروضة بعرض wPx (مقرّب حتى تُعاد الاستفادة من الذاكرة المؤقتة). */
 fun renderWidthFor(wPx: Int): Int = if (wPx <= 0) 0 else (((wPx + 199) / 200) * 200).coerceAtMost(2400)
 
@@ -160,6 +163,14 @@ class PdfDoc private constructor(private val id: String, private val opener: (Fi
 
     fun cached(ref: PageRef?, widthPx: Int): Bitmap? =
         if (ref == null) null else PageCache.get(key(ref, widthPx))
+
+    /** أي صورة محفوظة للصفحة دون رسم جديد: أقرب عرض يكفي [want]، وإلا أكبر ما يوجد دونه. */
+    fun bestCached(ref: PageRef?, want: Int): Bitmap? {
+        if (ref == null) return null
+        for (w in cachedWidths) if (w >= want) cached(ref, w)?.let { return it }
+        for (w in cachedWidths.asReversed()) if (w < want) cached(ref, w)?.let { return it }
+        return null
+    }
 
     /** يفتح ملف PDF كمصدر صفحات ويعيد صفحاته بمقاساتها. خارج الخيط الرئيسي. */
     fun addSource(srcKey: String, file: File): List<PageRef> {

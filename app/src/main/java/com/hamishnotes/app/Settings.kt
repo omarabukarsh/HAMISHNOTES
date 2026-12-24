@@ -203,7 +203,6 @@ fun SettingsDialog(onDismiss: () -> Unit) {
     var toolbarOpen by remember { mutableStateOf(false) }
     var templateOpen by remember { mutableStateOf(false) }
     var templateVer by remember { mutableStateOf(0) }
-    var licensesOpen by remember { mutableStateOf(false) }
     var privacyOpen by remember { mutableStateOf(false) }
     var termsOpen by remember { mutableStateOf(false) }
 
@@ -225,7 +224,6 @@ fun SettingsDialog(onDismiss: () -> Unit) {
                         templateVer = templateVer,
                         openToolbar = { toolbarOpen = true },
                         openTemplate = { templateOpen = true },
-                        openLicenses = { licensesOpen = true },
                         openPrivacy = { privacyOpen = true },
                         openTerms = { termsOpen = true }
                     )
@@ -245,7 +243,6 @@ fun SettingsDialog(onDismiss: () -> Unit) {
         }
     }
     if (toolbarOpen) ToolbarCustomizeDialog(onDismiss = { toolbarOpen = false })
-    if (licensesOpen) LicensesDialog { licensesOpen = false }
     if (privacyOpen) PrivacyDialog { privacyOpen = false }
     if (termsOpen) TermsDialog { termsOpen = false }
     if (templateOpen) TemplatePickerDialog(
@@ -331,7 +328,6 @@ private fun SettingsPane(
     templateVer: Int,
     openToolbar: () -> Unit,
     openTemplate: () -> Unit,
-    openLicenses: () -> Unit,
     openPrivacy: () -> Unit,
     openTerms: () -> Unit
 ) {
@@ -648,16 +644,9 @@ private fun SettingsPane(
                     GroupLabel(L("قانوني", "Legal"))
                     SettingsGroup {
                         GroupRow(
-                            R.drawable.ph_list, TileSlate,
-                            L("تراخيص المكتبات المفتوحة", "Open-source licenses"),
-                            L("المكوّنات المستخدمة وتراخيصها", "Components used and their licenses"),
-                            onClick = openLicenses
-                        ) { Chevron() }
-                        GroupDivider()
-                        GroupRow(
                             R.drawable.ph_note, TileGray,
                             L("شروط الاستخدام", "Terms of use"),
-                            L("حدود المسؤولية واستخدام الملفات", "Liability and use of your files"),
+                            L("الشروط، وتراخيص المكتبات المفتوحة", "Terms, and open-source licenses"),
                             onClick = openTerms
                         ) { Chevron() }
                     }

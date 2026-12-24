@@ -165,7 +165,7 @@ private fun DocSession.withCut(use: (AreaImage.Cut) -> Unit, done: (AreaImage.Cu
         try {
             val cut = withContext(Dispatchers.IO) { AreaImage.cut(snap, area)?.also(use) } ?: throw IllegalStateException("cut")
             // تغيّرت الصفحات أثناء القص: لا توضع في صفحة خاطئة
-            if (pdf?.pages?.getOrNull(area.page) === ref) done(cut)
+            if (ref?.samePage(pdf?.pages?.getOrNull(area.page)) == true) done(cut)
             cut.bitmap.recycle()
         } catch (e: CancellationException) {
             throw e

@@ -193,9 +193,11 @@ private const val MIN_SCALE = 0.25f
 @Composable
 fun ReaderScreen(session: DocSession) {
     when (val st = session.status) {
-        is SessionStatus.Loading -> Box(
-            Modifier.fillMaxSize().background(Palette.Desk), Alignment.Center
-        ) { CircularProgressIndicator() }
+        is SessionStatus.Loading -> {
+            val doc = session.previewDoc
+            if (doc != null && !session.isMap) OpeningPage(session, doc)
+            else Box(Modifier.fillMaxSize().background(Palette.Desk), Alignment.Center) { CircularProgressIndicator() }
+        }
         is SessionStatus.Failed -> FailedView(session, st.message)
         is SessionStatus.Ready -> if (session.isMap) {
             // خريطة مستقلة: الخريطة نفسها هي المستند، وإغلاقها يغلق التبويب
@@ -216,6 +218,83 @@ internal fun showsRecording(id: String, recording: String?, active: String?, spl
     split == null || recording == id -> true
     recording == active || recording == split -> false
     else -> id == active
+}
+
+/** أعلى منطقة الصفحات في آخر مستند عُرض: الصفحة تظهر أثناء الفتح في مكانها نفسه فلا تتحرك بعده. */
+internal object PagesTop {
+    private val prefs by lazy { AppController.appContext.getSharedPreferences("hamish_ui", android.content.Context.MODE_PRIVATE) }
+    private val seen = HashMap<Int, Float>()
+
+    fun get(widthDp: Int): Float = seen.getOrPut(widthDp) { prefs.getFloat("pages_top_$widthDp", 0f) }
+
+    fun set(widthDp: Int, top: Float) {
+        if (get(widthDp) == top) return
+        seen[widthDp] = top
+        prefs.edit().putFloat("pages_top_$widthDp", top).apply()
+    }
+}
+
+/** المستند يُفتح: صفحته الأخيرة ظاهرة فورًا للقراءة، ثم تحل محلها شاشة القراءة بعد اكتمال تحميل الكتابة. */
+@Composable
+internal fun OpeningPage(s: DocSession, doc: PdfDoc) {
+    val density = LocalDensity.current
+    val widthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val night = AppController.nightPages
+    val first = s.openingPage().coerceIn(0, maxOf(0, doc.count - 1))
+    var myTop by remember { mutableStateOf(0f) }
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(Palette.ReaderDesk).clipToBounds().onGloballyPositioned { myTop = it.boundsInWindow().top }
+    ) {
+        val pad = with(density) { 12.dp.toPx() }
+        val gap = with(density) { 14.dp.toPx() }
+        val pageW = (constraints.maxWidth - 2f * pad).coerceAtLeast(1f)
+        val bar = (PagesTop.get(widthDp) - myTop).coerceIn(0f, constraints.maxHeight / 2f)
+        val images = remember(doc) { mutableStateMapOf<Int, ImageBitmap>() }
+        // الصفحة الأولى والتي تحتها إن اتسعت لها الشاشة
+        val tops = remember(doc, first, pageW, bar, constraints.maxHeight) {
+            val out = ArrayList<Pair<Int, Float>>()
+            var y = bar + pad
+            var i = first
+            while (i < doc.count && y < constraints.maxHeight && out.size < 4) {
+                out.add(i to y)
+                y += pageW / doc.ratio(i) + gap
+                i++
+            }
+            out
+        }
+        LaunchedEffect(doc, tops) {
+            for (w in listOf(PREVIEW_W, renderWidthFor(pageW.roundToInt()))) for ((i, _) in tops) {
+                val b = withContext(Dispatchers.IO) {
+                    val ctx = coroutineContext
+                    try {
+                        doc.render(doc.pages.getOrNull(i), w) { ctx.isActive }
+                    } catch (t: Throwable) {
+                        null
+                    }
+                }
+                if (b != null) images[i] = b.asImageBitmap()
+            }
+        }
+        val rail = Palette.ChromeRail
+        Canvas(Modifier.fillMaxSize().semantics { contentDescription = L("صفحة ${first + 1}", "Page ${first + 1}") }) {
+            for ((i, y) in tops) {
+                val src = doc.pages.getOrNull(i)?.src ?: continue
+                val paper = if (src.startsWith("blank:")) Color(Templates.parse(src).second) else Color.White
+                val size = androidx.compose.ui.geometry.Size(pageW, pageW / doc.ratio(i))
+                drawRect(if (night) nightOf(paper) else paper, Offset(pad, y), size)
+                images[i]?.let {
+                    drawImage(
+                        it,
+                        dstOffset = androidx.compose.ui.unit.IntOffset(pad.roundToInt(), y.roundToInt()),
+                        dstSize = androidx.compose.ui.unit.IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                        colorFilter = if (night) ColorFilter.colorMatrix(ColorMatrix(NightMatrix)) else null
+                    )
+                }
+            }
+            if (bar > 0f) drawRect(rail, size = androidx.compose.ui.geometry.Size(size.width, bar))
+        }
+        CircularProgressIndicator(Modifier.align(Alignment.BottomCenter).padding(24.dp).size(28.dp), strokeWidth = 3.dp)
+    }
 }
 
 @Composable
@@ -2277,6 +2356,7 @@ private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     // درج الأوراق ودرج الملخصات يُغلقان بنقرة إصبع خارجهما (والقلم يبقى يكتب)
+    val screenDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val areaCoords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     val drawerRects = remember { HashMap<String, androidx.compose.ui.geometry.Rect>() }
     BoxWithConstraints(
@@ -2488,7 +2568,10 @@ private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
         ) {
             LazyColumn(
                 state = s.listState,
-                modifier = Modifier.onGloballyPositioned { s.pagesViewport = it.boundsInWindow() }.graphicsLayer {
+                modifier = Modifier.onGloballyPositioned {
+                    s.pagesViewport = it.boundsInWindow()
+                    if (s.id == AppController.activeId) PagesTop.set(screenDp, s.pagesViewport.top)
+                }.graphicsLayer {
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
                     scaleX = pinchK
                     scaleY = pinchK

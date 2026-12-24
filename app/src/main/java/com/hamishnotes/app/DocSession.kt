@@ -11,6 +11,9 @@ import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -18,7 +21,11 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileNotFoundException
 import java.util.UUID
+import kotlin.math.abs
 import kotlin.math.hypot
+
+/** بعد كم يُقرأ فهرس الملف من ظهور الصفحة (ملّي ثانية). */
+private const val OUTLINE_DELAY = 1200L
 
 sealed interface SessionStatus {
     object Loading : SessionStatus
@@ -243,10 +250,25 @@ class DocSession(entry: DocEntry) {
         val q = pendingQuery ?: return
         pendingQuery = null
         searchOpen = true
-        runSearch(q, navigate = false)
-        val i = hits.indexOfFirst { it.page >= pendingPage }
-        hitIndex = if (i >= 0) i else 0
-        if (hits.isNotEmpty()) hitNav++
+        val page = pendingPage
+        fun go() {
+            runSearch(q, navigate = false)
+            val i = hits.indexOfFirst { it.page >= page }
+            hitIndex = if (i >= 0) i else 0
+            if (hits.isNotEmpty()) hitNav++
+        }
+        val loading = ocrLoad
+        if (loading == null) {
+            go()
+            return
+        }
+        // النص المحفوظ ما زال يُحمَّل: الصفحة المطلوبة تظهر الآن، ثم ينتقل إلى النتيجة نفسها
+        searchQuery = q
+        if (j < 0) AppController.scope.launch { listState.scrollToItem(page.coerceIn(0, maxOf(0, (pdf?.count ?: 1) - 1))) }
+        AppController.scope.launch {
+            loading.join()
+            if (!disposed && searchOpen && searchQuery == q) go()
+        }
     }
 
     fun addCustomCard(front: String, back: String) {
@@ -510,54 +532,154 @@ class DocSession(entry: DocEntry) {
     private var snapshot: EditSnapshot? = null
     private var disposed = false
 
-    suspend fun load(file: File, repo: LibraryRepository) {
+    /** الملف مفتوحًا قبل اكتمال تحميل الكتابة: تُعرض منه الصفحة الأخيرة فورًا للقراءة فقط. */
+    var previewDoc by mutableStateOf<PdfDoc?>(null)
+        private set
+
+    /** الصفحة التي سيُفتح عليها المستند (رابط، أو نتيجة بحث، أو آخر صفحة). */
+    fun openingPage(): Int = when {
+        pendingJump >= 0 -> pendingJump
+        pendingQuery != null -> pendingPage
+        else -> listState.firstVisibleItemIndex
+    }
+
+    /**
+     * يفتح المستند. الكتابة والتمييزات تُحمَّل كاملة قبل أن يصير جاهزًا (فلا يُحفظ شيء فوقها)،
+     * أما مقاسات بقية الصفحات والنص المقروء فتُحمَّل في الخلفية بعد ظهور الصفحة؛ من يحتاجها كاملة ينتظر awaitLoaded.
+     */
+    suspend fun load(file: File, repo: LibraryRepository, opener: (File) -> PageSource = ::PdfFileSource) {
+        var opened: PdfDoc? = null
         try {
-            val loaded = withContext(Dispatchers.IO) {
-                if (!file.exists()) throw FileNotFoundException()
-                val doc = PdfDoc.open(id, file, repo.partsDir(id), repo.loadPages(id))
-                Triple(doc, repo.loadDocData(id), repo.loadOcrAll(id))
-            }
-            val store = withContext(Dispatchers.IO) { repo.richStore(id) }
-            if (disposed) {
-                loaded.first.close()
-                return
-            }
-            pdf = loaded.first
-            val partsDir = repo.partsDir(id)
-            textLayer = PdfTextLayer { src ->
-                when {
-                    src == "main" -> file
-                    src.startsWith("part:") -> File(partsDir, src.removePrefix("part:"))
-                    else -> null
+            coroutineScope {
+                val reading = async(Dispatchers.IO) { if (file.exists()) repo.loadDocData(id) else throw FileNotFoundException() }
+                val richReading = async(Dispatchers.IO) { repo.richStore(id) }
+                val at = openingPage()
+                val doc = withContext(Dispatchers.IO) {
+                    if (!file.exists()) throw FileNotFoundException()
+                    PdfDoc.open(id, file, repo.partsDir(id), repo.loadPages(id), at, repo.loadSizes(id, file), opener).also { opened = it }
                 }
+                if (!disposed) previewDoc = doc
+                val data = reading.await()
+                val store = richReading.await()
+                if (disposed) {
+                    previewDoc = null
+                    doc.close()
+                    return@coroutineScope
+                }
+                ready(doc, data, store, file, repo)
             }
-            // فهرس الملف (إن وُجد) يُقرأ في الخلفية
-            val layer = textLayer
-            AppController.scope.launch {
-                val items = withContext(Dispatchers.IO) { layer?.outline("main") ?: emptyList() }
-                if (!disposed) outline = items
-            }
-            annotations = loaded.second.ink
-            notes = loaded.second.notes
-            tapes = loaded.second.tapes
-            images = loaded.second.images
-            marks = loaded.second.marks
-            texts = loaded.second.texts
-            summaryEdits = loaded.second.edits
-            customCards = loaded.second.cards
-            starred = loaded.second.starred
-            bookmarks = loaded.second.bookmarks
-            ocr.putAll(loaded.third)
-            rich = store
-            status = SessionStatus.Ready
-        } catch (e: FileNotFoundException) {
-            status = SessionStatus.Failed(L("الملف غير موجود، ربما حُذف أو نُقل.", "File not found; it may have been deleted or moved."))
-        } catch (e: SecurityException) {
-            status = SessionStatus.Failed(L("الملف محمي بكلمة مرور ولا يمكن فتحه.", "The file is password-protected and cannot be opened."))
+        } catch (e: CancellationException) {
+            previewDoc = null
+            opened?.close()
+            throw e
         } catch (t: Throwable) {
-            status = SessionStatus.Failed(L("تعذر فتح الملف، قد يكون تالفًا.", "Could not open the file; it may be damaged."))
+            previewDoc = null
+            opened?.close()
+            status = SessionStatus.Failed(
+                when (t) {
+                    is FileNotFoundException -> L("الملف غير موجود، ربما حُذف أو نُقل.", "File not found; it may have been deleted or moved.")
+                    is SecurityException -> L("الملف محمي بكلمة مرور ولا يمكن فتحه.", "The file is password-protected and cannot be opened.")
+                    else -> L("تعذر فتح الملف، قد يكون تالفًا.", "Could not open the file; it may be damaged.")
+                }
+            )
         }
     }
+
+    private fun ready(doc: PdfDoc, data: DocData, store: RichStore, file: File, repo: LibraryRepository) {
+        pdf = doc
+        val partsDir = repo.partsDir(id)
+        textLayer = PdfTextLayer { src ->
+            when {
+                src == "main" -> file
+                src.startsWith("part:") -> File(partsDir, src.removePrefix("part:"))
+                else -> null
+            }
+        }
+        annotations = data.ink
+        notes = data.notes
+        tapes = data.tapes
+        images = data.images
+        marks = data.marks
+        texts = data.texts
+        summaryEdits = data.edits
+        customCards = data.cards
+        starred = data.starred
+        bookmarks = data.bookmarks
+        rich = store
+        loadOcrLater(repo)
+        probeSizesLater(doc, file, repo)
+        // فهرس الملف (إن وُجد) يُقرأ في الخلفية بعد أن تُرسم الصفحة: قراءته تمر على الملف كله
+        val layer = textLayer
+        AppController.scope.launch {
+            delay(OUTLINE_DELAY)
+            if (disposed) return@launch
+            val items = withContext(Dispatchers.IO) { layer?.outline("main") ?: emptyList() }
+            if (!disposed) outline = items
+        }
+        status = SessionStatus.Ready
+        previewDoc = null
+    }
+
+    // ---------- ما يُحمَّل بعد ظهور الصفحة ----------
+
+    private var ocrLoad: Job? = null
+    private var sizesJob: Job? = null
+
+    /** تغييرات ترتيب الصفحات التي حدثت قبل اكتمال تحميل النص: رقم الصفحة القديم ← أرقامها الجديدة. */
+    private val ocrMoves = ArrayList<(Int) -> List<Int>>()
+
+    /** ينتظر اكتمال النص المقروء ومقاسات كل الصفحات (للتصدير مثلًا). */
+    suspend fun awaitLoaded() {
+        ocrLoad?.join()
+        sizesJob?.join()
+    }
+
+    /** يقرأ النص المحفوظ لكل الصفحات، الأقرب إلى الصفحة المفتوحة أولًا. */
+    private fun loadOcrLater(repo: LibraryRepository) {
+        val from = openingPage()
+        ocrMoves.clear()
+        ocrLoad = AppController.scope.launch {
+            val order = withContext(Dispatchers.IO) { repo.ocrPages(id) }.sortedBy { abs(it - from) }
+            var i = 0
+            while (i < order.size) {
+                val part = order.subList(i, minOf(order.size, i + if (i == 0) 6 else 60))
+                val got = withContext(Dispatchers.IO) { part.mapNotNull { p -> repo.loadOcrPage(id, p)?.let { p to it } } }
+                for ((p, o) in got) {
+                    for (n in ocrMoves.fold(listOf(p)) { l, move -> l.flatMap(move) }) if (n !in ocr) ocr[n] = o
+                }
+                i += part.size
+            }
+            ocrMoves.clear()
+            ocrLoad = null
+            if (!disposed && searchOpen && searchQuery.isNotBlank()) runSearch(searchQuery, navigate = false)
+        }.takeIf { it.isActive }
+    }
+
+    /** يقرأ مقاسات الصفحات التي لم تُعرف، الأقرب إلى ما يراه المستخدم أولًا، ويحفظها للفتح القادم. */
+    private fun probeSizesLater(doc: PdfDoc, file: File, repo: LibraryRepository) {
+        sizesJob = null
+        if (doc.pages.none { doc.needsProbe(it) } && repo.hasSizes(id)) return
+        sizesJob = AppController.scope.launch {
+            try {
+                while (isActive && !disposed) {
+                    val here = listState.firstVisibleItemIndex
+                    val left = doc.pages.withIndex().filter { doc.needsProbe(it.value) }
+                    if (left.isEmpty()) break
+                    val part = left.sortedBy { abs(it.index - here) }.take(40)
+                    withContext(Dispatchers.IO) { part.forEach { if (!disposed) doc.probe(it.value) } }
+                    if (!disposed) doc.applyKnownRatios()
+                }
+                // عُدّلت الصفحات قبل اكتمال المقاسات: تُحفظ القائمة بمقاساتها الحقيقية
+                if (!disposed && pagesEdited) repo.savePages(id, doc.pages) { doc.needsProbe(it) }
+            } finally {
+                val known = doc.knownRatios()
+                withContext(NonCancellable) { repo.saveSizes(id, file, known) }
+            }
+        }
+    }
+
+    /** أُضيفت صفحات أو رُتبت أثناء قراءة المقاسات. */
+    private var pagesEdited = false
 
     // ---------- التحرير والتراجع ----------
 
@@ -1068,6 +1190,8 @@ class DocSession(entry: DocEntry) {
                 m.copy(page = ni, image = if (g.gone) g else g.copy(box = g.box.copy(t = MarkImage.GONE + oi + g.box.t / 100f)))
             }
         }
+        val places = order.indices.groupBy { order[it] }
+        if (ocrLoad != null) ocrMoves.add { places[it].orEmpty() }
         annotations = nAnn
         images = nImg
         marks = nMarks
@@ -1120,6 +1244,7 @@ class DocSession(entry: DocEntry) {
         notes = notes.entries.associate { (k, l) -> shift(k) to l.map { it.copy(page = shift(k)) } }
         tapes = tapes.entries.associate { (k, l) -> shift(k) to l.map { it.copy(page = shift(k)) } }
         bookmarks = bookmarks.map { shift(it) }.toSet()
+        if (ocrLoad != null) ocrMoves.add { listOf(shift(it)) }
         val shiftedOcr = HashMap<Int, OcrPage>()
         ocr.forEach { (k, v) -> shiftedOcr[shift(k)] = v }
         ocr.clear()
@@ -1170,12 +1295,17 @@ class DocSession(entry: DocEntry) {
 
         val pagesSnap = doc.pages
         val data = DocData(annotations, images, marks, texts, summaryEdits, customCards, starred, bookmarks, notes, tapes)
-        val ocrSnap = ocr.toMap()
+        val loading = ocrLoad
+        val ocrNow = ocr.toMap()
+        pagesEdited = true
         baseWords.clear()
         AppController.onPagesChanged(id, pagesSnap.size)
         AppController.scope.launch {
-            AppController.repo.savePages(id, pagesSnap)
+            AppController.repo.savePages(id, pagesSnap) { doc.needsProbe(it) }
             AppController.repo.saveDocData(id, data)
+            // إعادة الكتابة تحذف الملفات القديمة: لا تبدأ قبل أن يُحمَّل كل ما فيها
+            loading?.join()
+            val ocrSnap = if (loading == null) ocrNow else ocr.toMap()
             withContext(Dispatchers.IO) { AppController.repo.rewriteOcr(id, ocrSnap) }
             if (!disposed) {
                 startOcr()
@@ -1204,6 +1334,9 @@ class DocSession(entry: DocEntry) {
 
     /** يقرأ صفحة واحدة (إن لم تكن مقروءة أو تغيّرت كتابة المستخدم عليها). */
     suspend fun ocrPage(page: Int): OcrPage? {
+        // القراءة المحفوظة قد تكون في الطريق: لا تُقرأ الصفحة من جديد قبل اكتمال تحميلها
+        ocr[page]?.let { if (isFresh(it, annotations[page] ?: emptyList())) return it }
+        ocrLoad?.join()
         val doc = pdf ?: return null
         val strokes = annotations[page] ?: emptyList()
         val ver = ocrVersion(strokes)
@@ -1324,6 +1457,7 @@ class DocSession(entry: DocEntry) {
         inkReadJob = AppController.scope.launch {
             delay(1500)
             while (isActive && System.currentTimeMillis() - AppController.lastInkAt < 1500L) delay(250)
+            ocrLoad?.join()
             val cur = listState.firstVisibleItemIndex
             val pages = (listOf(cur) + ocr.keys.sorted()).distinct()
             for (p in pages) {
@@ -1347,6 +1481,7 @@ class DocSession(entry: DocEntry) {
             ocrRunning = true
             ocrTotal = doc.count
             ocrDone = 0
+            ocrLoad?.join()
             var p = 0
             while (p < doc.count) {
                 if (!isActive || disposed) break
@@ -1391,7 +1526,7 @@ class DocSession(entry: DocEntry) {
         val ref = pdf?.pages?.getOrNull(page) ?: return null
         val o = ocr[page] ?: return null
         if (!isFresh(o, annotations[page] ?: emptyList())) return null
-        richKeys[page]?.let { if (it.first == ref && it.second === o) return it.third }
+        richKeys[page]?.let { if (it.first.samePage(ref) && it.second === o) return it.third }
         return RichStore.key(ref, o).also { richKeys[page] = Triple(ref, o, it) }
     }
 
@@ -1472,7 +1607,7 @@ class DocSession(entry: DocEntry) {
         } else {
             withContext(Dispatchers.IO) { store.put(key, res) }
         }
-        if (!disposed && pdf?.pages?.getOrNull(page) === ref && richKey(page) == key) upgradeMarks(page)
+        if (!disposed && ref.samePage(pdf?.pages?.getOrNull(page)) && richKey(page) == key) upgradeMarks(page)
         readVersion++
     }
 
@@ -1571,6 +1706,7 @@ class DocSession(entry: DocEntry) {
         stopOcr()
         AppController.scope.launch {
             richNow?.join()
+            ocrLoad?.join()
             withContext(Dispatchers.IO) { synchronized(store) { store.clear() } }
             richFailed.clear()
             baseWords.clear()
@@ -1705,7 +1841,7 @@ class DocSession(entry: DocEntry) {
                 pageBusy = null
             }
             // إن أُضيفت صفحات أثناء القراءة تغيّر رقم الصفحة؛ نتجاهل التمييز بدل وضعه في صفحة خاطئة
-            if (disposed || pdf?.pages?.getOrNull(page) !== refAtStart) return@launch
+            if (disposed || refAtStart?.samePage(pdf?.pages?.getOrNull(page)) != true) return@launch
             applyTo(markWords(page))
         }
     }

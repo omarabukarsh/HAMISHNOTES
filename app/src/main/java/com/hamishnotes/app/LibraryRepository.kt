@@ -66,6 +66,8 @@ class LibraryRepository(context: Context) {
     /** مرفقات تطبيق الآيباد في النسخ القابلة للتعديل: تُحفظ كما هي ويُعاد إرفاقها عند التصدير. */
     private val extrasRoot = File(root, "extras").apply { mkdirs() }
     private val pagesDir = File(root, "pages").apply { mkdirs() }
+    /** مقاسات صفحات كل ملف، محفوظة بعد أول فتح (تُستنتج من الملف نفسه عند الحاجة). */
+    private val sizesDir = File(root, "sizes").apply { mkdirs() }
     private val indexFile = File(root, "library.json")
     private val statsFile = File(root, "stats.json")
     private val srsDir = File(root, "srs").apply { mkdirs() }
@@ -390,6 +392,7 @@ class LibraryRepository(context: Context) {
         File(ocrRoot, entry.id).deleteRecursively()
         File(richRoot, entry.id).deleteRecursively()
         File(pagesDir, "${entry.id}.json").delete()
+        File(sizesDir, "${entry.id}.json").delete()
         File(partsRoot, entry.id).deleteRecursively()
         File(extrasRoot, entry.id).deleteRecursively()
         File(srsDir, "${entry.id}.json").delete()
@@ -1068,7 +1071,8 @@ class LibraryRepository(context: Context) {
 
     // ---------- بنية الصفحات (إضافة صفحات وملفات) ----------
 
-    suspend fun savePages(id: String, pages: List<PageRef>) {
+    /** guessed: صفحات لم يُقرأ مقاسها بعد؛ تُحفظ بعلامة ليُقرأ عند الفتح القادم. */
+    suspend fun savePages(id: String, pages: List<PageRef>, guessed: (PageRef) -> Boolean = { false }) {
         withContext(writer) {
             try {
                 val arr = JSONArray()
@@ -1078,6 +1082,7 @@ class LibraryRepository(context: Context) {
                             .put("s", it.src)
                             .put("i", it.index)
                             .put("r", it.ratio.toDouble())
+                            .apply { if (guessed(it)) put("g", true) }
                     )
                 }
                 atomicWrite(
@@ -1096,10 +1101,59 @@ class LibraryRepository(context: Context) {
             val arr = JSONObject(f.readText()).getJSONArray("pages")
             (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
-                PageRef(o.getString("s"), o.getInt("i"), o.getDouble("r").toFloat())
+                PageRef(o.getString("s"), o.getInt("i"), if (o.optBoolean("g")) 0f else o.getDouble("r").toFloat())
             }
         } catch (e: Throwable) {
             null
+        }
+    }
+
+    // ---------- مقاسات الصفحات (حتى لا تُفتح كل صفحة عند كل فتح) ----------
+
+    private fun sourceFile(id: String, main: File, src: String): File? = when {
+        src == "main" -> main
+        src.startsWith("part:") -> File(partsDir(id), src.removePrefix("part:"))
+        else -> null
+    }
+
+    /** المقاسات المحفوظة لملفات المستند التي لم تتغيّر منذ حفظها. خارج الخيط الرئيسي. */
+    fun loadSizes(id: String, main: File): Map<String, FloatArray> {
+        val out = HashMap<String, FloatArray>()
+        try {
+            val f = File(sizesDir, "$id.json")
+            if (!f.exists()) return out
+            val root = JSONObject(f.readText())
+            for (src in root.keys()) {
+                val o = root.getJSONObject(src)
+                val file = sourceFile(id, main, src) ?: continue
+                if (file.length() != o.getLong("len") || file.lastModified() != o.getLong("mod")) continue
+                val a = o.getJSONArray("r")
+                out[src] = FloatArray(a.length()) { a.getDouble(it).toFloat() }
+            }
+        } catch (e: Throwable) {
+            return emptyMap()
+        }
+        return out
+    }
+
+    fun hasSizes(id: String): Boolean = File(sizesDir, "$id.json").exists()
+
+    suspend fun saveSizes(id: String, main: File, sizes: Map<String, FloatArray>) {
+        withContext(writer) {
+            try {
+                val root = JSONObject()
+                sizes.forEach { (src, list) ->
+                    val file = sourceFile(id, main, src)
+                    // المستند حُذف أثناء ذلك: لا يُترك له أثر
+                    if (file != null && file.exists()) {
+                        val a = JSONArray()
+                        list.forEach { a.put(it.toDouble()) }
+                        root.put(src, JSONObject().put("len", file.length()).put("mod", file.lastModified()).put("r", a))
+                    }
+                }
+                if (root.length() > 0) atomicWrite(File(sizesDir, "$id.json"), root.toString())
+            } catch (e: Throwable) {
+            }
         }
     }
 
@@ -1332,33 +1386,37 @@ class LibraryRepository(context: Context) {
         }
     }
 
+    /** أرقام الصفحات التي لها قراءة محفوظة. */
+    fun ocrPages(id: String): List<Int> =
+        File(ocrRoot, id).list()?.mapNotNull { n -> if (n.endsWith(".json")) n.removeSuffix(".json").toIntOrNull() else null } ?: emptyList()
+
+    /** القراءة المحفوظة لصفحة واحدة، أو null إن لم توجد أو كانت تالفة. */
+    fun loadOcrPage(id: String, page: Int): OcrPage? = try {
+        val o = JSONObject(File(File(ocrRoot, id), "$page.json").readText())
+        val arr = o.getJSONArray("w")
+        val words = ArrayList<OcrWord>(arr.length())
+        for (i in 0 until arr.length()) {
+            val a = arr.getJSONArray(i)
+            words.add(
+                OcrWord(
+                    a.getString(0),
+                    a.getDouble(1).toFloat(),
+                    a.getDouble(2).toFloat(),
+                    a.getDouble(3).toFloat(),
+                    a.getDouble(4).toFloat(),
+                    a.getInt(5),
+                    a.optInt(6) == 1
+                )
+            )
+        }
+        OcrPage(words, o.getInt("v"))
+    } catch (e: Throwable) {
+        null
+    }
+
     fun loadOcrAll(id: String): Map<Int, OcrPage> {
         val out = HashMap<Int, OcrPage>()
-        val files = File(ocrRoot, id).listFiles() ?: return out
-        for (f in files) {
-            val page = f.nameWithoutExtension.toIntOrNull() ?: continue
-            try {
-                val o = JSONObject(f.readText())
-                val arr = o.getJSONArray("w")
-                val words = ArrayList<OcrWord>(arr.length())
-                for (i in 0 until arr.length()) {
-                    val a = arr.getJSONArray(i)
-                    words.add(
-                        OcrWord(
-                            a.getString(0),
-                            a.getDouble(1).toFloat(),
-                            a.getDouble(2).toFloat(),
-                            a.getDouble(3).toFloat(),
-                            a.getDouble(4).toFloat(),
-                            a.getInt(5),
-                            a.optInt(6) == 1
-                        )
-                    )
-                }
-                out[page] = OcrPage(words, o.getInt("v"))
-            } catch (e: Throwable) {
-            }
-        }
+        for (p in ocrPages(id)) loadOcrPage(id, p)?.let { out[p] = it }
         return out
     }
 }

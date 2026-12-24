@@ -1611,6 +1611,7 @@ object AppController {
         val s = tabs[idx]
         recordPage(id)
         tabs.removeAt(idx)
+        TabPictures.drop(s)
         s.dispose()
         if (splitId == id) splitId = null
         if (activeId == id) {

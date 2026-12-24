@@ -170,6 +170,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -2468,6 +2469,8 @@ internal fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
                 if (scrolling) s.lastScrollAt = System.currentTimeMillis()
                 val visible = s.listState.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1)
                 val n = pdf.count
+                // الصفحة الظاهرة أولًا: لا تزاحمها المجاورات على الملف
+                if (!scrolling) withTimeoutOrNull(800) { snapshotFlow { s.screenReady() }.first { it } }
                 withContext(Dispatchers.IO) {
                     val ctx = coroutineContext
                     // الأقرب أولًا، ثم ما قد يكشفه التصغير فوق الظاهر
@@ -3011,7 +3014,7 @@ private fun PageView(
             }
             if (pdf.cached(ref, renderW) == null) {
                 // صفحة تعبر الشاشة بسرعة لا تستحق رسمًا كاملًا
-                delay(90)
+                if (session.listState.isScrollInProgress) delay(90)
             }
             val b = withContext(Dispatchers.IO) {
                 val ctx = coroutineContext

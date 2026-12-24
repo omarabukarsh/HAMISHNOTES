@@ -145,7 +145,8 @@ class PdfFileSource(file: File) : PageSource {
 
 class PdfDoc private constructor(private val id: String, private val opener: (File) -> PageSource) {
     private val sources = HashMap<String, PageSource>()
-    private var closed = false
+    @Volatile private var closed = false
+    private var released = false
 
     /** قائمة الصفحات الظاهرة بالترتيب (حالة يراقبها الواجهة). */
     var pages by mutableStateOf<List<PageRef>>(emptyList())
@@ -273,6 +274,7 @@ class PdfDoc private constructor(private val id: String, private val opener: (Fi
             PageCache.get(k)?.let { return it }
             draw(ref, widthPx)
         } ?: return null
+        if (closed) return null
         PageCache.put(k, bmp)
         return bmp
     }
@@ -315,15 +317,24 @@ class PdfDoc private constructor(private val id: String, private val opener: (Fi
         }
     }
 
+    /** لا رسم جديدًا بعد الآن. يعود فورًا، ثم [close] خارج الخيط الرئيسي. */
+    fun stop() {
+        closed = true
+        PageCache.removePrefix("$id:")
+    }
+
     fun close() {
+        val first = !closed
+        closed = true
         synchronized(this) {
-            if (!closed) {
-                closed = true
+            if (!released) {
+                released = true
                 sources.values.forEach { it.close() }
                 sources.clear()
             }
         }
-        PageCache.removePrefix("$id:")
+        // بعد stop قد يكون المستند نفسه فُتح من جديد: صوره له
+        if (first) PageCache.removePrefix("$id:")
     }
 
     companion object {

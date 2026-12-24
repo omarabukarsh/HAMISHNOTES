@@ -1378,6 +1378,7 @@ object AppController {
         TextPrefs.init(app)
         try {
             com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(app)
+            PdfTextLayer.clearTemp()
         } catch (t: Throwable) {
         }
         prefs = app.getSharedPreferences("mynotes_session", Context.MODE_PRIVATE)
@@ -1578,6 +1579,7 @@ object AppController {
         // المستند الذي كنت تقرؤه للتو، والذي تنتقل إليه، يصيران «آخر ما فُتح» (أعلى «الأحدث»)
         val now = System.currentTimeMillis()
         activeId?.let { old -> updateEntry(old) { it.copy(lastOpened = now) } }
+        if (activeId != id) tabs.firstOrNull { it.id == activeId }?.releaseText()
         if (id != null) updateEntry(id) { it.copy(lastOpened = now + 1) }
         activeId = id
         noteInteraction()
@@ -1599,6 +1601,9 @@ object AppController {
         tabs.map { it.id }.filter { it != id }.forEach { closeTab(it) }
         activate(id)
     }
+
+    /** مستند مقفل لم يُفتح قفله الآن. */
+    fun isLockedNow(id: String): Boolean = id !in unlocked && library.any { it.id == id && it.locked }
 
     fun closeTab(id: String) {
         val idx = tabs.indexOfFirst { it.id == id }

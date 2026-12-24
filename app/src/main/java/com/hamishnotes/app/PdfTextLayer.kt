@@ -1,5 +1,6 @@
 package com.hamishnotes.app
 
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
@@ -14,14 +15,14 @@ import java.text.Normalizer
  */
 class PdfTextLayer(private val fileFor: (String) -> File?) {
     private val docs = HashMap<String, PDDocument?>()
-    private var closed = false
+    @Volatile private var closed = false
 
     private fun docFor(src: String): PDDocument? = synchronized(this) {
         if (closed) return null
         if (docs.containsKey(src)) return docs[src]
         val f = fileFor(src)
         val d = try {
-            if (f != null && f.exists()) PDDocument.load(f) else null
+            if (f != null && f.exists()) open(f) else null
         } catch (t: Throwable) {
             null
         }
@@ -90,8 +91,18 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
         }
     }
 
-    fun close() = synchronized(this) {
+    /** لا قراءة جديدة بعد الآن. يعود فورًا، ثم [close] خارج الخيط الرئيسي. */
+    fun stop() {
         closed = true
+    }
+
+    fun close() {
+        closed = true
+        release()
+    }
+
+    /** يغلق الملفات المفتوحة ويفرغ ذاكرتها؛ تُفتح من جديد مع أول قراءة. */
+    fun release() = synchronized(this) {
         docs.values.forEach {
             try {
                 it?.close()
@@ -220,6 +231,29 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
     }
 
     companion object {
+        private fun tempDir(): File? = try {
+            File(AppController.appContext.cacheDir, "pdftext").apply { mkdirs() }
+        } catch (t: Throwable) {
+            null
+        }
+
+        /** بقايا تشغيل سابق أُوقف فجأة. قبل فتح أي مستند. */
+        fun clearTemp() {
+            tempDir()?.listFiles()?.forEach { it.delete() }
+        }
+
+        /**
+         * PDFBox ينسخ محتوى الملف كله (نصوصه وصوره) عند فتحه. نسخه إلى ذاكرة التطبيق كان يملؤها مع كتاب كبير
+         * في تبويبين فيتوقف التطبيق؛ هنا يُنسخ إلى ملف مؤقت.
+         */
+        internal fun open(f: File): PDDocument = try {
+            PDDocument.load(f, MemoryUsageSetting.setupTempFileOnly().apply { tempDir()?.let { setTempDir(it) } })
+        } catch (e: java.io.IOException) {
+            // لا مساحة لملف مؤقت: الملف الصغير تتسع له الذاكرة
+            if (f.length() > 24L * 1024 * 1024) throw e
+            PDDocument.load(f)
+        }
+
         /** قطع الأقواس الكبيرة كما تخزّنها خطوط الرياضيات: رسم لا نص. */
         internal fun bracketPiece(c: Char) = c in '\u239B'..'\u23AE' || c in '\uF8E6'..'\uF8FE'
 

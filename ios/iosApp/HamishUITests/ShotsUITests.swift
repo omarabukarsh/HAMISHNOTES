@@ -114,7 +114,11 @@ final class ShotsUITests: XCTestCase {
                 let ok = expectation(for: NSPredicate(format: "value CONTAINS %@", part), evaluatedWith: res)
                 XCTAssertEqual(XCTWaiter().wait(for: [ok], timeout: 10), .completed, why + ": " + String(describing: res.value))
             }
-            XCTAssertTrue(res.waitForExistence(timeout: 10), "لا ترجمة")
+            if !res.waitForExistence(timeout: 10) {
+                save("189-translate-missing" + tag)
+                XCTFail("لا ترجمة: " + a.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | "))
+                return
+            }
             result("جدار الخلية", "لا ترجمة")
             XCTAssertTrue(a.staticTexts["مترجم بواسطة Google"].waitForExistence(timeout: 5))
             save("190-translate" + tag)

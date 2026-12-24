@@ -210,6 +210,14 @@ fun ReaderScreen(session: DocSession) {
     }
 }
 
+/** هل تظهر نافذة التسجيل في هذا القارئ؟ مع الشاشة المقسومة قارئان، والنافذة في واحد منهما فقط. */
+internal fun showsRecording(id: String, recording: String?, active: String?, split: String?): Boolean = when {
+    recording == null -> false
+    split == null || recording == id -> true
+    recording == active || recording == split -> false
+    else -> id == active
+}
+
 @Composable
 private fun FailedView(session: DocSession, message: String) {
     Column(
@@ -309,6 +317,8 @@ private fun ReaderContent(s: DocSession) {
                 if (phone && !c.focusMode && !c.readOnly && !menuCovers) PhoneDock(s, Modifier.align(Alignment.BottomCenter))
                 // نافذة مؤقت الدراسة العائمة (تُسحب إلى أي مكان فوق الصفحة)
                 if (!c.focusMode) FloatingTimerWindow()
+                // نافذة التسجيل العائمة، ومع الشاشة المقسومة تظهر مرة واحدة: في مستند التسجيل إن كان ظاهرًا
+                if (!c.focusMode && showsRecording(s.id, AudioNotes.recordingDoc, c.activeId, c.splitId)) FloatingRecordingWindow()
                 // رقم الصفحة في نافذة عائمة صغيرة (تُسحب، وتبهت حين لا تمرير)
                 if (!c.focusMode && !menuCovers) PageIndicator(s, pdf.count)
                 // نسبة التكبير: تظهر في الزاوية اليمنى السفلى أثناء التكبير والتصغير فقط، وتختفي بعد ثانيتين
@@ -322,7 +332,11 @@ private fun ReaderContent(s: DocSession) {
         if (c.focusMode) FocusOverlay(Modifier.align(Alignment.TopEnd).padding(14.dp))
         // مشغّل التسجيل الصوتي
         AudioNotes.playing?.let { rec ->
-            if (rec.docId == s.id) AudioPlayerBar(rec, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+            // الهاتف: فوق شريط الأدوات السفلي كي لا يغطيه
+            val dock = isPhoneWidth() && !c.focusMode && !c.readOnly
+            if (rec.docId == s.id) AudioPlayerBar(
+                rec, Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = if (dock) PHONE_DOCK_SPACE else 16.dp)
+            )
         }
         // رجوع بعد تتبّع رابط
         c.linkBack?.let { (backId, backPage) ->
@@ -1237,7 +1251,7 @@ private fun InsertBar(s: DocSession, count: Int) {
     var exportMenu by remember { mutableStateOf(false) }
     var addDialog by remember { mutableStateOf(false) }
     var linkDialog by remember { mutableStateOf(false) }
-    var audioDialog by remember { mutableStateOf(false) }
+    val record = rememberRecordStarter(s.id)
     var splitDialog by remember { mutableStateOf(false) }
     var pdfAfter by remember { mutableStateOf(0) }
     val pdfPicker = rememberLauncherForActivityResult(
@@ -1339,10 +1353,10 @@ private fun InsertBar(s: DocSession, count: Int) {
             }
             if (v("record")) {
                 val recHere = AudioNotes.recordingDoc == s.id
-                TBtn(selected = recHere, locked = !Premium.active && !recHere, onClick = { if (recHere || Premium.require(PremiumFeature.RECORD)) audioDialog = true }) {
+                TBtn(selected = recHere, locked = !Premium.active && !recHere, onClick = { if (recHere || Premium.require(PremiumFeature.RECORD)) record() }) {
                     if (recHere) {
-                        Text(mmss(AudioNotes.recElapsed), color = Palette.Danger, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    } else PhIcon(R.drawable.ph_mic, Palette.BarMuted)
+                        Text(mmss(AudioNotes.recElapsed), color = fixContrast(Palette.Danger, Palette.BarChip, 4.5f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    } else PhIcon(R.drawable.ph_mic, Palette.BarMuted, description = L("تسجيل المحاضرة", "Lecture recording"))
                 }
             }
             if (v("zoomwin")) {
@@ -1374,7 +1388,6 @@ private fun InsertBar(s: DocSession, count: Int) {
         }
     }
     if (linkDialog) LinkDialog(s, cur) { linkDialog = false }
-    if (audioDialog) AudioDialog(s) { audioDialog = false }
     if (splitDialog) SplitPickerDialog(s) { splitDialog = false }
     if (addDialog) {
         TemplatePickerDialog(

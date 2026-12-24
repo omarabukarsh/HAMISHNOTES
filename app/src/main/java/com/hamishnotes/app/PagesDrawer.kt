@@ -446,6 +446,22 @@ private fun RecordingsList(s: DocSession) {
         return
     }
     val fmt = remember { java.text.SimpleDateFormat("d/M  HH:mm", java.util.Locale.getDefault()) }
+    var deleting by remember { mutableStateOf<AudioNotes.Rec?>(null) }
+    deleting?.let { r ->
+        AppDialog(
+            icon = R.drawable.ph_trash,
+            title = L("حذف التسجيل؟", "Delete recording?"),
+            subtitle = fmt.format(java.util.Date(r.start)) + "  ·  " + mmss(r.durationMs),
+            confirm = L("حذف", "Delete"), danger = true,
+            onConfirm = { AudioNotes.delete(r); deleting = null },
+            onDismiss = { deleting = null }
+        ) {
+            Text(
+                L("يُحذف الصوت نهائيًا، وتبقى كتابتك كما هي.", "The audio is deleted for good. Your writing stays."),
+                fontSize = 14.sp, lineHeight = 21.sp, color = DlgColors.text
+            )
+        }
+    }
     androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
         items(recs.size) { k ->
             val r = recs[k]
@@ -462,7 +478,7 @@ private fun RecordingsList(s: DocSession) {
                     Text(mmss(r.durationMs), fontSize = 12.sp, color = Palette.TextSecondary)
                 }
                 Box(
-                    Modifier.size(34.dp).clip(CircleShape).clickable { AudioNotes.delete(r) },
+                    Modifier.size(34.dp).clip(CircleShape).clickable { deleting = r },
                     contentAlignment = Alignment.Center
                 ) { PhIcon(R.drawable.ph_trash, Palette.TextSecondary, 18.dp) }
             }

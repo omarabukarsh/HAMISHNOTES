@@ -728,6 +728,10 @@ object AppController {
     /** موضع نافذة المؤقت العائمة (بالبكسل من أعلى يسار منطقة القراءة)؛ null = الموضع الافتراضي أعلى اليمين. */
     var pomoWindowPos by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
 
+    /** ظهر تنبيه إذن المحاضر قبل أول تسجيل (يظهر مرة واحدة). */
+    val recordNoticeSeen: Boolean get() = prefs.getBoolean("rec_notice_seen", false)
+    fun markRecordNoticeSeen() = prefs.edit().putBoolean("rec_notice_seen", true).apply()
+
     /** موضع نافذة رقم الصفحة العائمة (نسبة من عرض منطقة القراءة وارتفاعها)؛ null = أسفل الوسط. */
     var pagePillFrac by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
         private set

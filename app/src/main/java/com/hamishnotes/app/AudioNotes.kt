@@ -9,10 +9,12 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -55,20 +57,29 @@ object AudioNotes {
     private fun dir(docId: String) = File(File(ctx.filesDir, "audio"), docId).also { it.mkdirs() }
     private fun fileOf(r: Rec) = File(dir(r.docId), r.id + ".m4a")
 
-    fun list(docId: String): List<Rec> {
-        if (!recs.containsKey(docId)) {
-            val f = File(dir(docId), "index.json")
-            recs[docId] = try {
-                val a = JSONArray(f.readText())
-                (0 until a.length()).map { i ->
-                    val o = a.getJSONObject(i)
-                    Rec(o.getString("id"), docId, o.getLong("s"), o.getLong("d"))
-                }
-            } catch (t: Throwable) {
-                emptyList()
-            }
+    private fun read(docId: String): List<Rec> = try {
+        val a = JSONArray(File(dir(docId), "index.json").readText())
+        (0 until a.length()).map { i ->
+            val o = a.getJSONObject(i)
+            Rec(o.getString("id"), docId, o.getLong("s"), o.getLong("d"))
         }
+    } catch (t: Throwable) {
+        emptyList()
+    }
+
+    fun list(docId: String): List<Rec> {
+        if (!recs.containsKey(docId)) recs[docId] = read(docId)
         return recs[docId] ?: emptyList()
+    }
+
+    /** ما حُمّل من تسجيلات المستند، دون قراءة من القرص؛ null = لم يُحمَّل بعد. */
+    fun known(docId: String): List<Rec>? = recs[docId]
+
+    /** يحمّل تسجيلات المستند خارج الخيط الرئيسي. */
+    suspend fun loadList(docId: String) {
+        if (recs.containsKey(docId) || !::ctx.isInitialized) return
+        val l = withContext(Dispatchers.IO) { read(docId) }
+        if (!recs.containsKey(docId)) recs[docId] = l
     }
 
     private fun save(docId: String, l: List<Rec>) {

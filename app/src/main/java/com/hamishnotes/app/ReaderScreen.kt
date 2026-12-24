@@ -14,6 +14,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -2730,37 +2731,66 @@ private fun SelectionBar(s: DocSession) {
 
 /** أوامر التحديد الحر: لون، نسخ، حذف، تم. التحريك بالسحب والتكبير بالمقبض. */
 @Composable
-private fun LassoBar(s: DocSession) {
+internal fun LassoBar(s: DocSession) {
     val c = AppController
     var toText by remember { mutableStateOf(false) }
     var changeFont by remember { mutableStateOf(false) }
     val sel = s.lassoSel
-    val firstT = sel?.strokes?.filter { it.t > 0 }?.minOfOrNull { it.t } ?: 0L
+    val firstT = remember(sel) { sel?.strokes?.filter { it.t > 0 }?.minOfOrNull { it.t } ?: 0L }
     val rec = if (firstT > 0) AudioNotes.recAt(s.id, firstT) else null
-    CtxBar {
-        CtxBtn("Aa " + L("تغيير الخط", "Change font"), primary = true) { if (Premium.require(PremiumFeature.TO_TEXT)) changeFont = true }
-        CtxBtn(L("إلى نص", "To text")) { if (Premium.require(PremiumFeature.TO_TEXT)) toText = true }
-        CtxBtn(L("نسخ", "Copy")) { s.lassoCopy() }
-        AsImageBtn(s)
-        CtxBtn(L("حذف", "Delete"), color = Palette.Danger) { s.lassoDelete() }
-        CtxMore { close ->
-            CtxItem(L("تكرار", "Duplicate")) { close(); s.lassoDuplicate() }
-            CtxItem("☺ " + L("ملصق", "Sticker")) { close(); StickerStore.saveFromLasso(s) }
-            // تشغيل التسجيل الصوتي من لحظة كتابة أول خط محدد
-            if (rec != null) CtxItem(L("▶ الصوت", "▶ Audio"), Palette.NavyText) { close(); AudioNotes.play(rec, firstT - rec.start - 2000L) }
-            Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                c.penPalette.take(6).forEach { col ->
-                    Box(
-                        Modifier.size(34.dp).clip(CircleShape).clickable { s.lassoRecolor(col); close() },
-                        contentAlignment = Alignment.Center
-                    ) { Box(Modifier.size(22.dp).clip(CircleShape).background(col).border(1.dp, Palette.Divider, CircleShape)) }
+    val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 420
+    androidx.compose.runtime.CompositionLocalProvider(LocalCtxPad provides if (narrow) 8.dp else 11.dp) {
+        CtxBar {
+            if (rec != null) RecordingBtn(rec, firstT, narrow)
+            CtxBtn(L("نسخ", "Copy")) { s.lassoCopy() }
+            AsImageBtn(s)
+            CtxBtn(L("حذف", "Delete"), color = CtxDanger) { s.lassoDelete() }
+            CtxMenu("⋯", L("المزيد", "More")) { close ->
+                TabMenuItem(L("تغيير الخط", "Change font"), R.drawable.ph_text) { close(); if (Premium.require(PremiumFeature.TO_TEXT)) changeFont = true }
+                TabMenuItem(L("إلى نص", "To text"), R.drawable.ph_text_scan) { close(); if (Premium.require(PremiumFeature.TO_TEXT)) toText = true }
+                TabMenuItem(L("تكرار", "Duplicate"), R.drawable.ph_copy) { close(); s.lassoDuplicate() }
+                TabMenuItem(L("ملصق", "Sticker"), R.drawable.ph_sticker) { close(); StickerStore.saveFromLasso(s) }
+                TabMenuDivider()
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    PhIcon(R.drawable.ph_palette, DlgColors.sub, 19.dp)
+                    Spacer(Modifier.width(8.dp))
+                    c.penPalette.take(6).forEach { col ->
+                        Box(
+                            Modifier.size(36.dp).clip(CircleShape).clickable { s.lassoRecolor(col); close() },
+                            contentAlignment = Alignment.Center
+                        ) { Box(Modifier.size(22.dp).clip(CircleShape).background(col).border(1.dp, DlgColors.border, CircleShape)) }
+                    }
                 }
+                TabMenuDivider()
+                TabMenuItem(L("تم", "Done"), R.drawable.ph_check) { close(); s.lassoSel = null }
             }
-            CtxItem(L("تم", "Done")) { close(); s.lassoSel = null }
         }
     }
     if (toText) InkToTextDialog(s) { toText = false }
     if (changeFont) ChangeFontDialog(s) { changeFont = false }
+}
+
+/** يشغّل التسجيل من لحظة كتابة أول خط محدد، ويصير «إيقاف مؤقت» ما دام هذا التسجيل يعمل. */
+@Composable
+private fun RecordingBtn(rec: AudioNotes.Rec, firstT: Long, narrow: Boolean) {
+    /** الكتابة التي بدأ التشغيل منها: بعد الإيقاف المؤقت يكمل من حيث توقف، وكتابة أخرى تبدأ من وقتها. */
+    var from by remember { mutableStateOf(0L) }
+    val mine = AudioNotes.playing?.id == rec.id
+    val running = mine && !AudioNotes.paused
+    androidx.compose.animation.AnimatedContent(
+        running,
+        transitionSpec = { androidx.compose.animation.fadeIn(tween(220)).togetherWith(androidx.compose.animation.fadeOut(tween(160))) },
+        label = "recording"
+    ) { on ->
+        if (on) CtxBtn(if (narrow) L("إيقاف", "Pause") else L("إيقاف مؤقت", "Pause"), primary = true, icon = R.drawable.ph_pause) { AudioNotes.togglePause() }
+        else CtxBtn(if (narrow) L("التسجيل", "Audio") else L("تشغيل التسجيل", "Play recording"), primary = true, icon = R.drawable.ph_play) {
+            if (mine && from == firstT) AudioNotes.togglePause()
+            else {
+                from = firstT
+                AudioNotes.play(rec, firstT - rec.start - AudioMarks.LEAD)
+            }
+        }
+    }
 }
 
 /** بعد الضغط المطوّل على مكان فارغ في الصفحة: لصق المنسوخ هنا، أو إضافة سريعة في المكان نفسه. */
@@ -3062,6 +3092,11 @@ private fun PageView(
     val tapeTapId = remember { arrayOfNulls<PointerId>(1) }
     val tapeTapAt = remember { arrayOfNulls<Offset>(1) }
     val tapeTapT = remember { longArrayOf(0L) }
+    /** نقرة إصبع قد تكون على علامة تسجيل. */
+    val audioTapId = remember { arrayOfNulls<PointerId>(1) }
+    val audioTapAt = remember { arrayOfNulls<Offset>(1) }
+    val audioTapMark = remember { arrayOfNulls<AudioPara>(1) }
+    val audioTapT = remember { longArrayOf(0L) }
     // لمسة إصبع على تظليل والملخص مفتوح
     val markTapId = remember { arrayOfNulls<PointerId>(1) }
     val markTapAt = remember { arrayOfNulls<Offset>(1) }
@@ -3301,6 +3336,9 @@ private fun PageView(
             }
         }
 
+        // علامات التسجيل: تحت الكتابة فلا تغطي حرفًا (AudioMarks.kt)
+        AudioMarkLayer(session, index, strokes, ratio, wPx, paperColor.takeIf { ref?.src?.startsWith("blank:") == true }, bmp, night)
+
         // الهايلايتر وملء الأشكال: تحت النص والكتابة
         InkLayer("${session.id}:$index:u", underInk, night, visRect, Modifier.fillMaxSize(), under = true) { settlePending(it, under = true) }
         // الحي منها (أثناء الرسم) وما لم يظهر بعد في صورتها: تحت النص والكتابة أيضاً
@@ -3431,6 +3469,38 @@ private fun PageView(
                         while (true) {
                             val ev = carry ?: awaitPointerEvent()
                             carry = null
+                            // نقرة إصبع على علامة تسجيل تشغّله أو توقفه (وفي وضع القراءة أيضًا)؛ القلم يكتب فوقها كالمعتاد
+                            var onAudioMark = false
+                            run {
+                                val touches = ev.changes.count { it.pressed && it.type == PointerType.Touch }
+                                val press = ev.changes.firstOrNull { it.type == PointerType.Touch && it.changedToDown() }
+                                if (press != null) {
+                                    val writes = fingerInk(ev)
+                                    // الإصبع الذي يكتب: الدائرة نفسها فقط، وإلا فمساحة لمس مريحة حولها
+                                    val m = if (touches == 1 && !session.sideOpen() && !PenInput.stylusActiveRecently())
+                                        session.audioMarkAt(index, press.position, (if (writes) 14 else 24).dp.toPx()) else null
+                                    audioTapId[0] = if (m != null) press.id else null
+                                    audioTapMark[0] = m
+                                    audioTapAt[0] = press.position
+                                    audioTapT[0] = System.currentTimeMillis()
+                                    onAudioMark = m != null && writes
+                                } else if (touches > 1) audioTapId[0] = null
+                                val aid = audioTapId[0]
+                                if (aid != null) {
+                                    val ch = ev.changes.firstOrNull { it.id == aid }
+                                    val start = audioTapAt[0]
+                                    if (ch == null || start == null || (ch.position - start).getDistance() > viewConfiguration.touchSlop) {
+                                        audioTapId[0] = null
+                                    } else if (!ch.pressed) {
+                                        audioTapId[0] = null
+                                        if (System.currentTimeMillis() - audioTapT[0] < 400L) audioTapMark[0]?.let {
+                                            session.tapAudioMark(it)
+                                            ch.consume()
+                                        }
+                                    }
+                                }
+                            }
+                            if (onAudioMark) continue
                             // وضع القراءة فقط: لا كتابة ولا مسح؛ الحدث يمرّ للتمرير والتكبير
                             if (AppController.readOnly) continue
                             // لمس الورقة يغلق نافذة إعدادات الصفحة الجانبية

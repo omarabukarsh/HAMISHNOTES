@@ -532,6 +532,11 @@ class DocSession(entry: DocEntry) {
     private var snapshot: EditSnapshot? = null
     private var disposed = false
 
+    /** علامات التسجيل المعروضة في كل صفحة (AudioMarks.kt)، لنقرة الإصبع. */
+    internal val audioMarks = HashMap<Int, List<AudioMarkArt>>()
+    /** بدايات الفقرات المسجّلة في الصفحات المعروضة: (التسجيل، الموضع فيه). */
+    internal val audioStarts = mutableStateMapOf<Int, List<Pair<String, Long>>>()
+
     /** الملف مفتوحًا قبل اكتمال تحميل الكتابة: تُعرض منه الصفحة الأخيرة فورًا للقراءة فقط. */
     var previewDoc by mutableStateOf<PdfDoc?>(null)
         private set

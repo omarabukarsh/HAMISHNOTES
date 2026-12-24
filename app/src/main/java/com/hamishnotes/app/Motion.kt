@@ -299,6 +299,8 @@ fun DropdownMenu(
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
     shadowElevation: Dp = 8.dp,
     fromEdge: Boolean = false,
+    /** حد رفيع يكبر مع القائمة (لا مع fromEdge). */
+    border: androidx.compose.foundation.BorderStroke? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     if (fromEdge) {
@@ -336,7 +338,8 @@ fun DropdownMenu(
                     .sizeIn(minWidth = 112.dp, maxWidth = 280.dp),
                 shape = shape,
                 color = containerColor,
-                shadowElevation = shadowElevation
+                shadowElevation = shadowElevation,
+                border = border
             ) {
                 Column(
                     Modifier.width(IntrinsicSize.Max).verticalScroll(rememberScrollState()),

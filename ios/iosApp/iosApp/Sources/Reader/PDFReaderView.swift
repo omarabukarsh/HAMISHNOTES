@@ -26,10 +26,19 @@ struct PDFReaderView: UIViewRepresentable {
     }
 
     func updateUIView(_ host: ReaderHostView, context: Context) {
-        host.pdfView.backgroundColor = UIColor(Palette.readerDesk)
+        host.pdfView.backgroundColor = Self.desk(UIColor(Palette.readerDesk), night: app.nightPages)
         host.night.isHidden = !app.nightPages
         context.coordinator.setNight(app.nightPages)
         context.coordinator.refreshTools()
+    }
+}
+
+extension PDFReaderView {
+    /// لون ما حول الصفحة. طبقة القراءة الليلية تعكس كل ما تحتها، فاللون الداكن يُعكس مسبقًا كي يبقى داكنًا (كان يظهر أبيض).
+    static func desk(_ c: UIColor, night: Bool) -> UIColor {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard night, c.getRed(&r, green: &g, blue: &b, alpha: &a), r + g + b < 1.5 else { return c }
+        return UIColor(red: 1 - r, green: 1 - g, blue: 1 - b, alpha: 1)
     }
 }
 

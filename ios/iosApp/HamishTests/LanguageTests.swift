@@ -130,4 +130,11 @@ final class LanguageTests: XCTestCase {
         XCTAssertEqual(TranslateLang.target(chosen: "en", source: "en"), "ar")
         XCTAssertEqual(TranslateLang.target(chosen: "de", source: "en"), "de")
     }
+
+    func testNightDeskStaysDark() {
+        func v(_ c: UIColor) -> CGFloat { var w: CGFloat = 0; c.getWhite(&w, alpha: nil); return w }
+        XCTAssertGreaterThan(v(PDFReaderView.desk(UIColor(white: 0.07, alpha: 1), night: true)), 0.9)
+        XCTAssertLessThan(v(PDFReaderView.desk(UIColor(white: 0.07, alpha: 1), night: false)), 0.1)
+        XCTAssertGreaterThan(v(PDFReaderView.desk(UIColor(white: 0.9, alpha: 1), night: true)), 0.85)
+    }
 }

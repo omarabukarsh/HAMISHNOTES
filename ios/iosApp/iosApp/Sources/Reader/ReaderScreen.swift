@@ -118,6 +118,13 @@ private struct ReaderContent: View {
                         .clipped()
                         .onChange(of: s.drawerOpen) { _, open in drawerMoved(open) }
                         .onAppear { if s.drawerOpen { drawerPad = drawerSpace } }
+                    #if DEBUG
+                    // اختبار التصغير: مساحة داخل الصفحة يقع فيها الإصبعان معًا
+                    if ProcessInfo.processInfo.arguments.contains("-hamishPinch") {
+                        Color.clear.frame(width: 640, height: 640).allowsHitTesting(false)
+                            .accessibilityElement().accessibilityIdentifier("pinch-area")
+                    }
+                    #endif
                     if !s.summaryOpen && !s.pageMenuOpen {
                         PageScrubber(session: s).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     }

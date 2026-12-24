@@ -142,22 +142,25 @@ final class ShotsUITests: XCTestCase {
 
     /// تكبير ثم تصغير بطيء بإصبعين (الإصبعان على الشاشة طوال الحركة): يُصوَّر فيديو ويُبحث فيه عن السواد.
     func testZoomOut() {
-        for theme in [["-hamishLight"], ["-hamishDark", "-hamishNight"]] {
-            let a = launch("reader", theme)
-            sleep(8)
-            XCTAssertFalse(a.staticTexts["ابدأ مكتبتك"].exists, "المستند لم يُفتح")
-            save("180-zoom-start" + (theme.count > 1 ? "-night" : ""))
-            let page = a.windows.firstMatch
+        for (tag, theme) in [("", ["-hamishLight"]), ("-night", ["-hamishDark", "-hamishNight"])] {
+            let a = launch("reader", theme + ["-hamishPinch"])
+            let page = a.descendants(matching: .any)["pinch-area"].firstMatch
+            XCTAssertTrue(page.waitForExistence(timeout: 25), "المستند لم يُفتح")
+            sleep(4)
+            save("180-zoom-start" + tag)
             page.pinch(withScale: 4, velocity: 2)
             sleep(3)
-            save("181-zoomed-in" + (theme.count > 1 ? "-night" : ""))
-            a.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).press(forDuration: 0.05, thenDragTo: a.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)))
-            sleep(2)
-            page.pinch(withScale: 0.1, velocity: -0.4)
+            save("181-zoomed-in" + tag)
+            // بطيء: السواد إن وُجد يظهر أثناء الحركة
+            page.pinch(withScale: 0.12, velocity: -0.35)
+            save("182-zoomed-out" + tag)
             sleep(3)
             page.pinch(withScale: 4, velocity: 2)
+            page.pinch(withScale: 4, velocity: 2)
             sleep(2)
-            page.pinch(withScale: 0.1, velocity: -1.5)
+            page.pinch(withScale: 0.12, velocity: -2)
+            page.pinch(withScale: 0.12, velocity: -2)
+            save("183-zoomed-out-fast" + tag)
             sleep(3)
             a.terminate()
         }

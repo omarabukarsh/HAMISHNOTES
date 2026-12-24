@@ -291,9 +291,27 @@ jobs:
           cp "$DATA/Documents/demo.pdf" "$RUNNER_TEMP/demo.pdf" 2>/dev/null || cp TestAssets/antibiotics.pdf "$RUNNER_TEMP/demo.pdf"
           TEST_RUNNER_SHOT_DIR="$GITHUB_WORKSPACE/shots" TEST_RUNNER_DEMO_PDF="$DATA/Documents/demo.pdf" \
             xcodebuild test -project Hamish.xcodeproj -scheme HamishShots -destination "id=$UDID" \
+            -only-testing:HamishUITests/ShotsUITests/testNewMenu \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee uitest.log | grep -E "error:|Test Case|TEST (SUCCEEDED|FAILED)" || true
           cp uitest.log "$GITHUB_WORKSPACE/shots/" || true
           ls "$GITHUB_WORKSPACE/shots" | grep -E "^13[01]" || echo "::warning::no new-menu shots"
+      # الدخول بـ Google حتى صفحة Google (دون حساب)؛ يفشل السير إن فشل الاختبار
+      - name: Google sign-in (UI test)
+        if: ${{ inputs.shots == 'true' || contains(format(' {0} ', inputs.shots), ' 160 ') }}
+        working-directory: ios/iosApp
+        shell: bash
+        run: |
+          UDID=$(xcrun simctl list devices booted -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          print([x for r in d.values() for x in r][0]['udid'])")
+          TEST_RUNNER_SHOT_DIR="$GITHUB_WORKSPACE/shots" \
+            xcodebuild test -project Hamish.xcodeproj -scheme HamishShots -destination "id=$UDID" \
+            -only-testing:HamishUITests/ShotsUITests/testGoogleSignIn \
+            CODE_SIGNING_ALLOWED=NO > signin.log 2>&1 || true
+          cp signin.log "$GITHUB_WORKSPACE/shots/"
+          grep -E "error:|Test Case|TEST (SUCCEEDED|FAILED)" signin.log || true
+          grep -q "TEST SUCCEEDED" signin.log
       - name: Record window animations (videos)
         shell: bash
         run: |

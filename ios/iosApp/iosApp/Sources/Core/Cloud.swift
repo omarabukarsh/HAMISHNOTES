@@ -20,13 +20,20 @@ enum Cloud {
     static var anonKey: String { let v = info("SupabaseAnonKey"); return v.isEmpty ? defaultAnon : v }
     static var configured: Bool { baseURL.hasPrefix("https://") && !anonKey.isEmpty }
 
-    /// هل يُعرض تسجيل الدخول؟ نسخة التجربة (Sideloadly بحساب Apple مجاني) بلا دخول: تفتح على المكتبة مباشرة.
-    static var loginOn: Bool {
+    /// الدخول بـ Apple يحتاج صلاحية لا يمنحها حساب Apple المجاني، فلا يُعرض زره في نسخة التجربة (Sideloadly).
+    static var appleOn: Bool {
         #if TEST_PREMIUM
         return false
         #else
         return true
         #endif
+    }
+    /// هل يُعرض تسجيل الدخول؟ إن لم تتوفر أي طريقة يفتح التطبيق على المكتبة مباشرة.
+    static var loginOn: Bool { appleOn || GoogleAuth.shared.configured }
+    /// وصف زر الدخول حسب الطرق المتاحة في هذه النسخة.
+    static var linkText: String {
+        if !appleOn { return L("اربط حسابك في Google", "Link your Google account") }
+        return GoogleAuth.shared.configured ? L("اربط حسابك في Google أو Apple", "Link your Google or Apple account") : L("اربط حسابك في Apple", "Link your Apple account")
     }
 
     /// يُستدعى عندما يرفض الخادم تجديد الجلسة (أُبطلت أو حُذف الحساب).

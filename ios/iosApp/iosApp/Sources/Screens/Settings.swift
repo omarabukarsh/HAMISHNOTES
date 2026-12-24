@@ -129,7 +129,7 @@ struct SettingsView: View {
                         VStack(alignment: .leading, spacing: 1) {
                             // البطاقة فاتحة في الثيمين، فالنص داكن دائمًا (كان أبيض على أصفر في الداكن فلا يُقرأ)
                             Text(L("تسجيل الدخول", "Sign in")).font(Fonts.sans(14, .bold)).foregroundColor(Color(hex: 0xFF1E2A44))
-                            Text((GoogleAuth.shared.configured ? L("اربط حسابك في Google أو Apple", "Link your Google or Apple account") : L("اربط حسابك في Apple", "Link your Apple account"))).font(Fonts.sans(11)).foregroundColor(Color(hex: 0xFF6B7280))
+                            Text(Cloud.linkText).font(Fonts.sans(11)).foregroundColor(Color(hex: 0xFF6B7280))
                         }
                     }
                     Spacer(minLength: 0)
@@ -445,7 +445,7 @@ private struct AccountPane: View {
                 }
                 .buttonStyle(.plain)
             } else {
-                GroupRow(icon: "ph_user", color: Palette.navy, title: L("تسجيل الدخول", "Sign in"), desc: (GoogleAuth.shared.configured ? L("اربط حسابك في Google أو Apple", "Link your Google or Apple account") : L("اربط حسابك في Apple", "Link your Apple account")),
+                GroupRow(icon: "ph_user", color: Palette.navy, title: L("تسجيل الدخول", "Sign in"), desc: Cloud.linkText,
                          action: { app.loginSeen = false }) { Chevron() }
             }
         }

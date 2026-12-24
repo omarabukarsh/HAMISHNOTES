@@ -65,8 +65,8 @@ targets:
         # نسخة التجربة (Sideloadly بحساب Apple مجاني) لا تقبل «تسجيل الدخول بـ Apple»؛
         # نسخة المتجر تبني بـ CODE_SIGN_ENTITLEMENTS=iosApp/Hamish-Store.entitlements (فيها applesignin)
         CODE_SIGN_ENTITLEMENTS: iosApp/Hamish.entitlements
-        # معرّف عميل Google من نوع iOS (يُمرَّر من سر GOOGLE_IOS_CLIENT_ID عند البناء)
-        GOOGLE_IOS_CLIENT_ID: ""
+        # معرّف عميل Google من نوع iOS (عام وليس سرًا؛ مضاف في Supabase ← Google ← Client IDs)
+        GOOGLE_IOS_CLIENT_ID: 769777388576-d91eufn11ap8njaqc2tvutqekf15dp7p.apps.googleusercontent.com
         # المفتاح العام لتطبيق iOS في RevenueCat (يبدأ بـ appl_)، من سر REVENUECAT_IOS_API_KEY عند البناء
         REVENUECAT_IOS_API_KEY: ""
         TARGETED_DEVICE_FAMILY: "2"

@@ -493,6 +493,7 @@ struct SignInScreen: View {
                 }
                 Spacer().frame(height: 12)
                 }
+                if Cloud.appleOn {
                 SignInWithAppleButton(.continue) { req in
                     req.requestedScopes = [.fullName, .email]
                     // رمز عشوائي يربط رمز الهوية بهذا الطلب؛ Supabase يتحقق منه
@@ -523,6 +524,7 @@ struct SignInScreen: View {
                 .clipShape(Capsule())
                 .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
                 Spacer().frame(height: 18)
+                }
                 Button { app.skipLogin() } label: {
                     Text(L("ليس الآن", "Not now")).font(Fonts.sans(15, .bold)).foregroundColor(Lib.muted)
                         .padding(.horizontal, 24).padding(.vertical, 10)

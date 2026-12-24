@@ -5,7 +5,7 @@ import UIKit
 
 /// تسجيل الدخول بحساب Google (نفس GoogleAuth.kt في أندرويد): صفحة Google الآمنة من النظام
 /// (ASWebAuthenticationSession) مع PKCE، بلا مكتبات خارجية. يعمل حتى بحساب Apple المجاني.
-/// معرّف عميل iOS يأتي من سر GOOGLE_IOS_CLIENT_ID عند البناء (مفتاح GoogleClientID في Info.plist).
+/// معرّف عميل iOS من GOOGLE_IOS_CLIENT_ID في project.yml (مفتاح GoogleClientID في Info.plist).
 final class GoogleAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
     static let shared = GoogleAuth()
     private var session: ASWebAuthenticationSession?

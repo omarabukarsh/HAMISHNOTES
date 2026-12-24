@@ -332,8 +332,12 @@ jobs:
           print([x for r in d.values() for x in r][0]['udid'])")
           DATA=$(xcrun simctl get_app_container "$UDID" com.specialnotebooks.app data)
           bad=0
+          # الاختبار يعيد تثبيت التطبيق فيتغير مسار مجلده: الملفات في مجلد ثابت خارجه
+          mkdir -p "$RUNNER_TEMP/demo"
+          cp TestAssets/antibiotics.pdf "$RUNNER_TEMP/demo/demo.pdf"
+          cp TestAssets/reading.pdf "$RUNNER_TEMP/demo/"
           ui() {
-            TEST_RUNNER_SHOT_DIR="$GITHUB_WORKSPACE/shots" TEST_RUNNER_DEMO_PDF="$DATA/Documents/demo.pdf" \
+            TEST_RUNNER_SHOT_DIR="$GITHUB_WORKSPACE/shots" TEST_RUNNER_DEMO_PDF="$RUNNER_TEMP/demo/demo.pdf" \
               xcodebuild test -project Hamish.xcodeproj -scheme HamishShots -destination "id=$UDID" \
               -only-testing:HamishUITests/ShotsUITests/$1 CODE_SIGNING_ALLOWED=NO > "$1.log" 2>&1 || bad=1
             cp "$1.log" "$GITHUB_WORKSPACE/shots/"

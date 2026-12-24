@@ -149,6 +149,8 @@ final class ShotsUITests: XCTestCase {
         for theme in [["-hamishLight"], ["-hamishDark", "-hamishNight"]] {
             let a = launch("reader", theme)
             sleep(8)
+            XCTAssertFalse(a.staticTexts["ابدأ مكتبتك"].exists, "المستند لم يُفتح")
+            save("180-zoom-start" + (theme.count > 1 ? "-night" : ""))
             let page = a.scrollViews.firstMatch.exists ? a.scrollViews.firstMatch : a.windows.firstMatch
             page.pinch(withScale: 4, velocity: 2)
             sleep(3)

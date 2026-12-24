@@ -212,9 +212,25 @@ struct ListPicker: View {
     let selected: String?
     let onPick: (String) -> Void
     @State private var open = false
+    @State private var query = ""
+
+    /// القائمة الطويلة: المختار أولًا، ثم ما يطابق البحث.
+    static func filter(_ all: [(String, String)], _ query: String, selected: String?) -> [(String, String)] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        if !q.isEmpty { return all.filter { $0.1.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil } }
+        return all.filter { $0.0 == selected } + all.filter { $0.0 != selected }
+    }
 
     var body: some View {
-        Button { open.toggle() } label: {
+        let all = options(), long = all.count > 12
+        Button {
+            if !open {
+                query = ""
+                // لوحة المفاتيح تأخذ مكان القائمة
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            }
+            open.toggle()
+        } label: {
             HStack(spacing: 6) {
                 Text(title).font(Fonts.sans(14, .bold)).foregroundColor(Dlg.text).lineLimit(1)
                 PhIcon("ph_caret_down", Dlg.sub, 13)
@@ -227,7 +243,17 @@ struct ListPicker: View {
         .accessibilityLabel(hint.isEmpty ? title : hint + ": " + title)
         .dropdown(isPresented: $open, width: 250) {
             VStack(spacing: 0) {
-                ForEach(options(), id: \.0) { o in
+                if long {
+                    HStack(spacing: 8) {
+                        PhIcon("ph_search", Dlg.sub, 16)
+                        TextField(L("ابحث عن لغة", "Search languages"), text: $query)
+                            .font(Fonts.sans(14.5)).foregroundColor(Dlg.text).autocorrectionDisabled()
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 9)
+                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Dlg.secondary))
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                }
+                ForEach(long ? Self.filter(all, query, selected: selected) : all, id: \.0) { o in
                     Button { open = false; if o.0 != selected { onPick(o.0) } } label: {
                         HStack {
                             Text(o.1).font(Fonts.sans(14.5, o.0 == selected ? .bold : .regular)).foregroundColor(Dlg.text).lineLimit(1)

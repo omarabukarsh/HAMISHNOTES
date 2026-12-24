@@ -359,7 +359,7 @@ enum Demo {
 
     private static func show(_ screen: String, _ e: DocEntry) {
         let c = AppController.shared
-        c.nightPages = screen == "night"
+        c.nightPages = screen == "night" || ProcessInfo.processInfo.arguments.contains("-hamishNight")
         c.toolbarStyle = screen == "highlighter" ? .classic : .penBar
         c.penBarOpen = false
         c.shapeActive = false

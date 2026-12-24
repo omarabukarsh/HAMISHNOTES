@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// نص الواجهة باللغة المختارة (اللغات الأخرى من ملفات الترجمة: Shared/Lang.swift).
-func L(_ ar: String, _ en: LText) -> String { I18n.lang == .ar ? ar : I18n.text(en) }
+func L(_ ar: String, _ en: LText) -> String { I18n.lang == .ar ? ar : I18n.text(en, ar) }
 
 /// نص بالعربية والإنجليزية فقط (السياسة والشروط): بقية اللغات تعرض الإنجليزية.
 func LEn(_ ar: String, _ en: String) -> String { I18n.lang == .ar ? ar : en }

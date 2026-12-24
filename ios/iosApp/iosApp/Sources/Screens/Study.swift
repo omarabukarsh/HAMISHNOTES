@@ -287,7 +287,7 @@ struct StatsView: View {
             .frame(height: 8)
             Spacer().frame(height: 8)
             let share = monthTotal > 0 ? r.total * 100 / monthTotal : 0
-            Text(L("\(share)% من الشهر · \(r.days) \(r.days == 1 ? "يوم" : "أيام")", "\(share)% of the month · \(r.days) \(r.days == 1 ? "day" : "days")") +
+            Text(L("\(share)% من الشهر · \(r.days) \(r.days == 1 ? "يوم" : "أيام")", "\(share)% of the month · \(r.days) {2|day|days}") +
                  (r.days > 0 ? L(" · بمتوسط \(formatReading(r.total / Int64(r.days))) لليوم", " · avg \(formatReading(r.total / Int64(r.days)))/day") : ""))
                 .font(Fonts.sans(12)).foregroundColor(Lib.muted)
             ForEach(0..<min(5, r.docs.count), id: \.self) { i in

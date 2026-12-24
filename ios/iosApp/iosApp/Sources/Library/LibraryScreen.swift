@@ -760,7 +760,7 @@ private struct StudyCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L("اليوم \(formatReading(today))", "Today \(formatReading(today))")).font(Fonts.sans(16, .bold)).foregroundColor(Lib.text)
                     Text(streak > 0
-                         ? L("سلسلة \(streak) \(streak == 1 ? "يوم" : "أيام")، الهدف \(goal)", "Streak \(streak) \(streak == 1 ? "day" : "days"), goal \(goal)")
+                         ? L("سلسلة \(streak) \(streak == 1 ? "يوم" : "أيام")، الهدف \(goal)", "Streak \(streak) {1|day|days}, goal \(goal)")
                          : L("الهدف \(goal)", "Goal \(goal)"))
                         .font(Fonts.sans(11)).foregroundColor(Lib.muted)
                 }

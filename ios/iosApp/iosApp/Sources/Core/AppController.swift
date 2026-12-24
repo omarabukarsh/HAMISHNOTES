@@ -816,17 +816,16 @@ final class AppController: ObservableObject {
     /// نص رسالة النقل (منفصل كي يُختبر).
     static func moveMessage(total: Int, moved: Int, folder: String) -> String {
         let label = folderLabel(folder)
-        let en = moved == 1 ? "document" : "documents"
         let skipped = total - moved
         var text: String
         if moved == 0 && folder.isEmpty { text = L("المستندات بلا مادة من قبل", "Already without a subject") }
         else if moved == 0 { text = L("المستندات في «\(label)» من قبل", "Already in “\(label)”") }
         else if total == 1 && folder.isEmpty { text = L("أُزيل المستند من المادة", "Document removed from the subject") }
         else if total == 1 { text = L("نُقل المستند إلى «\(label)»", "Document moved to “\(label)”") }
-        else if folder.isEmpty { text = L("أُزيل \(docsAr(moved)) من المادة", "\(moved) \(en) removed from their subject") }
+        else if folder.isEmpty { text = L("أُزيل \(docsAr(moved)) من المادة", "\(moved) {1|document|documents} removed from their subject") }
         else {
             let verb = moved == 1 ? "نُقل مستند واحد" : moved == 2 ? "نُقل مستندان" : "نُقل " + docsAr(moved)
-            text = L("\(verb) إلى «\(label)»", "\(moved) \(en) moved to “\(label)”")
+            text = L("\(verb) إلى «\(label)»", "\(moved) {1|document|documents} moved to “\(label)”")
         }
         if moved > 0 && skipped > 0 {
             text += L(" · \(skipped) كانت فيه من قبل", skipped == 1 ? " · 1 was already there" : " · \(skipped) were already there")

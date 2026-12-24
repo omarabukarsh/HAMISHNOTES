@@ -15,6 +15,25 @@ final class LanguageTests: XCTestCase {
         XCTAssertEqual(I18n.fill("„{2}“: {1} {x} {9}", k.args), "„Bio“: 3 {x} {9}")
     }
 
+    func testPluralWords() {
+        func t(_ n: Int) -> String { L("-", "\(n) {1|document|documents} removed from their subject") }
+        I18n.lang = .en
+        XCTAssertEqual([t(1), t(2)], ["1 document removed from their subject", "2 documents removed from their subject"])
+        I18n.lang = .de
+        XCTAssertEqual([t(1), t(2)], ["1 Dokument aus dem Fach entfernt", "2 Dokumente aus dem Fach entfernt"])
+        XCTAssertEqual(I18n.fill("{1|jour|jours}", ["0"], zeroIsOne: true), "jour")
+        // كلمة إنجليزية واحدة بمعنيين
+        XCTAssertEqual(L("قانوني", "Legal"), "Rechtliches")
+        XCTAssertEqual(L("بهامش", "Legal"), "Mit Rand")
+    }
+
+    func testLanguageSearch() {
+        let all = [("ar", "Arabic"), ("fr", "French"), ("de", "German")]
+        XCTAssertEqual(ListPicker.filter(all, "", selected: "de").map(\.0), ["de", "ar", "fr"])
+        XCTAssertEqual(ListPicker.filter(all, " FREN ", selected: "de").map(\.0), ["fr"])
+        XCTAssertTrue(ListPicker.filter(all, "x", selected: nil).isEmpty)
+    }
+
     func testMissingTextIsEnglishAndTranslatedTextIsUsed() {
         I18n.lang = .de
         XCTAssertEqual(L("نص بلا ترجمة", "No such text \(5)"), "No such text 5")
@@ -33,7 +52,7 @@ final class LanguageTests: XCTestCase {
         }
         for l in AppLang.allCases where l != .ar && l != .en {
             let t = I18n.load(l)
-            XCTAssertGreaterThan(t.count, 250, l.rawValue)
+            XCTAssertGreaterThan(t.count, 1400, l.rawValue)
             for (k, v) in t {
                 XCTAssertEqual(marks(k), marks(v), "\(l.rawValue): \(k)")
                 XCTAssertFalse(v.trimmingCharacters(in: .whitespaces).isEmpty, "\(l.rawValue): \(k)")

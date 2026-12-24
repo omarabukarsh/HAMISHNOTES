@@ -48,7 +48,7 @@ enum PremiumFeature: String, CaseIterable, Identifiable {
         case .snap: return L("يلتصق الهايلايتر بالكلمات ويُضاف نصها إلى الملخص.", "The highlighter snaps to words and adds their text to your summary.")
         case .ocr: return L("اقرأ نص الصفحات ليعمل البحث والتقاط النص في أي ملف.", "Read page text so search and text snap work in any file.")
         case .toText: return L("حوّل كتابتك اليدوية إلى نص مكتوب بلمسة.", "Turn your handwriting into typed text in one tap.")
-        case .translate: return L("حدد أي نص إنجليزي واحصل عليه بالعربية فورًا، على جهازك.", "Select any English text and get it in Arabic instantly, right on your device.")
+        case .translate: return L("حدد أي نص واحصل عليه فورًا باللغة التي تختارها، على جهازك.", "Select any text and get it instantly in the language you choose, right on your device.")
         case .record: return L("سجّل المحاضرة واسمع ما قيل لحظة كتابة كل سطر.", "Record the lecture and hear what was said as you wrote each line.")
         case .split: return L("اعرض الكتاب والملخص جنبًا إلى جنب.", "Show your book and notes side by side.")
         case .stats: return L("مخطط الشهر الكامل وتقرير وقتك في كل مادة.", "The full monthly chart and a report of your time in each subject.")

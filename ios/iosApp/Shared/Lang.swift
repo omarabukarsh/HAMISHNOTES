@@ -58,14 +58,15 @@ enum I18n {
     }
 
     /// النص بلغة الواجهة (غير العربية).
-    static func text(_ k: LText) -> String {
+    /// [ar]: يميّز معنيين لهما نص إنجليزي واحد (المفتاح في الملف «الإنجليزي¦العربي»).
+    static func text(_ k: LText, _ ar: String = "") -> String {
         if lang == .en || lang == .ar { return k.plain }
-        guard let t = table[k.key] else { return k.plain }
-        return fill(t, k.args)
+        guard let t = (k.args.isEmpty && !ar.isEmpty ? table[k.key + "¦" + ar] : nil) ?? table[k.key] else { return k.plain }
+        return fill(t, k.args, zeroIsOne: lang == .fr || lang == .pt)
     }
 
-    /// يضع القيم مكان {1} و{2}…
-    static func fill(_ t: String, _ args: [String]) -> String {
+    /// يضع القيم مكان {1} و{2}…، و{1|day|days} المفرد أو الجمع حسب القيمة الأولى.
+    static func fill(_ t: String, _ args: [String], zeroIsOne: Bool = false) -> String {
         if args.isEmpty { return t }
         var out = "", rest = Substring(t)
         while let i = rest.firstIndex(of: "{") {
@@ -73,6 +74,11 @@ enum I18n {
             let after = rest[rest.index(after: i)...]
             if let j = after.firstIndex(of: "}"), let n = Int(after[..<j]), args.indices.contains(n - 1) {
                 out += args[n - 1]
+                rest = after[after.index(after: j)...]
+            } else if let j = after.firstIndex(of: "}"), case let p = after[..<j].split(separator: "|", omittingEmptySubsequences: false),
+                      p.count == 3, let n = Int(p[0]), args.indices.contains(n - 1) {
+                let v = args[n - 1]
+                out += v == "1" || (zeroIsOne && v == "0") ? p[1] : p[2]
                 rest = after[after.index(after: j)...]
             } else {
                 out += "{"
@@ -90,7 +96,9 @@ struct LText: ExpressibleByStringInterpolation {
     let plain: String
 
     init(stringLiteral value: String) { key = value; args = []; plain = value }
-    init(stringInterpolation s: StringInterpolation) { key = s.key; args = s.args; plain = s.plain }
+    init(stringInterpolation s: StringInterpolation) { key = s.key; args = s.args; plain = s.key.contains("|") ? I18n.fill(s.key, s.args) : s.plain }
+    /// قالب جاهز بقيمه: LText("{1|day|days}", "3").
+    init(_ key: String, _ args: String...) { self.key = key; self.args = args; plain = I18n.fill(key, args) }
 
     struct StringInterpolation: StringInterpolationProtocol {
         var key = "", args: [String] = [], plain = ""

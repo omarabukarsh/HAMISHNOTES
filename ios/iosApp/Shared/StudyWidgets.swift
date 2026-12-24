@@ -116,7 +116,7 @@ enum StudyBoard {
     }
 
     static func daysWord(_ n: Int, _ en: Bool) -> String {
-        if en { return n == 1 ? "day" : "days" }
+        if en { return I18n.text(LText("{1|day|days}", "\(n)")) }
         switch n {
         case 1: return "يوم"
         case 2: return "يومان"

@@ -126,6 +126,9 @@ enum TranslateEngine {
     /// بديل للقطات والاختبارات في المحاكي (لا مكتبة ML Kit فيه).
     static var fake: ((String, String, String) async -> String)?
 
+    /// تفصيل آخر خطأ تنزيل (لفحص المحرك).
+    private(set) static var lastError = ""
+
     static func ready(_ from: String, _ to: String) -> Bool {
         #if canImport(MLKitTranslate)
         if fake != nil { return true }
@@ -143,7 +146,8 @@ enum TranslateEngine {
         #if canImport(MLKitTranslate)
         let t = Translator.translator(options: TranslatorOptions(sourceLanguage: TranslateLanguage(rawValue: from), targetLanguage: TranslateLanguage(rawValue: to)))
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
-            t.downloadModelIfNeeded(with: ModelDownloadConditions(allowsCellularAccess: true, allowsBackgroundDownloading: true)) { e in
+            t.downloadModelIfNeeded(with: ModelDownloadConditions(allowsCellularAccess: true, allowsBackgroundDownloading: false)) { e in
+                if let e { lastError = "\(e as NSError)" }
                 if e == nil { c.resume() } else { c.resume(throwing: TranslateError.download) }
             }
         }
@@ -170,7 +174,7 @@ enum TranslateEngine {
         guard ProcessInfo.processInfo.arguments.contains("-translateCheck") else { return }
         Task {
             for (a, b, s) in [("en", "ar", "The kidney filters the blood."), ("ar", "de", "الكلية تنقي الدم.")] {
-                do { print("TRANSLATE-CHECK \(a)>\(b) ok: \(try await translate(s, from: a, to: b))") } catch { print("TRANSLATE-CHECK \(a)>\(b) failed: \(error)") }
+                do { print("TRANSLATE-CHECK \(a)>\(b) ok: \(try await translate(s, from: a, to: b))") } catch { print("TRANSLATE-CHECK \(a)>\(b) failed: \(error) \(lastError)") }
             }
             print("TRANSLATE-CHECK end")
             fflush(stdout)

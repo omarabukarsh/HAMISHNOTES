@@ -5,6 +5,9 @@ import Foundation
 // نص بلا ترجمة يظهر بالإنجليزية.
 
 enum AppLang: String, CaseIterable {
+    /// الرمز بحرفين (pt لا pt-BR).
+    var code2: String { self == .pt ? "pt" : rawValue }
+
     case ar, en, id, de, es, fr, pt = "pt-BR", tr
 
     /// اسم اللغة بلغتها (في قائمة الإعدادات).

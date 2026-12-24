@@ -207,6 +207,8 @@ enum Dlg {
     static var field: Color { L ? Color(hex: 0xFFF6F8FB) : Color(hex: 0xFF1F2229) }
     static var secondary: Color { L ? Color(hex: 0xFFEEF1F6) : Color(hex: 0xFF2A2F39) }
     static var secondaryText: Color { L ? Color(hex: 0xFF2B3340) : Color(hex: 0xFFE3E7EE) }
+    static var fieldBorder: Color { L ? Color(hex: 0xFFD8DDE6) : Color(hex: 0xFF363C48) }
+    static var focus: Color { L ? Color(hex: 0xFF1265DB) : Color(hex: 0xFF4D8EF0) }
     static let primary = Color(hex: 0xFF1265DB)
     static let danger = Color(hex: 0xFFD14343)
 }

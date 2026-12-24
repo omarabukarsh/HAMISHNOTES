@@ -28,10 +28,13 @@ final class LanguageTests: XCTestCase {
     }
 
     func testLanguageSearch() {
-        let all = [("ar", "Arabic"), ("fr", "French"), ("de", "German")]
-        XCTAssertEqual(ListPicker.filter(all, "", selected: "de").map(\.0), ["de", "ar", "fr"])
-        XCTAssertEqual(ListPicker.filter(all, " FREN ", selected: "de").map(\.0), ["fr"])
-        XCTAssertTrue(ListPicker.filter(all, "x", selected: nil).isEmpty)
+        I18n.lang = .en
+        let all = ["ar", "de", "fr"]
+        XCTAssertEqual(TranslateLang.rows(all, picked: "fr", query: "", only: nil), ["fr", "ar", "de"])
+        XCTAssertEqual(TranslateLang.rows(all, picked: "fr", query: " GERM ", only: nil), ["de"])
+        XCTAssertEqual(TranslateLang.rows(all, picked: "fr", query: "deutsch", only: nil), ["de"])
+        XCTAssertEqual(TranslateLang.rows(all, picked: nil, query: "", only: ["de"]), ["de"])
+        XCTAssertTrue(TranslateLang.rows(all, picked: nil, query: "x1", only: nil).isEmpty)
     }
 
     func testMissingTextIsEnglishAndTranslatedTextIsUsed() {
@@ -82,35 +85,93 @@ final class LanguageTests: XCTestCase {
 
     // MARK: الترجمة
 
-    func testEditingTheSourceAsksForANewTranslation() {
-        var s = TranslateState("one")
-        XCTAssertTrue(s.wantsAuto)
-        s.arrived("واحد", for: "one")
-        XCTAssertFalse(s.wantsAuto)
-        s.editSource("one two")
-        XCTAssertTrue(s.changed && s.wantsAuto)
-        s.arrived("قديم", for: "one")
-        XCTAssertEqual(s.result, "واحد", "ترجمة نص قديم تُهمل")
-        s.arrived("واحد اثنان", for: "one two")
-        s.restore()
-        XCTAssertFalse(s.changed)
-        XCTAssertTrue(s.wantsAuto)
+    /// محرك وهمي: يكتب النص ولغته، ويحفظ ما طُلب.
+    private final class FakeEngine: Translating {
+        var have: Set<String> = ["en", "ar"]
+        var fails = false
+        var loads: [String] = []
+        func downloaded() -> Set<String> { have }
+        func download(_ lang: String) async throws {
+            if fails { throw TranslateError.download }
+            loads.append(lang)
+            have.insert(lang)
+        }
+        func translate(_ text: String, from: String, to: String) async throws -> String { "\(to):\(text)" }
     }
 
-    func testManualTranslationIsNeverReplacedByItself() {
-        var s = TranslateState("one")
-        s.arrived("واحد", for: "one")
-        s.editResult("واحد فقط")
-        XCTAssertTrue(s.offersAgain)
-        s.editSource("one two")
-        XCTAssertFalse(s.wantsAuto)
-        s.arrived("آلية", for: "one two")
-        XCTAssertEqual(s.result, "واحد فقط")
+    private let text = "The kidney filters the blood."
+
+    @MainActor private func state(_ e: FakeEngine, _ allowed: Bool = true) async -> TranslateState {
+        let s = TranslateState(text, engine: e, chosen: "ar", app: "ar", pause: 0, allowed: { allowed })
+        await s.job?.value
+        return s
+    }
+
+    @MainActor func testTranslationFollowsTheTextUntilEdited() async {
+        let s = await state(FakeEngine())
+        XCTAssertEqual(s.from, "en")
+        XCTAssertEqual(s.out?.text, "ar:" + text)
+        XCTAssertTrue(s.canCopy && !s.canRestore)
+        s.editSource(text + " It works.")
+        XCTAssertTrue(s.busy && s.canRestore && !s.canCopy)
+        await s.job?.value
+        XCTAssertEqual(s.out?.text, "ar:" + text + " It works.")
+        // تعديل المستخدم يبقى حتى يطلب غيره
+        s.editOut("mine")
+        s.editSource(text + " Again.")
+        await s.job?.value
+        XCTAssertEqual(s.out?.text, "mine")
+        XCTAssertTrue(s.outdated && s.canCopy)
         s.again()
-        XCTAssertTrue(s.wantsAuto)
-        s.arrived("واحد اثنان", for: "one two")
-        XCTAssertEqual(s.result, "واحد اثنان")
-        XCTAssertFalse(s.offersAgain)
+        await s.job?.value
+        XCTAssertEqual(s.out?.text, "ar:" + text + " Again.")
+        XCTAssertEqual(s.replaced?.text, "mine")
+        s.undo()
+        XCTAssertEqual(s.out?.text, "mine")
+        XCTAssertNil(s.replaced)
+        s.restore()
+        XCTAssertEqual(s.source, text)
+        XCTAssertFalse(s.outdated)
+    }
+
+    @MainActor func testEachLanguageKeepsItsOwnEdit() async {
+        let e = FakeEngine(), s = await state(e)
+        s.editOut("mine")
+        s.pickTo("de")
+        await s.job?.value
+        XCTAssertEqual(e.loads, ["de"])
+        XCTAssertEqual(s.out?.text, "de:" + text)
+        s.pickTo("ar")
+        await s.job?.value
+        XCTAssertEqual(s.out?.text, "mine")
+    }
+
+    @MainActor func testProblems() async {
+        let e = FakeEngine()
+        let s = await state(e)
+        e.fails = true
+        s.pickTo("de")
+        await s.job?.value
+        XCTAssertEqual(s.problem, .download)
+        e.fails = false
+        s.retry()
+        await s.job?.value
+        XCTAssertNil(s.problem)
+        XCTAssertEqual(s.out?.text, "de:" + text)
+        s.editSource("123")
+        await s.job?.value
+        XCTAssertEqual(s.problem, .language)
+        s.editSource("")
+        XCTAssertNil(s.out)
+        let locked = await state(FakeEngine(), false)
+        XCTAssertEqual(locked.problem, .premium)
+    }
+
+    func testAbbreviationsAreExpanded() {
+        XCTAssertEqual(TranslateText.prepare("pt with hx of DVT, dx and tx w/o delay"), ["patient with history of DVT, diagnosis and treatment without delay"])
+        XCTAssertEqual(TranslateText.prepare("Give vit k. Dose is inc. in adults"), ["Give vitamin K.", "Dose is increased in adults"])
+        XCTAssertEqual(TranslateText.prepare("Anticoagulants e.g. warfarin vs. heparin"), ["Anticoagulants for example, warfarin versus heparin"])
+        XCTAssertEqual(TranslateText.prepare("الكلية تنقي الدم."), ["الكلية تنقي الدم."])
     }
 
     func testBrokenLinesAreJoinedAndListsStay() {
@@ -126,9 +187,16 @@ final class LanguageTests: XCTestCase {
         XCTAssertNil(TranslateLang.code("xx"))
         XCTAssertEqual(TranslateLang.detect("The kidney filters the blood and regulates pressure."), "en")
         XCTAssertEqual(TranslateLang.detect("الكلية تنقي الدم وتنظم الضغط في الجسم."), "ar")
-        XCTAssertEqual(TranslateLang.target(chosen: "ar", source: "ar"), "en")
-        XCTAssertEqual(TranslateLang.target(chosen: "en", source: "en"), "ar")
-        XCTAssertEqual(TranslateLang.target(chosen: "de", source: "en"), "de")
+        // نص قصير: بحروف إنجليزية فقط إنجليزي مهما ظنّت المكتبة
+        XCTAssertEqual(TranslateLang.pick("DVT", [("nl", 0.9)]), "en")
+        XCTAssertEqual(TranslateLang.pick("القلب", [("fa", 0.6)]), "ar")
+        XCTAssertNil(TranslateLang.pick("12 + 3", []))
+        XCTAssertEqual(TranslateLang.target(chosen: "ar", source: "ar", app: "ar"), "en")
+        XCTAssertEqual(TranslateLang.target(chosen: "en", source: "en", app: "en"), "ar")
+        XCTAssertEqual(TranslateLang.target(chosen: "en", source: "en", app: "fr"), "fr")
+        XCTAssertEqual(TranslateLang.target(chosen: "de", source: "en", app: "ar"), "de")
+        XCTAssertEqual(TranslateLang.standard("en"), "ar")
+        XCTAssertEqual(TranslateLang.standard("pt"), "pt")
     }
 
     func testNightDeskStaysDark() {

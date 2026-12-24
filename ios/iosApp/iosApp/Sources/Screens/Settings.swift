@@ -75,6 +75,8 @@ struct SettingsView: View {
     @State private var doc: LegalDoc? = nil
     @State private var toolbarOpen = false
     @State private var templateOpen = false
+    @State private var pickAppLang = false
+    @State private var pickTranslateLang = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -190,14 +192,17 @@ struct SettingsView: View {
         case .general:
             GroupLabel(L("اللغة", "Language"))
             SettingsGroup {
-                GroupRow(icon: "ph_translate", color: TileBlue, title: L("لغة التطبيق", "App language")) {
-                    ListPicker(title: app.lang.title, hint: L("لغة التطبيق", "App language"), options: { AppLang.allCases.map { ($0.rawValue, $0.title) } },
-                               selected: app.lang.rawValue) { if let l = AppLang(rawValue: $0) { app.setLanguage(l) } }
+                GroupRow(icon: "ph_translate", color: TileBlue, title: L("لغة التطبيق", "App language"), action: { pickAppLang = true }) {
+                    ValueChevron(value: app.lang.title)
                 }
+                .appDialog(isPresented: $pickAppLang) { close in AppLanguageSheet(close: close) }
                 GroupDivider()
                 GroupRow(icon: "ph_translate", color: TileGreen, title: L("لغة الترجمة", "Translation language"),
-                         desc: L("اللغة التي يُترجم إليها النص المحدد في الكتاب", "The language selected text is translated into")) {
-                    LangPicker(code: app.translateTo, hint: L("لغة الترجمة", "Translation language")) { app.translateTo = $0 }
+                         desc: L("اللغة التي يُترجم إليها النص المحدد في الكتاب", "The language selected text is translated into"), action: { pickTranslateLang = true }) {
+                    ValueChevron(value: TranslateLang.name(app.translateTo))
+                }
+                .appDialog(isPresented: $pickTranslateLang) { close in
+                    TranslateLanguageSheet(title: L("ترجمة إلى", "Translate to"), picked: app.translateTo, onPick: { app.translateTo = $0 }, close: close)
                 }
             }
             GroupLabel(L("المستندات", "Documents"))

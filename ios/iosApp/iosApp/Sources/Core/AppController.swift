@@ -202,7 +202,12 @@ final class AppController: ObservableObject {
     @Published var theme: AppTheme = .navy
     @Published private(set) var lang: AppLang = .ar
     /// لغة الترجمة (الافتراضية لغة الواجهة).
-    @Published var translateTo = "ar" { didSet { prefs.set(translateTo, forKey: "translate_to") } }
+    /// لغة الترجمة التي اختارها المستخدم، أو nil: تتبع لغة التطبيق.
+    @Published private var translatePick: String? { didSet { prefs.set(translatePick, forKey: "translate_to") } }
+    var translateTo: String {
+        get { translatePick ?? TranslateLang.standard(lang.code2) }
+        set { translatePick = newValue }
+    }
     /// واجهة من اليسار إلى اليمين (كل اللغات غير العربية).
     var english: Bool { lang != .ar }
     @Published var toolbarScale: CGFloat = 1 { didSet { prefs.set(Double(toolbarScale), forKey: "toolbar_scale") } }
@@ -302,7 +307,7 @@ final class AppController: ObservableObject {
         lang = AppController.firstLang(p, existing: repo.hasLibrary)
         I18n.lang = lang
         p.set(lang.rawValue, forKey: "app_lang")
-        translateTo = p.string(forKey: "translate_to") ?? TranslateLang.code(lang.rawValue) ?? "en"
+        translatePick = p.string(forKey: "translate_to")
         toolbarScale = CGFloat(p.object(forKey: "toolbar_scale") as? Double ?? 1)
         if toolbarScale > 1.2 { toolbarScale = 1.15 } // الحجم 1.3 أُزيل: يصبح «أكبر»
         textScale = CGFloat(p.object(forKey: "text_scale") as? Double ?? 1)

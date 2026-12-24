@@ -25,12 +25,7 @@ extension Demo {
             c.openDocument(n.id)
             if let s = c.tabs.first(where: { $0.id == n.id }) { after(1.5) { marks(s, lasso: parts[0] == "markslasso") } }
         case "translate":
-            // المحاكي بلا مكتبة الترجمة: ترجمة مكتوبة سلفًا بنفس مسار النافذة
-            TranslateEngine.fake = { text, _, to in
-                try? await Task.sleep(nanoseconds: 500_000_000)
-                return to == "de" ? "Penicilline hemmen die Synthese der bakteriellen Zellwand."
-                    : text.contains("vancomycin") ? "تثبط البنسلينات والفانكومايسين بناء جدار الخلية البكتيرية." : "تثبط البنسلينات بناء جدار الخلية البكتيرية."
-            }
+            TranslateEngine.current = DemoTranslator()
             c.translateTo = "ar"
             c.openDocument(e.id)
             if let s = c.tabs.first(where: { $0.id == e.id }) { after(1.5) { s.demoTranslate = "Penicillins inhibit the synthesis of the bacterial cell wall." } }
@@ -232,5 +227,20 @@ extension Demo {
                 AppController.shared.demoSlide = pg.thumbnail(of: CGSize(width: 1600, height: 1600 * b.height / max(1, b.width)), for: .mediaBox)
             }
         }
+    }
+}
+
+/// المحاكي بلا مكتبة الترجمة: ترجمة مكتوبة سلفًا بنفس مسار النافذة.
+private final class DemoTranslator: Translating {
+    private var have: Set<String> = ["en", "ar", "fr"]
+    func downloaded() -> Set<String> { have }
+    func download(_ lang: String) async throws {
+        try await Task.sleep(nanoseconds: 4_000_000_000)
+        have.insert(lang)
+    }
+    func translate(_ text: String, from: String, to: String) async throws -> String {
+        try await Task.sleep(nanoseconds: 500_000_000)
+        if to == "de" { return "Penicilline hemmen die Synthese der bakteriellen Zellwand." }
+        return text.contains("vancomycin") ? "تثبط البنسلينات والفانكومايسين بناء جدار الخلية البكتيرية." : "تثبط البنسلينات بناء جدار الخلية البكتيرية."
     }
 }

@@ -1,7 +1,7 @@
-# Terms of Use — Special notebook
+# Terms of Use — special notebooks
 
-Last updated: December 9, 2026  
-App: Special notebook (com.hamishnotes.app) · Developer: Hamish Studio · Contact: studio.hamish@gmail.com  
+Last updated: December 24, 2026  
+App: special notebooks (com.hamishnotes.app) · Developer: Hamish Studio · Contact: studio.hamish@gmail.com  
 
 ## 1. Acceptance
 
@@ -27,8 +27,9 @@ Translation, page text reading, handwriting-to-text and summaries are produced a
 
 Your files and notes are stored on your device. You are responsible for backing them up; they may be lost if the app is uninstalled or the device fails.
 
-## 7. Special notebook Premium
+## 7. special notebooks Premium
 
+- **Free launch and early-user gift.** All features are free at launch. We may later offer special notebooks Premium; before you are asked to pay, the app and Google Play will show which features are Premium and the price. The first 1,000 accounts that sign in with Google before we start offering Premium, counted in sign-in order, receive Premium at no charge for as long as Premium is offered in the app and the account exists. The gift is personal, cannot be transferred or exchanged for money, and ends if the account is deleted or these terms are broken.
 - Premium is an optional yearly subscription sold through Google Play. The free features stay free.
 - The price, billing period and free trial are shown in your currency in Google Play before you confirm, and are charged to your Google Play account.
 - New subscribers get a 7-day free trial, once per account. Cancel before it ends to avoid being charged.
@@ -73,10 +74,10 @@ Web version: https://omarabukarsh.github.io/hamishnotes-site/terms/
 
 ---
 
-# شروط الاستخدام — Special notebook
+# شروط الاستخدام — special notebooks
 
-آخر تحديث: 9 ديسمبر 2026  
-التطبيق: Special notebook (com.hamishnotes.app) · المطوّر: Hamish Studio · للتواصل: studio.hamish@gmail.com  
+آخر تحديث: 24 ديسمبر 2026  
+التطبيق: special notebooks (com.hamishnotes.app) · المطوّر: Hamish Studio · للتواصل: studio.hamish@gmail.com  
 
 ## 1. القبول
 
@@ -102,8 +103,9 @@ Web version: https://omarabukarsh.github.io/hamishnotes-site/terms/
 
 ملفاتك وملاحظاتك محفوظة على جهازك. أنت مسؤول عن عمل نسخ احتياطية منها؛ قد تضيع عند حذف التطبيق أو تعطل الجهاز.
 
-## 7. Special notebook Premium
+## 7. special notebooks Premium
 
+- **الإطلاق المجاني وهدية الأوائل.** كل المزايا مجانية عند الإطلاق. قد نقدّم لاحقًا اشتراك Premium، وقبل أن يُطلب منك الدفع يُظهر التطبيق و Google Play المزايا التي تصبح ضمن Premium وسعرها. أول 1000 حساب يسجّل الدخول بحساب Google قبل أن نبدأ تقديم Premium، بترتيب التسجيل، يحصل على Premium دون مقابل ما دام Premium متاحًا في التطبيق وما دام الحساب موجودًا. الهدية شخصية، لا تُنقل ولا تُستبدل بمال، وتنتهي بحذف الحساب أو بمخالفة هذه الشروط.
 - Premium اشتراك سنوي اختياري يُباع عبر Google Play. المزايا المجانية تبقى مجانية.
 - يظهر السعر ومدة الفوترة والتجربة المجانية بعملتك في Google Play قبل أن تؤكد، ويُخصم المبلغ من حسابك في Google Play.
 - للمشتركين الجدد تجربة مجانية 7 أيام، مرة واحدة لكل حساب. ألغِ قبل انتهائها حتى لا يُخصم أي مبلغ.

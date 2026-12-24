@@ -1,13 +1,13 @@
-# Privacy Policy — Special notebook
+# Privacy Policy — special notebooks
 
-Last updated: December 9, 2026  
-App: Special notebook (com.hamishnotes.app) · Developer: Hamish Studio · Contact: studio.hamish@gmail.com  
+Last updated: December 24, 2026  
+App: special notebooks (com.hamishnotes.app) · Developer: Hamish Studio · Contact: studio.hamish@gmail.com  
 
 ## Summary
 
 - Your files and notes stay on your device. We never upload or see them.
 - Our server keeps only the minimum needed for your account and subscription.
-- No ads, no selling of data, no tracking or analytics tools.
+- No ads, no selling of data, no tracking, and no analytics tools of our own.
 - You can delete your account and its data at any time, in the app or on our website.
 
 ## 1. What stays on your device only
@@ -23,6 +23,7 @@ App: Special notebook (com.hamishnotes.app) · Developer: Hamish Studio · Conta
 - Device identifier: a pseudonymous code made by hashing the app's identifier on your device. It does not contain your name, and we treat it as personal data. Used to bind Premium to your device and prevent copying.
 - App integrity check (Google Play Integrity): confirms the app is the genuine copy from Google Play and the device is not compromised. Only if the check fails do we store its result with the device identifier, to prevent modified copies and fraud.
 - Technical logs: our hosting provider keeps short-lived logs (such as request time and IP address) for security and troubleshooting. We do not use them to locate or profile you.
+- Early-user list: if you signed in before Premium is offered, we store your account identifier and your sign-in order to give you the early-user gift. It is deleted with your account.
 
 ## 3. Legal bases
 
@@ -34,6 +35,7 @@ Performing what you ask for (your account and subscription), our legitimate inte
 - Google: Google sign-in, Google Play billing and Play Integrity, under the Google Privacy Policy: https://policies.google.com/privacy
 - RevenueCat (United States): manages the subscription for us. It receives your account identifier (the same random ID as on our server, not your email), your Google Play purchase records, and technical device and app information (such as device model, OS and app version, country and an install identifier), to verify and track the subscription. Privacy policy: https://www.revenuecat.com/privacy
 - Google ML Kit: page text reading, translation and handwriting-to-text run on your device; the content of your files is not sent. Language packs are downloaded from Google once, and the library sends Google technical diagnostics that do not include your name or content (https://developers.google.com/ml-kit/android-data-disclosure).
+- On-device reading models: reading text, tables and formulas on your pages uses models that run on your device (PaddleOCR, Pix2Text). Page images and their text are not sent anywhere.
 - Font library: when you download a font, the app fetches it from the public Google Fonts library through GitHub (raw.githubusercontent.com) or jsDelivr (cdn.jsdelivr.net). They receive your IP address and the request time like any download; we send nothing else.
 - Apps you choose: when you share, export or convert a PowerPoint file, the file goes to the app you pick, under that app's policy.
 
@@ -42,7 +44,8 @@ These providers process data only to provide their service. We do not sell your 
 ## 5. Permissions
 
 - Microphone: only when you use lecture recording; recordings stay on your device.
-- Notifications: only for the optional daily study reminder.
+- Notifications: for the optional daily study reminder, and to show the running study timer while you study.
+- Display over other apps: only if you turn on the floating study timer in Android settings; it shows the timer and reads nothing on your screen.
 - Photos: no photo permission; photos are chosen with the Android photo picker.
 - Fingerprint or device lock: Android verifies you when you open a locked document; the app never receives your fingerprint. The PIN is stored hashed on your device.
 - Internet: only for your account, subscription, language packs and fonts.
@@ -71,7 +74,7 @@ You can access, correct, delete or export your data, and object to or restrict i
 
 ## 10. Children
 
-Special notebook is a general study tool and is not directed at children under 13. We do not knowingly collect data from children under 13; if you believe a child has created an account, contact us and we will delete it.
+special notebooks is a general study tool and is not directed at children under 13. We do not knowingly collect data from children under 13; if you believe a child has created an account, contact us and we will delete it.
 
 ## 11. Changes
 
@@ -85,16 +88,16 @@ Web version: https://omarabukarsh.github.io/hamishnotes-site/privacy/
 
 ---
 
-# سياسة الخصوصية — Special notebook
+# سياسة الخصوصية — special notebooks
 
-آخر تحديث: 9 ديسمبر 2026  
-التطبيق: Special notebook (com.hamishnotes.app) · المطوّر: Hamish Studio · للتواصل: studio.hamish@gmail.com  
+آخر تحديث: 24 ديسمبر 2026  
+التطبيق: special notebooks (com.hamishnotes.app) · المطوّر: Hamish Studio · للتواصل: studio.hamish@gmail.com  
 
 ## الخلاصة
 
 - ملفاتك وملاحظاتك على جهازك فقط، ولا نرفعها ولا نطّلع عليها.
 - نحفظ على خادمنا الحد الأدنى اللازم لحسابك واشتراكك فقط.
-- لا إعلانات، ولا بيع للبيانات، ولا أدوات تتبّع أو تحليلات.
+- لا إعلانات، ولا بيع للبيانات، ولا تتبّع، ولا أدوات تحليلات خاصة بنا.
 - يمكنك حذف حسابك وبياناته في أي وقت، من التطبيق أو من موقعنا.
 
 ## 1. ما يبقى على جهازك فقط
@@ -110,6 +113,7 @@ Web version: https://omarabukarsh.github.io/hamishnotes-site/privacy/
 - معرّف الجهاز: رمز مستعار ناتج عن تشفير معرّف التطبيق في جهازك. لا يتضمن اسمك، ونعامله كبيانات شخصية. يُستخدم لربط Premium بجهازك ومنع نسخه.
 - فحص سلامة التطبيق (Google Play Integrity): يؤكد أن التطبيق نسخة أصلية من Google Play وأن الجهاز سليم. لا نحفظ نتيجته مع معرّف الجهاز إلا إذا فشل، لمنع النسخ المعدّلة والاحتيال.
 - سجلات تقنية: يحفظ مزوّد الخادم سجلات قصيرة المدة (مثل وقت الطلب وعنوان IP) للأمان وتشخيص الأعطال، ولا نستخدمها لتحديد موقعك أو تكوين ملف عنك.
+- قائمة الأوائل: إن سجّلت الدخول قبل تقديم Premium، نحفظ معرّف حسابك وترتيب تسجيلك لنمنحك هدية الأوائل، وتُحذف مع حسابك.
 
 ## 3. الأسس القانونية
 
@@ -121,6 +125,7 @@ Web version: https://omarabukarsh.github.io/hamishnotes-site/privacy/
 - Google: تسجيل الدخول بحساب Google، والدفع عبر Google Play، وPlay Integrity، وفق سياسة خصوصية Google: https://policies.google.com/privacy
 - RevenueCat (الولايات المتحدة): يدير الاشتراك نيابة عنا. يصله معرّف حسابك (نفس المعرّف العشوائي في خادمنا، لا بريدك)، وسجلات شرائك من Google Play، ومعلومات تقنية عن الجهاز والتطبيق (مثل طراز الجهاز وإصدار النظام والتطبيق والبلد ومعرّف التثبيت)، للتحقق من الاشتراك ومتابعته. سياسة خصوصيته: https://www.revenuecat.com/privacy
 - Google ML Kit: قراءة النص والترجمة وتحويل الكتابة إلى نص تعمل على جهازك، ولا يُرسل محتوى ملفاتك. تُنزَّل حزم اللغات من Google مرة واحدة، وترسل المكتبة إلى Google بيانات تشخيصية تقنية لا تتضمن اسمك ولا محتواك (https://developers.google.com/ml-kit/android-data-disclosure).
+- نماذج القراءة على الجهاز: قراءة النصوص والجداول والمعادلات في صفحاتك تتم بنماذج تعمل على جهازك (PaddleOCR وPix2Text)، ولا تُرسل صور الصفحات أو نصوصها إلى أي جهة.
 - مكتبة الخطوط: عند تنزيل خط يجلبه التطبيق من مكتبة Google Fonts العامة عبر GitHub (raw.githubusercontent.com) أو jsDelivr (cdn.jsdelivr.net). يصلهما عنوان IP ووقت الطلب كأي تنزيل، ولا نرسل شيئًا آخر.
 - تطبيقات تختارها: عند مشاركة ملف أو تصديره أو تحويل ملف باوربوينت، يذهب الملف إلى التطبيق الذي تختاره، وفق سياسته.
 
@@ -129,7 +134,8 @@ Web version: https://omarabukarsh.github.io/hamishnotes-site/privacy/
 ## 5. الأذونات
 
 - الميكروفون: فقط عند تسجيل المحاضرة، والتسجيل يبقى على جهازك.
-- الإشعارات: فقط لتذكير المذاكرة اليومي الاختياري.
+- الإشعارات: لتذكير المذاكرة اليومي الاختياري، ولإظهار مؤقت المذاكرة أثناء جلستك.
+- الظهور فوق التطبيقات الأخرى: فقط إن فعّلت المؤقت العائم من إعدادات Android، وهو يعرض المؤقت ولا يقرأ شيئًا من شاشتك.
 - الصور: لا إذن للصور؛ تُختار الصور بأداة اختيار الصور في Android.
 - البصمة أو قفل الجهاز: يتحقق منها نظام Android عند فتح مستند مقفل، ولا نحصل على بصمتك. الرمز السري محفوظ مشفّرًا على جهازك.
 - الإنترنت: فقط للحساب والاشتراك وحزم اللغات والخطوط.
@@ -158,7 +164,7 @@ Web version: https://omarabukarsh.github.io/hamishnotes-site/privacy/
 
 ## 10. الأطفال
 
-Special notebook أداة دراسة عامة، غير موجّهة للأطفال دون 13 عامًا. لا نجمع عن علم بيانات أطفال دون 13 عامًا؛ إن علمت أن طفلًا أنشأ حسابًا فراسلنا لنحذفه.
+special notebooks أداة دراسة عامة، غير موجّهة للأطفال دون 13 عامًا. لا نجمع عن علم بيانات أطفال دون 13 عامًا؛ إن علمت أن طفلًا أنشأ حسابًا فراسلنا لنحذفه.
 
 ## 11. التغييرات
 

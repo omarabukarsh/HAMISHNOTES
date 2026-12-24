@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +36,8 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -117,26 +120,34 @@ internal fun dropAt(p: Float): FloatArray {
     return floatArrayOf(1f, 1f, 0f, 1f)
 }
 
+/** حشوة الزر على الجانبين: أضيق حين يكثر ما في الشريط على شاشة ضيقة. */
+internal val LocalCtxPad = androidx.compose.runtime.staticCompositionLocalOf { 11.dp }
+
 /** زر في الشريط: عادي، أو أساسي بخلفية كحلية — بنفس المقاس في الحالتين. */
 @Composable
 internal fun CtxBtn(
     label: String,
     primary: Boolean = false,
     color: Color = if (LocalCtxNeutral.current) Palette.BarFg else Palette.ChromeFg,
+    icon: Int? = null,
     onClick: () -> Unit
 ) {
+    val fg = if (primary) Color.White else color
     Box(
         Modifier.height(34.dp).clip(CtxBtnShape)
             .background(if (primary) Palette.Navy else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp),
+            .padding(horizontal = LocalCtxPad.current),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            label, fontSize = 13.5.sp, maxLines = 1,
-            color = if (primary) Color.White else color,
-            fontWeight = if (primary) FontWeight.Bold else FontWeight.Medium
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (icon != null) PhIcon(icon, fg, 16.dp)
+            Text(
+                label, fontSize = 13.5.sp, maxLines = 1,
+                color = fg,
+                fontWeight = if (primary) FontWeight.Bold else FontWeight.Medium
+            )
+        }
     }
 }
 
@@ -150,6 +161,29 @@ internal fun CtxMore(label: String = "⋯", mark: Boolean = false, content: @Com
             expanded = open, onDismissRequest = { open = false },
             shape = RoundedCornerShape(14.dp), containerColor = Palette.Surface, shadowElevation = 12.dp
         ) { content { open = false } }
+    }
+}
+
+/**
+ * زر يفتح قائمة أوامر بشكل قائمة التبويب (أيقونة ثم الاسم)، تخرج منه وتنكمش إليه بحركة التطبيق.
+ * الصفوف TabMenuItem وTabMenuDivider.
+ */
+@Composable
+internal fun CtxMenu(label: String, description: String? = null, content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Box(
+            (if (open) Modifier.clip(CtxBtnShape).background(Palette.NavySoft) else Modifier)
+                .semantics { if (description != null) contentDescription = description }
+        ) { CtxBtn(label) { open = true } }
+        com.hamishnotes.app.DropdownMenu(
+            expanded = open, onDismissRequest = { open = false },
+            modifier = Modifier.width(290.dp), offset = androidx.compose.ui.unit.DpOffset(0.dp, 6.dp),
+            shape = RoundedCornerShape(16.dp), containerColor = DlgColors.card, shadowElevation = 10.dp,
+            border = androidx.compose.foundation.BorderStroke(1.dp, DlgColors.border)
+        ) {
+            androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) { content { open = false } }
+        }
     }
 }
 

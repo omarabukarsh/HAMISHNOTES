@@ -259,9 +259,9 @@ internal fun AreaBar(s: DocSession) {
 internal fun AsImageBtn(s: DocSession) {
     val context = LocalContext.current
     val save = rememberAreaSaver(s)
-    CtxMore(L("كصورة", "As image") + " ▾", mark = true) { close ->
-        if (UiPrefs.summariesOn) CtxItem(L("إلى الملخصات", "To summaries")) { close(); s.areaToSummary() }
-        CtxItem(L("نسخ كصورة", "Copy as image")) { close(); s.areaCopy(context) }
-        CtxItem(L("حفظ في الجهاز", "Save to device")) { close(); save() }
+    CtxMenu(L("كصورة", "As image") + " ▾") { close ->
+        if (UiPrefs.summariesOn) TabMenuItem(L("إلى الملخصات", "To summaries"), R.drawable.ph_summary) { close(); s.areaToSummary() }
+        TabMenuItem(L("نسخ كصورة", "Copy as image"), R.drawable.ph_copy) { close(); s.areaCopy(context) }
+        TabMenuItem(L("حفظ في الجهاز", "Save to device"), R.drawable.ph_export) { close(); save() }
     }
 }

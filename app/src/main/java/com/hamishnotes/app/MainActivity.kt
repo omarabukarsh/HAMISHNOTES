@@ -585,7 +585,7 @@ private fun TabMenu(id: String, expanded: Boolean, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun TabMenuItem(label: String, icon: Int, tint: Color = DlgColors.sub, onClick: () -> Unit) {
+internal fun TabMenuItem(label: String, icon: Int, tint: Color = DlgColors.sub, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -597,7 +597,7 @@ private fun TabMenuItem(label: String, icon: Int, tint: Color = DlgColors.sub, o
 }
 
 @Composable
-private fun TabMenuDivider() {
+internal fun TabMenuDivider() {
     Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp).fillMaxWidth().height(1.dp).background(DlgColors.border))
 }
 

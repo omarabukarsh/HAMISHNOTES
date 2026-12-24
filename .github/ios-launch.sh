@@ -3,7 +3,10 @@
 # الاستعمال: ios-launch.sh <Hamish-iPad.ipa> <إصدار iOS الرئيسي>
 set -eo pipefail
 shopt -s nullglob
-IPA=$1; OS=$2
+IPA=$(cd "$(dirname "$1")" && pwd)/$(basename "$1"); OS=$2
+mkdir -p "launch-$OS"; cd "launch-$OS"
+DIAG=~/Library/Logs/DiagnosticReports
+rm -f $DIAG/*Hamish*
 unzip -q "$IPA"
 APP=Payload/Hamish.app
 # غلاف فارغ تضيفه Xcode للمكتبة المدموجة في البرنامج، ولا يرتبط به البرنامج؛ محاكي iOS 26 يرفض تثبيته بعد التحويل
@@ -38,7 +41,8 @@ ALIVE=$(xcrun simctl spawn $ID launchctl list | grep -c "com.specialnotebooks.ap
 xcrun simctl spawn $ID launchctl list | grep specialnotebooks || true
 xcrun simctl spawn $ID log show --last 2m --predicate 'process == "Hamish" OR eventMessage CONTAINS "specialnotebooks"' --style compact > out/log.txt 2>&1 || true
 sleep 5
-cp ~/Library/Logs/DiagnosticReports/*Hamish* out/ 2>/dev/null || true
+cp $DIAG/*Hamish* out/ 2>/dev/null || true
 ls -la out
 for c in out/*.ips; do echo "::error::crashed: $c"; head -c 1500 "$c"; exit 1; done
 test "$ALIVE" -ge 1 || { echo "::error::app is not running"; exit 1; }
+xcrun simctl shutdown $ID

@@ -78,7 +78,7 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if !app.loginSeen {
+            if Cloud.loginOn && !app.loginSeen {
                 SignInScreen()
             } else {
                 main

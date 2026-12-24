@@ -57,25 +57,14 @@ jobs:
         with:
           name: Hamish-iPad
           path: out/Hamish-iPad.ipa
-
-  # الملف نفسه يُفتح قبل تسليمه: المحاكي العادي يبني Debug دون مكتبة Google، فلا يكشف كل ما يُغلق نسخة الجهاز
-  launch:
-    needs: ipa
-    runs-on: macos-15
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ['18', '26']
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: Hamish-iPad
-      - name: Launch the IPA
-        run: bash .github/ios-launch.sh Hamish-iPad.ipa ${{ matrix.os }}
+      # الملف نفسه يُفتح قبل تسليمه: المحاكي العادي يبني Debug دون مكتبة Google، فلا يكشف كل ما يُغلق نسخة الجهاز
+      - name: Launch the IPA (iPadOS 26)
+        run: bash .github/ios-launch.sh out/Hamish-iPad.ipa 26
+      - name: Launch the IPA (iPadOS 18)
+        if: success() || failure()
+        run: bash .github/ios-launch.sh out/Hamish-iPad.ipa 18
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: launch-${{ matrix.os }}
-          path: out
+          name: launch
+          path: launch-*/out

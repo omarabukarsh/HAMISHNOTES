@@ -115,6 +115,7 @@ struct SettingsView: View {
                 if selected == nil { CloseButton { dismiss() } }
             }
             .padding(.leading, 8).padding(.bottom, 12)
+            if Cloud.loginOn || app.accountEmail != nil {
             Button { page = .account } label: {
                 HStack(spacing: 10) {
                     if let email = app.accountEmail {
@@ -135,6 +136,7 @@ struct SettingsView: View {
                 }
                 .padding(10)
                 .background(RoundedRectangle(cornerRadius: 14).fill(LinearGradient(colors: [Color(hex: 0xFFFAFBFC), Color(hex: 0xFFE3EDFC)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+            }
             }
             Spacer().frame(height: 12)
             ScrollView {
@@ -411,6 +413,7 @@ private struct AccountPane: View {
     @State private var deleting = false
 
     var body: some View {
+        if Cloud.loginOn || app.accountEmail != nil {
         GroupLabel(L("حسابك", "Your account"))
         SettingsGroup {
             if let email = app.accountEmail {
@@ -451,6 +454,7 @@ private struct AccountPane: View {
             Button(L("إلغاء", "Cancel"), role: .cancel) {}
         } message: { Text(L("تبقى ملفاتك وملاحظاتك على هذا الجهاز.", "Your files and notes stay on this device.")) }
         .sheet(isPresented: $deleting) { DeleteAccountSheet().environmentObject(app) }
+        }
         GroupLabel(L("الاشتراك", "Subscription"))
         SettingsGroup {
             if pm.active && pm.testMode && !pm.hasStoreProduct {

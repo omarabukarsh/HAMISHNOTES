@@ -20,6 +20,15 @@ enum Cloud {
     static var anonKey: String { let v = info("SupabaseAnonKey"); return v.isEmpty ? defaultAnon : v }
     static var configured: Bool { baseURL.hasPrefix("https://") && !anonKey.isEmpty }
 
+    /// هل يُعرض تسجيل الدخول؟ نسخة التجربة (Sideloadly بحساب Apple مجاني) بلا دخول: تفتح على المكتبة مباشرة.
+    static var loginOn: Bool {
+        #if TEST_PREMIUM
+        return false
+        #else
+        return true
+        #endif
+    }
+
     /// يُستدعى عندما يرفض الخادم تجديد الجلسة (أُبطلت أو حُذف الحساب).
     static var onSessionExpired: (() -> Void)?
 

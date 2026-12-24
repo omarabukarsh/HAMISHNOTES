@@ -131,7 +131,9 @@ final class LanguageTests: XCTestCase {
         XCTAssertNil(s.replaced)
         s.restore()
         XCTAssertEqual(s.source, text)
-        XCTAssertFalse(s.outdated)
+        // التعديل كُتب لنص آخر: يبقى، ويُنبَّه المستخدم
+        XCTAssertTrue(s.outdated)
+        XCTAssertEqual(s.out?.text, "mine")
     }
 
     @MainActor func testEachLanguageKeepsItsOwnEdit() async {

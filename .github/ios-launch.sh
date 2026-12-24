@@ -6,6 +6,8 @@ shopt -s nullglob
 IPA=$1; OS=$2
 unzip -q "$IPA"
 APP=Payload/Hamish.app
+# غلاف فارغ تضيفه Xcode للمكتبة المدموجة في البرنامج، ولا يرتبط به البرنامج؛ محاكي iOS 26 يرفض تثبيته بعد التحويل
+if ! otool -L $APP/Hamish | grep -q onnxruntime; then rm -rf $APP/Frameworks/onnxruntime.framework; fi
 for f in $APP/Hamish $APP/PlugIns/*.appex/HamishWidget $APP/Frameworks/*.framework/*; do
   if file "$f" | grep -q Mach-O; then
     xcrun vtool -set-build-version 7 17.4 18.5 -replace -output "$f.sim" "$f" && mv "$f.sim" "$f" && chmod +x "$f"

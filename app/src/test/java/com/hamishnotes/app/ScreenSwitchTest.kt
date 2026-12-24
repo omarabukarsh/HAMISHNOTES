@@ -13,8 +13,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -101,7 +104,102 @@ class ScreenSwitchTest {
         assertEquals(listOf("c"), alive)
     }
 
+    /** الرعشة في 708: بعد انتقال فيه تلاشٍ كانت القديمة تختفي في أول إطار من الانتقال التالي ثم تعود. */
+    @Test fun leavingScreenIsFullyVisibleFromTheFirstFrameOfEverySwitch() {
+        ready.add("b")
+        val seen = ArrayList<Float>()
+        rule.setContent {
+            SwitchHost(target, { it }, { it in ready }, { _, _ -> 900L }, { _, _ -> 120 }, onLeavingAlpha = { seen.add(it) }) { Box(Modifier.fillMaxSize()) }
+        }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        for (to in listOf("b", "a", "b", "a")) {
+            seen.clear()
+            go(to)
+            rule.mainClock.advanceTimeBy(600)
+            assertTrue("$to $seen", seen.size > 2 && seen.first() == 1f && seen.last() < 0.2f)
+            // يخف ولا يعود
+            for ((x, y) in seen.zipWithNext()) assertTrue("$to $seen", y <= x)
+        }
+    }
+
+    /** نوت لها صورة: تظهر من أول إطار، وتبقى حتى تجهز الحية تحتها. */
+    @Test fun savedPictureShowsAtOnceAndStaysUntilTheLiveOneIsReady() {
+        val pic = Still(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).asImageBitmap(), 0f)
+        rule.setContent {
+            SwitchHost(target, { it }, { it in ready }, { _, _ -> 500L }, { _, _ -> 0 }, still = { if (it == "b") pic else null }) { s ->
+                DisposableEffect(s) { alive.add(s); onDispose { alive.remove(s) } }
+                Box(Modifier.fillMaxSize())
+            }
+        }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        fun covered() = rule.onAllNodesWithTag("still").fetchSemanticsNodes().size == 1
+        rule.runOnUiThread { target = "b"; Snapshot.sendApplyNotifications() }
+        rule.mainClock.advanceTimeByFrame()
+        assertTrue(covered())
+        // البناء بعد ظهور الصورة لا قبله
+        assertEquals(listOf("a"), alive)
+        rule.mainClock.advanceTimeBy(700)
+        assertEquals(listOf("b"), alive)
+        assertTrue(covered())
+        change { ready.add("b") }
+        rule.mainClock.advanceTimeBy(100)
+        assertTrue(!covered())
+        // الرجوع إلى شاشة بلا صورة لا يُبقي صورة الأخرى
+        go("a")
+        rule.mainClock.advanceTimeBy(200)
+        assertTrue(!covered())
+        assertEquals(listOf("a"), alive)
+    }
+
     // ---------- مستندات حقيقية ----------
+
+    private fun entry(id: String, locked: Boolean = false) = DocEntry(id, id, DocType.PDF, "$id.pdf", 0, 20, 0L, 0L, false, 3, locked = locked)
+
+    @Test fun pictureIsUsedOnlyWhenNothingChanged() {
+        val s = open("pic")
+        AppController.library.add(entry("pic"))
+        fun save() = TabPictures.put(s, Still(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).asImageBitmap(), 0f), TabPictures.sign(s))
+        try {
+            save()
+            assertNotNull(TabPictures.get(s))
+            fun stale(what: String, f: () -> Unit) {
+                save()
+                f()
+                assertNull(what, TabPictures.get(s))
+                assertEquals(0, TabPictures.size)
+            }
+            stale("ink") { s.annotations = mapOf(3 to listOf(Ink(listOf(Pt(0.1f, 0.1f, 1f)), Color.Black, 0.004f))) }
+            stale("pages") { s.pdf!!.replacePages(s.pdf!!.pages.drop(1)) }
+            stale("theme") { ThemeState.theme = if (ThemeState.light) AppTheme.NAVY else AppTheme.LIGHT }
+            stale("zoom") { s.scale = 2f }
+            stale("bookmark") { s.toggleBookmark(3) }
+            stale("lock") { AppController.library.run { removeAll { it.id == "pic" }; add(entry("pic", locked = true)) } }
+            stale("deleted") { AppController.library.removeAll { it.id == "pic" } }
+        } finally {
+            AppController.library.removeAll { it.id == "pic" }
+            ThemeState.theme = AppTheme.NAVY
+            TabPictures.clear()
+        }
+    }
+
+    @Test fun picturesStayWithinTheirLimit() {
+        val max = TabPictures.maxBytes
+        val all = listOf("p1", "p2", "p3").map { open(it) }
+        all.forEach { AppController.library.add(entry(it.id)) }
+        try {
+            TabPictures.maxBytes = 2L * 100 * 100 * 4
+            all.forEach { TabPictures.put(it, Still(Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888).asImageBitmap(), 0f), TabPictures.sign(it)) }
+            assertEquals(2, TabPictures.size)
+            assertNull(TabPictures.get(all[0]))
+            assertNotNull(TabPictures.get(all[2]))
+        } finally {
+            TabPictures.maxBytes = max
+            TabPictures.clear()
+            AppController.library.removeAll { e -> all.any { it.id == e.id } }
+        }
+    }
 
     private lateinit var repo: LibraryRepository
     private val sessions = ArrayList<DocSession>()

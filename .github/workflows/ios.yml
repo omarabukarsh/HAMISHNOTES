@@ -5,6 +5,7 @@ on:
     paths:
       - 'ios/**'
       - '.github/workflows/ios.yml'
+      - '.github/ios-launch.sh'
   workflow_dispatch:
 
 concurrency:
@@ -56,3 +57,25 @@ jobs:
         with:
           name: Hamish-iPad
           path: out/Hamish-iPad.ipa
+
+  # الملف نفسه يُفتح قبل تسليمه: المحاكي العادي يبني Debug دون مكتبة Google، فلا يكشف كل ما يُغلق نسخة الجهاز
+  launch:
+    needs: ipa
+    runs-on: macos-15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ['18', '26']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Hamish-iPad
+      - name: Launch the IPA
+        run: bash .github/ios-launch.sh Hamish-iPad.ipa ${{ matrix.os }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launch-${{ matrix.os }}
+          path: out

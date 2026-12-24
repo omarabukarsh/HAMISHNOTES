@@ -71,7 +71,7 @@ final class PremiumUI: ObservableObject {
 ///   فالاشتراك يتبع الحساب على أي جهاز. مفتاح iOS العام (appl_) من سر REVENUECAT_IOS_API_KEY عند البناء.
 /// - نسخة المتجر تبدأ بالإطلاق المجاني: كل المزايا مفتوحة حتى يُشغَّل الاشتراك عن بُعد
 ///   (Supabase ← app_config ← subscriptions.enabled)، دون تحديث التطبيق.
-/// - نسخة التجربة (TEST_PREMIUM): مفتاح Test Store من RevenueCat، وإن لم يتوفر فزر الاشتراك يفتح Premium محليًا.
+/// - نسخة التجربة (TEST_PREMIUM): مفتاح Test Store من RevenueCat (بناء Debug وحده)، وإن لم يتوفر فزر الاشتراك يفتح Premium محليًا.
 /// - دون مفتاح RevenueCat: الشراء عبر StoreKit 2 مباشرة كما كان.
 final class Premium: ObservableObject {
     static let shared = Premium()
@@ -120,6 +120,11 @@ final class Premium: ObservableObject {
         #else
         // نسخة المتجر لا تقبل إلا المفتاح العام لتطبيق App Store
         if !k.hasPrefix("appl_") { k = "" }
+        #endif
+        #if !DEBUG
+        // مكتبة RevenueCat تُغلق التطبيق عمدًا إن وُجد مفتاح Test Store في بناء Release (ومنه ملف IPA للتجربة):
+        // دون مفتاح appl_ يفتح زر الاشتراك Premium محليًا
+        if k.hasPrefix("test_") { k = "" }
         #endif
         return k
     }

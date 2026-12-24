@@ -359,7 +359,7 @@ private fun shapeIcon(k: ShapeKind): Int = when (k) {
     ShapeKind.ELLIPSE -> R.drawable.ph_shape_ellipse
 }
 
-/** شريط الأشكال: التعرف على الأشكال، أنواع الأشكال، اللون، وإعدادات الخط. */
+/** شريط الأشكال: أنواع الأشكال، اللون، وإعدادات الخط. */
 @Composable
 fun ShapeBar() {
     val c = AppController
@@ -372,12 +372,6 @@ fun ShapeBar() {
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // التعرّف على الأشكال المرسومة بالقلم
-                // «ارسم وأبقِ»: التعرّف على الشكل المرسوم بالقلم عند إبقائه ثابتًا
-                TBtn(selected = PenPrefs.drawAndHold, onClick = { PenPrefs.changeDrawAndHold(!PenPrefs.drawAndHold) }) {
-                    PhIcon(R.drawable.ph_shape_detect, barTint(PenPrefs.drawAndHold))
-                }
-                ToolbarSep()
                 ShapeKind.values().forEach { k ->
                     val sel = PenPrefs.shapeKind == k
                     TBtn(selected = sel, onClick = { PenPrefs.changeShapeKind(k) }) { PhIcon(shapeIcon(k), barTint(sel)) }

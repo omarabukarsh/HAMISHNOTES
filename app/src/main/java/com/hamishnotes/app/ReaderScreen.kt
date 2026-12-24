@@ -2352,7 +2352,7 @@ internal fun Modifier.zoomAndPan(
 }
 
 @Composable
-private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
+internal fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
@@ -2392,53 +2392,17 @@ private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
         val pad = with(density) { 12.dp.toPx() }
         val gap = with(density) { 14.dp.toPx() }
 
-        fun pageH(i: Int, sc: Float): Float = (vw * sc - 2f * pad).coerceAtLeast(1f) / pdf.ratio(i)
-
-        /**
-         * تكبير/تصغير بنسبة rIn مع إبقاء نقطة المحتوى التي كانت تحت prev
-         * تحت now (مركز الأصابع). الحساب مطلق (فهرس صفحة + إزاحة) فلا يتأثر بتأخر التخطيط.
-         */
+        /** تكبير/تصغير بنسبة rIn مع إبقاء نقطة المحتوى التي كانت تحت prev تحت now (مركز الأصابع). */
         fun applyZoom(rIn: Float, prev: Offset, now: Offset) {
-            val s0 = s.scale
-            val s1 = (s0 * rIn).coerceIn(MIN_SCALE, 4f)
-            val r = s1 / s0
             val n = pdf.count
             if (n <= 0) return
-
-            // أفقي
-            val newPan = if (s1 <= 1.001f) 0f
-            else ((s.panX + prev.x) * r - now.x).coerceIn(0f, vw * (s1 - 1f))
-
-            // رأسي: نحدد الصفحة والنسبة داخلها تحت أصابعنا قبل التكبير
-            val first = s.listState.firstVisibleItemIndex.coerceIn(0, n - 1)
-            var dFirst = 0f
-            for (k in 0 until first) dFirst += pageH(k, s0) + gap
-            val sPos = dFirst + s.listState.firstVisibleItemScrollOffset
-            val yc = sPos + prev.y - pad
-            var p = 0
-            var d = 0f
-            while (p < n - 1 && d + pageH(p, s0) + gap <= yc) {
-                d += pageH(p, s0) + gap
-                p++
-            }
-            val frac = if (yc <= 0f) 0f else ((yc - d) / pageH(p, s0)).coerceIn(0f, 1f)
-
-            // ثم نحسب موضع التمرير الجديد بحيث تبقى نفس النقطة تحت now
-            var d1 = 0f
-            for (k in 0 until p) d1 += pageH(k, s1) + gap
-            val yc1 = d1 + frac * pageH(p, s1)
-            val newPos = (yc1 - now.y + pad).coerceAtLeast(0f)
-            var q = 0
-            var dq = 0f
-            while (q < n - 1 && dq + pageH(q, s1) + gap <= newPos) {
-                dq += pageH(q, s1) + gap
-                q++
-            }
-            val off = (newPos - dq).roundToInt().coerceAtLeast(0)
-
-            s.scale = s1
-            s.panX = newPan
-            scope.launch(start = CoroutineStart.UNDISPATCHED) { s.listState.scrollToItem(q, off) }
+            val z = zoomSpot(
+                n, pdf::ratio, s.scale, s.panX, s.listState.firstVisibleItemIndex.coerceIn(0, n - 1),
+                s.listState.firstVisibleItemScrollOffset, vw, pad, gap, rIn, prev, now, MIN_SCALE, 4f
+            )
+            s.scale = z.scale
+            s.panX = z.pan
+            scope.launch(start = CoroutineStart.UNDISPATCHED) { s.listState.scrollToItem(z.page, z.offset) }
         }
 
         /**
@@ -2506,7 +2470,8 @@ private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
                 val n = pdf.count
                 withContext(Dispatchers.IO) {
                     val ctx = coroutineContext
-                    val around = (first - 3..first + visible + 6).filter { it in 0 until n }
+                    // الأقرب أولًا، ثم ما قد يكشفه التصغير فوق الظاهر
+                    val around = ((first - 3..first + visible + PINCH_AROUND) + (first - PINCH_AROUND until first - 3).reversed()).filter { it in 0 until n }
                     for (k in around) {
                         if (!ctx.isActive) return@withContext
                         try {
@@ -2546,6 +2511,9 @@ private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
         // بلا تحريك: تغيّر العرض في كل إطار كان يعيد قياس صفحات المستند ورسمها طوال حركة الدرج (لاق)؛
         // الدرج نفسه ينزلق فوق المساحة، فتتغير الصفحات مرة واحدة فقط
         val pageTouch = remember(s) { PageTouch() }
+        val expectW = remember(s, vw, pad) {
+            { androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { (vw * s.scale - 2f * pad).roundToInt() } }
+        }
         val sidePad = if (s.drawerOpen && wide) (PAGES_PANEL_W + 24).dp else 0.dp
         Box(
             Modifier.fillMaxSize().padding(start = sidePad)
@@ -2567,6 +2535,8 @@ private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
                 onPanX = { dx -> panFn.value(dx) }
             )
         ) {
+            // القائمة فيها الظاهر قبل القرصة فقط؛ ما يكشفه التصغير يُرسم خلفها من الصور المحفوظة
+            PinchBackdrop(s, pdf, { pinchK }, { pinchTx }, { pinchTy })
             LazyColumn(
                 state = s.listState,
                 modifier = Modifier.onGloballyPositioned {
@@ -2601,7 +2571,8 @@ private fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
                             ratio = pdf.ratio(i),
                             strokes = s.annotations[i] ?: emptyList(),
                             pageImages = s.images[i] ?: emptyList(),
-                            session = s
+                            session = s,
+                            expectW = expectW
                         )
                     }
                 }
@@ -3008,7 +2979,9 @@ private fun PageView(
     ratio: Float,
     strokes: List<Ink>,
     pageImages: List<ImageItem>,
-    session: DocSession
+    session: DocSession,
+    /** عرض الصفحة المتوقع بالبكسل قبل قياسها. */
+    expectW: () -> Int
 ) {
     val scope = rememberCoroutineScope()
     val view = LocalView.current
@@ -3016,12 +2989,12 @@ private fun PageView(
     val renderW = renderWidthFor(wPx)
 
     // أولًا نسخة صغيرة سريعة (فلا تظهر صفحة فارغة عند التمرير السريع)، ثم النسخة الواضحة
+    // (بعد التكبير تبدأ الصفحة بصورتها القديمة نفسها التي كانت تظهر أثناء القرصة)
     val lastRef = remember { arrayOfNulls<PageRef>(1) }
-    val bmp by produceState<Bitmap?>(
-        pdf.cached(ref, renderW) ?: pdf.cached(ref, PREVIEW_W), pdf, ref, renderW
-    ) {
+    val firstBmp = remember { pdf.bestCached(ref, renderWidthFor(expectW())) }
+    val bmp by produceState(firstBmp, pdf, ref, renderW) {
         if (lastRef[0] != ref) {
-            value = pdf.cached(ref, renderW) ?: pdf.cached(ref, PREVIEW_W)
+            value = pdf.bestCached(ref, if (renderW > 0) renderW else renderWidthFor(expectW()))
             lastRef[0] = ref
         }
         if (renderW > 0) {
@@ -3052,13 +3025,17 @@ private fun PageView(
         }
     }
 
-    val paperColor = remember(ref) {
-        val src = ref?.src
-        if (src != null && src.startsWith("blank:")) Color(Templates.parse(src).second) else Color.White
-    }
+    val paperColor = remember(ref) { paperOf(ref) }
 
     // الصور المضافة
-    val bitmaps = remember { mutableStateMapOf<String, ImageBitmap>() }
+    val bitmaps = remember {
+        // الموجود في الذاكرة يظهر من أول إطار
+        mutableStateMapOf<String, ImageBitmap>().apply {
+            pageImages.forEach { item ->
+                ImageCache.get(AppController.repo.imageFile(session.id, item.file).absolutePath)?.let { put(item.file, it.asImageBitmap()) }
+            }
+        }
+    }
     pageImages.forEach { item ->
         key(item.file) {
             LaunchedEffect(item.file) {

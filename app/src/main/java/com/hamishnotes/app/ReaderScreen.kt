@@ -3026,7 +3026,8 @@ private fun PageView(
             }
             if (b != null) value = b
             // جاهزة للظهور (والصفحة التالفة كذلك: لن تتحسن)
-            session.sharpPages[index] = true
+            // الحالة تُكتب من الخيط الرئيسي وحده
+            withContext(Dispatchers.Main.immediate) { session.sharpPages[index] = true }
         }
     }
     DisposableEffect(session, index) { onDispose { session.sharpPages.remove(index) } }

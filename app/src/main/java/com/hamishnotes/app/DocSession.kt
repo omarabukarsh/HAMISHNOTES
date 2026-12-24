@@ -627,7 +627,7 @@ class DocSession(entry: DocEntry) {
         probeSizesLater(doc, file, repo)
         // فهرس الملف (إن وُجد) يُقرأ في الخلفية بعد أن تُرسم الصفحة: قراءته تمر على الملف كله
         val layer = textLayer
-        AppController.scope.launch {
+        outlineJob = AppController.scope.launch {
             delay(OUTLINE_DELAY)
             if (disposed) return@launch
             val items = withContext(Dispatchers.IO) { layer?.outline("main") ?: emptyList() }
@@ -641,6 +641,7 @@ class DocSession(entry: DocEntry) {
 
     private var ocrLoad: Job? = null
     private var sizesJob: Job? = null
+    private var outlineJob: Job? = null
 
     /** تغييرات ترتيب الصفحات التي حدثت قبل اكتمال تحميل النص: رقم الصفحة القديم ← أرقامها الجديدة. */
     private val ocrMoves = ArrayList<(Int) -> List<Int>>()
@@ -2284,6 +2285,8 @@ class DocSession(entry: DocEntry) {
         flushPersist()
         if (!disposed && status is SessionStatus.Ready) runCatching { sweepImages() }
         disposed = true
+        // المهلة قبل قراءة الفهرس كانت تُبقي النوت المغلقة وصورها في الذاكرة حتى تنتهي
+        outlineJob?.cancel()
         ocrJob?.cancel()
         inkReadJob?.cancel()
         richJob?.cancel()

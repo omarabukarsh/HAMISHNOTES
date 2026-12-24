@@ -1479,7 +1479,7 @@ object AppController {
             val active = prefs.getString("active", null)
             ids.forEach { id ->
                 // المستندات المقفلة لا تُفتح تلقائيًا بعد إعادة تشغيل التطبيق
-                library.firstOrNull { it.id == id && !it.locked }?.let { openSession(it, activate = false) }
+                library.firstOrNull { it.id == id && !it.locked }?.let { openSession(it, activate = false, restoring = true) }
             }
             activeId = active?.takeIf { a -> tabs.any { it.id == a } }
             libraryLoaded = true
@@ -1509,15 +1509,26 @@ object AppController {
         saveLibrary()
     }
 
-    private fun openSession(entry: DocEntry, activate: Boolean) {
+    /** تبويب مستعاد عند تشغيل التطبيق ينتظر حتى يظهر المستند المفتوح أمام المستخدم، فلا يزاحمه. */
+    private fun mustWait(s: DocSession): Boolean {
+        if (!libraryLoaded) return true
+        val now = tabs.firstOrNull { it.id == activeId } ?: return false
+        return now !== s && s.id != splitId && now.status is SessionStatus.Loading
+    }
+
+    private fun openSession(entry: DocEntry, activate: Boolean, restoring: Boolean = false) {
         val s = DocSession(entry)
         tabs.add(s)
         if (activate) activeId = entry.id
         scope.launch {
+            if (restoring) while (mustWait(s)) delay(30)
+            if (s !in tabs) return@launch
             s.load(repo.file(entry), repo)
             if (s.status is SessionStatus.Ready) {
                 s.applyPending()
-                // قراءة النص تبدأ تلقائيًا دون انتظار المستخدم
+                // قراءة النص تبدأ تلقائيًا دون انتظار المستخدم، بعد أن تُرسم الصفحة الظاهرة
+                delay(1200)
+                if (s !in tabs) return@launch
                 s.startOcr()
                 s.startRich()
             }
@@ -1950,12 +1961,18 @@ object AppController {
 
     /** المستند مفتوحًا في تبويب، أو تحميله مؤقتًا (من المكتبة) ثم إغلاقه. */
     private suspend fun <T> withDocSession(id: String, block: suspend (DocSession) -> T): T? {
-        tabs.firstOrNull { it.id == id && it.status is SessionStatus.Ready }?.let { return block(it) }
+        tabs.firstOrNull { it.id == id && it.status is SessionStatus.Ready }?.let {
+            it.awaitLoaded()
+            return block(it)
+        }
         val entry = library.firstOrNull { it.id == id } ?: return null
         val s = DocSession(entry)
         s.load(repo.file(entry), repo)
         return try {
-            if (s.status is SessionStatus.Ready) block(s) else null
+            if (s.status is SessionStatus.Ready) {
+                s.awaitLoaded()
+                block(s)
+            } else null
         } finally {
             s.dispose()
         }

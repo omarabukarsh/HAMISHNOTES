@@ -2,6 +2,7 @@ package com.hamishnotes.app
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.util.LruCache
@@ -16,7 +17,10 @@ import java.io.File
  *  "part:<ملف>"    ملف PDF أُضيف لاحقًا
  *  "blank:<قالب>"  صفحة فارغة
  */
-data class PageRef(val src: String, val index: Int, val ratio: Float)
+data class PageRef(val src: String, val index: Int, val ratio: Float) {
+    /** الصفحة نفسها، ولو تغيّر مقاسها المؤقت إلى الحقيقي. */
+    fun samePage(o: PageRef?): Boolean = o != null && src == o.src && index == o.index
+}
 
 /**
  * ذاكرة مؤقتة للصفحات المرسومة، بحد أقصى للذاكرة حتى لا تمتلئ مع الملفات الكبيرة.
@@ -71,10 +75,69 @@ object ImageCache {
     }
 }
 
-class PdfDoc private constructor(private val id: String) {
-    private class Source(val pfd: ParcelFileDescriptor, val renderer: PdfRenderer)
+/** ملف صفحات مفتوح. لا يُستعمل إلا من خيط واحد في الوقت نفسه (PdfDoc يضمن ذلك). */
+interface PageSource {
+    val pageCount: Int
 
-    private val sources = HashMap<String, Source>()
+    /** عرض الصفحة ÷ ارتفاعها. */
+    fun ratio(index: Int): Float
+
+    /** يرسم الصفحة على خلفية بيضاء في الصورة التي يعيدها [target] لمقاسها (وتحويلها إن وُجد). */
+    fun render(index: Int, target: (Int, Int) -> Pair<Bitmap, Matrix?>): Bitmap
+
+    fun close()
+}
+
+/** ملف PDF على الجهاز. يرمي استثناءً إن كان تالفًا أو محميًا. */
+class PdfFileSource(file: File) : PageSource {
+    private val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    private val renderer = try {
+        PdfRenderer(pfd)
+    } catch (t: Throwable) {
+        try {
+            pfd.close()
+        } catch (e: Throwable) {
+        }
+        throw t
+    }
+
+    override val pageCount: Int = renderer.pageCount
+
+    override fun ratio(index: Int): Float {
+        val p = renderer.openPage(index)
+        try {
+            return if (p.height > 0) p.width.toFloat() / p.height.toFloat() else PdfDoc.DEFAULT_RATIO
+        } finally {
+            p.close()
+        }
+    }
+
+    override fun render(index: Int, target: (Int, Int) -> Pair<Bitmap, Matrix?>): Bitmap {
+        val p = renderer.openPage(index)
+        try {
+            val (b, m) = target(p.width, p.height)
+            b.eraseColor(android.graphics.Color.WHITE)
+            p.render(b, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            return b
+        } finally {
+            p.close()
+        }
+    }
+
+    override fun close() {
+        try {
+            renderer.close()
+        } catch (e: Throwable) {
+        }
+        try {
+            pfd.close()
+        } catch (e: Throwable) {
+        }
+    }
+}
+
+class PdfDoc private constructor(private val id: String, private val opener: (File) -> PageSource) {
+    private val sources = HashMap<String, PageSource>()
     private var closed = false
 
     /** قائمة الصفحات الظاهرة بالترتيب (حالة يراقبها الواجهة). */
@@ -94,34 +157,75 @@ class PdfDoc private constructor(private val id: String) {
     fun cached(ref: PageRef?, widthPx: Int): Bitmap? =
         if (ref == null) null else PageCache.get(key(ref, widthPx))
 
-    /** يفتح ملف PDF كمصدر صفحات ويعيد صفحاته. خارج الخيط الرئيسي. */
+    /** يفتح ملف PDF كمصدر صفحات ويعيد صفحاته بمقاساتها. خارج الخيط الرئيسي. */
     fun addSource(srcKey: String, file: File): List<PageRef> {
-        val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-        var opened: PdfRenderer? = null
-        try {
-            val r = PdfRenderer(pfd)
-            opened = r
-            val refs = (0 until r.pageCount).map { i ->
-                val p = r.openPage(i)
-                try {
-                    PageRef(srcKey, i, if (p.height > 0) p.width.toFloat() / p.height.toFloat() else 0.707f)
-                } finally {
-                    p.close()
-                }
+        val n = openSource(srcKey, file)
+        val refs = (0 until n).map { PageRef(srcKey, it, 0f) }
+        refs.forEach { probe(it) }
+        return refs.map { it.copy(ratio = known(it) ?: DEFAULT_RATIO) }
+    }
+
+    /** يفتح الملف دون فتح صفحاته، ويعيد عددها. */
+    private fun openSource(srcKey: String, file: File): Int {
+        val s = opener(file)
+        synchronized(this) {
+            if (closed) {
+                s.close()
+                return 0
             }
-            synchronized(this) { sources[srcKey] = Source(pfd, r) }
-            return refs
-        } catch (t: Throwable) {
-            try {
-                opened?.close()
-            } catch (e: Throwable) {
-            }
-            try {
-                pfd.close()
-            } catch (e: Throwable) {
-            }
-            throw t
+            sources[srcKey] = s
+            ratios[srcKey] = FloatArray(s.pageCount)
         }
+        return s.pageCount
+    }
+
+    // ---------- مقاسات الصفحات ----------
+
+    /**
+     * نسبة كل صفحة في كل ملف مصدر؛ 0 = لم تُعرف بعد. تُقرأ دون قفل PdfDoc: القفل محجوز طوال رسم الصفحة،
+     * والخيط الرئيسي لا ينتظره.
+     */
+    private val ratios = java.util.concurrent.ConcurrentHashMap<String, FloatArray>()
+
+    /** نسبة الصفحة المعروفة (الصفحات الفارغة تحمل نسبتها معها)، أو null إن لم تُعرف بعد. */
+    private fun known(ref: PageRef): Float? {
+        if (ref.src.startsWith("blank:")) return ref.ratio
+        return ratios[ref.src]?.getOrNull(ref.index)?.takeIf { it > 0f }
+    }
+
+    /** مقاسها في القائمة مؤقت، ويمكن قراءته من ملفها. */
+    fun needsProbe(ref: PageRef): Boolean = ratios[ref.src]?.getOrNull(ref.index)?.let { it <= 0f } ?: false
+
+    /** يقرأ مقاس صفحة واحدة من الملف إن لم يُعرف. خارج الخيط الرئيسي. */
+    fun probe(ref: PageRef) {
+        synchronized(this) {
+            val list = ratios[ref.src] ?: return
+            if (closed || ref.index !in list.indices || list[ref.index] > 0f) return
+            // صفحة تالفة: تأخذ المقاس المعتاد، ولا تمنع فتح بقية الملف
+            list[ref.index] = try {
+                sources[ref.src]?.ratio(ref.index)?.takeIf { it > 0f && it.isFinite() } ?: DEFAULT_RATIO
+            } catch (t: Throwable) {
+                DEFAULT_RATIO
+            }
+        }
+    }
+
+    /** يضع المقاسات المعروفة مكان المؤقتة في القائمة. ترتيب الصفحات لا يتغيّر. من الخيط الرئيسي. */
+    fun applyKnownRatios() {
+        var changed = false
+        val next = pages.map { r ->
+            val k = known(r)
+            if (k == null || k == r.ratio) r else { changed = true; r.copy(ratio = k) }
+        }
+        if (changed) pages = next
+    }
+
+    /** المقاسات كما عُرفت حتى الآن، لحفظها للفتح القادم. */
+    fun knownRatios(): Map<String, FloatArray> = ratios.mapValues { it.value.copyOf() }
+
+    private fun seed(srcKey: String, saved: FloatArray?) {
+        val list = ratios[srcKey] ?: return
+        if (saved != null && saved.size == list.size) saved.copyInto(list)
     }
 
     private fun draw(ref: PageRef, widthPx: Int): Bitmap? {
@@ -133,16 +237,10 @@ class PdfDoc private constructor(private val id: String) {
             return b
         }
         val src = sources[ref.src] ?: return null
-        if (ref.index < 0 || ref.index >= src.renderer.pageCount) return null
-        val page = src.renderer.openPage(ref.index)
-        try {
-            val h = (widthPx * page.height.toFloat() / page.width).toInt().coerceAtLeast(1)
-            val b = Bitmap.createBitmap(widthPx, h, Bitmap.Config.ARGB_8888)
-            b.eraseColor(android.graphics.Color.WHITE)
-            page.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            return b
-        } finally {
-            page.close()
+        if (ref.index < 0 || ref.index >= src.pageCount) return null
+        return src.render(ref.index) { pw, ph ->
+            val h = (widthPx * ph.toFloat() / pw).toInt().coerceAtLeast(1)
+            Bitmap.createBitmap(widthPx, h, Bitmap.Config.ARGB_8888) to null
         }
     }
 
@@ -172,8 +270,8 @@ class PdfDoc private constructor(private val id: String) {
         if (ref == null || fullW <= 0 || w <= 0 || h <= 0) return null
         return synchronized(this) {
             if (closed || !alive()) return null
-            val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             if (ref.src.startsWith("blank:")) {
+                val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 val fullH = fullW / ref.ratio
                 val c = Canvas(b)
                 c.translate(-left.toFloat(), -top.toFloat())
@@ -181,22 +279,14 @@ class PdfDoc private constructor(private val id: String) {
                 Templates.draw(c, fullW.toFloat(), fullH, style.first, style.second)
                 return b
             }
-            val src = sources[ref.src]
-            if (src == null || ref.index < 0 || ref.index >= src.renderer.pageCount) {
-                b.recycle()
-                return null
-            }
-            val page = src.renderer.openPage(ref.index)
-            try {
-                val k = fullW.toFloat() / page.width
-                val m = android.graphics.Matrix()
+            val src = sources[ref.src] ?: return null
+            if (ref.index < 0 || ref.index >= src.pageCount) return null
+            src.render(ref.index) { pw, _ ->
+                val k = fullW.toFloat() / pw
+                val m = Matrix()
                 m.setScale(k, k)
                 m.postTranslate(-left.toFloat(), -top.toFloat())
-                b.eraseColor(android.graphics.Color.WHITE)
-                page.render(b, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                b
-            } finally {
-                page.close()
+                Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) to m
             }
         }
     }
@@ -214,16 +304,7 @@ class PdfDoc private constructor(private val id: String) {
         synchronized(this) {
             if (!closed) {
                 closed = true
-                sources.values.forEach { s ->
-                    try {
-                        s.renderer.close()
-                    } catch (e: Throwable) {
-                    }
-                    try {
-                        s.pfd.close()
-                    } catch (e: Throwable) {
-                    }
-                }
+                sources.values.forEach { it.close() }
                 sources.clear()
             }
         }
@@ -231,30 +312,55 @@ class PdfDoc private constructor(private val id: String) {
     }
 
     companion object {
+        const val DEFAULT_RATIO = 0.707f
+
         /**
-         * @param saved قائمة الصفحات المحفوظة (null = المستند لم يُعدَّل، فكل صفحات الملف الأصلي بالترتيب)
+         * يفتح المستند دون انتظار مقاسات كل الصفحات: تُقرأ مقاسات الصفحة [at] وما حولها فقط، وتأخذ البقية
+         * مقاسها مؤقتًا حتى تُقرأ في الخلفية (probe ثم applyKnownRatios).
+         *
+         * @param saved قائمة الصفحات المحفوظة (null = المستند لم يُعدَّل، فكل صفحات الملف الأصلي بالترتيب).
+         *   نسبة 0 فيها = لم تكن معروفة عند الحفظ.
+         * @param sizes مقاسات محفوظة من فتح سابق (ملف المصدر ← نسبة كل صفحة)
          */
-        fun open(id: String, main: File, partsDir: File, saved: List<PageRef>?): PdfDoc {
-            val doc = PdfDoc(id)
+        fun open(
+            id: String,
+            main: File,
+            partsDir: File,
+            saved: List<PageRef>?,
+            at: Int = 0,
+            sizes: Map<String, FloatArray> = emptyMap(),
+            opener: (File) -> PageSource = ::PdfFileSource
+        ): PdfDoc {
+            val doc = PdfDoc(id, opener)
             try {
-                val mainPages = doc.addSource("main", main)
-                if (saved == null) {
-                    doc.replacePages(mainPages)
-                } else {
+                val n = doc.openSource("main", main)
+                doc.seed("main", sizes["main"])
+                val all = (0 until n).map { PageRef("main", it, 0f) }
+                var list = all
+                if (saved != null) {
                     val failed = HashSet<String>()
                     saved.map { it.src }
                         .filter { it.startsWith("part:") }
                         .distinct()
                         .forEach { k ->
                             try {
-                                doc.addSource(k, File(partsDir, k.removePrefix("part:")))
+                                doc.openSource(k, File(partsDir, k.removePrefix("part:")))
+                                doc.seed(k, sizes[k])
                             } catch (e: Throwable) {
                                 failed.add(k)
                             }
                         }
-                    val valid = saved.filter { it.src !in failed }
-                    doc.replacePages(if (valid.isEmpty()) mainPages else valid)
+                    // المقاسات المحفوظة مع ترتيب الصفحات صحيحة: لا تُقرأ من الملف مرة أخرى
+                    for (r in saved) {
+                        val a = doc.ratios[r.src] ?: continue
+                        if (r.ratio > 0f && r.index in a.indices && a[r.index] <= 0f) a[r.index] = r.ratio
+                    }
+                    list = saved.filter { it.src !in failed }.ifEmpty { all }
                 }
+                val here = at.coerceIn(0, maxOf(0, list.lastIndex))
+                for (i in here - 1..here + 2) list.getOrNull(i)?.let { doc.probe(it) }
+                val guess = list.getOrNull(here)?.let { doc.known(it) } ?: DEFAULT_RATIO
+                doc.replacePages(list.map { it.copy(ratio = doc.known(it) ?: guess) })
                 return doc
             } catch (t: Throwable) {
                 doc.close()

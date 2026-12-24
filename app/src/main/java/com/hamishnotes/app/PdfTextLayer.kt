@@ -64,6 +64,9 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
             val out = ArrayList<OutlineItem>()
             try {
                 val root = doc.documentCatalog.documentOutline ?: return emptyList()
+                // رقم كل صفحة مرة واحدة: indexOf يمر على شجرة الصفحات كلها لكل عنوان
+                val numbers = java.util.IdentityHashMap<Any, Int>()
+                doc.pages.forEachIndexed { i, p -> numbers.putIfAbsent(p.cosObject, i) }
                 fun walk(node: com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineNode, level: Int) {
                     var item = node.firstChild
                     var guard = 0
@@ -73,7 +76,7 @@ class PdfTextLayer(private val fileFor: (String) -> File?) {
                         } catch (t: Throwable) {
                             null
                         }
-                        val idx = if (page != null) doc.pages.indexOf(page) else -1
+                        val idx = if (page != null) numbers[page.cosObject] ?: -1 else -1
                         val title = (item.title ?: "").trim()
                         if (idx >= 0 && title.isNotEmpty()) out.add(OutlineItem(title, level, idx))
                         if (level < 4) walk(item, level + 1)

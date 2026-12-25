@@ -27,6 +27,42 @@ import kotlin.math.ceil
 import kotlin.math.floor
 
 /**
+ * خطوط رصاص رُفع عنها القلم ولم تجهز صورتها، وقد بدأ خط بعدها: كل خط صورة صغيرة بحجمه تُرسم مرة واحدة.
+ * لا تُرسم مروراته مباشرة على الشاشة: كرت الشاشة ينفذ الأوامر بعد انتهائها كلها، فيرى كل مرور
+ * التراكم الأخير لا ما كان تحته، فيغمق الخط لحظة.
+ */
+internal class PencilStills {
+    private class Still(val bmp: Bitmap?, val left: Float, val top: Float, val w: Float, val color: Color, val visible: Rect)
+
+    private val map = java.util.IdentityHashMap<Ink, Still>()
+
+    fun draw(ds: DrawScope, ink: Ink, color: Color, visible: Rect, density: PencilDensity?, live: LiveInkRaster) {
+        val w = ds.size.width
+        val s = map[ink]?.takeIf { it.w == w && it.color == color && it.visible == visible }
+            ?: make(ds, ink, color, visible, density, live).also { map[ink] = it }
+        s.bmp?.let { b -> ds.drawIntoCanvas { it.nativeCanvas.drawBitmap(b, s.left, s.top, null) } }
+    }
+
+    private fun make(ds: DrawScope, ink: Ink, color: Color, visible: Rect, density: PencilDensity?, live: LiveInkRaster): Still {
+        val w = ds.size.width
+        val box = PencilInk.boxOf(ink.pts, w, PencilInk.padOf(ink.width * w, false))
+        if (!box.intersect(visible.left, visible.top, visible.right, visible.bottom)) return Still(null, 0f, 0f, w, color, visible)
+        val l = floor(box.left)
+        val t = floor(box.top)
+        val b = Bitmap.createBitmap((ceil(box.right) - l).toInt().coerceAtLeast(1), (ceil(box.bottom) - t).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(b).apply { translate(-l, -t) }
+        if (!live.show(c, ink.pts, color, ink.width, w, visible, density))
+            PencilInk.draw(c, ink.pts, color.toArgb(), ink.width, w, density = density, keep = false)
+        return Still(b, l, t, w, color, visible)
+    }
+
+    /** ينسى ما لم يعد معلّقًا (بلا recycle: قد تكون الصورة في الإطار الجاري). */
+    fun keep(pending: List<Ink>) {
+        if (map.isNotEmpty()) map.keys.removeAll { k -> pending.none { it === k } }
+    }
+}
+
+/**
  * الخط الحي أثناء الكتابة، مرسوم تراكميًا: كل مقطع يُرسم مرة واحدة في صورة بحجم الجزء الظاهر
  * من الصفحة (بدقة الشاشة)، وفي كل إطار تُرسم المقاطع الجديدة فقط، فلا يثقل الرسم مع طول الخط.
  * الشكل مطابق لـ drawInk: نفس المنحنيات عبر منتصفات النقاط ونفس السماكة، وقلم الحبر والفرشاة
@@ -53,18 +89,22 @@ internal class LiveInkRaster {
     private var splitter: PassSplitter? = null
     /** أول قطعة في المرور الحالي. */
     private var passFrom = 1
+    /** ما رُسم هنا آخر مرة: عدد نقاطه، وأولها وأوسطها وآخرها. */
+    private var lastN = 0
     private var last: List<Pt> = emptyList()
 
-    /** الخط الذي رُفع عنه القلم الآن هو آخر ما رُسم هنا: يُعرض من هنا حتى تجهز صورته، بلا رسم جديد. */
+    /**
+     * الخط الذي رُفع عنه القلم هو ما رُسم هنا، وقد زادت في آخره نقاط وصلت مع الرفع: يُعرض من هنا
+     * حتى تجهز صورته، ولا يُرسم من جديد إلا ما زاد.
+     */
     fun holds(pts: List<Pt>): Boolean =
-        bmp != null && pts.isNotEmpty() && last.size == 3 && last[0] === pts.first() && last[1] === pts.last() && last[2] === pts[pts.size / 2]
+        bmp != null && lastN in 1..pts.size && last[0] === pts[0] && last[1] === pts[lastN - 1] && last[2] === pts[lastN / 2]
 
     /**
      * قلم الرصاص: الصورة تحمل «شدة» المرور الحالي وحدها (PencilInk)، والحبيبات واللون عند العرض، فيطابق
      * المحفوظ. حين يعود القلم فوق خطه يُثبَّت المرور السابق مرة واحدة ويبدأ آخر فوقه.
      */
-    private fun drawPencil(ds: DrawScope, cur: Bitmap, pts: List<Pt>, color: Color, width: Float, l: Int, t: Int, r: Int, b: Int, before: PencilDensity?) {
-        val w = ds.size.width
+    private fun drawPencil(out0: android.graphics.Canvas, w: Float, cur: Bitmap, pts: List<Pt>, color: Color, width: Float, l: Int, t: Int, r: Int, b: Int, before: PencilDensity?) {
         val n = pts.size
         val px = width * w
         val pad = PencilInk.padOf(px, false)
@@ -114,14 +154,22 @@ internal class LiveInkRaster {
         }
         done = maxOf(done, from)
         val tail = PencilInk.runs(pts, w, maxOf(1, n - 1), n - 1)
-        ds.drawIntoCanvas { cv ->
-            if (hasBaked) baked?.let { cv.nativeCanvas.drawBitmap(it, l.toFloat(), t.toFloat(), null) }
-            val box = visibleBox(minOf(passFrom, n - 1).coerceAtLeast(1) - 1, n - 1) ?: return@drawIntoCanvas
-            PencilInk.layer(cv.nativeCanvas, box, argb, w, under ?: before, w) { c ->
-                c.drawBitmap(cur, l.toFloat(), t.toFloat(), null)
-                PencilInk.drawField(c, tail, px)
-            }
+        if (hasBaked) baked?.let { out0.drawBitmap(it, l.toFloat(), t.toFloat(), null) }
+        val box = visibleBox(minOf(passFrom, n - 1).coerceAtLeast(1) - 1, n - 1) ?: return
+        PencilInk.layer(out0, box, argb, w, under ?: before, w) { c ->
+            c.drawBitmap(cur, l.toFloat(), t.toFloat(), null)
+            PencilInk.drawField(c, tail, px)
         }
+    }
+
+    /** يرسم خط الرصاص الذي هنا (holds) على لوحة أخرى بإحداثيات الصفحة، إن كان المكان والعرض كما هما. */
+    fun show(c: android.graphics.Canvas, pts: List<Pt>, color: Color, width: Float, w: Float, visible: Rect, before: PencilDensity?): Boolean {
+        val cur = bmp ?: return false
+        if (!holds(pts) || w != scaleW || left != floor(visible.left.coerceAtLeast(0f)).toInt() || top != floor(visible.top.coerceAtLeast(0f)).toInt()) return false
+        drawPencil(c, w, cur, pts, color, width, left, top, left + cur.width, top + cur.height, before)
+        lastN = pts.size
+        last = listOf(pts[0], pts[lastN - 1], pts[lastN / 2])
+        return true
     }
 
     /** يُرسم تراكميًا فقط الخط المتصل العادي (غير المتقطع، وغير الشكل). */
@@ -169,9 +217,10 @@ internal class LiveInkRaster {
         scaleW = w
         this.gen = gen
 
+        lastN = if (tool == Tool.PENCIL) n else 0
         last = if (tool == Tool.PENCIL) listOf(pts[0], pts[n - 1], pts[n / 2]) else emptyList()
         if (tool == Tool.PENCIL) {
-            drawPencil(ds, cur, pts, color, width, l, t, r, b, before)
+            ds.drawIntoCanvas { drawPencil(it.nativeCanvas, w, cur, pts, color, width, l, t, r, b, before) }
             return
         }
         val pen = tool == Tool.FOUNTAIN || tool == Tool.BRUSH

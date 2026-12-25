@@ -69,7 +69,7 @@ internal object Joints {
     }
 
     /** زاوية عند (x, y): من الاتجاه from بمقدار sweep (راديان). */
-    class Angle(val x: Float, val y: Float, val from: Float, val sweep: Float, val room: Float) {
+    class Angle(val x: Float, val y: Float, val from: Float, val sweep: Float, val room: Float, val lines: List<Ink>) {
         val degrees: Int get() = Math.toDegrees(abs(sweep).toDouble()).roundToInt()
     }
 
@@ -129,14 +129,14 @@ internal object Joints {
             val rays = arrayListOf(e)
             left.removeAll { o -> (o.ink !== e.ink && dist(o.pt.x, o.pt.y, e.pt.x, e.pt.y) <= SAME).also { if (it) rays.add(o) } }
             if (rays.size < 2) continue
-            val dirs = rays.map { r -> atan2(r.other.y - r.pt.y, r.other.x - r.pt.x) to dist(r.pt.x, r.pt.y, r.other.x, r.other.y) }.sortedBy { it.first }
+            val dirs = rays.map { r -> Triple(atan2(r.other.y - r.pt.y, r.other.x - r.pt.x), dist(r.pt.x, r.pt.y, r.other.x, r.other.y), r.ink) }.sortedBy { it.first }
             if (dirs.size == 2) {
-                add(out, e.pt.x, e.pt.y, dirs[0].first, angleOf(dirs[0].first, dirs[1].first), minOf(dirs[0].second, dirs[1].second))
+                add(out, e.pt.x, e.pt.y, dirs[0].first, angleOf(dirs[0].first, dirs[1].first), minOf(dirs[0].second, dirs[1].second), dirs.map { it.third })
             } else for (i in dirs.indices) {
                 val n = dirs[(i + 1) % dirs.size]
                 var sw = n.first - dirs[i].first
                 if (sw < 0f) sw += 2 * PI.toFloat()
-                if (sw < PI) add(out, e.pt.x, e.pt.y, dirs[i].first, sw, minOf(dirs[i].second, n.second))
+                if (sw < PI) add(out, e.pt.x, e.pt.y, dirs[i].first, sw, minOf(dirs[i].second, n.second), listOf(dirs[i].third, n.third))
             }
         }
         // التقاطع: الزاوية الحادة بين الخطين
@@ -149,13 +149,13 @@ internal object Joints {
             var sw = angleOf(u, atan2(d.y - c.y, d.x - c.x))
             if (abs(sw) > PI / 2) sw = angleOf(u, atan2(c.y - d.y, c.x - d.x))
             val end = if (abs(angleOf(u + sw, atan2(d.y - c.y, d.x - c.x))) < 0.1f) d else c
-            add(out, p.x, p.y, u, sw, minOf(dist(p.x, p.y, b.x, b.y), dist(p.x, p.y, end.x, end.y)))
+            add(out, p.x, p.y, u, sw, minOf(dist(p.x, p.y, b.x, b.y), dist(p.x, p.y, end.x, end.y)), listOf(lines[i], lines[j]))
         }
         return out
     }
 
-    private fun add(out: ArrayList<Angle>, x: Float, y: Float, from: Float, sweep: Float, room: Float) {
-        if (abs(sweep) >= Math.toRadians(1.0)) out.add(Angle(x, y, from, sweep, room))
+    private fun add(out: ArrayList<Angle>, x: Float, y: Float, from: Float, sweep: Float, room: Float, lines: List<Ink>) {
+        if (abs(sweep) >= Math.toRadians(1.0)) out.add(Angle(x, y, from, sweep, room, lines))
     }
 
     fun crossing(a: Pt, b: Pt, c: Pt, d: Pt): Pt? {
@@ -279,37 +279,67 @@ internal val JOIN_REACH = 14.dp
 internal fun androidx.compose.ui.unit.Density.grabJoint(lines: List<Ink>, x: Float, y: Float, w: Float, h: Float): Joints.End? =
     Joints.grab(lines, x, y, KNOB_GAP.toPx() / w, KNOB_REACH.toPx() / w, KNOB_MARGIN.toPx() / w, h / w)
 
-/** زوايا الالتقاء ودوائر الأطراف الحرة (والأداة مفتوحة فقط). [busy]: القلم يرسم الآن، فلا دوائر. */
-internal fun DrawScope.drawJoints(lines: List<Ink>, busy: Boolean, night: Boolean) {
-    if (lines.isEmpty()) return
+/**
+ * درجات الزوايا: قوس رفيع هادئ والرقم في فتحته بلا خلفية، ومربع صغير للقائمة. إن لم يتسع القوس
+ * للرقم رُسم كاملًا والرقم بعده. [dark]: الصفحة نفسها داكنة (ورق داكن أو قراءة ليلية).
+ */
+internal fun DrawScope.drawAngles(angles: List<Joints.Angle>, dark: Boolean, alpha: Float = 1f) {
+    if (angles.isEmpty() || alpha <= 0f) return
     val w = size.width
-    val accent = ThemeState.scheme.strong
-    val card = if (night) Color(0xFF262C36) else Color.White
-    val text = if (night) Color(0xFFE8EAF0) else Color(0xFF1F2933)
+    val line = (if (dark) Color(0xFF9AA3B2) else Color(0xFF6B7280)).let { it.copy(alpha = alpha) }
+    val text = if (dark) Color(0xFFE8EAF0) else Color(0xFF1F2933)
     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        color = text.toArgb()
-        textSize = 13.sp.toPx()
+        color = text.copy(alpha = alpha).toArgb()
+        textSize = 12.sp.toPx()
         textAlign = android.graphics.Paint.Align.CENTER
         typeface = android.graphics.Typeface.DEFAULT_BOLD
     }
-    for (a in Joints.angles(lines)) {
+    val stroke = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+    val hh = paint.textSize * 0.36f
+    for (a in angles) {
         val c = Offset(a.x * w, a.y * w)
-        val r = minOf(28.dp.toPx(), a.room * w * 0.6f).coerceAtLeast(6.dp.toPx())
-        drawArc(
-            accent, Math.toDegrees(a.from.toDouble()).toFloat(), Math.toDegrees(a.sweep.toDouble()).toFloat(), false,
-            Offset(c.x - r, c.y - r), Size(2 * r, 2 * r), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round)
-        )
         val mid = a.from + a.sweep / 2f
-        val at = Offset(c.x + cos(mid) * (r + 20.dp.toPx()), c.y + sin(mid) * (r + 20.dp.toPx()))
+        val ux = cos(mid)
+        val uy = sin(mid)
         val label = "${a.degrees}°"
-        val hw = paint.measureText(label) / 2f + 6.dp.toPx()
-        val hh = 11.dp.toPx()
-        val round = androidx.compose.ui.geometry.CornerRadius(hh)
-        drawRoundRect(card, Offset(at.x - hw, at.y - hh), Size(2 * hw, 2 * hh), round)
-        drawRoundRect(accent.copy(alpha = 0.5f), Offset(at.x - hw, at.y - hh), Size(2 * hw, 2 * hh), round, style = Stroke(1.dp.toPx()))
-        drawIntoCanvas { it.nativeCanvas.drawText(label, at.x, at.y - (paint.ascent() + paint.descent()) / 2f, paint) }
+        val hw = paint.measureText(label) / 2f
+        // نصف امتداد الرقم على طول منصّف الزاوية، وعلى طول القوس
+        val out = abs(ux) * hw + abs(uy) * hh
+        val side = abs(uy) * hw + abs(ux) * hh
+        val at: Float
+        if (a.degrees == 90) {
+            val s = minOf(13.dp.toPx(), a.room * w * 0.5f).coerceAtLeast(4.dp.toPx())
+            val p = Offset(cos(a.from) * s, sin(a.from) * s)
+            val q = Offset(cos(a.from + a.sweep) * s, sin(a.from + a.sweep) * s)
+            drawPath(Path().apply { moveTo(c.x + p.x, c.y + p.y); lineTo(c.x + p.x + q.x, c.y + p.y + q.y); lineTo(c.x + q.x, c.y + q.y) }, line, style = stroke)
+            at = s * 1.414f + out + 5.dp.toPx()
+        } else {
+            val r = minOf(32.dp.toPx(), a.room * w * 0.6f).coerceAtLeast(6.dp.toPx())
+            val half = abs(a.sweep) / 2f
+            val gap = (side + 5.dp.toPx()) / r
+            fun arc(from: Float, sweep: Float) = drawArc(
+                line, Math.toDegrees(from.toDouble()).toFloat(), Math.toDegrees(sweep.toDouble()).toFloat(), false,
+                Offset(c.x - r, c.y - r), Size(2 * r, 2 * r), style = stroke
+            )
+            if ((half - gap) * r >= 6.dp.toPx()) {
+                val part = (half - gap) * (if (a.sweep < 0f) -1f else 1f)
+                arc(a.from, part)
+                arc(a.from + a.sweep, -part)
+                at = r
+            } else {
+                arc(a.from, a.sweep)
+                at = r + out + 5.dp.toPx()
+            }
+        }
+        drawIntoCanvas { it.nativeCanvas.drawText(label, c.x + ux * at, c.y + uy * at - (paint.ascent() + paint.descent()) / 2f, paint) }
     }
-    if (busy) return
+}
+
+/** دوائر الأطراف الحرة (والأداة مفتوحة فقط، والقلم لا يرسم). */
+internal fun DrawScope.drawKnobs(lines: List<Ink>, night: Boolean) {
+    val w = size.width
+    val accent = ThemeState.scheme.strong
+    val card = if (night) Color(0xFF262C36) else Color.White
     for (e in Joints.freeEnds(lines)) {
         val k = Joints.knob(e, KNOB_GAP.toPx() / w, KNOB_MARGIN.toPx() / w, size.height / w)
         val at = Offset(k.x * w, k.y * w)

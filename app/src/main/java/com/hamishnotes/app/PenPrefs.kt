@@ -60,6 +60,8 @@ object PenPrefs {
     var shapeStyle by mutableStateOf(LineStyle.SOLID); private set
     var shapeSize by mutableStateOf(2); private set
     var shapeRounded by mutableStateOf(true); private set
+    /** «إظهار الزوايا»: درجات الخطوط المتصلة تبقى ظاهرة ما دامت الأداة مفتوحة (وإلا تظهر أثناء الرسم فقط). */
+    var showAngles by mutableStateOf(false); private set
     /** ملء خفيف بلون الشكل للأشكال المغلقة (تحت الكتابة). */
     var shapeFill by mutableStateOf(false); private set
     /** شفافية ملء الأشكال (0.1..1). */
@@ -120,6 +122,7 @@ object PenPrefs {
         shapeStyle = sp.getInt("shape_style", 0)
         shapeSize = sp.getInt("shape_size", 2)
         shapeRounded = sp.getBoolean("shape_round", true)
+        showAngles = sp.getBoolean("shape_angles", false)
         shapeFill = sp.getBoolean("shape_fill", false)
         shapeFillAlpha = sp.getFloat("shape_fill_a", SHAPE_FILL_ALPHA).coerceIn(0.1f, 1f)
         arrowStart = try { ArrowHead.valueOf(sp.getString("arrow_s", "NONE")!!) } catch (t: Throwable) { ArrowHead.NONE }
@@ -202,6 +205,7 @@ object PenPrefs {
     fun changeShapeKind(v: ShapeKind) { shapeKind = v; put("shape_kind", v.name) }
     fun changeShapeStyle(v: Int) { shapeStyle = v; put("shape_style", v) }
     fun changeShapeSize(v: Int) { shapeSize = v; put("shape_size", v) }
+    fun changeShowAngles(v: Boolean) { showAngles = v; put("shape_angles", v) }
     fun changeShapeRounded(v: Boolean) { shapeRounded = v; put("shape_round", v) }
     fun changeShapeFill(v: Boolean) { shapeFill = v; put("shape_fill", v) }
     fun changeShapeFillAlpha(v: Float) { shapeFillAlpha = v.coerceIn(0.1f, 1f); put("shape_fill_a", shapeFillAlpha) }
@@ -209,7 +213,7 @@ object PenPrefs {
     fun changeArrowEnd(v: ArrowHead) { arrowEnd = v; put("arrow_e", v.name) }
     fun changeShapeColor(v: Int) { shapeColor = v; put("shape_color", v) }
     fun resetShape() {
-        changeShapeStyle(0); changeShapeSize(2); changeShapeRounded(true); changeArrowStart(ArrowHead.NONE); changeArrowEnd(ArrowHead.NONE)
+        changeShapeStyle(0); changeShapeSize(2); changeShapeRounded(true); changeShowAngles(false); changeArrowStart(ArrowHead.NONE); changeArrowEnd(ArrowHead.NONE)
     }
 
     /** هل تمسح الممحاة هذا الخط حسب «فلتر الممحاة». */

@@ -38,6 +38,17 @@ class ShapeToolsTest {
         assertEquals(4, Joints.freeEnds(listOf(a, b, c)).size + 1)
     }
 
+    @Test fun anglesKnowTheirLines() {
+        val a = line(p(.2f, .5f), p(.5f, .5f))
+        val b = line(p(.5f, .5f), p(.5f, .2f))
+        val moving = line(p(.5f, .5f), p(.7f, .3f))
+        // أثناء الرسم تظهر زوايا الخط المتحرك وحده
+        val shown = Joints.angles(listOf(a, b, moving)).filter { x -> x.lines.any { it === moving } }
+        assertEquals(listOf(45), shown.map { it.degrees })
+        val cross = line(p(.3f, .4f), p(.5f, .6f))
+        assertEquals(2, Joints.angles(listOf(a, cross)).single().lines.size)
+    }
+
     @Test fun lightStopsOnlyNearKnownAngles() {
         val a = listOf(line(p(.2f, .5f), p(.5f, .5f)))
         fun deg(b: Pt) = Joints.angles(a + line(p(.5f, .5f), Joints.place(a, p(.5f, .5f), b, 0.01f))).single().degrees

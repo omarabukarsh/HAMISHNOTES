@@ -514,6 +514,7 @@ internal fun ShapeSettingsWindow(onClose: () -> Unit, onCustom: () -> Unit) {
         }
         Divider()
         PanelSwitch(L("زوايا مستديرة", "Rounded corners"), PenPrefs.shapeRounded) { PenPrefs.changeShapeRounded(it) }
+        PanelSwitch(L("إظهار الزوايا", "Show angles"), PenPrefs.showAngles) { PenPrefs.changeShowAngles(it) }
         PanelSmallLabel(L("رؤوس الأسهم (للخطوط): النهاية ثم البداية", "Arrowheads (lines): end, then start"))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ArrowHead.values().forEach { h ->

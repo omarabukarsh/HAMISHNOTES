@@ -127,6 +127,13 @@ class ShapeGestureTest {
         assertEquals(ink[0].pts.last().x, ink[1].pts.first().x, 1e-5f)
         assertEquals(ink[0].pts.last().y, ink[1].pts.first().y, 1e-5f)
         assertEquals(listOf(90), Joints.angles(Joints.lines(ink)).map { it.degrees })
+        // «إظهار الزوايا» مغلق في البداية، ويُحفظ، ويُرسم في الحالتين
+        assertFalse(PenPrefs.showAngles)
+        draw()
+        PenPrefs.changeShowAngles(true)
+        settle()
+        draw()
+        PenPrefs.changeShowAngles(false)
         // دائرة الطرف الحر للخط الأول
         val e = Joints.freeEnds(Joints.lines(ink)).first { it.ink === ink[0] }
         val r = s.pageWindowRects[0]!!

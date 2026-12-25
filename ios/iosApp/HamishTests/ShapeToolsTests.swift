@@ -63,16 +63,50 @@ final class ShapeToolsTests: XCTestCase {
         XCTAssertEqual(Joints.lines([s, box(CGRect(x: 0, y: 0, width: 9, height: 9))]).count, 1)
     }
 
-    func testArrowPointsAtShapeAndStopsBefore() throws {
-        let b = box(CGRect(x: 300, y: 100, width: 100, height: 100))
-        let h = try XCTUnwrap(ArrowSnap.find([b], from: p(100, 150), to: p(296, 140), width: 2, W: W))
-        XCTAssertEqual(h.tip.y, 150, accuracy: 0.01)
-        XCTAssertEqual(h.tip.x, 300 - 0.008 * W - 2, accuracy: 0.01)
-        XCTAssertNil(ArrowSnap.find([b], from: p(100, 150), to: p(200, 150), width: 2, W: W))
-        XCTAssertNil(ArrowSnap.find([b], from: p(350, 150), to: p(398, 150), width: 2, W: W))   // يبدأ من داخله
+    func testArrowTurnsToTheNearestEdgePoint() throws {
+        let b = box(CGRect(x: 0.6 * W, y: 0.4 * W, width: 0.2 * W, height: 0.2 * W)), a = p(0.2 * W, 0.3 * W)
+        let h = try XCTUnwrap(ArrowSnap.find([b], from: a, to: p(0.58 * W, 0.5 * W), W: W))
+        XCTAssertEqual(h.target, 0)
+        XCTAssertEqual(h.angle, 0, accuracy: 0.001)
+        XCTAssertEqual(h.pull, 1, accuracy: 0.001)
+        // يميل بالتدريج كلما اقترب، ولا يتأثر بعيدًا
+        let pulls = (0...50).map { ArrowSnap.find([b], from: a, to: p((0.54 + CGFloat($0) * 0.001) * W, 0.5 * W), W: W)?.pull ?? 0 }
+        XCTAssertEqual(pulls[0], 0)
+        for (x, y) in zip(pulls, pulls.dropFirst()) { XCTAssertTrue(y >= x && y - x < 0.1) }
+        // عبور الحافة لا يقلب الاتجاه
+        for x in [0.599, 0.6, 0.601, 0.62] as [CGFloat] {
+            XCTAssertEqual(try XCTUnwrap(ArrowSnap.find([b], from: a, to: p(x * W, 0.5 * W), W: W)).angle, 0, accuracy: 0.01)
+        }
+        // يبدأ من داخله
+        XCTAssertNil(ArrowSnap.find([b], from: p(0.7 * W, 0.5 * W), to: p(0.81 * W, 0.5 * W), W: W))
         // نقاط الطبقة ضعف نقاط الصفحة
-        let z = try XCTUnwrap(ArrowSnap.find([b], from: p(200, 300), to: p(592, 280), width: 4, W: W * 2, k: 2))
-        XCTAssertEqual(z.tip.x, h.tip.x * 2, accuracy: 0.01)
+        let z = try XCTUnwrap(ArrowSnap.find([b], from: p(0.4 * W, 0.6 * W), to: p(1.16 * W, W), W: W * 2, k: 2))
+        XCTAssertEqual(z.pull, h.pull, accuracy: 0.001)
+        XCTAssertEqual(ArrowSnap.turned(3, ArrowSnap.Hit(target: 0, angle: -3, pull: 0.5)), .pi, accuracy: 0.001)
+    }
+
+    /// الشكل فوق الطرف: المنكسر والمنحني يدخلانه من أسفل، والطرف حيث القلم.
+    func testElbowAndCurveEnterTheShape() throws {
+        let r = box(CGRect(x: 0.5 * W, y: 0.2 * W, width: 0.3 * W, height: 0.2 * W))
+        let a = p(0.2 * W, 0.3 * W), b = p(0.6 * W, 0.42 * W)
+        let hit = try XCTUnwrap(ArrowSnap.find([r], from: a, to: b, W: W))
+        let e = try XCTUnwrap(ArrowSnap.elbow(a, b, hit, head: 10))
+        XCTAssertEqual(e.count, 4)
+        XCTAssertEqual(e.first, a)
+        XCTAssertEqual(e.last, b)
+        for (x, y) in zip(e, e.dropFirst()) { XCTAssertTrue(x.x == y.x || x.y == y.y) }
+        XCTAssertLessThan(b.y, e[2].y)
+        XCTAssertEqual(b.x, e[2].x)
+        // من الجانب: زاوية واحدة
+        let s = p(0.48 * W, 0.35 * W)
+        XCTAssertEqual(ArrowSnap.elbow(a, s, try XCTUnwrap(ArrowSnap.find([r], from: a, to: s, W: W)), head: 10)?.count, 3)
+        let c = ArrowSnap.curve(a, b, hit)
+        XCTAssertEqual(atan2(b.y - c.m.y, b.x - c.m.x), -.pi / 2, accuracy: 0.05)
+        // بلا شكل: كما كان
+        let n = ArrowSnap.curve(a, b, nil)
+        XCTAssertEqual(n.m.x, a.x + (b.x - a.x) * 0.62, accuracy: 0.001)
+        XCTAssertEqual(n.m.y, b.y, accuracy: 0.001)
+        XCTAssertEqual(n.c2.x, a.x + (n.m.x - a.x) * 0.4, accuracy: 0.001)
     }
 
     func testEraserRemovesFillOnly() {

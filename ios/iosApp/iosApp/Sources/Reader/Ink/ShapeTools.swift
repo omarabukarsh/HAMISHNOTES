@@ -181,35 +181,83 @@ enum Joints {
     }
 }
 
-/// نهاية السهم قرب شكل مغلق: تتجه إلى مركزه وتقف قبله بمسافة صغيرة.
+/// نهاية السهم قرب شكل مغلق: طرفه يبقى حيث القلم، واتجاهه يميل نحو أقرب نقطة على الحافة، أكثر كلما اقترب.
+/// داخل الشكل يبقى الاتجاه إلى الداخل، فلا ينقلب عند عبور الحافة. رأس المستقيم وحده يميل،
+/// والمنكسر والمنحني يدخل خطهما نفسه نحو الشكل.
 enum ArrowSnap {
-    struct Hit { var target: Int; var tip: CGPoint }
+    /// angle: الاتجاه نحو الحافة، وpull: مقدار الميل إليه (0…1).
+    struct Hit: Equatable { var target: Int; var angle: CGFloat; var pull: CGFloat }
+    /// يبدأ الميل من هذا البعد (من عرض الصفحة)، ويكتمل عند full.
+    static let reach: CGFloat = 0.05
+    static let full: CGFloat = 0.025
 
-    /// k: نسبة نقاط الطبقة (a وb وwidth بها) إلى نقاط الصفحة (الخطوط بها).
-    static func find(_ list: [InkStroke], from a: CGPoint, to b: CGPoint, width: CGFloat, W: CGFloat, k: CGFloat = 1) -> Hit? {
-        var best: (i: Int, d: CGFloat, pts: [CGPoint], box: CGRect)?
+    /// k: نسبة نقاط الطبقة (a وb بها) إلى نقاط الصفحة (الخطوط بها).
+    static func find(_ list: [InkStroke], from a: CGPoint, to b: CGPoint, W: CGFloat, k: CGFloat = 1) -> Hit? {
+        var best: (i: Int, d: CGFloat, pts: [CGPoint])?
         for (i, s) in list.enumerated() where s.shape && !s.fill && s.isClosed && !s.isArrowHead {
             let box = s.pointBounds.applying(CGAffineTransform(scaleX: k, y: k))
-            guard box.insetBy(dx: -0.03 * W, dy: -0.03 * W).contains(b) else { continue }
+            guard box.insetBy(dx: -reach * W, dy: -reach * W).contains(b) else { continue }
             let pts = s.pts.map { CGPoint(x: $0.x * k, y: $0.y * k) }
+            let d = outlineDist(pts, b)
+            guard d < best?.d ?? (reach * W) else { continue }
             // السهم يبدأ من داخل الشكل نفسه: خارجٌ منه لا إليه
             if InkFill.winding(a, [pts]) != 0 { continue }
-            let d = outlineDist(pts, b)
-            let near = d < 0.03 * W || (min(box.width, box.height) < 0.25 * W && InkFill.winding(b, [pts]) != 0)
-            if near && d < best?.d ?? .greatestFiniteMagnitude { best = (i, d, pts, box) }
+            best = (i, d, pts)
         }
         guard let s = best else { return nil }
-        let c = CGPoint(x: s.box.midX, y: s.box.midY), len = dist(a, c)
-        if len <= 0 { return nil }
-        var hit: CGFloat?
+        // أقرب نقطة على الحافة، واتجاه الضلع الذي هي عليه
+        var near = s.pts[0], side = CGPoint(x: 1, y: 0), min2 = CGFloat.greatestFiniteMagnitude
         for i in 1..<s.pts.count {
-            if let p = Joints.crossing(a, c, s.pts[i - 1], s.pts[i]) { hit = min(hit ?? .greatestFiniteMagnitude, dist(a, p)) }
+            let p = s.pts[i - 1], q = s.pts[i]
+            let dx = q.x - p.x, dy = q.y - p.y, l2 = dx * dx + dy * dy
+            let f: CGFloat = l2 <= 0 ? 0 : min(1, max(0, ((b.x - p.x) * dx + (b.y - p.y) * dy) / l2))
+            let n = CGPoint(x: p.x + dx * f, y: p.y + dy * f)
+            let d2 = (n.x - b.x) * (n.x - b.x) + (n.y - b.y) * (n.y - b.y)
+            if d2 < min2 && l2 > 0 { min2 = d2; near = n; side = CGPoint(x: dx / sqrt(l2), y: dy / sqrt(l2)) }
         }
-        guard let h = hit else { return nil }
-        let room = h - 0.008 * W - (list[s.i].width * k + width) / 2
-        // لا مكان لسهم بين البداية والشكل
-        if room < 0.02 * W { return nil }
-        return Hit(target: s.i, tip: CGPoint(x: a.x + (c.x - a.x) / len * room, y: a.y + (c.y - a.y) / len * room))
+        let angle: CGFloat
+        if s.d > 1e-4 * W {
+            let out: CGFloat = InkFill.winding(b, [s.pts]) != 0 ? -1 : 1
+            angle = atan2((near.y - b.y) * out, (near.x - b.x) * out)
+        } else {
+            // على الحافة نفسها: عموديًا عليها نحو الداخل
+            let n = CGPoint(x: -side.y, y: side.x)
+            let inward = InkFill.winding(CGPoint(x: b.x + n.x * 0.002 * W, y: b.y + n.y * 0.002 * W), [s.pts]) != 0
+            angle = inward ? atan2(n.y, n.x) : atan2(-n.y, -n.x)
+        }
+        let t = min(1, max(0, (reach * W - s.d) / ((reach - full) * W)))
+        return Hit(target: s.i, angle: angle, pull: t * t * (3 - 2 * t))
+    }
+
+    /// الاتجاه from بعد ميله نحو الشكل.
+    static func turned(_ from: CGFloat, _ hit: Hit) -> CGFloat { from + Joints.turn(from, hit.angle) * hit.pull }
+
+    /// زوايا سهم منكسر آخره عمودي نحو الشكل: بزاوية واحدة إن أمكن، وإلا بزاويتين. nil: لا مكان.
+    static func elbow(_ a: CGPoint, _ b: CGPoint, _ hit: Hit, head: CGFloat) -> [CGPoint]? {
+        let dx = b.x - a.x, dy = b.y - a.y
+        let ux = cos(hit.angle), uy = sin(hit.angle)
+        // آخر المنكسر المعتاد رأسي: يبقى كذلك عند التقارب فلا يتقلب
+        let up = abs(uy) * 1.25 >= abs(ux)
+        let sx: CGFloat = up ? 0 : ux >= 0 ? 1 : -1
+        let sy: CGFloat = up ? (uy >= 0 ? 1 : -1) : 0
+        if up && dy * sy >= head * 1.1 { return [a, CGPoint(x: b.x, y: a.y), b] }
+        if !up && dx * sx >= head * 1.1 { return [a, CGPoint(x: a.x, y: b.y), b] }
+        let room = head * 1.6
+        if hypot(dx, dy) < room { return nil }
+        let q = CGPoint(x: b.x - sx * room, y: b.y - sy * room)
+        return up ? [a, CGPoint(x: a.x, y: q.y), q, b] : [a, CGPoint(x: q.x, y: a.y), q, b]
+    }
+
+    /// السهم المنحني: مقابض المنحنى من a إلى m، ثم جزء مستقيم حتى b. قرب شكل يدور آخره كله نحوه.
+    static func curve(_ a: CGPoint, _ b: CGPoint, _ hit: Hit?) -> (c1: CGPoint, c2: CGPoint, m: CGPoint) {
+        let span = abs(b.x - a.x), len = hypot(b.x - a.x, b.y - a.y)
+        let flat: CGFloat = b.x >= a.x ? 0 : .pi
+        let pull = hit?.pull ?? 0
+        let ang = hit.map { turned(flat, $0) } ?? flat
+        let tail = span * 0.38 * (1 - pull) + len * 0.12 * pull
+        let grip = span * 0.62 * 0.6 * (1 - pull) + len * 0.4 * pull
+        let m = CGPoint(x: b.x - cos(ang) * tail, y: b.y - sin(ang) * tail)
+        return (CGPoint(x: a.x + (b.x - a.x) * 0.62 * 0.6, y: a.y), CGPoint(x: m.x - cos(ang) * grip, y: m.y - sin(ang) * grip), m)
     }
 }
 

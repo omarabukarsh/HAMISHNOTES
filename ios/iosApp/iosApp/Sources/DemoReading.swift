@@ -22,9 +22,9 @@ extension Demo {
         let square = box(CGRect(x: W * 0.55, y: W * 0.3, width: W * 0.25, height: W * 0.2), 0xFF2E7D32)
         switch kind {
         case "shapejoint": c.shapeKind = .joint; c.shapeActive = true
-        case "shapearrow":
+        case "shapearrow", "shapeelbow", "shapecurve":
             s.setInk(pid, InkDrawing(strokes: [square]), record: false)
-            c.shapeKind = .line; c.arrowEnd = .closed; c.shapeActive = true
+            c.shapeKind = kind == "shapeelbow" ? .elbow : kind == "shapecurve" ? .curve : .line; c.arrowEnd = .closed; c.shapeActive = true
         case "shapeerase":
             s.setInk(pid, InkDrawing(strokes: [square]), record: false)
             c.eraserMode = .stroke
@@ -87,7 +87,7 @@ extension Demo {
             c.openDocument(n.id)
             if let s = c.tabs.first(where: { $0.id == n.id }) { after(1.5) { marks(s, lasso: parts[0] == "markslasso") } }
         // خطوط متصلة، سهم قرب شكل، مسح الملء، مقابض التحديد، وقلم الرصاص: صفحة فارغة والإصبع يكتب
-        case "shapejoint", "shapearrow", "shapeerase", "shapelasso", "pencil":
+        case "shapejoint", "shapearrow", "shapeelbow", "shapecurve", "shapeerase", "shapelasso", "pencil":
             guard let n = c.repo.createNote(name: L("الأشكال", "Shapes"), choice: PaperChoice(kind: "blank", color: 0xFFFFFFFF, size: "a4", landscape: false), folder: "") else { return true }
             c.library.append(n)
             c.openDocument(n.id)

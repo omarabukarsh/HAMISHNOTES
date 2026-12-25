@@ -275,6 +275,16 @@ final class ShotsUITests: XCTestCase {
             save("233-arrow-to-shape")
             a.terminate()
         }
+        // المنكسر والمنحني يدخل خطهما نفسه نحو الشكل: من اليسار، ومن أسفل، ومن أعلى، وسهم بعيد لا يتأثر
+        for (n, kind) in [("241-elbow-to-shape", "shapeelbow"), ("242-curve-to-shape", "shapecurve")] {
+            let (a, p, _) = open(kind)
+            drag(p(0.1, 0.15), p(0.54, 0.36))
+            drag(p(0.1, 0.45), p(0.62, 0.51))
+            drag(p(0.3, 0.1), p(0.7, 0.29))
+            drag(p(0.1, 0.8), p(0.5, 0.95))
+            save(n)
+            a.terminate()
+        }
         do {
             let (a, p, _) = open("shapeerase")
             save("234-erase-before")

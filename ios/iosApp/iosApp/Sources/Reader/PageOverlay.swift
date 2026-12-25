@@ -1715,6 +1715,9 @@ final class ShapeCaptureView: UIView {
         update()
     }
 
+    /// شكل قرب نهاية السهم المرسوم الآن.
+    var aim: ArrowSnap.Hit?
+
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let t = touches.first, let a = start else { return }
         var p = t.location(in: self)
@@ -1727,7 +1730,8 @@ final class ShapeCaptureView: UIView {
         }
         if !moved, let d = drag { onDrag?(d.end.line.id) }
         moved = true
-        end = snapArrow(a, p)
+        aim = aimArrow(a, p)
+        end = p
         update()
     }
 
@@ -1744,7 +1748,7 @@ final class ShapeCaptureView: UIView {
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { clear() }
 
     private func clear() {
-        start = nil; end = nil
+        start = nil; end = nil; aim = nil
         preview.path = nil; fillPreview.path = nil; headPreview.path = nil; target.path = nil
         if drag != nil { onDrag?(nil) }
         drag = nil; lines = []; inkNow = []
@@ -1759,11 +1763,11 @@ final class ShapeCaptureView: UIView {
         joints.show(kind == .joint ? Joints.lines(strokes(), k: pageK) : [], ends: true)
     }
 
-    /// سهم قرب شكل مغلق: يتجه إليه ويقف قبله، ويُلوَّن الشكل خفيفًا أثناء الرسم.
-    private func snapArrow(_ a: CGPoint, _ b: CGPoint) -> CGPoint {
+    /// سهم قرب شكل مغلق: يميل نحوه وطرفه حيث القلم، ويُلوَّن الشكل خفيفًا أثناء الرسم.
+    private func aimArrow(_ a: CGPoint, _ b: CGPoint) -> ArrowSnap.Hit? {
         target.path = nil
-        guard kind == .line, arrowEnd != .none,
-              let hit = ArrowSnap.find(inkNow, from: a, to: b, width: ink.1, W: bounds.width, k: pageK) else { return b }
+        guard kind.headed, kind == .curve || arrowEnd != .none,
+              let hit = ArrowSnap.find(inkNow, from: a, to: b, W: bounds.width, k: pageK) else { return nil }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         var t = CGAffineTransform(scaleX: pageK, y: pageK)
@@ -1772,7 +1776,7 @@ final class ShapeCaptureView: UIView {
         target.strokeColor = UIColor(Palette.navy).withAlphaComponent(0.55).cgColor
         target.lineWidth = 2
         CATransaction.commit()
-        return hit.tip
+        return hit
     }
 
     /// مضلع الملء للأشكال المغلقة.
@@ -1853,18 +1857,29 @@ final class ShapeCaptureView: UIView {
 extension ShapeCaptureView {
     /// الشكل بنمطه: الزوايا المستديرة، ورؤوس الأسهم للخطوط (النمط المتقطع يُرسم من خصائص الخط).
     func styledParts(_ a: CGPoint, _ b: CGPoint) -> (body: [[CGPoint]], heads: [[CGPoint]]) {
-        var paths = Shapes.paths(kind, a, b, rounded: rounded)
+        var paths = Shapes.paths(kind, a, b, rounded: rounded, aim: aim, head: StrokeKit.headLen(ink.1))
         var heads: [[CGPoint]] = []
         if kind.headed, var main = paths.first, main.count > 1 {
             let len = StrokeKit.headLen(ink.1)
             // السهم المنحني سهمٌ كما في أيقونته: رأس في نهايته حتى لو لم يُختر رأس
             let endHead: ArrowHead = kind == .curve && arrowEnd == .none ? .open : arrowEnd
             let rev = Array(main.reversed())
-            if let last = main.last, let h = StrokeKit.arrow(endHead, tip: last, from: StrokeKit.pointBack(main, len), width: ink.1) { heads.append(h) }
-            if let first = main.first, let h = StrokeKit.arrow(arrowStart, tip: first, from: StrokeKit.pointBack(rev, len), width: ink.1) { heads.append(h) }
             // الخط يتوقف عند قاعدة الرأس المغلق فيبقى طرفه حادًا
+            var endCut = len * cos(StrokeKit.spread)
+            if let last = main.last {
+                var from = StrokeKit.pointBack(main, len)
+                if kind == .line, let hit = aim {
+                    // رأس المستقيم وحده يميل نحو الشكل؛ والخط يقف عند قاعدة المثلث، أو قرب رأسه إن دخله من جانبه
+                    let along = atan2(last.y - from.y, last.x - from.x), ang = ArrowSnap.turned(along, hit)
+                    from = CGPoint(x: last.x - cos(ang) * len, y: last.y - sin(ang) * len)
+                    let off = abs(Joints.turn(along, ang))
+                    endCut = off < StrokeKit.spread ? endCut / cos(off) : ink.1 * 0.5
+                }
+                if let h = StrokeKit.arrow(endHead, tip: last, from: from, width: ink.1) { heads.append(h) }
+            }
+            if let first = main.first, let h = StrokeKit.arrow(arrowStart, tip: first, from: StrokeKit.pointBack(rev, len), width: ink.1) { heads.append(h) }
             let cut = len * cos(StrokeKit.spread)
-            if endHead == .closed { main = StrokeKit.trimEnd(main, cut) }
+            if endHead == .closed { main = StrokeKit.trimEnd(main, endCut) }
             if arrowStart == .closed { main = Array(StrokeKit.trimEnd(main.reversed(), cut).reversed()) }
             paths[0] = main
         }
@@ -1905,7 +1920,7 @@ enum Shapes {
         return out
     }
 
-    static func paths(_ kind: ShapeKind, _ a: CGPoint, _ b: CGPoint, rounded: Bool = false) -> [[CGPoint]] {
+    static func paths(_ kind: ShapeKind, _ a: CGPoint, _ b: CGPoint, rounded: Bool = false, aim: ArrowSnap.Hit? = nil, head: CGFloat = 10) -> [[CGPoint]] {
         let r = CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y))
         switch kind {
         case .line:
@@ -1913,12 +1928,10 @@ enum Shapes {
         case .joint:
             return [[a, b]]
         case .elbow:
-            return [dense([a, CGPoint(x: b.x, y: a.y), b], closed: false)]
+            return [dense(aim.flatMap { ArrowSnap.elbow(a, b, $0, head: head) } ?? [a, CGPoint(x: b.x, y: a.y), b], closed: false)]
         case .curve:
             // مثل أيقونتها: منحنى يبدأ أفقيًا ويصعد، ثم جزء مستقيم حتى النهاية (ورأس سهم)
-            let m = CGPoint(x: a.x + (b.x - a.x) * 0.62, y: b.y)
-            let c1 = CGPoint(x: a.x + (m.x - a.x) * 0.6, y: a.y)
-            let c2 = CGPoint(x: a.x + (m.x - a.x) * 0.4, y: m.y)
+            let (c1, c2, m) = ArrowSnap.curve(a, b, aim)
             var pts: [CGPoint] = []
             for i in 0...40 {
                 let t = CGFloat(i) / 40

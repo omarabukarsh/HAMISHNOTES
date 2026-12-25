@@ -26,6 +26,10 @@ final class PagePictures {
     private static let fullOnes = 2
     private(set) var list: [(id: String, pic: PagePicture)] = [] // الأحدث أولًا
 
+    /// صور تُصغَّر الآن: لا تُصغَّر مرتين، وواحدة بعد الأخرى فلا تجتمع نسخها في الذاكرة.
+    private var shrinking = Set<ObjectIdentifier>()
+    private static let shrinker = DispatchQueue(label: "hamish.pictures", qos: .userInitiated)
+
     init() {
         NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in self?.list = [] }
     }
@@ -35,8 +39,8 @@ final class PagePictures {
     func put(_ id: String, _ p: PagePicture) {
         list.removeAll { $0.id == id }
         list.insert((id, p), at: 0)
-        for (i, e) in list.enumerated() where i >= PagePictures.fullOnes && e.pic.image.scale > 1 { shrink(e.id, e.pic) }
         trim()
+        for (i, e) in list.enumerated() where i >= PagePictures.fullOnes && e.pic.image.scale > 1 { shrink(e.id, e.pic) }
     }
 
     private func trim() {
@@ -45,13 +49,17 @@ final class PagePictures {
     }
 
     private func shrink(_ id: String, _ p: PagePicture) {
+        let key = ObjectIdentifier(p.image)
+        guard shrinking.insert(key).inserted else { return }
         let f = UIGraphicsImageRendererFormat()
         f.scale = 1
         f.opaque = true
-        DispatchQueue.global(qos: .utility).async {
+        PagePictures.shrinker.async {
             let small = UIGraphicsImageRenderer(size: p.image.size, format: f).image { _ in p.image.draw(in: CGRect(origin: .zero, size: p.image.size)) }
             DispatchQueue.main.async { [weak self] in
-                guard let self, let i = self.list.firstIndex(where: { $0.id == id && $0.pic.image === p.image }) else { return }
+                guard let self else { return }
+                self.shrinking.remove(key)
+                guard let i = self.list.firstIndex(where: { $0.id == id && $0.pic.image === p.image }) else { return }
                 self.list[i].pic.image = small
             }
         }

@@ -21,7 +21,7 @@ enum PencilInk {
     private static let gain: Float = 2.5
     private static let cut: Float = 0.33
     /// تراكم الرصاص: ما يضيفه كل مرور جديد، وأقصى امتلاء.
-    private static let build: Float = 0.72
+    private static let build: Float = 0.76
     private static let full: Float = 1.14
     private static let tile = 256
     /// حافة ناعمة في الثلث الخارجي: نسبة العرض ونسبة الشدة لكل طبقة.

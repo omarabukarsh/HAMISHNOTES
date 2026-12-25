@@ -233,6 +233,41 @@ class BackgroundReaderTest {
         assertTrue(!s.searching && s.hits.isEmpty())
     }
 
+    /** الحرف الأول وحده ينتظر 5 ثوانٍ، والثاني أو زر البحث يبدأ مباشرة. */
+    @Test fun theFirstLetterWaits() {
+        for (p in 0 until 30) repo.saveOcrPage("wait", p, OcrPage(listOf("needle", "nest").mapIndexed { i, x -> OcrWord(x, 0.1f + i * 0.2f, 0.1f, 0.2f + i * 0.2f, 0.12f, 0) }, fresh))
+        val s = open("wait", 30)
+        show(s)
+        s.searchOpen = true
+        fun later(ms: Long) = pump(10, ms / 10)
+        s.typeSearch("n")
+        later(4_000)
+        assertTrue(s.searchWaiting && !s.searching && s.hits.isEmpty())
+        later(1_500)
+        until("after 5 s") { s.hits.size == 60 && !s.searching }
+        // حرف ثانٍ: مباشرة، والانتظار يُلغى
+        s.typeSearch("")
+        assertTrue(s.hits.isEmpty() && !s.searchWaiting)
+        s.typeSearch("n")
+        s.typeSearch("nes")
+        assertTrue(!s.searchWaiting)
+        until("two") { s.hits.size == 30 && !s.searching }
+        later(6_000)
+        assertEquals("nes", s.searchQuery)
+        assertEquals(30, s.hits.size)
+        assertEquals(30, s.hitsByPage.size)
+        // زر البحث: الآن
+        s.typeSearch("n")
+        assertTrue(s.searchWaiting && s.hits.isEmpty())
+        s.stepHit(1)
+        until("key") { s.hits.size == 60 && s.hitIndex == 0 }
+        // إغلاق أثناء الانتظار أو البحث: لا نتيجة متأخرة
+        s.typeSearch("ne")
+        s.closeSearch()
+        later(6_000)
+        assertTrue(s.hits.isEmpty() && s.hitsByPage.isEmpty() && !s.searching && !s.searchWaiting)
+    }
+
     @Test fun changingAPageBeforeTheTextIsLoadedLosesNone() {
         save("tpl", 0 until 50)
         val s = open("tpl", 50)

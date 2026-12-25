@@ -184,20 +184,158 @@ class ScreenSwitchTest {
         }
     }
 
-    @Test fun picturesStayWithinTheirLimit() {
+    private fun pic(w: Int = 100, h: Int = 100) = Still(Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).asImageBitmap(), 0f)
+
+    private fun seven() = (1..7).map { open("s$it") }.also { l -> l.forEach { AppController.library.add(entry(it.id)); AppController.tabs.add(it) } }
+
+    private fun cleanUp(all: List<DocSession>) {
+        TabPictures.clear()
+        AppController.library.removeAll { e -> all.any { it.id == e.id } }
+        AppController.tabs.removeAll(all)
+    }
+
+    /** سبع نوتات: لكل منها صورة، والأحدث كاملة، والمجموع لا يتجاوز الحد في أي لحظة. */
+    @Test fun sevenTabsKeepAPictureEachWithinTheLimit() {
         val max = TabPictures.maxBytes
-        val all = listOf("p1", "p2", "p3").map { open(it) }
-        all.forEach { AppController.library.add(entry(it.id)) }
+        val all = seven()
         try {
+            TabPictures.maxBytes = 4L * 100 * 100 * 4
+            repeat(2) {
+                all.forEach { s ->
+                    TabPictures.put(s, pic(), TabPictures.sign(s))
+                    assertTrue(TabPictures.bytes <= TabPictures.maxBytes)
+                }
+            }
+            assertEquals(7, TabPictures.size)
+            assertEquals(listOf(2, 2, 2, 2, 1, 1, 1), all.map { TabPictures.get(it)!!.shrink })
+            // حد أضيق (جهاز بذاكرة صغيرة): أصغر، لا محذوفة
             TabPictures.maxBytes = 2L * 100 * 100 * 4
-            all.forEach { TabPictures.put(it, Still(Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888).asImageBitmap(), 0f), TabPictures.sign(it)) }
-            assertEquals(2, TabPictures.size)
-            assertNull(TabPictures.get(all[0]))
-            assertNotNull(TabPictures.get(all[2]))
+            all.forEach { TabPictures.put(it, pic(), TabPictures.sign(it)) }
+            assertTrue(TabPictures.bytes <= TabPictures.maxBytes)
+            assertEquals(7, TabPictures.size)
+            assertEquals(1, TabPictures.get(all[6])!!.shrink)
+            // صورة أكبر من الحد كله لا تبقى بحجمها
+            TabPictures.maxBytes = 1000
+            TabPictures.put(all[0], pic(), TabPictures.sign(all[0]))
+            assertTrue(TabPictures.bytes <= 1000)
         } finally {
             TabPictures.maxBytes = max
-            TabPictures.clear()
-            AppController.library.removeAll { e -> all.any { it.id == e.id } }
+            cleanUp(all)
+        }
+    }
+
+    /** ضغطات سريعة على سبعة تبويبات: صورة كل منها تظهر، وتُبنى الأخيرة وحدها. */
+    private fun rapid(pictures: Boolean) {
+        val all = seven()
+        try {
+            var screen by mutableStateOf(Screen(all[0], null))
+            val built = ArrayList<String>()
+            var shown = ""
+            rule.setContent {
+                ScreenHost(screen, onShown = { shown = it.first!!.id }) { sc ->
+                    val s = sc.first!!
+                    DisposableEffect(s) { built.add(s.id); onDispose { } }
+                    PageArea(s, s.shownPdf!!) {}
+                }
+            }
+            until("first") { all[0].screenReady() && shown == "s1" }
+            rule.mainClock.autoAdvance = false
+            if (pictures) all.drop(1).forEach { TabPictures.put(it, pic(8, 8), TabPictures.sign(it)) }
+            fun covered() = rule.onAllNodesWithTag("still").fetchSemanticsNodes().size == 1
+            for (s in all.drop(1)) {
+                rule.runOnUiThread { screen = Screen(s, null); Snapshot.sendApplyNotifications() }
+                rule.mainClock.advanceTimeByFrame()
+                if (pictures) assertTrue(covered())
+                else until("quick ${s.id}") { covered() }
+                repeat(8) { shadowOf(Looper.getMainLooper()).idle(); rule.mainClock.advanceTimeByFrame() }
+                assertEquals(listOf("s1"), built)
+                // كود رسم الغطاء نفسه
+                rule.runOnUiThread { rule.activity.window.decorView.run { draw(android.graphics.Canvas(Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888))) } }
+            }
+            until("last") { shown == "s7" }
+            assertEquals(listOf("s1", "s7"), built)
+            until("uncovered") { !covered() }
+        } finally {
+            cleanUp(all)
+        }
+    }
+
+    @Test fun rapidTapsBuildOnlyTheLastOne() = rapid(pictures = true)
+
+    @Test fun withoutPicturesAQuickCopyShowsAndOnlyTheLastIsBuilt() = rapid(pictures = false)
+
+    @Test fun lockedOrDeletedNotesHaveNoQuickCopy() {
+        val s = open("quick")
+        assertTrue(!QuickPages.allowed(s))
+        AppController.library.add(entry("quick"))
+        assertTrue(QuickPages.allowed(s))
+        AppController.library.run { removeAll { it.id == "quick" }; add(entry("quick", locked = true)) }
+        assertTrue(!QuickPages.allowed(s))
+        AppController.library.removeAll { it.id == "quick" }
+    }
+
+    /** النسخة السريعة تضع الصفحات في أماكنها الحية نفسها: لا قفزة حين تتضح. */
+    @Test fun quickPagesSitWhereTheLiveOnesWill() {
+        val s = open("spots")
+        rule.setContent { PageArea(s, s.pdf!!) {} }
+        val d = rule.density.density
+        for ((page, off, scale) in listOf(Triple(3, 0, 1f), Triple(5, 200, 1f), Triple(0, 0, 0.5f), Triple(19, 0, 1f), Triple(19, 0, 0.4f), Triple(7, 120, 2f))) {
+            rule.runOnUiThread { s.scale = scale }
+            rule.waitForIdle()
+            AppController.scope.launch { s.listState.scrollToItem(page, off) }
+            repeat(3) { shadowOf(Looper.getMainLooper()).idle(); rule.waitForIdle() }
+            val v = s.pagesViewport
+            // المطلوب قبل أن تعدّل القائمة موضعها في آخر المستند
+            val spots = pageSpots(20, { 0.7f }, page, off, scale, s.panX, v.width, v.height, 12 * d, 14 * d, 12 * d)
+            val live = s.listState.layoutInfo.visibleItemsInfo.map { it.index }.filter { s.pageWindowRects[it]!!.run { bottom > v.top && top < v.bottom } }
+            assertTrue("$page $scale $live ${spots.map { it.index }}", spots.map { it.index } == live)
+            for (sp in spots) if (sp.index in live) {
+                val r = s.pageWindowRects[sp.index]!!.translate(-v.left, -v.top)
+                assertEquals("$page/$scale left", r.left, sp.rect.left, 1.6f)
+                assertEquals("$page/$scale top ${sp.index}", r.top, sp.rect.top, 3f)
+                assertEquals(r.height, sp.rect.height, 1.6f)
+            }
+        }
+    }
+
+    @Test fun secondTapOnATabThatIsStillOpeningDoesNotOpenItsMenu() {
+        val all = seven()
+        try {
+            val c = AppController
+            c.activate("s2")
+            val now = System.currentTimeMillis()
+            assertTrue(!c.tabTapOpensMenu("s2", now + 5_000))
+            c.shownTab = "s2"
+            assertTrue(!c.tabTapOpensMenu("s2", now + 300))
+            assertTrue(c.tabTapOpensMenu("s2", now + 1_500))
+            assertTrue(!c.tabTapOpensMenu("s3", now + 1_500))
+        } finally {
+            AppController.shownTab = null
+            cleanUp(all)
+        }
+    }
+
+    /** الحفظ مرة واحدة بعد التوقف، وفورًا عند الخروج من التطبيق أو إغلاق تبويب. */
+    @Test fun savingWaitsForTheLastTapButNotForLeaving() {
+        val all = seven()
+        val prefs = rule.activity.getSharedPreferences("switch_test", 0)
+        AppController::class.java.getDeclaredField("prefs").run { isAccessible = true; set(AppController, prefs) }
+        fun saved() = prefs.getString("active", null)
+        try {
+            prefs.edit().remove("active").apply()
+            for (s in all) AppController.activate(s.id)
+            assertNull(saved())
+            AppController.flushSwitch()
+            assertEquals("s7", saved())
+            AppController.activate("s3")
+            assertEquals("s7", saved())
+            AppController.closeTab("s1")
+            assertEquals("s3", saved())
+            AppController.activate("s4")
+            shadowOf(Looper.getMainLooper()).idleFor(2, TimeUnit.SECONDS)
+            assertEquals("s4", saved())
+        } finally {
+            cleanUp(all)
         }
     }
 

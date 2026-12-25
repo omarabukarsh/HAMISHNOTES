@@ -531,7 +531,7 @@ fun TapeBar(s: DocSession) {
     val pill = BarShape
     val page = s.currentPage()
     FloatingBarSlot {
-        Box(Modifier.shadow(6.dp, pill).background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).blockTouches()) {
+        Box(Modifier.shadow(6.dp, pill).background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).overCover(pill).blockTouches()) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically

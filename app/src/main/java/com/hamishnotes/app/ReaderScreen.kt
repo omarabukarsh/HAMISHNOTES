@@ -1312,7 +1312,7 @@ private fun UndoRedoWindow(s: DocSession, modifier: Modifier = Modifier) {
     Row(
         modifier.absolutePadding(left = 12.dp, top = 10.dp)
             .shadow(6.dp, shape, ambientColor = Palette.Ink, spotColor = Palette.Ink)
-            .background(Palette.BarBg, shape).border(1.dp, Palette.BarLine, shape).clip(shape).blockTouches()
+            .background(Palette.BarBg, shape).border(1.dp, Palette.BarLine, shape).clip(shape).overCover(shape).blockTouches()
             .padding(horizontal = 2.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1344,7 +1344,7 @@ private fun InsertBar(s: DocSession, count: Int) {
     FloatingBarSlot {
         Box(
             Modifier.shadow(6.dp, pill, ambientColor = Palette.Ink, spotColor = Palette.Ink)
-                .background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).blockTouches()
+                .background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).overCover(pill).blockTouches()
         ) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp, vertical = 4.dp),
@@ -1508,7 +1508,7 @@ internal fun PenBar() {
         Box(
             Modifier.testTag("penBar").onSizeChanged { barWidth = it.width }
                 .shadow(6.dp, pill, ambientColor = Palette.Ink, spotColor = Palette.Ink)
-                .background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).blockTouches()
+                .background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).overCover(pill).blockTouches()
         ) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp, vertical = 4.dp),
@@ -1683,7 +1683,7 @@ private fun FavPensBar(width: androidx.compose.ui.unit.Dp) {
     Row(
         Modifier.padding(top = 8.dp).width(width).testTag("favBar")
             .shadow(6.dp, pill, ambientColor = Palette.Ink, spotColor = Palette.Ink)
-            .background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).blockTouches()
+            .background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).overCover(pill).blockTouches()
             .padding(horizontal = 2.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -2059,7 +2059,7 @@ private fun ReaderSearchBar(s: DocSession) {
     Row(
         Modifier.widthIn(max = 600.dp).fillMaxWidth()
             .shadow(6.dp, pill, ambientColor = Palette.Ink, spotColor = Palette.Ink)
-            .background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).blockTouches()
+            .background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).overCover(pill).blockTouches()
             .height(48.dp).padding(start = 16.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -5259,7 +5259,7 @@ private fun PhoneDock(s: DocSession, modifier: Modifier = Modifier) {
             Row(
                 Modifier.fitWidth()
                     .shadow(10.dp, shape, ambientColor = Palette.Ink, spotColor = Palette.Ink)
-                    .background(Palette.BarBg, shape).border(1.dp, Palette.BarLine, shape).clip(shape).blockTouches()
+                    .background(Palette.BarBg, shape).border(1.dp, Palette.BarLine, shape).clip(shape).overCover(shape).blockTouches()
                     .padding(horizontal = 6.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

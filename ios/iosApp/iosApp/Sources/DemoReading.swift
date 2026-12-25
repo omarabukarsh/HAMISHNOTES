@@ -54,15 +54,26 @@ extension Demo {
             // «المسح بالخربشة»: كلمتان وشكل وهايلايتر، والخربشة فوق الأولى
             func pen(_ v: [(CGFloat, CGFloat)], _ tool: Tool = .fountain, _ col: UInt32 = 0xFF1A1A1A, _ w: CGFloat = 2.5) -> InkStroke {
                 var pts: [InkPt] = []
-                for (a, b) in zip(v, v.dropFirst()) { for i in 0..<10 { let t = CGFloat(i) / 10; pts.append(InkPt((a.0 + (b.0 - a.0) * t) * W, (a.1 + (b.1 - a.1) * t) * W, 0.5)) } }
+                for (a, b) in zip(v, v.dropFirst()) { for i in 0..<10 {
+                    let t = CGFloat(i) / 10
+                    let x: CGFloat = (a.0 + (b.0 - a.0) * t) * W, y: CGFloat = (a.1 + (b.1 - a.1) * t) * W
+                    pts.append(InkPt(x, y, 0.5))
+                } }
                 return InkStroke(pts: pts, color: col, width: w, tool: tool, t: InkKey.now())
             }
             func word(_ x: CGFloat, _ y: CGFloat) -> [InkStroke] {
-                [pen((0..<9).map { (x + CGFloat($0) * 0.025, y + ($0 % 2 == 0 ? 0.05 : 0)) }), pen([(x + 0.22, y - 0.03), (x + 0.22, y + 0.05)]), pen([(x + 0.1, y + 0.075), (x + 0.104, y + 0.075)])]
+                var teeth: [(CGFloat, CGFloat)] = []
+                for i in 0..<9 { teeth.append((x + CGFloat(i) * 0.025, i % 2 == 0 ? y + 0.05 : y)) }
+                let tall: [(CGFloat, CGFloat)] = [(x + 0.22, y - 0.03), (x + 0.22, y + 0.05)]
+                let dot: [(CGFloat, CGFloat)] = [(x + 0.1, y + 0.075), (x + 0.104, y + 0.075)]
+                return [pen(teeth), pen(tall), pen(dot)]
             }
             var box = InkStroke(points: [CGPoint(x: W * 0.12, y: W * 0.24), CGPoint(x: W * 0.45, y: W * 0.24), CGPoint(x: W * 0.45, y: W * 0.42), CGPoint(x: W * 0.12, y: W * 0.42), CGPoint(x: W * 0.12, y: W * 0.24)], color: 0xFF1565C0, width: 2, t: InkKey.now())
             box.pts[4] = box.pts[0]
-            s.setInk(pid, InkDrawing(strokes: [pen([(0.15, 0.33), (0.42, 0.33)], .highlighter, 0xFFFFEB3B, 22), box] + word(0.17, 0.3) + word(0.55, 0.3)), record: false)
+            var all: [InkStroke] = [pen([(0.15, 0.33), (0.42, 0.33)], .highlighter, 0xFFFFEB3B, 22), box]
+            all += word(0.17, 0.3)
+            all += word(0.55, 0.3)
+            s.setInk(pid, InkDrawing(strokes: all), record: false)
             c.eraserMode = .stroke
             c.selectTool(.fountain)
             guard kind != "rubbefore" else { return }
@@ -70,7 +81,8 @@ extension Demo {
             var pts: [CGPoint] = []
             for i in 0..<9 { for j in 0..<12 {
                 let t = CGFloat(j) / 12, u = i % 2 == 0 ? t : 1 - t
-                pts.append(CGPoint(x: (x + 0.255 * u) * W, y: (y + 0.115 * (CGFloat(i) + t) / 9) * W))
+                let down: CGFloat = 0.115 * (CGFloat(i) + t) / 9
+                pts.append(CGPoint(x: (x + 0.255 * u) * W, y: (y + down) * W))
             } }
             after(1) {
                 NotificationCenter.default.post(name: PageOverlayView.demoHold, object: pid, userInfo: ["pts": pts, "rub": kind != "rubwait"])
@@ -83,7 +95,9 @@ extension Demo {
             for (a, b) in zip(v, v.dropFirst()) {
                 for i in 0..<40 {
                     let t = CGFloat(i) / 40
-                    pts.append(CGPoint(x: (a.0 + (b.0 - a.0) * t) * W + sin(t * 20) * 2, y: (a.1 + (b.1 - a.1) * t) * W + cos(t * 17) * 2))
+                    let x: CGFloat = (a.0 + (b.0 - a.0) * t) * W, y: CGFloat = (a.1 + (b.1 - a.1) * t) * W
+                    let dx: CGFloat = sin(t * 20) * 2, dy: CGFloat = cos(t * 17) * 2
+                    pts.append(CGPoint(x: x + dx, y: y + dy))
                 }
             }
             NotificationCenter.default.post(name: PageOverlayView.demoHold, object: pid, userInfo: ["pts": pts])

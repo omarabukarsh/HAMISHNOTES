@@ -182,6 +182,13 @@ struct LibraryScreen: View {
                     if app.importing { ProgressView().progressViewStyle(.linear).tint(Lib.accent).frame(height: 2) }
                     content(wide)
                 }
+                .padding(.top, wide && !app.tabs.isEmpty ? LibraryFrame.drop : 0)
+            }
+            .background {
+                Group {
+                    if wide { LibraryFrame(side: Spine.width, bar: !app.tabs.isEmpty) } else { Lib.bg }
+                }
+                .ignoresSafeArea()
             }
         }
         .background(Lib.bg.ignoresSafeArea())
@@ -511,6 +518,7 @@ private struct Spine: View {
     @EnvironmentObject var app: AppController
     @ObservedObject var pm = Premium.shared
     @Binding var sheet: LibrarySheet?
+    static var width: CGFloat { 248 * Fonts.base }
     /// أسفل قائمة المواد وارتفاع المساحة الظاهرة منها (للتلاشي حين يبقى تحتها المزيد).
     @State private var subjectsBottom: CGFloat = 0
     @State private var subjectsHeight: CGFloat = 0
@@ -574,9 +582,8 @@ private struct Spine: View {
             StudyCard()
         }
         .padding(.horizontal, 16).padding(.vertical, 22)
-        .frame(width: 248 * Fonts.base)
+        .frame(width: Spine.width)
         .frame(maxHeight: .infinity)
-        .background(SideEdge().ignoresSafeArea())
     }
 }
 
@@ -587,43 +594,90 @@ private struct SideRule: View {
     var body: some View { Rectangle().fill(Lib.rule).frame(height: 1).padding(.horizontal, margin) }
 }
 
-/// خلفية القائمة الجانبية: زاويتها العليا من جهة الصفحة مستديرة، وخط يتبعها ثم ينزل بين القائمة والصفحة.
-/// تنعكس مع اتجاه الواجهة.
-private struct SideEdge: View {
+/// شكل المكتبة: القائمة الجانبية والصفحة تحت الشريط الأزرق بانحناء واحد في كل الزوايا.
+/// ما يلامس حافة الشاشة يظهر منه نصف القوس فقط، كأن بقيته خارجها. اتجاه التطبيق ثابت (القائمة يسارًا) في كل اللغات.
+private struct LibraryFrame: View {
     @Environment(\.colorScheme) private var themeTick // يعيد الرسم عند تغيير الثيم
     static let radius: CGFloat = 22
-    /// ما يسبق الحافة من الخط الأفقي، وما يظهر منه بالتدريج.
-    static let lead: CGFloat = 47, fade: CGFloat = 14
+    /// ما ينزله الشريط الأزرق فوق الصفحة.
+    static let drop: CGFloat = 5
+    /// طول نصف القوس (45°) على الحافة المستقيمة، وعمقه.
+    static let half: CGFloat = 22 * 0.70710678
+    static let depth: CGFloat = 22 - half
 
-    /// الحد الأيمن للقائمة (والأيسر في الواجهة من اليمين)، أو القائمة كلها ممتلئة.
-    private struct Edge: Shape {
-        var filled = false
-        var layoutDirectionBehavior: LayoutDirectionBehavior { .mirrors }
+    let side: CGFloat
+    /// شريط التبويبات الأزرق ظاهر فوق المكتبة.
+    let bar: Bool
+
+    private struct Side: Shape {
+        let bar: Bool
         func path(in r: CGRect) -> Path {
-            let inset: CGFloat = filled ? 0 : 0.5
-            let x = r.maxX - inset, y = r.minY + inset, k = SideEdge.radius - inset
+            let R = LibraryFrame.radius, h = LibraryFrame.half
             var p = Path()
-            p.move(to: CGPoint(x: x - k, y: y))
-            p.addArc(center: CGPoint(x: x - k, y: y + k), radius: k, startAngle: .degrees(-90), endAngle: .degrees(0), clockwise: false)
-            p.addLine(to: CGPoint(x: x, y: r.maxY))
-            if filled {
-                p.addLine(to: CGPoint(x: r.minX, y: r.maxY))
-                p.addLine(to: CGPoint(x: r.minX, y: r.minY))
-                p.closeSubpath()
+            if bar {
+                p.move(to: CGPoint(x: r.minX, y: r.minY + LibraryFrame.depth))
+                p.addArc(center: CGPoint(x: r.minX + h, y: r.minY + R), radius: R, startAngle: .degrees(225), endAngle: .degrees(270), clockwise: false)
+            } else {
+                p.move(to: CGPoint(x: r.minX, y: r.minY))
+            }
+            p.addArc(center: CGPoint(x: r.maxX - R, y: r.minY + R), radius: R, startAngle: .degrees(-90), endAngle: .degrees(0), clockwise: false)
+            p.addArc(center: CGPoint(x: r.maxX - R, y: r.maxY - h), radius: R, startAngle: .degrees(0), endAngle: .degrees(45), clockwise: false)
+            p.addLine(to: CGPoint(x: r.minX, y: r.maxY))
+            p.closeSubpath()
+            return p
+        }
+    }
+
+    private struct Page: Shape {
+        func path(in r: CGRect) -> Path {
+            let R = LibraryFrame.radius
+            var p = Path()
+            p.move(to: CGPoint(x: r.minX, y: r.minY))
+            p.addArc(center: CGPoint(x: r.maxX - LibraryFrame.half, y: r.minY + R), radius: R, startAngle: .degrees(270), endAngle: .degrees(315), clockwise: false)
+            p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
+            p.addLine(to: CGPoint(x: r.minX, y: r.maxY))
+            p.closeSubpath()
+            return p
+        }
+    }
+
+    /// الزاوية (من أعلى القوس بالدرجات) التي يلتقي عندها الخط بحد الشريط الأزرق.
+    private static let meet: Double = acos(Double((radius - drop) / (radius - 0.5))) * 180 / .pi
+
+    /// الخط بين القائمة والصفحة: من حد الشريط الأزرق إلى أسفل الشاشة، أو بقية القوس فوقه.
+    private struct Line: Shape {
+        let top: Bool
+        func path(in r: CGRect) -> Path {
+            let R = LibraryFrame.radius, k = R - 0.5
+            var p = Path()
+            let c = CGPoint(x: r.maxX - R, y: r.minY + R)
+            if top {
+                p.addArc(center: c, radius: k, startAngle: .degrees(-90), endAngle: .degrees(LibraryFrame.meet - 90), clockwise: false)
+            } else {
+                p.addArc(center: c, radius: k, startAngle: .degrees(LibraryFrame.meet - 90), endAngle: .degrees(0), clockwise: false)
+                p.addArc(center: CGPoint(x: r.maxX - R, y: r.maxY - LibraryFrame.half), radius: k, startAngle: .degrees(0), endAngle: .degrees(46), clockwise: false)
             }
             return p
         }
     }
 
     var body: some View {
-        let flat = SideEdge.lead - SideEdge.radius
-        ZStack(alignment: .topTrailing) {
-            Lib.bg
-            Edge(filled: true).fill(Lib.side)
-            Edge().stroke(Lib.rule, lineWidth: 1)
-            LinearGradient(stops: [.init(color: Lib.rule.opacity(0), location: 0), .init(color: Lib.rule, location: SideEdge.fade / flat)], startPoint: .leading, endPoint: .trailing)
-                .frame(width: flat, height: 1)
-                .padding(.trailing, SideEdge.radius)
+        let R = LibraryFrame.radius
+        let meetX = R - (R - 0.5) * CGFloat(sin(LibraryFrame.meet * .pi / 180))
+        ZStack(alignment: .topLeading) {
+            if bar { Palette.tabRail }
+            if bar {
+                Page().fill(Lib.bg).padding(.top, LibraryFrame.drop).padding(.leading, side - R)
+            } else {
+                Lib.bg
+            }
+            ZStack {
+                Side(bar: bar).fill(Lib.side)
+                Line(top: false).stroke(Lib.rule, lineWidth: 1)
+                Line(top: true).stroke(LinearGradient(colors: [Lib.rule.opacity(0), Lib.rule], startPoint: UnitPoint(x: 1 - R / side, y: 0),
+                                                      endPoint: UnitPoint(x: 1 - meetX / side, y: 0)), lineWidth: 1)
+            }
+            .frame(width: side)
         }
     }
 }

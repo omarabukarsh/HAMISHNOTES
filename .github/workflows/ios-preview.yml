@@ -246,6 +246,7 @@ jobs:
           shot 283-lines-subject-dark nested -hamishEnglish -hamishDark
           shot 284-lines-favorites-ar libfav -hamishLight
           shot 285-lines-subject-ar-dark nested -hamishDark
+          shot 286-lines-no-tabs libnotabs -hamishEnglish -hamishLight
           # لغات الواجهة
           n=200
           for l in id de es fr pt-BR tr en ar; do

@@ -226,7 +226,8 @@ private struct TabBar: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { avail = $0 }
         }
-        .padding(.horizontal, 26).padding(.top, 8)
+        // قبل «المكتبة» مكان نصف قوس القائمة (15.5) ثم زاوية التبويب (18)
+        .padding(.leading, 34).padding(.trailing, 26).padding(.top, 8)
         .background(railBg, ignoresSafeAreaEdges: [])
     }
 }

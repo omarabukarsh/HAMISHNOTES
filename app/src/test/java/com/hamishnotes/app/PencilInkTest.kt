@@ -46,4 +46,41 @@ class PencilInkTest {
         val v = (0..5).map { PenInput.pressureFor(PointerType.Touch, 1f, Tool.PENCIL, sp, it * 40f, 0f, it * 8L, 1000f) }
         assertEquals(setOf(PencilInk.FLAT), v.toSet())
     }
+
+    private val wd = 0.0093f
+    private fun at(x: Float, y: Float) = Pt(x, y, 0.4f)
+    private fun starts(p: List<Pt>, width: Float = wd) = PassSplitter.starts(p, width)
+    private fun line(from: Float, to: Float, n: Int) = (0..n).map { Pt(from + (to - from) * it / n, 0.5f, 0.4f) }
+
+    @Test fun goingBackOverTheLineIsANewPass() {
+        // ذهاب وإياب عشر مرات دون رفع القلم
+        val p = (0 until 10).flatMap { k -> line(0.1f, 0.4f, 60).let { if (k % 2 == 1) it.reversed() else it } }
+        assertEquals(10, starts(p).size)
+        // خط يقطع نفسه مرة
+        fun seg(x0: Float, y0: Float, x1: Float, y1: Float) = (0 until 40).map { at(x0 + (x1 - x0) * it / 40f, y0 + (y1 - y0) * it / 40f) }
+        val loop = seg(0.1f, 0.5f, 0.4f, 0.5f) + seg(0.4f, 0.5f, 0.4f, 0.3f) + seg(0.4f, 0.3f, 0.25f, 0.3f) + seg(0.25f, 0.3f, 0.25f, 0.6f)
+        assertEquals(2, starts(loop).size)
+    }
+
+    @Test fun ordinaryStrokesAreOnePass() {
+        assertEquals(listOf(1), starts(pts, wd))
+        // خط سريع: قطع أطول بكثير من عرضه، ومنعطف
+        val fast = (0..12).map { at(0.05f + 0.06f * it, 0.5f + 0.02f * kotlin.math.sin(it.toFloat())) }
+        assertEquals(listOf(1), starts(fast, 0.0012f))
+        assertEquals(listOf(1), starts(listOf(at(0.1f, 0.5f), at(0.2f, 0.4f), at(0.3f, 0.5f), at(0.4f, 0.4f))))
+        // القلم واقف في مكانه ويهتز قليلًا
+        val r = java.util.Random(1)
+        assertEquals(listOf(1), starts(line(0.1f, 0.2f, 40) + List(300) { at(0.2f + r.nextFloat() * 0.0006f, 0.5f + r.nextFloat() * 0.0006f) } + line(0.2f, 0.3f, 40)))
+        assertEquals(listOf(1), starts(pts.take(1)))
+    }
+
+    @Test fun livePassesAreTheSavedOnes() {
+        val p = (0..300).map { Pt(0.03f + 0.2f * it / 300f, 0.2f + 0.03f * kotlin.math.sin(it * 0.5f), 0.4f) }
+        val s = PassSplitter(wd)
+        val live = listOf(1) + p.indices.filter { s.add(p[it].x, p[it].y) }
+        assertTrue(live.size > 10)
+        assertEquals(starts(p), live)
+        // وما مضى لا يتغير مع النقاط الجديدة
+        assertEquals(live.filter { it < 150 }, starts(p.take(150)))
+    }
 }

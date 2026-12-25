@@ -141,9 +141,10 @@ object StickerStore {
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
+        val density = PencilDensity.forStrokes(c, strokes, k)
         for (st in strokes) {
             if (st.tool == Tool.PENCIL && !st.fill) {
-                PencilInk.draw(c, st.pts, st.color.toArgb(), st.width, k, style = st.style, sharp = st.shape)
+                PencilInk.draw(c, st.pts, st.color.toArgb(), st.width, k, style = st.style, sharp = st.shape, density = density)
                 continue
             }
             paint.color = st.color.toArgb()

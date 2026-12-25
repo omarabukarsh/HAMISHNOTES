@@ -4520,14 +4520,23 @@ private fun PageView(
                     }
                 } else if (dragSnap[0] != null) dragSnap[0] = null
                 // خطوط رُفع عنها القلم ولم تظهر بعد في صورة الخطوط (الهايلايتر وملء الأشكال في الطبقة السفلية)
-                pendingInk.forEach { if (it.inOverlay()) drawStroke(it, if (night) nightOf(it.color) else it.color) }
+                val pencilUnder = ReadyInk.density("${session.id}:$index")
+                pendingInk.forEach {
+                    if (!it.inOverlay()) return@forEach
+                    val col = if (night) nightOf(it.color) else it.color
+                    if (!it.isPencil()) { drawStroke(it, col); return@forEach }
+                    val under = ReadyInk.density("${session.id}:$index", without = it)
+                    if (livePts.isEmpty() && !it.shape && it.style == LineStyle.SOLID && liveRaster.holds(it.pts))
+                        liveRaster.draw(this, it.pts, col, it.width, it.tool, visRect.value, liveGen[0], under)
+                    else drawStroke(it, col, density = under, keep = false)
+                }
                 val lc = if (night) nightOf(live.color) else live.color
                 if (live.tool == Tool.HIGHLIGHTER && !live.sharp) {
                     // الهايلايتر الحي يُرسم في الطبقة السفلية (تحت القلم والنص)
                 } else if (livePts.isNotEmpty() && extra == null && liveRaster.handles(live.style, live.sharp)) {
-                    liveRaster.draw(this, livePts, lc, live.width, live.tool, visRect.value, liveGen[0])
+                    liveRaster.draw(this, livePts, lc, live.width, live.tool, visRect.value, liveGen[0], pencilUnder)
                 } else {
-                    drawInk(livePts, lc, live.width, live.tool, if (live.sharp) null else extra, style = live.style, sharp = live.sharp)
+                    drawInk(livePts, lc, live.width, live.tool, if (live.sharp) null else extra, style = live.style, sharp = live.sharp, density = pencilUnder, keep = false)
                 }
                 arrowTarget[0]?.let { drawArrowTarget(it) }
                 if (liveHeads.isNotEmpty()) drawStack(liveHeads, { if (night) nightOf(it.color) else it.color })

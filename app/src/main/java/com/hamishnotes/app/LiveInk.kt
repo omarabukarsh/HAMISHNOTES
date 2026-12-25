@@ -46,25 +46,77 @@ internal class LiveInkRaster {
     /** قلم الحبر والفرشاة: شكل الخط التراكمي، وعدد النقاط التي أُدخلت فيه. */
     private var outline: PenOutline? = null
 
-    /** قلم الرصاص: الصورة تحمل «الشدة» وحدها (PencilInk)، والحبيبات واللون عند العرض، فيطابق المحفوظ. */
-    private fun drawPencil(ds: DrawScope, cur: Bitmap, pts: List<Pt>, color: Color, width: Float, l: Int, t: Int, r: Int, b: Int) {
+    /** قلم الرصاص: ما اكتمل من مرورات الخط على نفسه (صورة جاهزة)، وتراكمها فوق ما قبلها. */
+    private var baked: Bitmap? = null
+    private var hasBaked = false
+    private var under: PencilDensity? = null
+    private var splitter: PassSplitter? = null
+    /** أول قطعة في المرور الحالي. */
+    private var passFrom = 1
+    private var last: List<Pt> = emptyList()
+
+    /** الخط الذي رُفع عنه القلم الآن هو آخر ما رُسم هنا: يُعرض من هنا حتى تجهز صورته، بلا رسم جديد. */
+    fun holds(pts: List<Pt>): Boolean =
+        bmp != null && pts.isNotEmpty() && last.size == 3 && last[0] === pts.first() && last[1] === pts.last() && last[2] === pts[pts.size / 2]
+
+    /**
+     * قلم الرصاص: الصورة تحمل «شدة» المرور الحالي وحدها (PencilInk)، والحبيبات واللون عند العرض، فيطابق
+     * المحفوظ. حين يعود القلم فوق خطه يُثبَّت المرور السابق مرة واحدة ويبدأ آخر فوقه.
+     */
+    private fun drawPencil(ds: DrawScope, cur: Bitmap, pts: List<Pt>, color: Color, width: Float, l: Int, t: Int, r: Int, b: Int, before: PencilDensity?) {
         val w = ds.size.width
         val n = pts.size
         val px = width * w
-        if (done == 0) cur.eraseColor(0xFF000000.toInt())
-        val from = maxOf(1, done)
-        val upTo = n - 2
-        if (upTo >= from) {
-            val c = android.graphics.Canvas(cur)
-            c.translate(-l.toFloat(), -t.toFloat())
-            PencilInk.drawField(c, PencilInk.runs(pts, w, from, upTo), px)
-            done = upTo + 1
+        val pad = PencilInk.padOf(px, false)
+        val argb = color.toArgb()
+        val field = android.graphics.Canvas(cur).apply { translate(-l.toFloat(), -t.toFloat()) }
+        if (done == 0) {
+            cur.eraseColor(0xFF000000.toInt())
+            if (hasBaked) baked?.eraseColor(0)
+            hasBaked = false
+            under = null
+            splitter = PassSplitter(width)
+            passFrom = 1
         }
-        val box = PencilInk.boxOf(pts, w, maxOf(px, 1f) * 0.6f + 2f)
-        if (!box.intersect(l.toFloat(), t.toFloat(), r.toFloat(), b.toFloat())) return
+        val sp = splitter ?: PassSplitter(width).also { splitter = it }
+        fun visibleBox(a: Int, z: Int): android.graphics.RectF? =
+            PencilInk.boxOf(pts.subList(a, z + 1), w, pad).takeIf { it.intersect(l.toFloat(), t.toFloat(), r.toFloat(), b.toFloat()) }
+        fun paint(from: Int, to: Int) {
+            if (to >= from) PencilInk.drawField(field, PencilInk.runs(pts, w, from, to), px)
+        }
+        var from = maxOf(1, done)
+        // القطعة الأخيرة تتغير مع النقطة التالية، فلا تُثبَّت
+        val upTo = n - 2
+        for (k in sp.count..maxOf(0, upTo)) {
+            if (!sp.add(pts[k].x, pts[k].y)) continue
+            paint(from, k - 1)
+            from = k
+            val pass = passFrom
+            val box = visibleBox(pass - 1, k - 1)
+            passFrom = k
+            if (box == null) continue
+            val d = under ?: (before?.copy() ?: PencilDensity.of(android.graphics.RectF(l.toFloat(), t.toFloat(), r.toFloat(), b.toFloat()), w) ?: continue).also { under = it }
+            val out = baked?.takeIf { it.width == cur.width && it.height == cur.height }
+                ?: Bitmap.createBitmap(cur.width, cur.height, Bitmap.Config.ARGB_8888).also { baked?.recycle(); baked = it }
+            hasBaked = true
+            val c = android.graphics.Canvas(out).apply { translate(-l.toFloat(), -t.toFloat()) }
+            PencilInk.layer(c, box, argb, w, d, w) { it.drawBitmap(cur, l.toFloat(), t.toFloat(), null) }
+            val s = d.w / w
+            d.deposit(listOf(android.graphics.RectF(box.left * s, box.top * s, box.right * s, box.bottom * s))) {
+                PencilInk.drawField(it, PencilInk.runs(pts, d.w, pass, k - 1), width * d.w)
+            }
+            field.drawRect(box.left - 1f, box.top - 1f, box.right + 1f, box.bottom + 1f, android.graphics.Paint().apply { this.color = 0xFF000000.toInt() })
+        }
+        if (upTo >= from) {
+            paint(from, upTo)
+            from = upTo + 1
+        }
+        done = maxOf(done, from)
         val tail = PencilInk.runs(pts, w, maxOf(1, n - 1), n - 1)
         ds.drawIntoCanvas { cv ->
-            PencilInk.layer(cv.nativeCanvas, box, color.toArgb(), w) { c ->
+            if (hasBaked) baked?.let { cv.nativeCanvas.drawBitmap(it, l.toFloat(), t.toFloat(), null) }
+            val box = visibleBox(minOf(passFrom, n - 1).coerceAtLeast(1) - 1, n - 1) ?: return@drawIntoCanvas
+            PencilInk.layer(cv.nativeCanvas, box, argb, w, under ?: before, w) { c ->
                 c.drawBitmap(cur, l.toFloat(), t.toFloat(), null)
                 PencilInk.drawField(c, tail, px)
             }
@@ -79,13 +131,17 @@ internal class LiveInkRaster {
         bmp = null
         img = null
         outline = null
+        baked?.recycle()
+        baked = null
+        hasBaked = false
+        under = null
     }
 
     /**
      * يرسم الخط الحي في ds (حجمها حجم الصفحة). visible: الجزء الظاهر من الصفحة بإحداثياتها.
-     * gen: رقم الخط الحالي (يتغير مع كل خط جديد).
+     * gen: رقم الخط الحالي (يتغير مع كل خط جديد). before: تراكم الرصاص المثبّت تحته.
      */
-    fun draw(ds: DrawScope, pts: List<Pt>, color: Color, width: Float, tool: Tool, visible: Rect, gen: Int) {
+    fun draw(ds: DrawScope, pts: List<Pt>, color: Color, width: Float, tool: Tool, visible: Rect, gen: Int, before: PencilDensity? = null) {
         val n = pts.size
         if (n == 0) return
         val w = ds.size.width
@@ -112,8 +168,9 @@ internal class LiveInkRaster {
         scaleW = w
         this.gen = gen
 
+        last = if (tool == Tool.PENCIL) listOf(pts[0], pts[n - 1], pts[n / 2]) else emptyList()
         if (tool == Tool.PENCIL) {
-            drawPencil(ds, cur, pts, color, width, l, t, r, b)
+            drawPencil(ds, cur, pts, color, width, l, t, r, b, before)
             return
         }
         val pen = tool == Tool.FOUNTAIN || tool == Tool.BRUSH

@@ -25,7 +25,7 @@ import kotlin.math.roundToInt
  * يُرسم الخط أولًا «شدةً» (رمادي على أسود، والأقوى يغلب فلا تتراكم المقاطع المتداخلة)، ثم تُضرب
  * الشدة في حبيبات الورق، ثم يحوّلها مرشّح لوني إلى شفافية بلون القلم: الخفيف يترك فراغات كثيرة
  * والقوي يملأ معظمها. الحبيبات مثبّتة على الصفحة (نسبةً لعرضها)، فلا تتحرك مع التمرير أو التكبير،
- * وكل الخطوط في المكان نفسه تشترك فيها.
+ * وكل الخطوط في المكان نفسه تشترك فيها. وكل مرور يملأ من فراغاتها للمرور الذي بعده (PencilPasses.kt).
  *
  * الرسم الحي والمحفوظ والتصدير والملصقات كلها من هنا، ولا يُحفظ شيء لكل خط.
  */
@@ -136,7 +136,7 @@ internal object PencilInk {
      * طبقة قلم الرصاص: يرسم [field] الشدة داخلها، ثم الحبيبات، ثم تظهر بلون القلم.
      * [grainW]: عرض الصفحة بالبكسل في إحداثيات هذه اللوحة (يحدد حجم الحبيبات ومكانها).
      */
-    fun layer(c: Canvas, box: RectF, color: Int, grainW: Float, field: (Canvas) -> Unit) {
+    fun layer(c: Canvas, box: RectF, color: Int, grainW: Float, under: PencilDensity? = null, w: Float = grainW, field: (Canvas) -> Unit) {
         val l = floor(box.left)
         val t = floor(box.top)
         val r = ceil(box.right)
@@ -156,47 +156,86 @@ internal object PencilInk {
         val save = c.saveLayer(l, t, r, b, out)
         c.drawRect(l, t, r, b, Paint().apply { this.color = 0xFF000000.toInt() })
         field(c)
-        c.drawRect(l, t, r, b, grainPaint(grainW))
+        if (under != null && under.touches(box, w)) {
+            // الحبيبات بعد أن ملأ الرصاص السابق بعضها
+            c.saveLayer(l, t, r, b, multiply)
+            c.drawRect(l, t, r, b, grainPaint(grainW, over = true))
+            under.fill(c, w)
+        } else c.drawRect(l, t, r, b, grainPaint(grainW))
         c.restoreToCount(save)
     }
 
-    /** يرسم خطًا كاملًا. pts نسبية لـ[w]. */
+    fun padOf(px: Float, sharp: Boolean): Float = max(px, 1f) * (if (sharp) 3f else 0.6f) + 2f
+
+    /**
+     * يرسم خطًا كاملًا. pts نسبية لـ[w].
+     * كل مرور فوق مكان سبق رسمه يملأ فراغات الورق ويغمّقه: [density] ما تراكم قبل هذا الخط،
+     * ويُضاف إليه الخط بعد رسمه إلا إن كان [keep] خطأ (رسم مؤقت لا يغيّره).
+     */
     fun draw(
         c: Canvas, pts: List<Pt>, color: Int, width: Float, w: Float,
-        grainW: Float = w, style: Int = LineStyle.SOLID, sharp: Boolean = false
+        grainW: Float = w, style: Int = LineStyle.SOLID, sharp: Boolean = false,
+        density: PencilDensity? = null, keep: Boolean = true
     ) {
         if (pts.isEmpty()) return
         val px = width * w
-        val flat = sharp || style != LineStyle.SOLID
-        val rs = if (flat) listOf(flatRun(pts, w, style, sharp)) else runs(pts, w)
-        val pad = max(px, 1f) * (if (sharp) 3f else 0.6f) + 2f
+        val pad = padOf(px, sharp)
         val box = boxOf(pts, w, pad)
         if (c.quickReject(box, Canvas.EdgeType.AA)) return
-        if (c.isHardwareAccelerated || box.width() * box.height() < TILED_AREA) {
-            layer(c, box, color, grainW) { drawField(it, rs, px, sharp) }
-            return
+        val flat = sharp || style != LineStyle.SOLID
+        val starts = if (flat) listOf(1) else PassSplitter.starts(pts, width)
+        var under = density
+        if (starts.size > 1 && (density == null || !keep)) {
+            under = if (density != null) density.copy() else {
+                val clip = c.clipBounds
+                val b = RectF(box)
+                if (!clip.isEmpty && !b.intersect(RectF(clip))) return
+                PencilDensity.of(b, w, grainW)
+            }
         }
-        // خط طويل: مربعات صغيرة على مساره فقط، فلا تُحجز طبقة بحجم الصفحة
-        val seen = HashSet<Long>()
-        for (i in pts.indices) {
+        val write = under != null && (keep && density != null || starts.size > 1)
+        for ((i, from) in starts.withIndex()) {
+            val to = if (i + 1 < starts.size) starts[i + 1] - 1 else pts.size - 1
+            val rs = if (flat) listOf(flatRun(pts, w, style, sharp)) else runs(pts, w, from, to)
+            val a = if (starts.size == 1) 0 else from - 1
+            val b = if (starts.size == 1) pts.size - 1 else to
+            for (r in boxes(pts, a, b, w, pad, c.isHardwareAccelerated)) {
+                if (c.quickReject(r, Canvas.EdgeType.AA)) continue
+                val save = c.save()
+                c.clipRect(floor(r.left), floor(r.top), ceil(r.right), ceil(r.bottom))
+                layer(c, r, color, grainW, under, w) { drawField(it, rs, px, sharp) }
+                c.restoreToCount(save)
+            }
+            if (write && under != null) {
+                val dw = under.w
+                val dr = if (flat) listOf(flatRun(pts, dw, style, sharp)) else runs(pts, dw, from, to)
+                under.deposit(boxes(pts, a, b, dw, padOf(width * dw, sharp), false)) { drawField(it, dr, width * dw, sharp) }
+            }
+        }
+    }
+
+    /** مساحة النقاط من [a] إلى [b]: مستطيل واحد، أو للخط الطويل مربعات على مساره فقط، فلا تُحجز طبقة بحجم الصفحة. */
+    private fun boxes(pts: List<Pt>, a: Int, b: Int, w: Float, pad: Float, one: Boolean): List<RectF> {
+        val box = boxOf(if (a == 0 && b == pts.size - 1) pts else pts.subList(a, b + 1), w, pad)
+        if (one || box.width() * box.height() < TILED_AREA) return listOf(box)
+        val seen = LinkedHashSet<Long>()
+        for (i in a..b) {
             val p = pts[i]
-            val q = pts[if (i + 1 < pts.size) i + 1 else i]
+            val q = pts[if (i < b) i + 1 else i]
             val x0 = floor((min(p.x, q.x) * w - pad) / TILE).toInt()
             val x1 = floor((max(p.x, q.x) * w + pad) / TILE).toInt()
             val y0 = floor((min(p.y, q.y) * w - pad) / TILE).toInt()
             val y1 = floor((max(p.y, q.y) * w + pad) / TILE).toInt()
             for (ty in y0..y1) for (tx in x0..x1) seen.add((ty.toLong() shl 32) or (tx.toLong() and 0xFFFFFFFFL))
         }
+        val out = ArrayList<RectF>(seen.size)
         for (key in seen) {
             val tx = key.toInt()
             val ty = (key shr 32).toInt()
             val tile = RectF(tx * TILE.toFloat(), ty * TILE.toFloat(), (tx + 1f) * TILE, (ty + 1f) * TILE)
-            if (!tile.intersect(box) || c.quickReject(tile, Canvas.EdgeType.AA)) continue
-            val save = c.save()
-            c.clipRect(floor(tile.left), floor(tile.top), ceil(tile.right), ceil(tile.bottom))
-            layer(c, tile, color, grainW) { drawField(it, rs, px, sharp) }
-            c.restoreToCount(save)
+            if (tile.intersect(box)) out.add(tile)
         }
+        return out
     }
 
     /** خطوط متتالية بلون واحد في طبقة واحدة وبحافة بسيطة: قبل أن تجهز صورة الصفحة (إطار أو اثنان). */
@@ -263,7 +302,9 @@ internal object PencilInk {
         return out
     }
 
-    private fun grainPaint(grainW: Float): Paint {
+    private val multiply = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.MULTIPLY) }
+
+    private fun grainPaint(grainW: Float, over: Boolean = false): Paint {
         val s = grainW / GRAIN_W
         val lv = if (s >= 1f) 0 else floor(ln(1f / s) / ln(2f)).toInt().coerceIn(0, grain.size - 1)
         val bmp = grain[lv]
@@ -272,7 +313,7 @@ internal object PencilInk {
                 val k = s * GRAIN / bmp.width
                 setLocalMatrix(Matrix().apply { setScale(k, k) })
             }
-            xfermode = PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
+            if (!over) xfermode = PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
         }
     }
 }

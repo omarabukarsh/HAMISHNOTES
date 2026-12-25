@@ -64,8 +64,8 @@ internal fun dashEffect(style: Int, strokePx: Float): PathEffect? = when (style)
 }
 
 /** يرسم خطًا محفوظًا بكل خصائصه (النمط والشكل). */
-internal fun DrawScope.drawStroke(s: Ink, color: Color, scaleW: Float = size.width, grainW: Float = scaleW) {
-    if (s.fill) drawFilled(s, color, scaleW) else drawInk(s.pts, color, s.width, s.tool, null, scaleW, s.style, s.shape, cached = s, grainW = grainW)
+internal fun DrawScope.drawStroke(s: Ink, color: Color, scaleW: Float = size.width, grainW: Float = scaleW, density: PencilDensity? = null, keep: Boolean = true) {
+    if (s.fill) drawFilled(s, color, scaleW) else drawInk(s.pts, color, s.width, s.tool, null, scaleW, s.style, s.shape, cached = s, grainW = grainW, density = density, keep = keep)
 }
 
 /** شفافية ملء الأشكال الافتراضية: تظليل خفيف بلون الشكل. */
@@ -92,7 +92,9 @@ internal fun DrawScope.drawUnder(s: Ink, color: Color, scaleW: Float = size.widt
 /** يرسم مجموعة خطوط بترتيب الطبقات: الخلفية (هايلايتر وملء أشكال) ثم الكتابة. */
 internal fun DrawScope.drawStack(strokes: List<Ink>, colorOf: (Ink) -> Color, scaleW: Float = size.width, grainW: Float = scaleW) {
     for (s in strokes) if (s.inUnderlay()) drawUnder(s, colorOf(s), scaleW)
-    for (s in strokes) if (s.inOverlay()) drawStroke(s, colorOf(s), scaleW, grainW)
+    var density: PencilDensity? = null
+    drawIntoCanvas { density = PencilDensity.forStrokes(it.nativeCanvas, strokes, scaleW, grainW) }
+    for (s in strokes) if (s.inOverlay()) drawStroke(s, colorOf(s), scaleW, grainW, density)
 }
 
 /** شكل حرف مملوء من حدوده (قاعدة nonzero كالخطوط)، مع تعريض اختياري حوله. */
@@ -126,13 +128,16 @@ internal fun DrawScope.drawInk(
     /** خط محفوظ (ثابت): يُعاد استعمال مساره المبني بدل بنائه في كل إطار. */
     cached: Ink? = null,
     /** عرض الصفحة بالبكسل (لحبيبات قلم الرصاص) إن كانت النقاط نسبية لغيره، مثل الملاحظة اللاصقة. */
-    grainW: Float = scaleW
+    grainW: Float = scaleW,
+    /** قلم الرصاص: ما تراكم قبل هذا الخط (PencilInk.draw). */
+    density: PencilDensity? = null,
+    keep: Boolean = true
 ) {
     val n = pts.size + (if (extra != null) 1 else 0)
     if (n == 0) return
     val w = scaleW
     if (tool == Tool.PENCIL) {
-        drawIntoCanvas { PencilInk.draw(it.nativeCanvas, if (extra != null) pts + extra else pts, color.toArgb(), width, w, grainW, style, sharp) }
+        drawIntoCanvas { PencilInk.draw(it.nativeCanvas, if (extra != null) pts + extra else pts, color.toArgb(), width, w, grainW, style, sharp, density, keep) }
         return
     }
     // خط متقطع/منقّط أو شكل: مسار بعرض ثابت

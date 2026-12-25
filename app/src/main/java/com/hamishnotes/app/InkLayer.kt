@@ -93,7 +93,7 @@ internal fun inkBitmapSize(w: Int, h: Int): IntSize {
 private data class Spec(val w: Int, val h: Int, val scale: Float, val dx: Float, val dy: Float)
 
 /** يرسم الخطوط فوق صورة موجودة (نفس drawInk المستعمل على الشاشة). */
-private fun drawStrokesInto(bmp: Bitmap, strokes: List<Ink>, night: Boolean, spec: Spec, under: Boolean, check: () -> Unit = {}) {
+private fun drawStrokesInto(bmp: Bitmap, strokes: List<Ink>, night: Boolean, spec: Spec, under: Boolean, density: PencilDensity? = null, check: () -> Unit = {}) {
     inkRenders.incrementAndGet()
     val canvas = androidx.compose.ui.graphics.Canvas(bmp.asImageBitmap())
     CanvasDrawScope().draw(
@@ -103,11 +103,16 @@ private fun drawStrokesInto(bmp: Bitmap, strokes: List<Ink>, night: Boolean, spe
             for (s in strokes) {
                 check()
                 val col = if (night) nightOf(s.color) else s.color
-                if (under) drawUnder(s, col, scaleW = spec.scale) else drawStroke(s, col, scaleW = spec.scale)
+                if (under) drawUnder(s, col, scaleW = spec.scale) else drawStroke(s, col, scaleW = spec.scale, density = density)
             }
         }
     }
 }
+
+/** تراكم الرصاص لهذه الصورة، أو null إن لم يكن في [strokes] رصاص. */
+private fun densityFor(spec: Spec, strokes: List<Ink>): PencilDensity? =
+    if (strokes.none { it.isPencil() }) null
+    else PencilDensity.of(android.graphics.RectF(-spec.dx, -spec.dy, spec.w - spec.dx, spec.h - spec.dy), spec.scale)
 
 /** خطوط هذه القائمة هي خطوط old كما هي ثم خطوط جديدة بعدها. */
 private fun extends(old: List<Ink>, new: List<Ink>): Boolean {
@@ -119,14 +124,14 @@ private fun extends(old: List<Ink>, new: List<Ink>): Boolean {
 private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
 /** صورة أساسية محفوظة لصفحة خرجت من الشاشة. */
-private class StoredInk(val bitmap: Bitmap, val drawn: List<Ink>, val night: Boolean, val spec: Spec)
+private class StoredInk(val bitmap: Bitmap, val drawn: List<Ink>, val night: Boolean, val spec: Spec, val density: PencilDensity? = null)
 
 /** ذاكرة مشتركة لصور الحبر، بحد أقصى للذاكرة؛ الصورة المطرودة تُحرَّر. */
 private object InkStore {
     private val cache = object : LruCache<String, StoredInk>(
         (Runtime.getRuntime().maxMemory() / 8L).coerceAtMost(96L * 1024L * 1024L).toInt()
     ) {
-        override fun sizeOf(key: String, value: StoredInk): Int = value.bitmap.byteCount
+        override fun sizeOf(key: String, value: StoredInk): Int = value.bitmap.byteCount + (value.density?.bytes ?: 0)
 
         override fun entryRemoved(evicted: Boolean, key: String, oldValue: StoredInk, newValue: StoredInk?) {
             // take() يأخذ الصورة لاستعمالها، فلا تُحرَّر إلا عند الطرد أو الاستبدال
@@ -169,6 +174,15 @@ internal object ReadyInk {
         }
     }
 
+    /**
+     * ما تراكم من الرصاص في صورة الصفحة الظاهرة (للخط الحي فوقها)؛ لا يتغير بعد نشره.
+     * [without]: خط معلّق لا يُحسب على نفسه إن سبقت إحدى الصورتين (الأساسية والحادة) الأخرى إليه.
+     */
+    fun density(key: String, without: Ink? = null): PencilDensity? {
+        val all = listOfNotNull(live["$key#"]?.takeIf { it.bitmap != null }, live[key])
+        return (all.firstOrNull { r -> without == null || r.drawn.takeLast(20).none { it === without } } ?: all.lastOrNull())?.density
+    }
+
     /** null = لا صورة تطابق [strokes]؛ ونتيجة بلا صورة = لا خطوط. */
     fun of(key: String, strokes: List<Ink>, night: Boolean): Result? {
         if (strokes.isEmpty()) return none
@@ -201,6 +215,9 @@ private class Raster(
     var drawn: List<Ink> = emptyList()
         private set
     private var drawnNight = false
+    /** تراكم الرصاص بعد [drawn]: نسخة جديدة مع كل رسم، فمن يقرؤها لا تتغير تحته. */
+    var density: PencilDensity? = null
+        private set
     /** صورة سابقة بنفس الحجم يُعاد استعمالها بدل حجز صورة جديدة. */
     private var spare: Bitmap? = null
 
@@ -218,6 +235,7 @@ private class Raster(
         spec = s.spec
         drawn = s.drawn
         drawnNight = s.night
+        density = s.density
     }
 
     fun update(strokes: List<Ink>, night: Boolean, spec: Spec?) {
@@ -248,13 +266,14 @@ private class Raster(
     private fun blank(reuse: Bitmap?, s: Spec): Bitmap =
         reuse?.also { it.eraseColor(0) } ?: Bitmap.createBitmap(s.w, s.h, Bitmap.Config.ARGB_8888)
 
-    private fun show(fresh: Bitmap?, strokes: List<Ink>, night: Boolean, s: Spec?) {
+    private fun show(fresh: Bitmap?, strokes: List<Ink>, night: Boolean, s: Spec?, pencil: PencilDensity? = null) {
         val old = bitmap
         bitmap = fresh
         image = fresh?.asImageBitmap()
         spec = s
         drawn = strokes
         drawnNight = night
+        density = pencil
         onDrawn()
         if (old != null && old !== fresh) scope.launch {
             // الصورة القديمة قد تكون في الإطار الجاري رسمه؛ تُحفظ للاستعمال التالي بعد إطارين
@@ -286,17 +305,19 @@ private class Raster(
             if (cur != null && curSpec == s && drawnNight == night && extends(drawn, strokes)) {
                 val added = strokes.subList(drawn.size, strokes.size)
                 val reuse = takeSpare(s)
-                val fresh = withContext(Dispatchers.Default) {
+                val before = density
+                val (fresh, pencil) = withContext(Dispatchers.Default) {
                     val b = blank(reuse, s)
+                    val d = if (under || added.none { it.isPencil() }) before else before?.copy() ?: densityFor(s, added)
                     android.graphics.Canvas(b).drawBitmap(cur, 0f, 0f, null)
-                    drawStrokesInto(b, added, night, s, under)
-                    b
+                    drawStrokesInto(b, added, night, s, under, d)
+                    b to d
                 }
                 if (disposed) {
                     fresh.recycle()
                     return
                 }
-                show(fresh, strokes, night, s)
+                show(fresh, strokes, night, s, pencil)
                 continue
             }
             val now = System.currentTimeMillis()
@@ -313,16 +334,17 @@ private class Raster(
             }
             lastRenderAt = now
             val reuse = takeSpare(s)
-            val fresh = withContext(Dispatchers.Default) {
+            val (fresh, pencil) = withContext(Dispatchers.Default) {
                 val b = blank(reuse, s)
-                drawStrokesInto(b, strokes, night, s, under) { ensureActive() }
-                b
+                val d = if (under) null else densityFor(s, strokes)
+                drawStrokesInto(b, strokes, night, s, under, d) { ensureActive() }
+                b to d
             }
             if (disposed) {
                 fresh.recycle()
                 return
             }
-            show(fresh, strokes, night, s)
+            show(fresh, strokes, night, s, pencil)
         }
     }
 
@@ -339,12 +361,13 @@ private class Raster(
     }
 
     /** يعطي الصورة الحالية لمن يحتفظ بها (أو null) ويحرر الباقي. */
-    fun release(keep: (Bitmap, List<Ink>, Boolean, Spec) -> Boolean) {
+    fun release(keep: (Bitmap, List<Ink>, Boolean, Spec, PencilDensity?) -> Boolean) {
         val b = bitmap
         val s = spec
-        if (b != null && s != null && !b.isRecycled && !keep(b, drawn, drawnNight, s)) b.recycle()
+        if (b != null && s != null && !b.isRecycled && !keep(b, drawn, drawnNight, s, density)) b.recycle()
         bitmap = null
         image = null
+        density = null
         spare?.recycle()
         spare = null
     }
@@ -378,6 +401,7 @@ fun InkLayer(
     }
     ReadyInk.Track(key, base)
     val sharp = remember { Raster(scope, SHARP_DELAY_MS, under) { version++ } }
+    ReadyInk.Track("$key#", sharp)
     var layout by remember { mutableStateOf(IntSize.Zero) }
 
     // بعد كل تحديث للصورة: إبلاغ الصفحة بالخطوط المرسومة الآن
@@ -418,14 +442,14 @@ fun InkLayer(
     DisposableEffect(base) {
         onDispose {
             base.dispose {
-                base.release { b, d, n, s ->
+                base.release { b, d, n, s, p ->
                     if (d.isEmpty()) false else {
-                        InkStore.put(key, StoredInk(b, d, n, s))
+                        InkStore.put(key, StoredInk(b, d, n, s, p))
                         true
                     }
                 }
             }
-            sharp.dispose { sharp.release { _, _, _, _ -> false } }
+            sharp.dispose { sharp.release { _, _, _, _, _ -> false } }
         }
     }
     Canvas(modifier.fillMaxSize().graphicsLayer().onSizeChanged { layout = it }) {

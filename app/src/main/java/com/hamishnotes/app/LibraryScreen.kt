@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.drop
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -288,6 +290,8 @@ fun LibraryScreen() {
                 c.libraryFolder?.let { f ->
                     SubjectCardsButton(f)
                 }
+                // ثابت فوق القائمة المتمررة
+                if (wide) SideLine(28.dp, Modifier.padding(top = if (c.libraryFolder != null) 6.dp else 0.dp, bottom = 4.dp))
                 if (c.importing) {
                     LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = Lib.accent)
                 }
@@ -523,12 +527,60 @@ private fun pagesCount(n: Int): String = when {
 
 // ---------------------------------------------------------------- الكعب (الشريط الجانبي)
 
+/** القائمة ثابتة بجانب الصفحة (لا المنسدلة في الهاتف): لها الزاوية المستديرة والخطوط الفاصلة. */
+private val LocalSideFixed = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/** خط فاصل أفقي بهامش من الجهتين. */
+@Composable
+private fun SideLine(margin: Dp, modifier: Modifier = Modifier) =
+    Box(modifier.fillMaxWidth().padding(horizontal = margin).height(1.dp).background(Lib.divider))
+
+/** خلفية القائمة الثابتة: زاويتها العليا من جهة الصفحة مستديرة، وخط رفيع يتبعها ثم ينزل بينهما. */
+private fun Modifier.sideCorner() = drawWithCache {
+    val r = 22.dp.toPx()
+    val w = size.width
+    val half = 0.5.dp.toPx()
+    val fill = androidx.compose.ui.graphics.Path().apply {
+        lineTo(w - r, 0f)
+        arcTo(androidx.compose.ui.geometry.Rect(w - 2 * r, 0f, w, 2 * r), -90f, 90f, false)
+        lineTo(w, size.height)
+        lineTo(0f, size.height)
+        close()
+    }
+    val start = w - 47.dp.toPx()
+    val edge = androidx.compose.ui.graphics.Path().apply {
+        moveTo(start, half)
+        lineTo(w - r, half)
+        arcTo(androidx.compose.ui.geometry.Rect(w - 2 * r + half, half, w - half, 2 * r - half), -90f, 90f, false)
+        lineTo(w - half, size.height)
+    }
+    val line = Lib.divider
+    // يظهر بتدرج في أوله
+    val ink = androidx.compose.ui.graphics.Brush.horizontalGradient(
+        listOf(line.copy(alpha = 0f), line), startX = start, endX = start + 14.dp.toPx()
+    )
+    val stroke = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())
+    val side = Lib.side
+    onDrawBehind {
+        scale(if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) -1f else 1f, 1f) {
+            drawPath(fill, side)
+            drawPath(edge, ink, style = stroke)
+        }
+    }
+}
+
 @Composable
 private fun Spine(width: Dp = 248.dp, onSelect: (() -> Unit)? = null) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalSideFixed provides (onSelect == null)) { SpineContent(width, onSelect) }
+}
+
+@Composable
+private fun SpineContent(width: Dp, onSelect: (() -> Unit)?) {
+    val fixed = LocalSideFixed.current
     val c = AppController
     val favCount = c.library.count { it.favorite }
     Column(
-        Modifier.width(width).fillMaxHeight().background(Lib.side)
+        Modifier.width(width).fillMaxHeight().then(if (fixed) Modifier.sideCorner() else Modifier.background(Lib.side))
             .padding(horizontal = 16.dp, vertical = 22.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp)) {
@@ -544,7 +596,7 @@ private fun Spine(width: Dp = 248.dp, onSelect: (() -> Unit)? = null) {
                 Text(L("مكتبة الدراسة", "Study library"), color = Lib.muted, fontSize = 12.sp, lineHeight = 16.sp)
             }
         }
-        Spacer(Modifier.height(22.dp))
+        if (fixed) SideLine(8.dp, Modifier.padding(top = 14.dp, bottom = 12.dp)) else Spacer(Modifier.height(22.dp))
 
         val noFolder = c.libraryFolder == null
         SpineItem(L("الأحدث", "Recent"), R.drawable.ph_recent, null, noFolder && c.libraryFilter == LibraryFilter.RECENT) {
@@ -564,6 +616,7 @@ private fun Spine(width: Dp = 248.dp, onSelect: (() -> Unit)? = null) {
         if (onSelect != null) SpineItem(L("تحديد مستندات", "Select documents"), R.drawable.ph_check, null, false) { onSelect() }
 
         // المواد
+        if (fixed) SideLine(8.dp, Modifier.padding(top = 10.dp))
         // قائمة المواد تتمرر وحدها؛ حين يبقى تحتها مواد يتلاشى أسفلها تدريجيًا ليعرف المستخدم أن هناك المزيد
         val subjectsScroll = rememberScrollState()
         val fadeMore = subjectsScroll.canScrollForward
@@ -638,7 +691,8 @@ private fun SpineItem(
 ) {
     val shape = RoundedCornerShape(14.dp)
     val bg by androidx.compose.animation.animateColorAsState(
-        if (selected) Lib.accentSoft else Color.Transparent, androidx.compose.animation.core.tween(Motion.ENTER), label = "spine"
+        if (!selected) Color.Transparent else if (LocalSideFixed.current) Lib.picked else Lib.accentSoft,
+        androidx.compose.animation.core.tween(Motion.ENTER), label = "spine"
     )
     Row(
         Modifier.fillMaxWidth().padding(vertical = 2.dp).heightIn(min = 46.dp).pressScale(0.97f).clip(shape)

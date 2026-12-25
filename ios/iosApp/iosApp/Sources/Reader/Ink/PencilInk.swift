@@ -24,6 +24,9 @@ enum PencilInk {
     private static let build: Float = 0.72
     private static let full: Float = 1.14
     private static let tile = 256
+    /// حافة ناعمة في الثلث الخارجي: نسبة العرض ونسبة الشدة لكل طبقة.
+    private static let soft: [(CGFloat, CGFloat)] = [(1, 0.3), (0.84, 0.65), (0.68, 1)]
+    private static let thin: [(CGFloat, CGFloat)] = [(1, 0.5), (0.7, 1)]
 
     static func widthOf(_ p: CGFloat) -> CGFloat { 0.62 + 0.5 * p }
     static func strengthOf(_ p: CGFloat) -> CGFloat { min(1, max(0, 0.23 + 0.75 * p)) }

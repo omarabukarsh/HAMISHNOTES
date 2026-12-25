@@ -186,6 +186,10 @@ object Lib {
     val accentDeep: Color get() = if (L) ThemeState.scheme.strong else Color(0xFF7FB0FF)
     val accentSoft: Color get() = if (L) ThemeState.scheme.soft else Color(0xFF12264A)
     val resume: Color get() = if (L) ThemeState.scheme.raised else Color(0xFF0C1626)
+    /** الخطوط الفاصلة في المكتبة: ليلًا أفتح من [line] كي تظهر على الأسود. */
+    val divider: Color get() = if (L) line else Color(0xFF404046)
+    /** العنصر المختار في القائمة الجانبية: أغمق من لونها [side] نهارًا كي يظهر عليها. */
+    val picked: Color get() = if (L) ThemeState.scheme.line else accentSoft
     /** الزر الرئيسي الداكن (في الوضع الداكن يصبح فاتحًا). */
     val strong: Color get() = if (L) ThemeState.scheme.strong else Color(0xFFF2F2F2)
     val onStrong: Color get() = if (L) Color.White else Color(0xFF000000)

@@ -101,6 +101,7 @@ internal class LiveInkRaster {
             hasBaked = true
             val c = android.graphics.Canvas(out).apply { translate(-l.toFloat(), -t.toFloat()) }
             PencilInk.layer(c, box, argb, w, d, w) { it.drawBitmap(cur, l.toFloat(), t.toFloat(), null) }
+            out.markChanged()
             val s = d.w / w
             d.deposit(listOf(android.graphics.RectF(box.left * s, box.top * s, box.right * s, box.bottom * s))) {
                 PencilInk.drawField(it, PencilInk.runs(pts, d.w, pass, k - 1), width * d.w)

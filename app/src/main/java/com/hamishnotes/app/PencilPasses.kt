@@ -193,6 +193,7 @@ internal class PencilDensity private constructor(private val left: Int, private 
             field(canvas)
             canvas.restoreToCount(clip)
         }
+        bitmap.markChanged()
     }
 
     companion object {
@@ -237,6 +238,12 @@ internal class PencilDensity private constructor(private val left: Int, private 
         }
     }
 }
+
+/**
+ * الرسم في صورة عبر saveLayer لا يغيّر رقم نسختها (generationId)، فيبقى كرت الشاشة يعرض نسختها القديمة
+ * إن كانت قد عُرضت من قبل. كتابة بكسل بقيمته نفسها تُعلم النظام أنها تغيّرت.
+ */
+internal fun Bitmap.markChanged() = setPixel(0, 0, getPixel(0, 0))
 
 /** خط يُرسم بقلم الرصاص (لا حرف مملوء). */
 internal fun Ink.isPencil(): Boolean = tool == Tool.PENCIL && !fill && pts.isNotEmpty()

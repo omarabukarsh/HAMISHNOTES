@@ -50,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -402,8 +403,12 @@ private fun TabBar() {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     // الهاتف: المكتبة أيقونة فقط، ويظهر تبويبان للمستندات في الشاشة (يُسحب الشريط للباقي)
     val phone = isPhoneWidth()
+    // فوق المكتبة وقائمتها الثابتة: قاعدة تبويبها تنتهي حيث يبدأ منحنى القائمة عند حافة الشاشة
+    var barW by remember { mutableIntStateOf(0) }
+    val density0 = androidx.compose.ui.platform.LocalDensity.current
+    val homeFoot = { if (with(density0) { barW.toDp() } >= LIBRARY_WIDE) 26.dp - FRAME_EDGE else TAB_R }
     Row(
-        Modifier.fillMaxWidth().background(railBg)
+        Modifier.fillMaxWidth().onSizeChanged { barW = it.width }.background(railBg)
             .padding(start = if (phone) 6.dp else 26.dp, end = if (phone) 6.dp else 26.dp, top = 8.dp),
         verticalAlignment = Alignment.Bottom
     ) {
@@ -415,7 +420,8 @@ private fun TabBar() {
             activeBg = activeBg,
             onClick = { c.activate(null) },
             onClose = null,
-            iconOnly = phone && c.tabs.isNotEmpty()
+            iconOnly = phone && c.tabs.isNotEmpty(),
+            startFoot = homeFoot
         )
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f)) {
         val n = c.tabs.size
@@ -611,6 +617,8 @@ private fun TabSeparator() {
     Box(Modifier.padding(bottom = 10.dp).width(1.dp).height(16.dp).background(Palette.TextSecondary.copy(alpha = 0.25f)))
 }
 
+private val TAB_R = 18.dp
+
 /**
  * تبويب كتبويبات المستندات: غير النشط نص فقط بلا خلفية، والنشط بلون ما تحته
  * بزوايا علوية مستديرة وزاويتين مقعّرتين أسفله فينساب في البطاقة التي تحته بلا زوايا حادة.
@@ -625,9 +633,11 @@ private fun TabItem(
     onClose: (() -> Unit)?,
     fixedWidth: androidx.compose.ui.unit.Dp? = null,
     iconOnly: Boolean = false,
+    /** نصف قطر الزاوية المقعّرة في أول التبويب. */
+    startFoot: () -> androidx.compose.ui.unit.Dp = { TAB_R },
     modifier: Modifier = Modifier
 ) {
-    val r = 18.dp
+    val r = TAB_R
     // أثر النقر: إضاءة ناعمة داخل شكل التبويب تتلاشى (بدل التموّج المستطيل الحاد)
     val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
@@ -647,10 +657,13 @@ private fun TabItem(
                 .drawBehind {
                     if (!active) return@drawBehind
                     // زاويتان مقعّرتان عند التقاء التبويب بالبطاقة
-                    val rp = r.toPx(); val h = size.height; val w = size.width
+                    val h = size.height; val w = size.width
+                    val ltr = layoutDirection == LayoutDirection.Ltr
+                    val lp = (if (ltr) startFoot() else r).toPx()
+                    val rp = (if (ltr) r else startFoot()).toPx()
                     val left = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(0f, h - rp); lineTo(0f, h); lineTo(-rp, h)
-                        arcTo(androidx.compose.ui.geometry.Rect(-2 * rp, h - 2 * rp, 0f, h), 90f, -90f, false)
+                        moveTo(0f, h - lp); lineTo(0f, h); lineTo(-lp, h)
+                        arcTo(androidx.compose.ui.geometry.Rect(-2 * lp, h - 2 * lp, 0f, h), 90f, -90f, false)
                         close()
                     }
                     val right = androidx.compose.ui.graphics.Path().apply {

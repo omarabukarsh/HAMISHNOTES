@@ -241,13 +241,15 @@ fun LibraryScreen() {
         onDispose { KeyShortcuts.library = null }
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(Lib.bg)) {
-        val wide = maxWidth >= 840.dp
+        val wide = maxWidth >= LIBRARY_WIDE
         // الهاتف فقط (أضيق من 600dp): قائمة جانبية مخفية وخطوط أصغر؛ التابلت لا يتغير
         val phone = maxWidth < 600.dp
         var drawerOpen by remember { mutableStateOf(false) }
-        Row(Modifier.fillMaxSize()) {
+        // فوق المكتبة شريط التبويبات، أو شريط النظام إن لم يُفتح مستند
+        val bar = if (c.tabs.isNotEmpty()) Palette.TabRail else systemBarColor(ThemeState.light)
+        Row(Modifier.fillMaxSize().then(if (wide) Modifier.libraryFrame(bar) else Modifier)) {
             if (wide) Spine()
-            Column(Modifier.weight(1f).fillMaxHeight()) {
+            Column(Modifier.weight(1f).fillMaxHeight().padding(top = if (wide) FRAME_DROP else 0.dp)) {
                 androidx.compose.animation.AnimatedContent(
                     targetState = selecting,
                     transitionSpec = {
@@ -527,7 +529,7 @@ private fun pagesCount(n: Int): String = when {
 
 // ---------------------------------------------------------------- الكعب (الشريط الجانبي)
 
-/** القائمة ثابتة بجانب الصفحة (لا المنسدلة في الهاتف): لها الزاوية المستديرة والخطوط الفاصلة. */
+/** القائمة ثابتة بجانب الصفحة (لا المنسدلة في الهاتف): لها الخطوط الفاصلة، وخلفيتها في libraryFrame. */
 private val LocalSideFixed = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 /** خط فاصل أفقي بهامش من الجهتين. */
@@ -535,42 +537,69 @@ private val LocalSideFixed = androidx.compose.runtime.staticCompositionLocalOf {
 private fun SideLine(margin: Dp, modifier: Modifier = Modifier) =
     Box(modifier.fillMaxWidth().padding(horizontal = margin).height(1.dp).background(Lib.divider))
 
-/** خلفية القائمة الثابتة: زاويتها العليا من جهة الصفحة مستديرة، وخط رفيع يتبعها ثم ينزل بينهما. */
-private fun Modifier.sideCorner() = drawWithCache {
-    val r = 22.dp.toPx()
-    val w = size.width
+/** القائمة ثابتة بجانب الصفحة من هذا العرض فأكثر. */
+internal val LIBRARY_WIDE = 840.dp
+private val SPINE_W = 248.dp
+
+/** نصف قطر كل منحنيات إطار المكتبة. */
+private val FRAME_R = 22.dp
+/** ما ينزله الشريط العلوي فوق صفحة المحتوى. */
+private val FRAME_DROP = 5.dp
+/** نصف القوس عند حافة الشاشة: طوله عليها (r·sin45). */
+internal val FRAME_EDGE = FRAME_R * 0.70711f
+
+/**
+ * إطار المكتبة مع القائمة الثابتة: كل المنحنيات بنصف قطر واحد. زاوية القائمة العليا من جهة الصفحة كاملة،
+ * وما يلامس حافة الشاشة يظهر نصف قوسه فقط. [bar]: لون الشريط الذي فوقها.
+ */
+private fun Modifier.libraryFrame(bar: Color) = drawWithCache {
+    val r = FRAME_R.toPx()
+    val e = FRAME_EDGE.toPx()
+    val drop = FRAME_DROP.toPx()
+    val w = SPINE_W.toPx()
     val half = 0.5.dp.toPx()
-    val fill = androidx.compose.ui.graphics.Path().apply {
-        lineTo(w - r, 0f)
-        arcTo(androidx.compose.ui.geometry.Rect(w - 2 * r, 0f, w, 2 * r), -90f, 90f, false)
-        lineTo(w, size.height)
-        lineTo(0f, size.height)
+    val sw = size.width
+    val sh = size.height
+    fun around(x: Float, y: Float, rad: Float) = androidx.compose.ui.geometry.Rect(x - rad, y - rad, x + rad, y + rad)
+    val spine = androidx.compose.ui.graphics.Path().apply {
+        moveTo(0f, sh)
+        arcTo(around(e, r, r), 225f, 45f, false)
+        arcTo(around(w - r, r, r), -90f, 90f, false)
+        arcTo(around(w - r, sh - e, r), 0f, 45f, false)
         close()
     }
-    val start = w - 47.dp.toPx()
+    val page = androidx.compose.ui.graphics.Path().apply {
+        moveTo(w - r, sh)
+        lineTo(w - r, drop)
+        arcTo(around(sw - e, drop + r, r), -90f, 45f, false)
+        lineTo(sw, sh)
+        close()
+    }
     val edge = androidx.compose.ui.graphics.Path().apply {
-        moveTo(start, half)
-        lineTo(w - r, half)
-        arcTo(androidx.compose.ui.geometry.Rect(w - 2 * r + half, half, w - half, 2 * r - half), -90f, 90f, false)
-        lineTo(w - half, size.height)
+        arcTo(around(w - r, r, r - half), -90f, 90f, true)
+        arcTo(around(w - r, sh - e, r - half), 0f, 45f, false)
+        // حتى حافة الشاشة تمامًا
+        relativeLineTo(-half, half)
     }
     val line = Lib.divider
-    // يظهر بتدرج في أوله
-    val ink = androidx.compose.ui.graphics.Brush.horizontalGradient(
-        listOf(line.copy(alpha = 0f), line), startX = start, endX = start + 14.dp.toPx()
-    )
+    // كامل حتى حد الشريط، ثم يتلاشى على بقية القوس
+    val ink = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(line.copy(alpha = 0f), line), startY = 0f, endY = drop)
     val stroke = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())
+    val bg = Lib.bg
     val side = Lib.side
     onDrawBehind {
         scale(if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) -1f else 1f, 1f) {
-            drawPath(fill, side)
+            // الشريط خلف ما فوق المنحنيات وحده
+            drawRect(bar, size = androidx.compose.ui.geometry.Size(sw, drop + r))
+            drawPath(page, bg)
+            drawPath(spine, side)
             drawPath(edge, ink, style = stroke)
         }
     }
 }
 
 @Composable
-private fun Spine(width: Dp = 248.dp, onSelect: (() -> Unit)? = null) {
+private fun Spine(width: Dp = SPINE_W, onSelect: (() -> Unit)? = null) {
     androidx.compose.runtime.CompositionLocalProvider(LocalSideFixed provides (onSelect == null)) { SpineContent(width, onSelect) }
 }
 
@@ -580,7 +609,7 @@ private fun SpineContent(width: Dp, onSelect: (() -> Unit)?) {
     val c = AppController
     val favCount = c.library.count { it.favorite }
     Column(
-        Modifier.width(width).fillMaxHeight().then(if (fixed) Modifier.sideCorner() else Modifier.background(Lib.side))
+        Modifier.width(width).fillMaxHeight().then(if (fixed) Modifier else Modifier.background(Lib.side))
             .padding(horizontal = 16.dp, vertical = 22.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp)) {

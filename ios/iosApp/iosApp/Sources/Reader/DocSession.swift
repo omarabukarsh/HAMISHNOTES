@@ -1298,23 +1298,49 @@ final class DocSession: ObservableObject, Identifiable {
         findQuery = q
         searchBusy = true
         if navigate { seeking = Date() }
-        for pid in Set(handWords.keys).union(ocr.keys) { if let i = index(of: pid) { findRead[pid] = readHits(i) } }
+        // خط اليد والصفحات المقروءة: خارج الخيط الرئيسي (قد تكون مئات الصفحات)
+        let read = ocr
+        let pages = data.pages.enumerated().compactMap { i, info -> (String, Int, [OcrWord], CGFloat)? in
+            guard handWords[info.id] != nil || read[info.id] != nil else { return nil }
+            let ws = readWords(info.id)
+            return ws.isEmpty ? nil : (info.id, i, ws, pageSize(i).width)
+        }
+        if !pages.isEmpty {
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                var got: [String: [SearchHit]] = [:]
+                for (pid, i, ws, w) in pages { got[pid] = DocSession.hits(in: ws, q, page: i, width: w) }
+                DispatchQueue.main.async {
+                    guard let self = self, self.findToken == token else { return }
+                    // صفحة قُرئت أثناء ذلك: نتيجتها الأحدث تبقى
+                    self.findRead.merge(got) { new, _ in new }
+                    self.mergeHits()
+                }
+            }
+        }
         if nextUnread() != nil {
             searchReading = true
             PageReader.wake()
         }
         mergeHits()
         let collector = FindCollector()
+        var known: [ObjectIdentifier: Int?] = [:]
         collector.onPart = { [weak self, weak doc] sels, end in
             DispatchQueue.main.async {
                 guard let self = self, let doc = doc, self.findToken == token, !self.searchQuery.isEmpty else { return }
-                self.findText += sels.compactMap { sel in
-                    // الصفحة الممسوحة نتائجها من قراءتنا لها
-                    guard let p = sel.pages.first, TextLayout.hasFonts(p) else { return nil }
-                    return SearchHit(page: doc.index(for: p), sel: sel, rect: nil)
+                for sel in sels where self.findText.count < DocSession.maxHits {
+                    guard let p = sel.pages.first else { continue }
+                    let id = ObjectIdentifier(p)
+                    // الصفحة الممسوحة نتائجها من قراءتنا لها. رقم كل صفحة يُحسب مرة واحدة
+                    if known[id] == nil { known[id] = .some(TextLayout.hasFonts(p) ? doc.index(for: p) : nil) }
+                    if let i = known[id] ?? nil { self.findText.append(SearchHit(page: i, sel: sel, rect: nil)) }
                 }
-                if end { self.searchBusy = false }
+                let full = self.findText.count >= DocSession.maxHits
+                if end || full { self.searchBusy = false }
                 self.mergeHits()
+                if full && !end {
+                    self.findToken += 1
+                    doc.cancelFindString()
+                }
             }
         }
         finder = collector
@@ -1325,11 +1351,35 @@ final class DocSession: ObservableObject, Identifiable {
     /// نتائج خط اليد والنص المقروء ضوئيًا في صفحة.
     private func readHits(_ i: Int) -> [SearchHit] {
         guard let pid = pageId(i), !findQuery.isEmpty else { return [] }
-        let scanned = ocr[pid].map { w in !w.isEmpty && pdf?.page(at: i).map(TextLayout.hasText) != true } ?? false
-        let words = (handWords[pid] ?? []) + (scanned ? ocr[pid] ?? [] : [])
+        return DocSession.hits(in: readWords(pid), findQuery, page: i, width: pageSize(i).width)
+    }
+
+    /// كلمات خط اليد، ومعها المقروء ضوئيًا إن لم يكن للصفحة نص رقمي.
+    private func readWords(_ pid: String) -> [OcrWord] {
+        (handWords[pid] ?? []) + (digital.contains(pid) ? [] : ocr[pid] ?? [])
+    }
+
+    /// أكثر من هذا لا ينفع أحدًا، ويثقل العرض.
+    static let maxHits = 10_000
+
+    /// حرف واحد موجود في أغلب كلمات الملف: ينتظر 5 ثوانٍ (وزر البحث في لوحة المفاتيح يبدأه فورًا). الأطول يبدأ مباشرة.
+    static func searchDelay(_ q: String) -> Double { q.count == 1 ? 5 : 0.12 }
+
+    /// النص في الخانة تغيّر ولم يُبحث عنه بعد: نتائج ما قبله لا تبقى.
+    func dropStaleSearch() {
+        guard !lastSearched.isEmpty else { return }
+        findToken += 1
+        pdf?.cancelFindString()
+        endFind()
+        searchBusy = false
+        lastSearched = ""
+        searchHits = []
+        searchIndex = 0
+    }
+
+    private static func hits(in words: [OcrWord], _ findQuery: String, page i: Int, width w: CGFloat) -> [SearchHit] {
         if words.isEmpty { return [] }
         let opt: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-        let w = pageSize(i).width
         let tokens = findQuery.split(separator: " ").map(String.init)
         var hits: [SearchHit] = []
         for line in Dictionary(grouping: words, by: { $0.line }).values {

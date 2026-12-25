@@ -23,7 +23,7 @@ struct ReaderSearchBar: View {
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 .onSubmit {
-                    if s.searchHits.isEmpty { s.runSearch() } else { s.stepHit(1) }
+                    if s.searchHits.isEmpty || s.searchQuery.trimmingCharacters(in: .whitespaces) != s.lastSearched { s.runSearch() } else { s.stepHit(1) }
                     focused = true
                 }
                 .onKeyPress(.escape) { s.closeSearch(); return .handled }
@@ -54,8 +54,10 @@ struct ReaderSearchBar: View {
         .task(id: s.searchQuery) {
             let q = s.searchQuery.trimmingCharacters(in: .whitespaces)
             guard q != s.lastSearched else { return }
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            if !Task.isCancelled && s.searchOpen { s.runSearch() }
+            if q.count == 1 { s.dropStaleSearch() }
+            try? await Task.sleep(nanoseconds: UInt64(DocSession.searchDelay(q) * 1_000_000_000))
+            // زر البحث قد يكون بدأه أثناء الانتظار
+            if !Task.isCancelled && s.searchOpen && q != s.lastSearched { s.runSearch() }
         }
         .onAppear { if s.searchQuery.isEmpty { focused = true } }
     }
@@ -63,8 +65,10 @@ struct ReaderSearchBar: View {
     private var status: String {
         let s = session
         if s.searchQuery.trimmingCharacters(in: .whitespaces).isEmpty { return "" }
+        if s.lastSearched.isEmpty { return "" }
         if s.searchHits.isEmpty { return s.searchBusy || s.searchReading ? "…" : L("لا نتائج", "No results") }
-        return L("\(s.searchIndex + 1) من \(s.searchHits.count)", "\(s.searchIndex + 1) of \(s.searchHits.count)")
+        let n = "\(s.searchHits.count)" + (s.searchHits.count >= DocSession.maxHits ? "+" : "")
+        return L("\(s.searchIndex + 1) من \(n)", "\(s.searchIndex + 1) of \(n)")
     }
 
     private func round(_ label: String, _ icon: String, _ action: @escaping () -> Void) -> some View {

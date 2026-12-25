@@ -82,6 +82,34 @@ import PDFKit
         s.closeSearch()
     }
 
+    /// حرف واحد في ملف كبير: آلاف النتائج والواجهة لا تتوقف.
+    func testOneLetterSearchDoesNotFreeze() async throws {
+        XCTAssertEqual(DocSession.searchDelay("e"), 5)
+        XCTAssertLessThan(DocSession.searchDelay("en"), 0.3)
+        let r = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 400, height: 560))
+        let line = String(repeating: "the therapy of severe disease ", count: 60) as NSString
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("dense-\(UUID().uuidString).pdf")
+        try r.pdfData { c in for _ in 0..<300 { c.beginPage(); line.draw(in: CGRect(x: 20, y: 20, width: 360, height: 520), withAttributes: [.font: UIFont.systemFont(ofSize: 11)]) } }.write(to: u)
+        let e = try XCTUnwrap(repo.importPDF(from: u, name: "dense", folder: ""))
+        ids.append(e.id)
+        app.library.append(e)
+        let s = DocSession(entry: e)
+        s.openSearch()
+        s.searchQuery = "e"
+        var last = CACurrentMediaTime(), worst = 0.0
+        let beat = Timer(timeInterval: 0.01, repeats: true) { _ in let n = CACurrentMediaTime(); worst = max(worst, n - last); last = n }
+        RunLoop.main.add(beat, forMode: .common)
+        s.runSearch()
+        await wait(40) { !s.searchBusy }
+        beat.invalidate()
+        print("ONE-LETTER hits \(s.searchHits.count) worst pause \(Int(worst * 1000)) ms")
+        XCTAssertGreaterThan(s.searchHits.count, 5000)
+        XCTAssertLessThanOrEqual(s.searchHits.count, DocSession.maxHits)
+        XCTAssertLessThan(worst, 0.5)
+        s.dropStaleSearch()
+        XCTAssertTrue(s.searchHits.isEmpty)
+    }
+
     /// الترتيب: المفتوحة وجارتاها، ثم الباقي منها إلى الأمام؛ والرقمية تُعرف دون قراءة ضوئية.
     func testReadingOrder() async throws {
         let e = try document(12, scanned: [7])

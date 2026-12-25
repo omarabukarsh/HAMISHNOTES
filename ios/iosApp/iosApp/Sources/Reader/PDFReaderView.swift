@@ -227,9 +227,7 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
         session.$searchHits.combineLatest(session.$searchIndex, session.$hitNav).receive(on: RunLoop.main)
             .sink { [weak self] hits, idx, nav in
                 guard let self = self, let v = self.pdfView else { return }
-                let sels = hits.compactMap { $0.sel }
-                sels.forEach { $0.color = UIColor(argb: 0xFFFFEB3B).withAlphaComponent(0.6) }
-                v.highlightedSelections = sels.isEmpty ? nil : sels
+                self.highlightNear(force: true)
                 // خط اليد والصفحات المقروءة: مستطيلات في طبقة الصفحة
                 self.overlays.values.forEach { $0.showSearch(hits, current: idx) }
                 if hits.indices.contains(idx), let sel = hits[idx].sel {
@@ -404,6 +402,26 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
         guard placed else { return }
         guard let v = pdfView, let p = v.currentPage, let doc = v.document else { return }
         session.setCurrent(doc.index(for: p))
+        highlightNear()
+    }
+
+    private var litPage = -1
+
+    /// نتائج الصفحة الحالية وجارتيها وحدها تُظلَّل: آلاف النتائج في ملف كبير لا تُسلَّم كلها للعارض.
+    private func highlightNear(force: Bool = false) {
+        guard let v = pdfView else { return }
+        let p = session.currentPage
+        if session.searchHits.isEmpty {
+            litPage = -1
+            if v.highlightedSelections != nil { v.highlightedSelections = nil }
+            return
+        }
+        guard force || p != litPage else { return }
+        litPage = p
+        let near = session.searchHits.lazy.filter { abs($0.page - p) <= 1 }.compactMap { $0.sel }.prefix(2000)
+        let cur = session.searchHits.indices.contains(session.searchIndex) ? session.searchHits[session.searchIndex].sel : nil
+        for s in near { s.color = s === cur ? UIColor(argb: 0xFFFFAB40) : UIColor(argb: 0xFFFFEB3B).withAlphaComponent(0.6) }
+        v.highlightedSelections = near.isEmpty ? nil : Array(near)
     }
 
     private func scaleChanged() {

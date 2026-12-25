@@ -63,6 +63,10 @@ final class ShapeToolsTests: XCTestCase {
         let line = wide.path.copy(strokingWithWidth: 1.8, lineCap: .round, lineJoin: .round, miterLimit: 10)
         for x in stride(from: box.minX, through: box.maxX, by: 1) { for y in stride(from: box.minY, through: box.maxY, by: 1) { XCTAssertFalse(line.contains(CGPoint(x: x, y: y))) } }
         XCTAssertGreaterThan(far(JointOverlay.draw(a(30), text: size).label), 34 + 10)
+        // 13 درجة: الرقم بين الخطين لا فوقهما
+        let thin = JointOverlay.draw(a(13, from: -13 * .pi / 180), text: size).label
+        XCTAssertLessThan(thin.y + 8, 100)
+        XCTAssertGreaterThan(thin.y - 8, 100 - tan(13 * .pi / 180) * (thin.x - 14 - 100))
         let sq = JointOverlay.draw(a(-90), text: size)
         XCTAssertEqual(sq.path.boundingBoxOfPath, CGRect(x: 100, y: 85, width: 15, height: 15))
         XCTAssertGreaterThan(sq.label.x, 115)

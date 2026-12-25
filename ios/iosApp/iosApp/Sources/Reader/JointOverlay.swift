@@ -64,7 +64,9 @@ final class JointOverlay: UIView {
             return (p, at(mid, r))
         }
         arc(a.from, end)
-        return (p, at(mid, r + along + 5))
+        // الضيقة جدًا: يبتعد الرقم حتى يتسع له ما بين الخطين، أو بعد طرف الأقصر منهما
+        let clear = along + (across + 3) / max(0.01, tan(abs(a.sweep) / 2))
+        return (p, at(mid, max(r + along + 5, abs(a.sweep) < .pi / 2 ? min(clear, a.room + along + 6) : 0)))
     }
 
     func show(_ lines: [Joints.Line], ends: Bool, angles shown: Shown) {

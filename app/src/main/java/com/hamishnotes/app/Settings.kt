@@ -519,6 +519,13 @@ private fun SettingsPane(
                             PenPrefs.drawAndHold
                         ) { PenPrefs.changeDrawAndHold(!PenPrefs.drawAndHold) }
                         GroupDivider()
+                        SwitchRow(
+                            R.drawable.ph_eraser, TileBlue,
+                            L("المسح بالخربشة", "Scribble to erase"),
+                            L("افرك القلم ذهابًا وإيابًا فوق كتابتك دون رفعه فتُمسح", "Rub the pen back and forth over your writing without lifting it to erase it"),
+                            PenPrefs.rubErase
+                        ) { PenPrefs.changeRubErase(!PenPrefs.rubErase) }
+                        GroupDivider()
                         // تُقرأ كتابتك بهذه اللغة لتلتقطها بالهايلايتر وتبحث فيها
                         GroupRow(
                             R.drawable.ph_text_scan, TileBlue,

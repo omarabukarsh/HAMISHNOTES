@@ -28,6 +28,8 @@ object PenPrefs {
     var stabilize by mutableStateOf(0f); private set
     /** ارسم ثم أبقِ القلم ثابتًا لحظة: يتحول الرسم إلى شكل مرتب. */
     var drawAndHold by mutableStateOf(true); private set
+    /** «المسح بالخربشة» (RubErase.kt). */
+    var rubErase by mutableStateOf(true); private set
     /** لغة خط اليد التي يُقرأ بها (HwLang): الاثنان، أو عربي، أو إنجليزي. */
     var hwLang by mutableStateOf(HwLang.BOTH); private set
 
@@ -104,6 +106,7 @@ object PenPrefs {
         pressure = sp.getFloat("pressure", 0.5f)
         stabilize = sp.getFloat("stabilize", 0f)
         drawAndHold = sp.getBoolean("draw_hold", true)
+        rubErase = sp.getBoolean("rub_erase", true)
         hwLang = sp.getInt("hw_lang", HwLang.BOTH).coerceIn(0, 2)
         hlStabilize = sp.getFloat("hl_stabilize", 0.3f)
         hlStraight = sp.getBoolean("hl_straight", true)
@@ -147,6 +150,7 @@ object PenPrefs {
     fun changeSharpness(v: Float) { sharpness = v; put("sharpness", v) }
     fun changePressure(v: Float) { pressure = v; put("pressure", v) }
     fun changeStabilize(v: Float) { stabilize = v; put("stabilize", v) }
+    fun changeRubErase(v: Boolean) { rubErase = v; put("rub_erase", v) }
     fun changeDrawAndHold(v: Boolean) { drawAndHold = v; put("draw_hold", v) }
     fun changeHwLang(v: Int) {
         hwLang = v.coerceIn(0, 2)

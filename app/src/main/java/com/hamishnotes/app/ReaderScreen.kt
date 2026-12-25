@@ -120,6 +120,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -1904,6 +1905,7 @@ private fun ToolSettingsPanel(onCustomColor: () -> Unit) {
             CompactSwitch(L("ارسم وأبقِ لتحويل الرسم إلى شكل", "Draw and hold to make a shape"), PenPrefs.drawAndHold) {
                 PenPrefs.changeDrawAndHold(it)
             }
+            if (RubErase.worksWith(t)) CompactSwitch(L("المسح بالخربشة", "Scribble to erase"), PenPrefs.rubErase) { PenPrefs.changeRubErase(it) }
             PenAdvancedSection(t)
         }
         if (t == Tool.LASER) {
@@ -2945,6 +2947,9 @@ private fun TextBoxBar(s: DocSession) {
 
 // ---------------------------------------------------------------- الصفحة
 
+/** شفافية ما ستمسحه الخربشة قبل رفع القلم (من 255). */
+private const val RUB_ALPHA = 80
+
 private class LiveInk {
     var tool: Tool = Tool.FOUNTAIN
     var color: Color = Color.Black
@@ -3171,8 +3176,15 @@ private fun PageView(
     var angleFade by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val angleJob = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
     var movedJoint by remember { mutableStateOf<Ink?>(null) }
-    val layerStrokes = remember(strokes, dragSel, movedJoint) {
+    /** ما غطته الخربشة والقلم على الصفحة: يخرج من الصورة ويُرسم باهتًا حتى رفع القلم. */
+    var rubbed by remember { mutableStateOf<List<Ink>>(emptyList()) }
+    var rubFade by remember { mutableStateOf(false) }
+    val layerStrokes = remember(strokes, dragSel, movedJoint, rubbed) {
         val gone = movedJoint
+        if (rubbed.isNotEmpty()) {
+            val out = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Ink, Boolean>()).apply { addAll(rubbed) }
+            return@remember strokes.filter { it !in out }
+        }
         if (dragSel == null) (if (gone == null) strokes else strokes.filter { it !== gone }) else {
             val picked = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Ink, Boolean>()).apply { addAll(dragSel.strokes) }
             strokes.filter { it !in picked }
@@ -4000,7 +4012,7 @@ private fun PageView(
                             var snapBase: List<Pt> = emptyList()
                             var snapPen: Offset? = null
                             fun trySnapLive() {
-                                if (snappedLive != null || erasing || !live.tool.isPen() || !PenPrefs.drawAndHold) return
+                                if (snappedLive != null || erasing || !live.tool.isPen() || !PenPrefs.drawAndHold || rubFade) return
                                 if (System.currentTimeMillis() - lastMoveAt < 450L || livePts.size < 3) return
                                 if (snapTriedAt == lastMoveAt) return
                                 snapTriedAt = lastMoveAt
@@ -4012,6 +4024,25 @@ private fun PageView(
                                 live.hasPred = false
                                 live.sharp = true
                                 tick++
+                            }
+                            // «المسح بالخربشة»: الملاحظة اللاصقة تُفحص خطوطها بإحداثيات الصفحة
+                            val rubNote = noteTarget?.let { id -> session.notes[index]?.firstOrNull { it.id == id } }
+                            val rubSource = java.util.IdentityHashMap<Ink, Ink>()
+                            val rub = if (erasing || !PenPrefs.rubErase || !RubErase.worksWith(live.tool)) null else {
+                                val on = (rubNote?.ink ?: strokesNow).filter(RubErase::erases)
+                                val seen = if (rubNote == null) on else on.map { s ->
+                                    s.copy(pts = s.pts.map { Pt(rubNote.x + it.x * rubNote.w, rubNote.y + it.y * rubNote.w, it.p) }, width = s.width * rubNote.w).also { rubSource[it] = s }
+                                }
+                                if (seen.isEmpty()) null else RubErase(seen, live.width, 1.dp.toPx() / w).also { it.add(livePts[0]) }
+                            }
+                            var rubAt = 1
+                            fun rubLive() {
+                                val r = rub ?: return
+                                var changed = false
+                                while (rubAt < livePts.size) if (r.add(livePts[rubAt++])) changed = true
+                                if (!changed) return
+                                rubFade = true
+                                if (rubNote == null) rubbed = r.covered
                             }
                             /** خط الإصبع أُلغي: بداية تمرير بإصبعين أو راحة يد قبل نزول القلم. */
                             var aborted = false
@@ -4087,6 +4118,7 @@ private fun PageView(
 
                                         // لا تنبؤ بموضع القلم: كان يرسم خطًا وهميًا أمام القلم يظهر ثم يختفي عند الرفع
                                         live.hasPred = false
+                                        rubLive()
                                         tick++
                                         trySnapLive()
                                     }
@@ -4109,7 +4141,11 @@ private fun PageView(
                                     snappedLive = null
                                 }
                                 var snapPts: List<Pt>? = null
-                                if (!erasing && livePts.isNotEmpty()) {
+                                val rubDone = rub != null && !aborted && snappedLive == null && run { rub.end(); rub.covered.isNotEmpty() }
+                                if (rubDone) {
+                                    // الخربشة نفسها لا تُحفظ، والتراجع يعيد الكتابة وحدها
+                                    session.rubOut(index, rub!!, rubNote?.id) { rubSource[it] ?: it }
+                                } else if (!erasing && livePts.isNotEmpty()) {
                                     val hlStraight = live.tool == Tool.HIGHLIGHTER && PenPrefs.hlStraight
                                     if (live.tool == Tool.HIGHLIGHTER && AppController.highlightSnap && Premium.active && noteTarget == null) {
                                         snapPts = if (hlStraight) PenPrefs.straighten(livePts.toList()) else livePts.toList()
@@ -4145,6 +4181,8 @@ private fun PageView(
                                     }
                                 }
                                 livePts.clear()
+                                rubbed = emptyList()
+                                rubFade = false
                                 tick++
                                 session.endEdit()
                                 AutoFont.penUp()
@@ -4554,7 +4592,7 @@ private fun PageView(
                 // خطوط رُفع عنها القلم ولم تظهر بعد في صورة الخطوط (الهايلايتر وملء الأشكال في الطبقة السفلية)
                 val pencilUnder = ReadyInk.density("${session.id}:$index")
                 pendingInk.forEach {
-                    if (!it.inOverlay()) return@forEach
+                    if (!it.inOverlay() || (rubFade && rubbed.any { r -> r === it })) return@forEach
                     val col = if (night) nightOf(it.color) else it.color
                     if (!it.isPencil()) { drawStroke(it, col); return@forEach }
                     val under = ReadyInk.density("${session.id}:$index", without = it)
@@ -4565,6 +4603,13 @@ private fun PageView(
                 val lc = if (night) nightOf(live.color) else live.color
                 if (live.tool == Tool.HIGHLIGHTER && !live.sharp) {
                     // الهايلايتر الحي يُرسم في الطبقة السفلية (تحت القلم والنص)
+                } else if (rubFade) {
+                    // الكتابة المغطاة والخربشة معًا بشفافية واحدة
+                    val v = visRect.value
+                    drawContext.canvas.nativeCanvas.run { saveLayerAlpha(if (v.isEmpty) null else android.graphics.RectF(v.left, v.top, v.right, v.bottom), RUB_ALPHA) }
+                    drawStack(rubbed, { if (night) nightOf(it.color) else it.color })
+                    drawInk(livePts, lc, live.width, live.tool, null, style = live.style, sharp = live.sharp)
+                    drawContext.canvas.nativeCanvas.restore()
                 } else if (livePts.isNotEmpty() && extra == null && liveRaster.handles(live.style, live.sharp)) {
                     liveRaster.draw(this, livePts, lc, live.width, live.tool, visRect.value, liveGen[0], pencilUnder)
                 } else {

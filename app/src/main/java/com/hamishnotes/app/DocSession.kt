@@ -1169,6 +1169,15 @@ class DocSession(entry: DocEntry) {
         if (list.any { it === old }) annotations = annotations + (page to list.map { if (it === old) new else it })
     }
 
+    /** يمسح ما احتكّت به الخربشة (RubErase)؛ [note]: داخل ملاحظة لاصقة، وخطوط الخربشة نُسخ بإحداثيات الصفحة. */
+    internal fun rubOut(page: Int, rub: RubErase, note: String? = null, original: (Ink) -> Ink = { it }) {
+        val gone = java.util.IdentityHashMap<Ink, List<Ink>>()
+        val area = AppController.eraserMode == EraserMode.AREA
+        rub.covered.forEach { gone[original(it)] = rub.remains(it, area) }
+        if (note == null) annotations = annotations + (page to (annotations[page] ?: return).flatMap { gone[it] ?: listOf(it) })
+        else updateNote(note) { n -> n.copy(ink = n.ink.flatMap { s -> gone[s]?.map { n.toLocal(it) } ?: listOf(s) }) }
+    }
+
     fun eraseAt(page: Int, at: Offset, radius: Float) {
         val cur = annotations[page]
         if (cur != null) {
@@ -1290,9 +1299,11 @@ class DocSession(entry: DocEntry) {
         }
 
     /** يضيف خطًا إلى ملاحظة (نقاط الصفحة تُحوَّل إلى إحداثيات الملاحظة). */
+    private fun StickyNote.toLocal(i: Ink) = i.copy(pts = i.pts.map { Pt((it.x - x) / w, (it.y - y) / w, it.p) }, width = i.width / w)
+
     fun addNoteInk(id: String, ink: Ink) {
         updateNote(id) { n ->
-            n.copy(ink = n.ink + ink.copy(pts = ink.pts.map { Pt((it.x - n.x) / n.w, (it.y - n.y) / n.w, it.p) }, width = ink.width / n.w))
+            n.copy(ink = n.ink + n.toLocal(ink))
         }
     }
 

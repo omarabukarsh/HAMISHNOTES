@@ -350,6 +350,7 @@ private fun LassoAction(label: String, enabled: Boolean, modifier: Modifier, col
 
 private fun shapeIcon(k: ShapeKind): Int = when (k) {
     ShapeKind.LINE -> R.drawable.ph_shape_line
+    ShapeKind.JOINT -> R.drawable.ph_shape_joint
     ShapeKind.ELBOW -> R.drawable.ph_shape_elbow
     ShapeKind.CURVE -> R.drawable.ph_shape_curve
     ShapeKind.RECT -> R.drawable.ph_shape_rect
@@ -374,7 +375,9 @@ fun ShapeBar() {
             ) {
                 ShapeKind.values().forEach { k ->
                     val sel = PenPrefs.shapeKind == k
-                    TBtn(selected = sel, onClick = { PenPrefs.changeShapeKind(k) }) { PhIcon(shapeIcon(k), barTint(sel)) }
+                    TBtn(selected = sel, onClick = { PenPrefs.changeShapeKind(k) }) {
+                        PhIcon(shapeIcon(k), barTint(sel), description = if (k == ShapeKind.JOINT) L("خطوط متصلة", "Connected lines") else null)
+                    }
                 }
                 ToolbarSep()
                 // زر واحد (كبسولة): نمط الخط ولونه، ويفتح نافذة إعدادات الشكل كلها
@@ -457,6 +460,7 @@ internal fun ShapeSettingsWindow(onClose: () -> Unit, onCustom: () -> Unit) {
             val path = Path()
             when (kind) {
                 ShapeKind.LINE -> { path.moveTo(l, b); path.lineTo(r, t) }
+                ShapeKind.JOINT -> { path.moveTo(cx, t); path.lineTo(l, b); path.lineTo(r, b) }
                 ShapeKind.ELBOW -> { path.moveTo(l, t); path.lineTo(l, b); path.lineTo(r, b) }
                 ShapeKind.CURVE -> { path.moveTo(l, b); path.cubicTo(cx, b, cx, t, r, t) }
                 ShapeKind.RECT -> path.addRoundRect(androidx.compose.ui.geometry.RoundRect(l, t, r, b, if (PenPrefs.shapeRounded) 6.dp.toPx() else 0f, if (PenPrefs.shapeRounded) 6.dp.toPx() else 0f))

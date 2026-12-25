@@ -267,7 +267,7 @@ object ShapeBuilder {
         val t = min(a.y, b.y); val bt = maxOf(a.y, b.y)
         val cx = (l + r) / 2f; val cy = (t + bt) / 2f
         val body: List<Pt> = when (kind) {
-            ShapeKind.LINE -> listOf(p(a.x, a.y), p(b.x, b.y))
+            ShapeKind.LINE, ShapeKind.JOINT -> listOf(p(a.x, a.y), p(b.x, b.y))
             ShapeKind.ELBOW -> {
                 val corner = if (abs(b.x - a.x) >= abs(b.y - a.y)) p(b.x, a.y) else p(a.x, b.y)
                 val raw = listOf(p(a.x, a.y), corner, p(b.x, b.y))

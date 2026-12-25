@@ -1,0 +1,229 @@
+package com.hamishnotes.app
+
+import android.graphics.Bitmap
+import android.graphics.Matrix
+import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import kotlinx.coroutines.launch
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import kotlin.math.abs
+import kotlin.math.hypot
+
+/** القلم على الصفحة الحقيقية: الخطوط المتصلة، السهم، التكبير من الأركان، التدوير، والتراجع عن كل خطوة. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w800dp-h1200dp")
+class ShapeGestureTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    private lateinit var s: DocSession
+
+    private inner class Fake : PageSource {
+        override val pageCount = 1
+        override fun ratio(index: Int) = 0.8f
+        override fun render(index: Int, target: (Int, Int) -> Pair<Bitmap, Matrix?>): Bitmap = target(700, 1000).first
+        override fun close() {}
+    }
+
+    @Before fun setUp() {
+        val repo = LibraryRepository(rule.activity.applicationContext)
+        fun put(name: String, v: Any) = AppController::class.java.getDeclaredField(name).run { isAccessible = true; set(AppController, v) }
+        put("appContext", rule.activity.applicationContext)
+        put("repo", repo)
+        val f = repo.mainFile("g.pdf").also { it.writeText("x") }
+        s = DocSession(DocEntry("g", "g", DocType.PDF, "g.pdf", 0, 1, 0L, 0L, false, 0))
+        AppController.scope.launch { s.load(f, repo) { Fake() } }
+        val end = System.currentTimeMillis() + 20_000
+        while (s.status !is SessionStatus.Ready) {
+            assertTrue(System.currentTimeMillis() < end)
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(2)
+        }
+        PenPrefs.shapeActive = true
+        PenPrefs.changeArrowStart(ArrowHead.NONE)
+        PenPrefs.changeArrowEnd(ArrowHead.NONE)
+        rule.setContent { Box(Modifier.fillMaxSize()) { PageArea(s, s.pdf!!) {} } }
+        settle()
+    }
+
+    @After fun tearDown() {
+        PenPrefs.shapeActive = false
+        PenPrefs.changeShapeKind(ShapeKind.LINE)
+        PenPrefs.changeArrowEnd(ArrowHead.NONE)
+        AppController.lassoActive = false
+        s.dispose()
+    }
+
+    private fun settle() {
+        repeat(4) {
+            rule.waitForIdle()
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(20)
+        }
+    }
+
+    /** يسحب القلم عبر نقاط بإحداثيات الصفحة. */
+    private fun pen(vararg at: Pair<Float, Float>, holdAt: Int = -1, mid: () -> Unit = {}) {
+        val r = s.pageWindowRects[0]!!
+        val t0 = SystemClock.uptimeMillis()
+        var n = 0
+        fun send(action: Int, x: Float, y: Float) {
+            val p = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_STYLUS })
+            val c = arrayOf(MotionEvent.PointerCoords().apply { this.x = r.left + x * r.width; this.y = r.top + y * r.width; pressure = 0.5f; size = 1f })
+            val e = MotionEvent.obtain(t0, t0 + 10L * n++, action, 1, p, c, 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_STYLUS, 0)
+            rule.runOnUiThread { rule.activity.window.decorView.dispatchTouchEvent(e) }
+            rule.waitForIdle()
+        }
+        send(MotionEvent.ACTION_DOWN, at[0].first, at[0].second)
+        for (i in 1 until at.size) {
+            for (k in 1..5) {
+                val a = at[i - 1]
+                val b = at[i]
+                send(MotionEvent.ACTION_MOVE, a.first + (b.first - a.first) * k / 5f, a.second + (b.second - a.second) * k / 5f)
+            }
+            if (i == holdAt) repeat(40) {
+                Thread.sleep(40)
+                rule.mainClock.advanceTimeBy(40)
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+        }
+        draw()
+        mid()
+        send(MotionEvent.ACTION_UP, at.last().first, at.last().second)
+        settle()
+    }
+
+    /** ينفّذ كود رسم الصفحة كله (زوايا، دوائر، إطار، قلم رصاص) على لوحة حقيقية. */
+    private fun draw() = rule.runOnUiThread {
+        val v = rule.activity.window.decorView
+        v.draw(android.graphics.Canvas(Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)))
+    }
+
+    private val ink get() = s.annotations[0] ?: emptyList()
+    private fun near(e: Float, a: Float, d: Float = 0.004f) = assertTrue("$e ~ $a", abs(e - a) < d)
+
+    @Test fun joinedLinesShareTheirEndAndAFreeEndMoves() {
+        PenPrefs.changeShapeKind(ShapeKind.JOINT)
+        pen(0.3f to 0.5f, 0.6f to 0.5f)
+        assertEquals(1, ink.size)
+        assertTrue(ink[0].joint && ink[0].shape)
+        // يبدأ قرب نهاية الأول فيلتصق بها، وقرب 90 يقف عندها
+        pen(0.602f to 0.503f, 0.605f to 0.3f)
+        assertEquals(2, ink.size)
+        assertEquals(ink[0].pts.last().x, ink[1].pts.first().x, 1e-5f)
+        assertEquals(ink[0].pts.last().y, ink[1].pts.first().y, 1e-5f)
+        assertEquals(listOf(90), Joints.angles(Joints.lines(ink)).map { it.degrees })
+        // دائرة الطرف الحر للخط الأول
+        val e = Joints.freeEnds(Joints.lines(ink)).first { it.ink === ink[0] }
+        val r = s.pageWindowRects[0]!!
+        val gap = 20 * rule.density.density / r.width
+        pen(e.pt.x - gap to e.pt.y, e.pt.x - gap + 0.1f to e.pt.y - 0.2f)
+        assertEquals(2, ink.size)
+        near(0.4f, ink[0].pts.first().x)
+        near(0.3f, ink[0].pts.first().y)
+        assertTrue(Joints.angles(Joints.lines(ink)).single().degrees in 40..50)
+        // كل خطوة تراجع واحدة
+        s.undo()
+        near(0.3f, ink[0].pts.first().x)
+        s.undo(); assertEquals(1, ink.size)
+        s.undo(); assertEquals(0, ink.size)
+        s.redo(); s.redo(); s.redo()
+        near(0.4f, ink[0].pts.first().x)
+    }
+
+    @Test fun plainLineNeverJoins() {
+        PenPrefs.changeShapeKind(ShapeKind.JOINT)
+        pen(0.3f to 0.5f, 0.6f to 0.5f)
+        PenPrefs.changeShapeKind(ShapeKind.LINE)
+        pen(0.605f to 0.505f, 0.6f to 0.7f)
+        assertFalse(ink[1].joint)
+        near(0.605f, ink[1].pts.first().x, 0.001f)
+        assertTrue(Joints.angles(Joints.lines(ink)).isEmpty())
+    }
+
+    @Test fun arrowStopsBeforeTheShape() {
+        PenPrefs.changeShapeKind(ShapeKind.RECT)
+        PenPrefs.changeShapeRounded(false)
+        pen(0.6f to 0.4f, 0.8f to 0.6f)
+        PenPrefs.changeShapeKind(ShapeKind.LINE)
+        PenPrefs.changeArrowEnd(ArrowHead.values().first { it != ArrowHead.NONE })
+        pen(0.2f to 0.5f, 0.59f to 0.55f)
+        val tip = ink[1].pts.last()
+        near(0.5f, tip.y)
+        assertTrue("${tip.x}", tip.x < 0.594f && tip.x > 0.575f)
+        val n = ink.size
+        // بعيدًا عن الشكل: كما رُسم
+        pen(0.2f to 0.8f, 0.5f to 0.85f)
+        near(0.5f, ink[n].pts.last().x)
+        near(0.85f, ink[n].pts.last().y)
+    }
+
+    @Test fun everyCornerResizesAndTheKnobTurns() {
+        PenPrefs.changeShapeKind(ShapeKind.RECT)
+        PenPrefs.changeShapeRounded(false)
+        pen(0.4f to 0.4f, 0.6f to 0.6f)
+        PenPrefs.shapeActive = false
+        AppController.lassoActive = true
+        s.lassoSel = LassoSel(0, ink, emptyList(), emptyList())
+        settle()
+        for (i in 0..3) {
+            val bb = s.lassoBounds()!!
+            val c = frameCorner(bb, i)
+            val o = frameCorner(bb, (i + 2) % 4)
+            pen(c.x to c.y, c.x + (c.x - o.x) * 0.2f to c.y + (c.y - o.y) * 0.2f)
+            val now = s.lassoBounds()!!
+            val o2 = frameCorner(now, (i + 2) % 4)
+            near(o.x, o2.x, 0.006f)
+            near(o.y, o2.y, 0.006f)
+            assertTrue("corner $i", now[2] - now[0] > (bb[2] - bb[0]) * 1.1f)
+            s.undo()
+            s.lassoSel = LassoSel(0, ink, emptyList(), emptyList())
+            settle()
+        }
+        val bb = s.lassoBounds()!!
+        val r = s.pageWindowRects[0]!!
+        val k = rotateKnob(bb, ROTATE_GAP.value * rule.density.density / r.width, 0f, 1.2f)
+        val reach = (bb[1] + bb[3]) / 2f - k.y
+        val a = Math.toRadians(45.0)
+        pen(k.x to k.y, k.x + reach * Math.sin(a).toFloat() to (bb[1] + bb[3]) / 2f - reach * Math.cos(a).toFloat())
+        val top = ink[0].pts.minByOrNull { it.y }!!
+        near(0.5f, top.x)
+        near(0.5f - 0.1f * 1.4142f, top.y)
+        val side = hypot(ink[0].pts[1].x - ink[0].pts[0].x, ink[0].pts[1].y - ink[0].pts[0].y)
+        near(0.2f, side)
+        s.undo()
+        near(0.4f, ink[0].pts.minOf { it.y })
+    }
+
+    @Test fun holdMakesTheShapeThenMovingResizesIt() {
+        PenPrefs.shapeActive = false
+        PenPrefs.changeDrawAndHold(true)
+        AppController.selectTool(Tool.BALLPOINT)
+        settle()
+        val loop = (0..24).map { val a = it / 24.0 * 2 * Math.PI; (0.5f + 0.1f * Math.cos(a).toFloat()) to (0.5f + 0.1f * Math.sin(a).toFloat()) }
+        pen(*(loop + (0.7f to 0.5f)).toTypedArray(), holdAt = 24)
+        assertEquals(1, ink.size)
+        assertTrue(ink[0].shape)
+        assertFalse(ink[0].joint)
+        val w = ink[0].pts.maxOf { it.x } - ink[0].pts.minOf { it.x }
+        // يبدأ التغيير من أول حركة واضحة (0.64) بلا قفزة: 0.2 × 0.2 / 0.14
+        assertTrue("$w", w in 0.27f..0.42f)
+        near(0.5f, (ink[0].pts.maxOf { it.x } + ink[0].pts.minOf { it.x }) / 2f, 0.01f)
+        s.undo()
+        assertEquals(0, ink.size)
+    }
+}

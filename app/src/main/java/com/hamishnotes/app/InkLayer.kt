@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
@@ -73,10 +74,13 @@ private const val SHARP_DELAY_MS = 150L
 /** الطبقة الحادة فقط إذا كانت الصفحة على الشاشة أعرض من الصورة الأساسية بهذه النسبة. */
 internal const val SHARP_MIN_RATIO = 1.15f
 
-/** حجم الصورة الأساسية لصفحة معروضة بحجم w×h بكسل: عرض مقرّب كل 200 بحد 2400، وحد للبكسلات. */
-internal fun inkBitmapSize(w: Int, h: Int): IntSize {
+/**
+ * حجم الصورة الأساسية لصفحة معروضة بحجم w×h بكسل: عرض مقرّب كل 200 بحد 2400، وحد للبكسلات.
+ * [exact]: بعرض الصفحة نفسه بلا تقريب (صفحة فيها رصاص): حبيباته بعد التحجيم تختلف عما ظهر تحت القلم.
+ */
+internal fun inkBitmapSize(w: Int, h: Int, exact: Boolean = false): IntSize {
     if (w <= 0 || h <= 0) return IntSize.Zero
-    var bw = renderWidthFor(w).coerceAtMost(MAX_W).toDouble()
+    var bw = (if (exact) w else renderWidthFor(w)).coerceAtMost(MAX_W).toDouble()
     var bh = h.toDouble() * bw / w
     if (bw * bh > MAX_PIXELS) {
         val f = sqrt(MAX_PIXELS / (bw * bh))
@@ -183,6 +187,27 @@ internal object ReadyInk {
         return (all.firstOrNull { r -> without == null || r.drawn.takeLast(20).none { it === without } } ?: all.lastOrNull())?.density
     }
 
+    /**
+     * أين لا يزال الخط المعلّق [ink] غائبًا عن المعروض من صور الصفحة، وعرضها الآن [pageW]؛ يُرسم فوقها
+     * هناك وحده. ظهوره في الصورة وفوقها معًا، ولو إطارًا واحدًا، يغمّق الأقلام الشفافة.
+     */
+    fun drawMissing(ds: DrawScope, key: String, ink: Ink, pageW: Float, draw: () -> Unit) {
+        fun has(r: Raster): Boolean = r.drawn.indexOfLast { it === ink } >= 0
+        val base = live[key]
+        if (base?.image == null) return draw()
+        val inBase = has(base)
+        val sharp = live["$key#"]
+        val area = sharp?.shownFor(pageW)
+        if (sharp == null || area == null) {
+            if (!inBase) draw()
+            return
+        }
+        val inSharp = has(sharp)
+        if (inBase && inSharp) return
+        if (!inBase && !inSharp) return draw()
+        ds.clipRect(area.left, area.top, area.right, area.bottom, if (inSharp) ClipOp.Difference else ClipOp.Intersect) { draw() }
+    }
+
     /** null = لا صورة تطابق [strokes]؛ ونتيجة بلا صورة = لا خطوط. */
     fun of(key: String, strokes: List<Ink>, night: Boolean): Result? {
         if (strokes.isEmpty()) return none
@@ -228,6 +253,13 @@ private class Raster(
     private var lastRenderAt = 0L
     private var job: Job? = null
     private var disposed = false
+
+    /** مكان هذه الصورة (الحادة) من الصفحة، أو null إن لم تُرسم بعرضها الحالي [pageW]. */
+    fun shownFor(pageW: Float): Rect? {
+        val s = spec
+        if (s == null || image == null || abs(s.scale - pageW) >= 0.5f) return null
+        return Rect(-s.dx, -s.dy, -s.dx + s.w, -s.dy + s.h)
+    }
 
     fun adopt(s: StoredInk) {
         bitmap = s.bitmap
@@ -288,6 +320,10 @@ private class Raster(
         }
     }
 
+    /** الصورة الجاهزة من الخلفية: تُعرض ويُبلَّغ بها صاحب الصفحة على الخيط الرئيسي معًا. */
+    private suspend fun publish(fresh: Bitmap, strokes: List<Ink>, night: Boolean, s: Spec, pencil: PencilDensity?) =
+        withContext(Dispatchers.Main.immediate) { if (disposed) fresh.recycle() else show(fresh, strokes, night, s, pencil) }
+
     private suspend fun loop() {
         while (!disposed) {
             if (!needsWork()) return
@@ -313,11 +349,7 @@ private class Raster(
                     drawStrokesInto(b, added, night, s, under, d)
                     b to d
                 }
-                if (disposed) {
-                    fresh.recycle()
-                    return
-                }
-                show(fresh, strokes, night, s, pencil)
+                publish(fresh, strokes, night, s, pencil)
                 continue
             }
             val now = System.currentTimeMillis()
@@ -340,11 +372,7 @@ private class Raster(
                 drawStrokesInto(b, strokes, night, s, under, d) { ensureActive() }
                 b to d
             }
-            if (disposed) {
-                fresh.recycle()
-                return
-            }
-            show(fresh, strokes, night, s, pencil)
+            publish(fresh, strokes, night, s, pencil)
         }
     }
 
@@ -377,7 +405,8 @@ private class Raster(
  * طبقة الخطوط المثبّتة لصفحة واحدة ظاهرة.
  * @param key مفتاح الصفحة في الذاكرة المشتركة (المستند والصفحة)
  * @param visible الجزء الظاهر من الصفحة بالبكسل بإحداثياتها (للطبقة الحادة عند التكبير)
- * @param onDrawn يُستدعى بعد كل تحديث للصور بقوائم الخطوط المرسومة في كل صورة ظاهرة
+ * @param pending خطوط يرسمها صاحب الصفحة فوقها حتى تظهر هنا: لا تُرسم مباشرة قبل جهوز الصورة الأولى
+ * @param onDrawn يُستدعى مع كل تحديث للصور (قبل الإطار الذي يعرضه) بقوائم الخطوط المرسومة في كل صورة ظاهرة
  */
 @Composable
 fun InkLayer(
@@ -387,31 +416,42 @@ fun InkLayer(
     visible: State<Rect>,
     modifier: Modifier = Modifier,
     under: Boolean = false,
+    pending: List<Ink> = emptyList(),
     onDrawn: (List<List<Ink>>) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     var version by remember { mutableIntStateOf(0) }
     val onDrawnNow by rememberUpdatedState(onDrawn)
+    // إبلاغ الصفحة في لحظة التبديل نفسها، فيختفي خطها المؤقت في الإطار الذي تظهر فيه الصورة لا بعده
+    val rasters = remember { arrayOfNulls<Raster>(2) }
+    fun report() {
+        val b = rasters[0] ?: return
+        val s = rasters[1]
+        onDrawnNow(if (s?.image != null) listOf(b.drawn, s.drawn) else listOf(b.drawn))
+    }
     val base = remember {
-        Raster(scope, RESIZE_DELAY_MS, under) { version++ }.also { r ->
+        Raster(scope, RESIZE_DELAY_MS, under) { version++; report() }.also { r ->
             InkStore.take(key)?.let { st ->
                 if (st.drawn === strokes || extends(st.drawn, strokes)) r.adopt(st) else st.bitmap.recycle()
             }
         }
     }
     ReadyInk.Track(key, base)
-    val sharp = remember { Raster(scope, SHARP_DELAY_MS, under) { version++ } }
+    val sharp = remember { Raster(scope, SHARP_DELAY_MS, under) { version++; report() } }
+    rasters[0] = base
+    rasters[1] = sharp
     ReadyInk.Track("$key#", sharp)
     var layout by remember { mutableStateOf(IntSize.Zero) }
 
-    // بعد كل تحديث للصورة: إبلاغ الصفحة بالخطوط المرسومة الآن
-    LaunchedEffect(version) {
-        onDrawnNow(if (sharp.image != null) listOf(base.drawn, sharp.drawn) else listOf(base.drawn))
-    }
+    // الصورة المحفوظة من قبل
+    LaunchedEffect(base) { report() }
 
-    fun sharpSpec(size: IntSize, vis: Rect): Spec? {
-        val bs = inkBitmapSize(size.width, size.height)
-        if (size.width <= 0 || bs.width <= 0 || size.width < bs.width * SHARP_MIN_RATIO) return null
+    val exact = remember(strokes) { !under && strokes.any { it.isPencil() } }
+
+    fun sharpSpec(size: IntSize, vis: Rect, exact: Boolean): Spec? {
+        val bs = inkBitmapSize(size.width, size.height, exact)
+        if (size.width <= 0 || bs.width <= 0) return null
+        if (if (exact) size.width <= bs.width else size.width < bs.width * SHARP_MIN_RATIO) return null
         val l = floor(vis.left.coerceIn(0f, size.width.toFloat()))
         val t = floor(vis.top.coerceIn(0f, size.height.toFloat()))
         val r = ceil(vis.right.coerceIn(0f, size.width.toFloat()))
@@ -421,22 +461,23 @@ fun InkLayer(
     }
 
     SideEffect {
-        val bs = inkBitmapSize(layout.width, layout.height)
+        val bs = inkBitmapSize(layout.width, layout.height, exact)
         // قبل معرفة الحجم: لا تحديث (حتى لا تضيع الصورة المحفوظة)
         if (bs.width > 0) base.update(strokes, night, Spec(bs.width, bs.height, bs.width.toFloat(), 0f, 0f))
-        sharp.update(strokes, night, sharpSpec(layout, visible.value))
+        sharp.update(strokes, night, sharpSpec(layout, visible.value, exact))
     }
     // الجزء الظاهر يتغير مع التمرير دون إعادة تركيب
     val strokesNow by rememberUpdatedState(strokes)
     val nightNow by rememberUpdatedState(night)
+    val exactNow by rememberUpdatedState(exact)
     // الحجم يُعرف بعد أول قياس، وتغيّره لا يعيد تركيب هذه الدالة (layout لا يُقرأ أثناء التركيب).
     // لذلك تُحدَّث الصورة الأساسية هنا أيضًا: بدونه تبقى الصفحة بلا صورة وتُرسم خطوطها كلها في كل إطار
     // (بطء واضح في الصفحات المكتوبة بعد فتح التطبيق) حتى يعيد التركيبَ تغييرٌ آخر مثل كتابة خط جديد.
     LaunchedEffect(base, sharp) {
         snapshotFlow { visible.value to layout }.collect { (vis, sz) ->
-            val bs = inkBitmapSize(sz.width, sz.height)
+            val bs = inkBitmapSize(sz.width, sz.height, exactNow)
             if (bs.width > 0) base.update(strokesNow, nightNow, Spec(bs.width, bs.height, bs.width.toFloat(), 0f, 0f))
-            sharp.update(strokesNow, nightNow, sharpSpec(sz, vis))
+            sharp.update(strokesNow, nightNow, sharpSpec(sz, vis, exactNow))
         }
     }
     DisposableEffect(base) {
@@ -458,6 +499,7 @@ fun InkLayer(
         val img = base.image
         if (img == null) {
             // قبل جهوز الصورة الأولى: الرسم المباشر
+            val strokes = if (pending.isEmpty()) strokes else strokes.filter { s -> pending.none { it === s } }
             var i = 0
             while (i < strokes.size) {
                 val s = strokes[i]

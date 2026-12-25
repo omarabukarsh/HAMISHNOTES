@@ -3166,6 +3166,10 @@ private fun PageView(
     val liveHeads = remember { ArrayList<Ink>() }
     val arrowTarget = remember { arrayOfNulls<Ink>(1) }
     val liveJoint = remember { arrayOfNulls<Ink>(1) }
+    /** زوايا الخط الذي يُرسم الآن؛ تبقى لحظة بعد رفع القلم وتتلاشى. */
+    val liveAngles = remember { arrayOf<List<Joints.Angle>>(emptyList()) }
+    var angleFade by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val angleJob = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
     var movedJoint by remember { mutableStateOf<Ink?>(null) }
     val layerStrokes = remember(strokes, dragSel, movedJoint) {
         val gone = movedJoint
@@ -3883,6 +3887,7 @@ private fun PageView(
                                 }
                                 if (session.selection != null) session.selection = null
                                 livePts.clear()
+                                liveAngles[0] = emptyList()
                                 try {
                                     while (true) {
                                         val e = awaitPointerEvent()
@@ -3927,6 +3932,14 @@ private fun PageView(
                                         session.endEdit()
                                     }
                                     movedJoint = null
+                                    if (kind == ShapeKind.JOINT) {
+                                        // بلا خط جديد (لمسة أو إلغاء): لا شيء يتلاشى
+                                        angleFade = if (long) 1f else 0f
+                                        angleJob[0]?.cancel()
+                                        if (long) angleJob[0] = scope.launch {
+                                            androidx.compose.animation.core.animate(1f, 0f, animationSpec = androidx.compose.animation.core.tween(280)) { v, _ -> angleFade = v }
+                                        }
+                                    }
                                 }
                                 continue
                             }
@@ -4562,7 +4575,14 @@ private fun PageView(
                 if (PenPrefs.shapeActive && PenPrefs.shapeKind == ShapeKind.JOINT && !lassoNow && !AppController.readOnly) {
                     val lj = liveJoint[0]
                     val shown = Joints.lines(strokesNow).filter { it !== movedJoint }
-                    drawJoints(if (lj != null) shown + lj else shown, busy = lj != null, night = night)
+                    val paperNow = if (night) nightOf(paperColor) else paperColor
+                    val dark = paperNow.luminance() < 0.4f
+                    val angles = if (lj != null || PenPrefs.showAngles) Joints.angles(if (lj != null) shown + lj else shown) else emptyList()
+                    if (lj != null) liveAngles[0] = angles.filter { a -> a.lines.any { it === lj } }
+                    if (PenPrefs.showAngles) drawAngles(angles, dark)
+                    else if (lj != null) drawAngles(liveAngles[0], dark)
+                    else drawAngles(liveAngles[0], dark, angleFade)
+                    if (lj == null) drawKnobs(shown, night)
                 }
             }
 

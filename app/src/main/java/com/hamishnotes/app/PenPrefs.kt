@@ -262,7 +262,8 @@ object PenPrefs {
 object ShapeBuilder {
     private fun p(x: Float, y: Float) = Pt(x, y, 0.5f)
 
-    fun build(kind: ShapeKind, a: Pt, b: Pt, rounded: Boolean, start: ArrowHead, end: ArrowHead, width: Float): List<List<Pt>> {
+    /** [aim]: شكل قرب نهاية السهم؛ رأس المستقيم وحده يميل نحوه، والمنكسر والمنحني يدخل خطهما نحوه. */
+    internal fun build(kind: ShapeKind, a: Pt, b: Pt, rounded: Boolean, start: ArrowHead, end: ArrowHead, width: Float, aim: ArrowSnap.Hit? = null): List<List<Pt>> {
         val l = min(a.x, b.x); val r = maxOf(a.x, b.x)
         val t = min(a.y, b.y); val bt = maxOf(a.y, b.y)
         val cx = (l + r) / 2f; val cy = (t + bt) / 2f
@@ -270,14 +271,20 @@ object ShapeBuilder {
             ShapeKind.LINE, ShapeKind.JOINT -> listOf(p(a.x, a.y), p(b.x, b.y))
             ShapeKind.ELBOW -> {
                 val corner = if (abs(b.x - a.x) >= abs(b.y - a.y)) p(b.x, a.y) else p(a.x, b.y)
-                val raw = listOf(p(a.x, a.y), corner, p(b.x, b.y))
+                val raw = (if (aim != null) elbowInto(a, b, aim.angle, headLen(width)) else null) ?: listOf(p(a.x, a.y), corner, p(b.x, b.y))
                 if (rounded) roundCorners(raw, false) else raw
             }
             ShapeKind.CURVE -> {
                 // منحنى S بين النقطتين
                 val out = ArrayList<Pt>()
                 val c1 = p(a.x + (b.x - a.x) * 0.5f, a.y)
-                val c2 = p(a.x + (b.x - a.x) * 0.5f, b.y)
+                val c2 = if (aim == null) p(a.x + (b.x - a.x) * 0.5f, b.y) else {
+                    // مقبض النهاية يدور نحو الشكل، فينساب الخط إليه
+                    val ang = turned(if (b.x >= a.x) 0f else Math.PI.toFloat(), aim)
+                    val reach = abs(b.x - a.x) * 0.5f
+                    val k = reach + (hypot(b.x - a.x, b.y - a.y) * 0.42f - reach) * aim.pull
+                    p(b.x - cos(ang) * k, b.y - sin(ang) * k)
+                }
                 for (i in 0..32) {
                     val f = i / 32f; val g = 1 - f
                     out.add(p(
@@ -307,8 +314,16 @@ object ShapeBuilder {
             val heads = ArrayList<List<Pt>>()
             // اتجاه الرأس من نقطة على الخط بعيدة بطول الرأس (لا من آخر نقطتين بعد تدوير الزاوية)
             if (end != ArrowHead.NONE) {
-                heads.add(head(pointBack(body, len), body.last(), end, width))
-                if (end == ArrowHead.CLOSED) shaft = trimEnd(shaft, len * cos(SPREAD))
+                val from = pointBack(body, len)
+                val tip = body.last()
+                val along = atan2(tip.y - from.y, tip.x - from.x)
+                val ang = if (aim != null && kind == ShapeKind.LINE) turned(along, aim) else along
+                heads.add(head(p(tip.x - cos(ang), tip.y - sin(ang)), tip, end, width))
+                if (end == ArrowHead.CLOSED) {
+                    // الخط يقف عند قاعدة المثلث، أو قرب رأسه إن دخله من جانبه
+                    val off = abs(Joints.angleOf(along, ang))
+                    shaft = trimEnd(shaft, if (off < SPREAD) len * cos(SPREAD) / cos(off) else width * 0.5f)
+                }
             }
             if (start != ArrowHead.NONE) {
                 val rev = body.asReversed()
@@ -318,6 +333,28 @@ object ShapeBuilder {
             return listOf(shaft) + heads
         }
         return listOf(body)
+    }
+
+    /** الاتجاه [from] بعد ميله نحو الشكل. */
+    private fun turned(from: Float, aim: ArrowSnap.Hit): Float = from + Joints.angleOf(from, aim.angle) * aim.pull
+
+    /** سهم منكسر آخره عمودي نحو الشكل: بزاوية واحدة إن أمكن، وإلا بزاويتين. */
+    private fun elbowInto(a: Pt, b: Pt, angle: Float, head: Float): List<Pt>? {
+        val dx = b.x - a.x
+        val dy = b.y - a.y
+        val ux = cos(angle)
+        val uy = sin(angle)
+        // المحور الأقرب إلى الاتجاه؛ وعند التقارب يبقى الاتجاه المرسوم فلا يتقلب
+        val drawnUp = abs(dx) >= abs(dy)
+        val up = if (drawnUp) abs(uy) * 1.25f >= abs(ux) else abs(uy) > abs(ux) * 1.25f
+        val sx = if (up) 0f else if (ux >= 0f) 1f else -1f
+        val sy = if (!up) 0f else if (uy >= 0f) 1f else -1f
+        val room = head * 1.6f
+        if (up && dy * sy >= head * 1.1f) return listOf(p(a.x, a.y), p(b.x, a.y), p(b.x, b.y))
+        if (!up && dx * sx >= head * 1.1f) return listOf(p(a.x, a.y), p(a.x, b.y), p(b.x, b.y))
+        if (hypot(dx, dy) < room) return null
+        val q = p(b.x - sx * room, b.y - sy * room)
+        return if (up) listOf(p(a.x, a.y), p(a.x, q.y), q, p(b.x, b.y)) else listOf(p(a.x, a.y), p(q.x, a.y), q, p(b.x, b.y))
     }
 
     private fun ellipse(cx: Float, cy: Float, rx: Float, ry: Float): List<Pt> =

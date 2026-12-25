@@ -155,16 +155,30 @@ class ShapeGestureTest {
         assertTrue(Joints.angles(Joints.lines(ink)).isEmpty())
     }
 
-    @Test fun arrowStopsBeforeTheShape() {
+    @Test fun arrowEndsAtThePenAndItsHeadTurns() {
         PenPrefs.changeShapeKind(ShapeKind.RECT)
         PenPrefs.changeShapeRounded(false)
         pen(0.6f to 0.4f, 0.8f to 0.6f)
         PenPrefs.changeShapeKind(ShapeKind.LINE)
         PenPrefs.changeArrowEnd(ArrowHead.values().first { it != ArrowHead.NONE })
         pen(0.2f to 0.5f, 0.59f to 0.55f)
-        val tip = ink[1].pts.last()
-        near(0.5f, tip.y)
-        assertTrue("${tip.x}", tip.x < 0.594f && tip.x > 0.575f)
+        val tip = ink.last().pts[1]
+        near(0.59f, tip.x)
+        near(0.55f, tip.y)
+        val (l, _, r) = ink.last().pts
+        near(tip.y, (l.y + r.y) / 2f, 0.001f)
+        // حتى داخل الشكل
+        pen(0.2f to 0.5f, 0.65f to 0.5f)
+        near(0.65f, ink.last().pts[1].x)
+        // المنكسر والمنحني كذلك
+        for (k in listOf(ShapeKind.ELBOW, ShapeKind.CURVE)) {
+            PenPrefs.changeShapeKind(k)
+            pen(0.2f to 0.5f, 0.7f to 0.62f)
+            near(0.7f, ink.last().pts[1].x)
+            near(0.62f, ink.last().pts[1].y)
+            assertTrue("$k", ink.last().pts[0].y > 0.625f && ink.last().pts[2].y > 0.625f)
+        }
+        PenPrefs.changeShapeKind(ShapeKind.LINE)
         val n = ink.size
         // بعيدًا عن الشكل: كما رُسم
         pen(0.2f to 0.8f, 0.5f to 0.85f)

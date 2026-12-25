@@ -3867,10 +3867,11 @@ private fun PageView(
                                 live.sharp = true
                                 val a = grabbed?.other ?: Joints.nearestEnd(rest, start.x, start.y, joinReach)?.let { Pt(it.x, it.y, 0.5f) } ?: start
                                 var bEnd = grabbed?.pt ?: a
+                                var aim: ArrowSnap.Hit? = null
                                 /** أجزاء الشكل الجاهزة: الخط ثم رؤوس الأسهم (مثلث الرأس المغلق مملوء ومتصل دائمًا). */
                                 fun shapeInks(t: Long): List<Ink> {
                                     val fillIt = PenPrefs.shapeFill && kind.closed()
-                                    return ShapeBuilder.build(kind, a, bEnd, PenPrefs.shapeRounded, headStart, headEnd, sw).mapIndexed { pi, pts ->
+                                    return ShapeBuilder.build(kind, a, bEnd, PenPrefs.shapeRounded, headStart, headEnd, sw, aim).mapIndexed { pi, pts ->
                                         val closedHead = pi > 0 && isClosedShape(pts)
                                         Ink(
                                             pts, sCol, sw, Tool.BALLPOINT, t, if (pi > 0) LineStyle.SOLID else sStyle, true,
@@ -3893,9 +3894,9 @@ private fun PageView(
                                             continue
                                         }
                                         val at = Pt(ch.position.x / w + shiftX, ch.position.y / w + shiftY, 0.5f)
-                                        val aim = if (kind == ShapeKind.LINE && headEnd != ArrowHead.NONE) ArrowSnap.find(strokesNow, a, at, sw) else null
+                                        aim = if ((kind == ShapeKind.LINE || kind == ShapeKind.ELBOW || kind == ShapeKind.CURVE) && headEnd != ArrowHead.NONE) ArrowSnap.find(strokesNow, a, at) else null
                                         arrowTarget[0] = aim?.target
-                                        bEnd = aim?.tip ?: if (kind == ShapeKind.JOINT) Joints.place(rest, a, at, joinReach) else at
+                                        bEnd = if (kind == ShapeKind.JOINT) Joints.place(rest, a, at, joinReach) else at
                                         if (grabbed != null && movedJoint == null) movedJoint = grabbed.ink
                                         val parts = shapeInks(0L)
                                         livePts.clear()

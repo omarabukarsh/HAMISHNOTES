@@ -67,7 +67,8 @@ object PenPrefs {
     /** شفافية ملء الأشكال (0.1..1). */
     var shapeFillAlpha by mutableStateOf(SHAPE_FILL_ALPHA); private set
     var arrowStart by mutableStateOf(ArrowHead.NONE); private set
-    var arrowEnd by mutableStateOf(ArrowHead.NONE); private set
+    /** السهم يبدأ برأس مفتوح؛ «بدون» يرسم خطًا بلا رأس. */
+    var arrowEnd by mutableStateOf(ArrowHead.OPEN); private set
     var shapeColor by mutableStateOf(0xFF000000.toInt()); private set
 
     // ---- الملاحظات اللاصقة ----
@@ -126,7 +127,7 @@ object PenPrefs {
         shapeFill = sp.getBoolean("shape_fill", false)
         shapeFillAlpha = sp.getFloat("shape_fill_a", SHAPE_FILL_ALPHA).coerceIn(0.1f, 1f)
         arrowStart = try { ArrowHead.valueOf(sp.getString("arrow_s", "NONE")!!) } catch (t: Throwable) { ArrowHead.NONE }
-        arrowEnd = try { ArrowHead.valueOf(sp.getString("arrow_e", "NONE")!!) } catch (t: Throwable) { ArrowHead.NONE }
+        arrowEnd = savedArrowEnd(sp.getString("arrow_e2", null), sp.getString("arrow_e", null))
         shapeColor = sp.getInt("shape_color", 0xFF000000.toInt())
     }
 
@@ -210,10 +211,16 @@ object PenPrefs {
     fun changeShapeFill(v: Boolean) { shapeFill = v; put("shape_fill", v) }
     fun changeShapeFillAlpha(v: Float) { shapeFillAlpha = v.coerceIn(0.1f, 1f); put("shape_fill_a", shapeFillAlpha) }
     fun changeArrowStart(v: ArrowHead) { arrowStart = v; put("arrow_s", v.name) }
-    fun changeArrowEnd(v: ArrowHead) { arrowEnd = v; put("arrow_e", v.name) }
+    fun changeArrowEnd(v: ArrowHead) { arrowEnd = v; put("arrow_e2", v.name) }
+
+    /** «بدون» في المفتاح القديم كان الافتراض لا اختيارًا، فيصير رأسًا مفتوحًا؛ وما يُختار الآن يُحفظ في المفتاح الجديد ويُحترم. */
+    internal fun savedArrowEnd(now: String?, old: String?): ArrowHead {
+        fun read(v: String?) = ArrowHead.values().firstOrNull { it.name == v }
+        return read(now) ?: read(old)?.takeIf { it != ArrowHead.NONE } ?: ArrowHead.OPEN
+    }
     fun changeShapeColor(v: Int) { shapeColor = v; put("shape_color", v) }
     fun resetShape() {
-        changeShapeStyle(0); changeShapeSize(2); changeShapeRounded(true); changeShowAngles(false); changeArrowStart(ArrowHead.NONE); changeArrowEnd(ArrowHead.NONE)
+        changeShapeStyle(0); changeShapeSize(2); changeShapeRounded(true); changeShowAngles(false); changeArrowStart(ArrowHead.NONE); changeArrowEnd(ArrowHead.OPEN)
     }
 
     /** هل تمسح الممحاة هذا الخط حسب «فلتر الممحاة». */

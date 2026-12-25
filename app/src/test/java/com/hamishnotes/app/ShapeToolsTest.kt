@@ -38,6 +38,14 @@ class ShapeToolsTest {
         assertEquals(4, Joints.freeEnds(listOf(a, b, c)).size + 1)
     }
 
+    @Test fun arrowsStartWithAnOpenHead() {
+        assertEquals(ArrowHead.OPEN, PenPrefs.savedArrowEnd(null, null))
+        // «بدون» القديم كان الافتراض، والجديد اختيار
+        assertEquals(ArrowHead.OPEN, PenPrefs.savedArrowEnd(null, "NONE"))
+        assertEquals(ArrowHead.CLOSED, PenPrefs.savedArrowEnd(null, "CLOSED"))
+        assertEquals(ArrowHead.NONE, PenPrefs.savedArrowEnd("NONE", "CLOSED"))
+    }
+
     @Test fun anglesKnowTheirLines() {
         val a = line(p(.2f, .5f), p(.5f, .5f))
         val b = line(p(.5f, .5f), p(.5f, .2f))

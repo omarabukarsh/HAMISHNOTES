@@ -141,10 +141,13 @@ object StickerStore {
             strokeJoin = Paint.Join.ROUND
         }
         for (st in strokes) {
+            if (st.tool == Tool.PENCIL && !st.fill) {
+                PencilInk.draw(c, st.pts, st.color.toArgb(), st.width, k, style = st.style, sharp = st.shape)
+                continue
+            }
             paint.color = st.color.toArgb()
             paint.alpha = when (st.tool) {
                 Tool.HIGHLIGHTER -> 90
-                Tool.PENCIL -> 200
                 else -> 255
             }
             paint.strokeWidth = (st.width * k).coerceAtLeast(1.5f)

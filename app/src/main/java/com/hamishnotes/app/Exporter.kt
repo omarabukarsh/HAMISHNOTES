@@ -188,7 +188,7 @@ object Exporter {
     }
 
     /** يرسم تعليقات صفحة فوق محتواها الأصلي بإحداثيات PDF (الأصل أسفل اليسار). */
-    private fun drawOverlay(
+    internal fun drawOverlay(
         doc: com.tom_roush.pdfbox.pdmodel.PDDocument,
         page: com.tom_roush.pdfbox.pdmodel.PDPage,
         snap: Snapshot,
@@ -303,9 +303,34 @@ object Exporter {
                 }
             }
             // الكتابة اليدوية (الهايلايتر أولاً، ثم مربعات النص، ثم بقية الكتابة)
+            // قلم الرصاص: صور شفافة بحبيباته (الخطوط المتتالية المتقاربة في صورة واحدة)
+            val pencil = ArrayList<Ink>()
+            fun flushPencil() {
+                if (pencil.isEmpty()) return
+                val box = pencilBox(pencil)
+                val iw = (box.right - box.left).toInt().coerceAtLeast(1)
+                val ih = (box.bottom - box.top).toInt().coerceAtLeast(1)
+                val bmp = Bitmap.createBitmap(iw, ih, Bitmap.Config.ARGB_8888)
+                try {
+                    val pc = Canvas(bmp)
+                    pc.translate(-box.left, -box.top)
+                    pencil.forEach { drawInk(pc, it, PENCIL_W) }
+                    val img = com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(doc, bmp)
+                    cs.drawImage(img, px(box.left / PENCIL_W), py((box.top + ih) / PENCIL_W), iw / PENCIL_W * w, ih / PENCIL_W * w)
+                } finally {
+                    bmp.recycle()
+                    pencil.clear()
+                }
+            }
             for ((k, s) in ordered.withIndex()) {
-                if (k == textAfter) drawTextBoxes()
+                if (k == textAfter) { flushPencil(); drawTextBoxes() }
                 if (s.pts.isEmpty()) continue
+                if (s.tool == Tool.PENCIL && !s.fill) {
+                    if (pencil.isNotEmpty() && pencilBox(pencil + s).let { it.width() * it.height() } > PENCIL_AREA) flushPencil()
+                    pencil.add(s)
+                    continue
+                }
+                flushPencil()
                 if (s.fill) {
                     // حرف مملوء من خط: مسار مغلق لكل حد، يُملأ بقاعدة nonzero
                     cs.saveGraphicsState()
@@ -327,7 +352,6 @@ object Exporter {
                 }
                 val alpha = when (s.tool) {
                     Tool.HIGHLIGHTER -> 0.35f
-                    Tool.PENCIL -> 0.78f
                     else -> 1f
                 }
                 cs.saveGraphicsState()
@@ -341,10 +365,7 @@ object Exporter {
                 // الأشكال بوصلات حادة (الزوايا المستديرة مبنية في نقاط الشكل)
                 cs.setLineJoinStyle(if (s.shape) 0 else 1)
                 if (s.shape) cs.setMiterLimit(10f)
-                val base = s.width * w * when (s.tool) {
-                    Tool.PENCIL -> 0.85f
-                    else -> 1f
-                }
+                val base = s.width * w
                 val pts = s.pts
                 if (s.style == LineStyle.DASHED) cs.setLineDashPattern(floatArrayOf(base * 3.2f + 3f, base * 2.6f + 2.5f), 0f)
                 else if (s.style == LineStyle.DOTTED) cs.setLineDashPattern(floatArrayOf(0.05f, base * 2.2f + 1.5f), 0f)
@@ -371,6 +392,7 @@ object Exporter {
                 }
                 cs.restoreGraphicsState()
             }
+            flushPencil()
             if (textAfter >= ordered.size) drawTextBoxes()
             // الأشرطة اللاصقة المغطّية: فوق كل شيء، بلونها ونقشها
             for (t in pageTapes) {
@@ -491,6 +513,17 @@ object Exporter {
         c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = s.color.copy(alpha = s.color.alpha * s.fillAlpha).toArgb(); style = Paint.Style.FILL })
     }
 
+    /** عرض الصفحة الذي تُرسم به صور قلم الرصاص في ملف PDF، وأكبر مساحة لصورة تجمع عدة خطوط. */
+    private const val PENCIL_W = 2400f
+    private const val PENCIL_AREA = 2_000_000f
+
+    /** حدود الخطوط بعرض [PENCIL_W]، ببكسلات صحيحة. */
+    private fun pencilBox(list: List<Ink>): RectF {
+        val b = RectF()
+        list.forEach { s -> b.union(PencilInk.boxOf(s.pts, PENCIL_W, s.width * PENCIL_W * (if (s.shape) 3f else 0.6f) + 2f)) }
+        return RectF(kotlin.math.floor(b.left), kotlin.math.floor(b.top), kotlin.math.ceil(b.right), kotlin.math.ceil(b.bottom))
+    }
+
     private fun drawInk(c: Canvas, s: Ink, w: Float) {
         val pts = s.pts
         if (pts.isEmpty()) return
@@ -511,6 +544,10 @@ object Exporter {
             }
             return
         }
+        if (s.tool == Tool.PENCIL) {
+            PencilInk.draw(c, pts, s.color.toArgb(), s.width, w, style = s.style, sharp = s.shape)
+            return
+        }
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         p.style = Paint.Style.STROKE
         p.strokeJoin = Paint.Join.ROUND
@@ -528,10 +565,6 @@ object Exporter {
                 p.color = s.color.copy(alpha = 0.35f).toArgb()
                 p.strokeWidth = s.width * w
                 p.strokeCap = Paint.Cap.SQUARE
-            }
-            Tool.PENCIL -> {
-                p.color = s.color.copy(alpha = 0.78f).toArgb()
-                p.strokeWidth = s.width * w * 0.85f
             }
             else -> {
                 p.color = s.color.toArgb()

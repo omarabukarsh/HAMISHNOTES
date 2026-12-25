@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -43,6 +45,31 @@ internal class LiveInkRaster {
     private var done = 0
     /** قلم الحبر والفرشاة: شكل الخط التراكمي، وعدد النقاط التي أُدخلت فيه. */
     private var outline: PenOutline? = null
+
+    /** قلم الرصاص: الصورة تحمل «الشدة» وحدها (PencilInk)، والحبيبات واللون عند العرض، فيطابق المحفوظ. */
+    private fun drawPencil(ds: DrawScope, cur: Bitmap, pts: List<Pt>, color: Color, width: Float, l: Int, t: Int, r: Int, b: Int) {
+        val w = ds.size.width
+        val n = pts.size
+        val px = width * w
+        if (done == 0) cur.eraseColor(0xFF000000.toInt())
+        val from = maxOf(1, done)
+        val upTo = n - 2
+        if (upTo >= from) {
+            val c = android.graphics.Canvas(cur)
+            c.translate(-l.toFloat(), -t.toFloat())
+            PencilInk.drawField(c, PencilInk.runs(pts, w, from, upTo), px)
+            done = upTo + 1
+        }
+        val box = PencilInk.boxOf(pts, w, maxOf(px, 1f) * 0.6f + 2f)
+        if (!box.intersect(l.toFloat(), t.toFloat(), r.toFloat(), b.toFloat())) return
+        val tail = PencilInk.runs(pts, w, maxOf(1, n - 1), n - 1)
+        ds.drawIntoCanvas { cv ->
+            PencilInk.layer(cv.nativeCanvas, box, color.toArgb(), w) { c ->
+                c.drawBitmap(cur, l.toFloat(), t.toFloat(), null)
+                PencilInk.drawField(c, tail, px)
+            }
+        }
+    }
 
     /** يُرسم تراكميًا فقط الخط المتصل العادي (غير المتقطع، وغير الشكل). */
     fun handles(style: Int, sharp: Boolean): Boolean = style == LineStyle.SOLID && !sharp
@@ -85,15 +112,18 @@ internal class LiveInkRaster {
         scaleW = w
         this.gen = gen
 
+        if (tool == Tool.PENCIL) {
+            drawPencil(ds, cur, pts, color, width, l, t, r, b)
+            return
+        }
         val pen = tool == Tool.FOUNTAIN || tool == Tool.BRUSH
         // لون كامل في الصورة، والشفافية (الأقلام الشفافة ولون المستخدم) على الطبقة كلها
         val layerAlpha = when (tool) {
             Tool.HIGHLIGHTER -> 0.35f
-            Tool.PENCIL -> 0.78f
             else -> color.alpha
         }
         val c = color.copy(alpha = 1f)
-        val strokePx = width * w * (if (tool == Tool.PENCIL) 0.85f else 1f)
+        val strokePx = width * w
         fun at(i: Int) = Offset(pts[i].x * w, pts[i].y * w)
         fun mid(i: Int) = Offset((pts[i].x + pts[i + 1].x) / 2f * w, (pts[i].y + pts[i + 1].y) / 2f * w)
         /** بداية القطعة k في buildPath: النقطة الأولى أو منتصف (k-1, k). */

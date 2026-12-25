@@ -527,6 +527,7 @@ internal fun ShapeSettingsWindow(onClose: () -> Unit, onCustom: () -> Unit) {
                 Box(Modifier.weight(1f)) { ArrowOption(h, start = true, selected = PenPrefs.arrowStart == h) { PenPrefs.changeArrowStart(h) } }
             }
         }
+        PanelSwitch(L("تتبّع السهم للشكل", "Arrow follows the shape"), PenPrefs.arrowTrack) { PenPrefs.changeArrowTrack(it) }
         Spacer(Modifier.height(8.dp))
     }
 }

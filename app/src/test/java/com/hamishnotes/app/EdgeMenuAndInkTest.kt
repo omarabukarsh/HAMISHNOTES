@@ -63,7 +63,8 @@ class EdgeMenuAndInkTest {
                 InkLayer("edge-test-page", strokes, night = false, visible = visible, onDrawn = { drawn = it })
             }
         }
-        rule.waitUntil(10_000) { drawn.firstOrNull()?.isNotEmpty() == true }
+        // الصورة تُعرض من الخيط الرئيسي، وهو هنا خيط الاختبار نفسه
+        rule.waitUntil(10_000) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); drawn.firstOrNull()?.isNotEmpty() == true }
         assertEquals(strokes, drawn.first())
     }
 }

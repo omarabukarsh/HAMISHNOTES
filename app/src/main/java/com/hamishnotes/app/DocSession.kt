@@ -1169,6 +1169,14 @@ class DocSession(entry: DocEntry) {
         if (list.any { it === old }) annotations = annotations + (page to list.map { if (it === old) new else it })
     }
 
+    /** يستبدل خطوطًا رُسمت معًا (خط السهم ورأساه) بأخرى في مكان أولها. */
+    fun replaceInks(page: Int, old: List<Ink>, new: List<Ink>) {
+        val list = annotations[page] ?: return
+        val head = old.firstOrNull() ?: return
+        if (list.none { it === head }) return
+        annotations = annotations + (page to list.flatMap { s -> if (s === head) new else if (old.any { it === s }) emptyList() else listOf(s) })
+    }
+
     /** يمسح ما احتكّت به الخربشة (RubErase)؛ [note]: داخل ملاحظة لاصقة، وخطوط الخربشة نُسخ بإحداثيات الصفحة. */
     internal fun rubOut(page: Int, rub: RubErase, note: String? = null, original: (Ink) -> Ink = { it }) {
         val gone = java.util.IdentityHashMap<Ink, List<Ink>>()

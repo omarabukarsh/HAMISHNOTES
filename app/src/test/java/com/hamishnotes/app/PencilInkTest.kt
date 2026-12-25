@@ -41,6 +41,16 @@ class PencilInkTest {
         assertEquals(1f, a.max(), 0f)
     }
 
+    /** الحبيبات تتغير بالتحجيم: صورة صفحة فيها رصاص بعرضها على الشاشة تمامًا. */
+    @Test fun aPencilPageIsRenderedAtItsOwnWidth() {
+        for ((w, h) in listOf(776 to 970, 1551 to 1939, 2399 to 2999)) {
+            val s = inkBitmapSize(w, h, exact = true)
+            assertEquals(w to h, s.width to s.height)
+            assertTrue(inkBitmapSize(w, h).width >= w)
+        }
+        assertEquals(2400, inkBitmapSize(3104, 3880, exact = true).width)
+    }
+
     @Test fun fingerGetsAnEvenMiddleValue() {
         val sp = SpeedWidth()
         val v = (0..5).map { PenInput.pressureFor(PointerType.Touch, 1f, Tool.PENCIL, sp, it * 40f, 0f, it * 8L, 1000f) }

@@ -224,6 +224,59 @@ class ShapeGestureTest {
         near(0.85f, ink[n].pts.last().y)
     }
 
+    @Test fun anArrowEndMovesAndOneUndoRestoresIt() {
+        PenPrefs.changeShapeKind(ShapeKind.RECT)
+        pen(0.6f to 0.4f, 0.8f to 0.6f)
+        PenPrefs.changeShapeKind(ShapeKind.LINE)
+        PenPrefs.changeArrowEnd(ArrowHead.OPEN)
+        pen(0.2f to 0.8f, 0.4f to 0.8f)
+        assertEquals(3, ink.size)
+        val before = ink
+        val gap = 20 * rule.density.density / s.pageWindowRects[0]!!.width
+        // نهاية السهم إلى الشكل: ينحني إليه، والبداية مكانها
+        pen(0.4f + gap to 0.8f, 0.58f + gap to 0.5f)
+        assertEquals(3, ink.size)
+        val shaft = ink[1]
+        assertEquals(15, shaft.pts.size)
+        near(0.2f, shaft.pts.first().x)
+        near(0.58f, ink[2].pts[1].x)
+        near(ink[2].pts[1].y, (ink[2].pts[0].y + ink[2].pts[2].y) / 2f, 0.001f)
+        s.undo()
+        assertEquals(before, ink)
+        settle()
+        // البداية كذلك: بلا رأس، وتبقى النهاية
+        pen(0.2f - gap to 0.8f, 0.3f - gap to 0.7f)
+        assertEquals(3, ink.size)
+        near(0.3f, ink[1].pts.first().x)
+        near(0.7f, ink[1].pts.first().y)
+        near(0.4f, ink[2].pts[1].x)
+        // التتبع مغلق: مستقيم
+        PenPrefs.changeArrowTrack(false)
+        pen(0.3f to 0.3f, 0.58f to 0.5f)
+        assertEquals(2, ink[3].pts.size)
+        PenPrefs.changeArrowTrack(true)
+    }
+
+    @Test fun aLineJoinsAShapeAndStaysWhenItMoves() {
+        PenPrefs.changeShapeKind(ShapeKind.RECT)
+        pen(0.3f to 0.3f, 0.6f to 0.6f)
+        PenPrefs.changeShapeKind(ShapeKind.JOINT)
+        pen(0.304f to 0.303f, 0.5f to 0.596f)
+        assertEquals(2, ink.size)
+        val sides = ShapeSides.of(ink[0])!!
+        assertEquals(sides.tips[0].x, ink[1].pts[0].x, 1e-5f)
+        assertEquals(0.6f, ink[1].pts[1].y, 0.002f)
+        assertEquals(4, Joints.angles(listOf(ink[1]), listOf(sides), only = ink[1]).size)
+        PenPrefs.changeShowAngles(true)
+        settle()
+        draw()
+        PenPrefs.changeShowAngles(false)
+        // الخط مستقل: لا يُحذف مع الشكل
+        val line = ink[1]
+        s.replaceInks(0, listOf(ink[0]), emptyList())
+        assertEquals(listOf(line), ink)
+    }
+
     @Test fun everyCornerResizesAndTheKnobTurns() {
         PenPrefs.changeShapeKind(ShapeKind.RECT)
         PenPrefs.changeShapeRounded(false)

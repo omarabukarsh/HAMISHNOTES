@@ -43,6 +43,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -71,6 +72,8 @@ private const val RENDER_GAP_MS = 100L
 private const val RESIZE_DELAY_MS = 250L
 /** الطبقة الحادة تُرسم بعد أن يثبت الجزء الظاهر هذه المدة. */
 private const val SHARP_DELAY_MS = 150L
+/** أقصى انتظار للصورة الحادة قبل عرض الأساسية وفيها خط جديد. */
+private const val WAIT_SHARP_MS = 400L
 /** الطبقة الحادة فقط إذا كانت الصفحة على الشاشة أعرض من الصورة الأساسية بهذه النسبة. */
 internal const val SHARP_MIN_RATIO = 1.15f
 
@@ -228,6 +231,9 @@ private class Raster(
     private val settleMs: Long,
     /** طبقة الخلفية (الهايلايتر وملء الأشكال) بدل الكتابة. */
     private val under: Boolean,
+    /** صورة أخرى أوضح لم تجهز بعد: تنتظرها هذه (قليلًا) فلا تظهر باهتة قبلها. */
+    private val waits: (List<Ink>) -> Boolean = { false },
+    private val sharpShown: kotlinx.coroutines.flow.Flow<Int> = kotlinx.coroutines.flow.emptyFlow(),
     private val onDrawn: () -> Unit
 ) {
     var bitmap: Bitmap? = null
@@ -322,7 +328,13 @@ private class Raster(
 
     /** الصورة الجاهزة من الخلفية: تُعرض ويُبلَّغ بها صاحب الصفحة على الخيط الرئيسي معًا. */
     private suspend fun publish(fresh: Bitmap, strokes: List<Ink>, night: Boolean, s: Spec, pencil: PencilDensity?) =
-        withContext(Dispatchers.Main.immediate) { if (disposed) fresh.recycle() else show(fresh, strokes, night, s, pencil) }
+        withContext(Dispatchers.Main.immediate) {
+            if (waits(strokes)) kotlinx.coroutines.withTimeoutOrNull(WAIT_SHARP_MS) { sharpShown.firstOrNull { disposed || !waits(strokes) } }
+            if (disposed) fresh.recycle() else show(fresh, strokes, night, s, pencil)
+        }
+
+    /** تُراد صورة لهذا المقاس وليست جاهزة بعد. */
+    fun late(): Boolean = wantSpec?.let { image == null || spec?.scale != it.scale } ?: false
 
     private suspend fun loop() {
         while (!disposed) {
@@ -429,15 +441,19 @@ fun InkLayer(
         val s = rasters[1]
         onDrawnNow(if (s?.image != null) listOf(b.drawn, s.drawn) else listOf(b.drawn))
     }
+    val pendingNow by rememberUpdatedState(pending)
+    val sharpShown = remember { kotlinx.coroutines.flow.MutableStateFlow(0) }
     val base = remember {
-        Raster(scope, RESIZE_DELAY_MS, under) { version++; report() }.also { r ->
+        // خط رُفع عنه القلم الآن: لا يُستبدل بصورة أقل وضوحًا قبل الحادة
+        val waits = { all: List<Ink> -> rasters[1]?.late() == true && pendingNow.any { p -> all.indexOfLast { it === p } >= 0 } }
+        Raster(scope, RESIZE_DELAY_MS, under, waits, sharpShown) { version++; report() }.also { r ->
             InkStore.take(key)?.let { st ->
                 if (st.drawn === strokes || extends(st.drawn, strokes)) r.adopt(st) else st.bitmap.recycle()
             }
         }
     }
     ReadyInk.Track(key, base)
-    val sharp = remember { Raster(scope, SHARP_DELAY_MS, under) { version++; report() } }
+    val sharp = remember { Raster(scope, SHARP_DELAY_MS, under) { version++; report(); sharpShown.value++ } }
     rasters[0] = base
     rasters[1] = sharp
     ReadyInk.Track("$key#", sharp)

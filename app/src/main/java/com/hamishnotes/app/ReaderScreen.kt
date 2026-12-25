@@ -3151,6 +3151,7 @@ private fun PageView(
     val livePts = remember { ArrayList<Pt>() }
     /** الخط الحي مرسومًا تراكميًا (LiveInk.kt)، ورقم الخط الحالي. */
     val liveRaster = remember { LiveInkRaster() }
+    val pencilStills = remember { PencilStills() }
     val liveGen = remember { intArrayOf(0) }
     DisposableEffect(liveRaster) { onDispose { liveRaster.release() } }
     /** خطوط رُفع القلم عنها ولم تظهر بعد في صورة الخطوط: تبقى مرسومة هنا حتى تظهر هناك. */
@@ -4625,15 +4626,17 @@ private fun PageView(
                 } else if (dragSnap[0] != null) dragSnap[0] = null
                 // خطوط رُفع عنها القلم ولم تظهر بعد في صورة الخطوط (الهايلايتر وملء الأشكال في الطبقة السفلية)
                 val pencilUnder = ReadyInk.density("${session.id}:$index")
+                pencilStills.keep(pendingInk)
                 pendingInk.forEach {
                     if (!it.inOverlay() || (rubFade && rubbed.any { r -> r === it })) return@forEach
                     val col = if (night) nightOf(it.color) else it.color
                     ReadyInk.drawMissing(this, "${session.id}:$index", it, size.width) {
                         if (!it.isPencil()) { drawStroke(it, col); return@drawMissing }
                         val under = ReadyInk.density("${session.id}:$index", without = it)
-                        if (livePts.isEmpty() && !it.shape && it.style == LineStyle.SOLID && liveRaster.holds(it.pts))
+                        if (it.shape || it.style != LineStyle.SOLID) drawStroke(it, col, density = under, keep = false)
+                        else if (livePts.isEmpty() && liveRaster.holds(it.pts))
                             liveRaster.draw(this, it.pts, col, it.width, it.tool, visRect.value, liveGen[0], under)
-                        else drawStroke(it, col, density = under, keep = false)
+                        else pencilStills.draw(this, it, col, visRect.value, under, liveRaster)
                     }
                 }
                 val lc = if (night) nightOf(live.color) else live.color

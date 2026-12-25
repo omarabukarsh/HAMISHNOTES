@@ -162,6 +162,37 @@ class ShapeGestureTest {
         assertTrue(Joints.angles(Joints.lines(ink)).isEmpty())
     }
 
+    @Test fun rubbingErasesAndOneUndoBringsTheWritingBack() {
+        PenPrefs.shapeActive = false
+        AppController.selectTool(Tool.BALLPOINT)
+        settle()
+        pen(0.3f to 0.5f, 0.35f to 0.45f, 0.4f to 0.5f)
+        pen(0.7f to 0.5f, 0.8f to 0.5f)
+        assertEquals(2, ink.size)
+        val before = ink
+        val zig = Array(8) { (if (it % 2 == 0) 0.28f else 0.42f) to 0.455f + it * 0.006f }
+        // قبل الرفع: الكتابة ما زالت محفوظة، وتُرسم باهتة دون خطأ
+        pen(*zig, mid = { assertEquals(2, ink.size) })
+        assertEquals(listOf(before[1]), ink)
+        s.undo()
+        assertEquals(before, ink)
+        // مغلق: الخربشة رسم
+        PenPrefs.changeRubErase(false)
+        pen(*zig)
+        assertEquals(3, ink.size)
+        PenPrefs.changeRubErase(true)
+        // قلم الرصاص لا يمسح
+        AppController.selectTool(Tool.PENCIL)
+        settle()
+        pen(*zig)
+        assertEquals(4, ink.size)
+        AppController.selectTool(Tool.BALLPOINT)
+        settle()
+        // مكان فارغ: رسم
+        pen(*Array(8) { (if (it % 2 == 0) 0.3f else 0.42f) to 0.8f + it * 0.006f })
+        assertEquals(5, ink.size)
+    }
+
     @Test fun arrowEndsAtThePenAndItsHeadTurns() {
         PenPrefs.changeShapeKind(ShapeKind.RECT)
         PenPrefs.changeShapeRounded(false)

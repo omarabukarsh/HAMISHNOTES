@@ -277,10 +277,9 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         staticView.setNeedsDisplay()
     }
 
-    /// يخفي خطًا واحدًا أثناء سحب طرفه (nil = يظهر كل شيء).
-    func hideStroke(_ i: Int?) {
-        var s = drawing.strokes
-        if let i = i, s.indices.contains(i) { s.remove(at: i) }
+    /// يخفي خطوطًا أثناء سحب طرفها (فارغة = يظهر كل شيء).
+    func hideStrokes(_ ids: Set<Int>) {
+        let s = ids.isEmpty ? drawing.strokes : drawing.strokes.enumerated().filter { !ids.contains($0.offset) }.map { $0.element }
         guard s.count != staticView.strokes.count else { return }
         staticView.strokes = s
         staticView.setNeedsDisplay()

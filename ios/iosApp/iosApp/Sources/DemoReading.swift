@@ -32,6 +32,35 @@ extension Demo {
             s.setInk(pid, InkDrawing(strokes: [j((0.1, 0.45), (0.1, 0.2)), j((0.1, 0.45), (0.4, 0.45)), j((0.55, 0.45), (0.9, 0.45)), j((0.55, 0.45), (0.9, 0.37)),
                                                j((0.3, 0.85), (0.1, 0.7)), j((0.3, 0.85), (0.5, 0.85)), j((0.6, 0.7), (0.9, 0.95)), j((0.6, 0.95), (0.9, 0.7))]), record: false)
             c.shapeAngles = true; c.shapeKind = .joint; c.shapeActive = true
+        case "shaperect", "shapetriangle", "shapediamond":
+            c.shapeAngles = false; c.shapeKind = kind == "shaperect" ? .rect : kind == "shapetriangle" ? .triangle : .diamond; c.shapeActive = true
+        case "shapeangles", "shapeonshape", "shapeonshapedark":
+            // أشكال مستديرة الأركان وحادة، وصغيرة، وما التصق بها
+            func shape(_ k: ShapeKind, _ a: (CGFloat, CGFloat), _ b: (CGFloat, CGFloat), rounded: Bool = true) -> InkStroke {
+                var l = InkStroke(points: Shapes.paths(k, CGPoint(x: a.0 * W, y: a.1 * W), CGPoint(x: b.0 * W, y: b.1 * W), rounded: rounded)[0], color: 0xFF2E7D32, width: 2.5, t: InkKey.now())
+                l.pts[l.pts.count - 1] = l.pts[0]
+                return l
+            }
+            if kind == "shapeangles" {
+                s.setInk(pid, InkDrawing(strokes: [shape(.rect, (0.08, 0.1), (0.45, 0.32)), shape(.triangle, (0.55, 0.1), (0.9, 0.35)), shape(.diamond, (0.08, 0.42), (0.45, 0.68)),
+                                                   shape(.triangle, (0.55, 0.42), (0.7, 0.75), rounded: false), shape(.ellipse, (0.75, 0.45), (0.95, 0.6)), shape(.rect, (0.8, 0.68), (0.86, 0.71)),
+                                                   shape(.triangle, (0.9, 0.66), (0.95, 0.7)), shape(.rect, (0.08, 0.8), (0.6, 1.15), rounded: false)]), record: false)
+                c.shapeAngles = true; c.shapeKind = .rect; c.shapeActive = true
+            } else {
+                s.setInk(pid, InkDrawing(strokes: [shape(.rect, (0.1, 0.2), (0.6, 0.5), rounded: false), shape(.triangle, (0.2, 0.65), (0.8, 1.05))]), record: false)
+                c.shapeAngles = false; c.shapeKind = .joint; c.shapeActive = true
+            }
+        case "shapehold":
+            // مثلث مرسوم باليد والقلم ثابت في آخره
+            var pts: [CGPoint] = []
+            let v = [(0.3, 0.3), (0.72, 0.62), (0.2, 0.66), (0.3, 0.3)] as [(CGFloat, CGFloat)]
+            for (a, b) in zip(v, v.dropFirst()) {
+                for i in 0..<40 {
+                    let t = CGFloat(i) / 40
+                    pts.append(CGPoint(x: (a.0 + (b.0 - a.0) * t) * W + sin(t * 20) * 2, y: (a.1 + (b.1 - a.1) * t) * W + cos(t * 17) * 2))
+                }
+            }
+            NotificationCenter.default.post(name: PageOverlayView.demoHold, object: pid, userInfo: ["pts": pts])
         case "shapearrow", "shapeelbow", "shapecurve":
             s.setInk(pid, InkDrawing(strokes: [square]), record: false)
             c.shapeKind = kind == "shapeelbow" ? .elbow : kind == "shapecurve" ? .curve : .line; c.arrowEnd = .closed; c.shapeActive = true
@@ -97,8 +126,9 @@ extension Demo {
             c.openDocument(n.id)
             if let s = c.tabs.first(where: { $0.id == n.id }) { after(1.5) { marks(s, lasso: parts[0] == "markslasso") } }
         // خطوط متصلة، سهم قرب شكل، مسح الملء، مقابض التحديد، وقلم الرصاص: صفحة فارغة والإصبع يكتب
-        case "shapejoint", "shapejointdark", "shapejointall", "shapearrow", "shapeelbow", "shapecurve", "shapeerase", "shapelasso", "pencil":
-            guard let n = c.repo.createNote(name: L("الأشكال", "Shapes"), choice: PaperChoice(kind: "plain", color: parts[0] == "shapejointdark" ? 0xFF1E232B : 0xFFFFFFFF, size: "a4", landscape: false), folder: "") else { return true }
+        case "shapejoint", "shapejointdark", "shapejointall", "shapearrow", "shapeelbow", "shapecurve", "shapeerase", "shapelasso", "pencil",
+             "shaperect", "shapetriangle", "shapediamond", "shapeangles", "shapeonshape", "shapeonshapedark", "shapehold":
+            guard let n = c.repo.createNote(name: L("الأشكال", "Shapes"), choice: PaperChoice(kind: "plain", color: parts[0].hasPrefix("shape") && parts[0].hasSuffix("dark") ? 0xFF1E232B : 0xFFFFFFFF, size: "a4", landscape: false), folder: "") else { return true }
             c.library.append(n)
             c.openDocument(n.id)
             if let s = c.tabs.first(where: { $0.id == n.id }) { after(1.5) { shapeTools(parts[0], s) } }

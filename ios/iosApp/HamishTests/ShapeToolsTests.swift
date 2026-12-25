@@ -17,8 +17,8 @@ final class ShapeToolsTests: XCTestCase {
         let l = [ln(0, p(100, 100), p(300, 100))]
         XCTAssertEqual(Joints.place(l, from: p(200, 300), to: p(306, 105), reach: 14, W: W), p(300, 100))
         XCTAssertEqual(Joints.place(l, from: p(200, 300), to: p(350, 160), reach: 14, W: W), p(350, 160))
-        XCTAssertEqual(Joints.nearestEnd(l, p(104, 97), reach: 14), p(100, 100))
-        XCTAssertNil(Joints.nearestEnd(l, p(130, 100), reach: 14))
+        XCTAssertEqual(Joints.anchor(l, [], p(104, 97), reach: 14), p(100, 100))
+        XCTAssertNil(Joints.anchor(l, [], p(130, 100), reach: 14))
     }
 
     func testStopsAtKnownAngles() {
@@ -75,8 +75,8 @@ final class ShapeToolsTests: XCTestCase {
 
     func testKnobMovesOnlyWhenTouchedOnIt() {
         let l = [ln(0, p(100, 100), p(300, 100))], page = CGSize(width: 600, height: 800)
-        XCTAssertEqual(Joints.grab(l, p(321, 101), gap: 20, reach: 14, margin: 10, page: page)?.first, false)
-        XCTAssertNil(Joints.grab(l, p(302, 100), gap: 20, reach: 14, margin: 10, page: page))   // على الطرف نفسه: خط جديد
+        XCTAssertEqual(Joints.grab(Joints.freeEnds(l, W: W), p(321, 101), gap: 20, reach: 14, margin: 10, page: page)?.first, false)
+        XCTAssertNil(Joints.grab(Joints.freeEnds(l, W: W), p(302, 100), gap: 20, reach: 14, margin: 10, page: page))   // على الطرف نفسه: خط جديد
     }
 
     func testJointIsSaved() throws {
@@ -87,6 +87,10 @@ final class ShapeToolsTests: XCTestCase {
         let o = AStroke(s, width: 600).json
         XCTAssertEqual(o["jn"] as? Bool, true)
         XCTAssertEqual(AStroke(json: o)?.jn, true)
+        var w = s
+        w.joint = false
+        w.arrow = true
+        XCTAssertEqual(AStroke(json: AStroke(w, width: 600).json).map { InkStroke(android: $0, width: 600).arrow }, true)
         XCTAssertEqual(Joints.lines([s, box(CGRect(x: 0, y: 0, width: 9, height: 9))]).count, 1)
     }
 
@@ -134,6 +138,141 @@ final class ShapeToolsTests: XCTestCase {
         XCTAssertEqual(n.m.x, a.x + (b.x - a.x) * 0.62, accuracy: 0.001)
         XCTAssertEqual(n.m.y, b.y, accuracy: 0.001)
         XCTAssertEqual(n.c2.x, a.x + (n.m.x - a.x) * 0.4, accuracy: 0.001)
+    }
+
+    // ---------------------------------------------------------------- أركان الأشكال
+
+    private func shape(_ kind: ShapeKind, _ a: CGPoint, _ b: CGPoint, rounded: Bool = false) -> Poly? {
+        Poly.of(Shapes.paths(kind, a, b, rounded: rounded)[0], id: 5)
+    }
+
+    func testShapeCorners() throws {
+        for rounded in [false, true] {
+            let r = try XCTUnwrap(shape(.rect, p(100, 100), p(400, 250), rounded: rounded))
+            XCTAssertEqual(r.degrees, [90, 90, 90, 90])
+            for (c, e) in zip(r.corners, [p(100, 100), p(400, 100), p(400, 250), p(100, 250)]) {
+                XCTAssertEqual(hypot(c.at.x - e.x, c.at.y - e.y), 0, accuracy: 0.05)
+                XCTAssertEqual(c.cut, rounded ? 21 : 0, accuracy: 0.1)
+            }
+            let a = Joints.angles([], [r], W: W)
+            XCTAssertEqual(a.count, 4)
+            XCTAssertEqual(a.filter { $0.label }.count, 1)
+            // أبعاد كثيرة: المجموع صحيح دائمًا
+            for (w, h) in [(300, 200), (137, 221), (90, 411), (333, 71), (200, 173.2)] as [(CGFloat, CGFloat)] {
+                let t = try XCTUnwrap(shape(.triangle, p(50, 50), p(50 + w, 50 + h), rounded: rounded), "\(w)x\(h)")
+                XCTAssertEqual(t.degrees.reduce(0, +), 180)
+                // المتساوي الساقين يبقى متساويًا بعد التقريب
+                let base = atan2(h, w / 2) * 180 / .pi
+                XCTAssertEqual(t.degrees.filter { abs(CGFloat($0) - base) <= 1 }.count, abs(base - 60) < 1 ? 3 : 2)
+                XCTAssertEqual(Set(t.degrees).count, abs(base - 60) < 1 ? 1 : 2)
+                let d = try XCTUnwrap(shape(.diamond, p(50, 50), p(50 + w, 50 + h), rounded: rounded), "\(w)x\(h)")
+                XCTAssertEqual(d.degrees.reduce(0, +), 360)
+                XCTAssertEqual(Joints.angles([], [d], W: W).filter { $0.label }.count, 4)
+            }
+            XCTAssertNil(shape(.circle, p(100, 100), p(300, 300)))
+            for h in [20, 60, 120, 200] as [CGFloat] { XCTAssertNil(shape(.ellipse, p(100, 100), p(500, 100 + h)), "\(h)") }
+        }
+        // الأسهم ورؤوسها ليست أشكالًا
+        var head = InkStroke(points: StrokeKit.arrow(.closed, tip: p(100, 50), from: p(0, 50), width: 6) ?? [], color: 0xFF000000, width: 1)
+        head.shapeFill = true
+        head.fillAlpha = 1
+        XCTAssertTrue(Poly.all([head]).isEmpty)
+        let twice = try XCTUnwrap(Poly.all([box(CGRect(x: 0, y: 0, width: 90, height: 50))], k: 2).first).corners[2].at
+        XCTAssertEqual(hypot(twice.x - 180, twice.y - 100), 0, accuracy: 0.001)
+    }
+
+    func testLineSticksToShape() throws {
+        let r = try XCTUnwrap(shape(.rect, p(100, 100), p(400, 250)))
+        XCTAssertEqual(Joints.anchor([], [r], p(394, 107), reach: 14), p(400, 100))
+        XCTAssertEqual(Joints.anchor([], [r], p(250, 109), reach: 14), p(250, 100))
+        XCTAssertNil(Joints.anchor([], [r], p(250, 130), reach: 14))
+        // ركن لركن
+        XCTAssertEqual(Joints.place([], [r], from: p(100, 100), to: p(393, 245), reach: 14, W: W), p(400, 250))
+        // 88.5° على الضلع المقابل تصير عمودية، و80° تبقى حيث القلم
+        XCTAssertEqual(Joints.place([], [r], from: p(250, 180), to: p(252, 247), reach: 14, W: W), p(250, 250))
+        XCTAssertEqual(Joints.place([], [r], from: p(250, 180), to: p(265, 247), reach: 14, W: W), p(265, 250))
+        // 45° من الركن حتى الضلع
+        let e = Joints.place([], [r], from: p(100, 100), to: p(247, 251), reach: 14, W: W)
+        XCTAssertEqual(e.x, 250, accuracy: 0.01)
+        XCTAssertEqual(e.y, 250, accuracy: 0.01)
+    }
+
+    func testAnglesOfLineOnShape() throws {
+        for rounded in [false, true] {
+            let r = try XCTUnwrap(shape(.rect, p(100, 100), p(400, 250), rounded: rounded))
+            // قطر: يقسم الركنين
+            let d = ln(9, r.corners[0].touch, r.corners[2].touch)
+            let a = Joints.angles([d], [r], W: W, of: 9)
+            XCTAssertEqual(a.count, 4)
+            XCTAssertEqual(a.map { $0.degrees }.reduce(0, +), 180)
+            XCTAssertEqual(Joints.angles([d], [r], W: W).count, 6)
+            XCTAssertEqual(Joints.angles([d], [r], W: W).filter { $0.label && $0.degrees == 90 }.count, 1)
+            // على ضلع: زاويتان مجموعهما 180
+            let s = Joints.angles([ln(9, p(250, 100), p(300, 180))], [r], W: W, of: 9).map { $0.degrees }
+            XCTAssertEqual(s.count, 2)
+            XCTAssertEqual(s.reduce(0, +), 180)
+            XCTAssertTrue(s.contains(58))
+            let up = Joints.angles([ln(9, p(100, 180), p(20, 180))], [r], W: W, of: 9).map { $0.degrees }
+            XCTAssertEqual(up, [90, 90])
+        }
+    }
+
+    // ---------------------------------------------------------------- السهم المستقيم
+
+    func testStraightArrowBendsOnlyAtItsEnd() throws {
+        let b = box(CGRect(x: 0.6 * W, y: 0.4 * W, width: 0.2 * W, height: 0.2 * W)), a = p(0.2 * W, 0.2 * W), e = p(0.59 * W, 0.5 * W)
+        let hit = try XCTUnwrap(ArrowSnap.find([b], from: a, to: e, W: W))
+        let l = ArrowSnap.line(a, e, end: hit, head: 12)
+        XCTAssertEqual(l.first, a)
+        XCTAssertEqual(l.last, e)
+        // مستقيم حتى آخره
+        let dirs = zip(l, l.dropFirst()).map { atan2($1.y - $0.y, $1.x - $0.x) }
+        let bend = try XCTUnwrap(dirs.firstIndex { abs(Joints.turn(dirs[0], $0)) > 0.001 })
+        XCTAssertLessThan(hypot(l[bend].x - e.x, l[bend].y - e.y), 60)
+        XCTAssertGreaterThan(hypot(l[bend].x - a.x, l[bend].y - a.y), 0.7 * hypot(e.x - a.x, e.y - a.y))
+        // ينحني في جهة واحدة، بلا انكسار، ويدخل الشكل أفقيًا
+        for (x, y) in zip(dirs, dirs.dropFirst()) { XCTAssertTrue(y <= x + 1e-6 && x - y < 0.12) }
+        XCTAssertEqual(dirs.last ?? 9, 0, accuracy: 0.06)
+        // بعيدًا عن أي شكل: مستقيم
+        XCTAssertEqual(ArrowSnap.line(a, e, head: 12), Shapes.dense([a, e], closed: false))
+        // الاقتراب التدريجي لا يقفز
+        var last: CGPoint?
+        for i in 0...80 {
+            let q = p((0.54 + CGFloat(i) * 0.001) * W, 0.5 * W)
+            let m = ArrowSnap.line(a, q, end: ArrowSnap.find([b], from: a, to: q, W: W), head: 12)
+            let c = StrokeKit.pointBack(m, 26)
+            if let o = last { XCTAssertLessThan(hypot(c.x - o.x, c.y - o.y), 3) }
+            last = c
+        }
+    }
+
+    func testArrowIsFoundAndSaved() throws {
+        let b = box(CGRect(x: 0.6 * W, y: 0.4 * W, width: 0.2 * W, height: 0.2 * W)), a = p(0.2 * W, 0.2 * W), e = p(0.59 * W, 0.5 * W)
+        for (closed, bent) in [(false, false), (false, true), (true, false), (true, true)] {
+            let hit = bent ? ArrowSnap.find([b], from: a, to: e, W: W) : nil
+            var line = ArrowSnap.line(a, e, end: hit, head: StrokeKit.headLen(3))
+            let h = try XCTUnwrap(StrokeKit.arrow(closed ? .closed : .open, tip: e, from: StrokeKit.pointBack(line, StrokeKit.headLen(3)), width: 3))
+            if closed { line = StrokeKit.trimEnd(line, StrokeKit.headLen(3) * cos(StrokeKit.spread)) }
+            var body = InkStroke(points: line, color: 0xFF000000, width: 3, t: 7)
+            body.arrow = true
+            var head = InkStroke(points: h, color: 0xFF000000, width: 3, t: 7)
+            head.shapeFill = closed
+            head.fillAlpha = 1
+            // بعد الحفظ والفتح
+            let ink = try XCTUnwrap(InkDrawing.load(InkDrawing(strokes: [b, body, head]).dataRepresentation())).strokes
+            let all = ArrowInk.all(ink, W: W)
+            XCTAssertEqual(all.count, 1)
+            let r = try XCTUnwrap(all.first)
+            XCTAssertEqual(r.ids, [1, 2])
+            XCTAssertEqual(r.start, ArrowHead.none)
+            XCTAssertEqual(r.end, closed ? .closed : .open)
+            XCTAssertEqual(hypot(r.b.x - e.x, r.b.y - e.y), 0, accuracy: 0.05)
+            XCTAssertEqual([r.bentA, r.bentB], [false, bent])
+        }
+        // خط متصل ومنكسر ومنحنٍ: ليست أسهمًا مستقيمة
+        var joint = InkStroke(points: [a, e], color: 0xFF000000, width: 3, t: 8)
+        joint.joint = true
+        XCTAssertTrue(ArrowInk.all([joint, InkStroke(points: Shapes.paths(.elbow, a, e)[0], color: 0xFF000000, width: 3, t: 9), InkStroke(points: Shapes.paths(.curve, a, e)[0], color: 0xFF000000, width: 3, t: 10)], W: W).isEmpty)
     }
 
     func testEraserRemovesFillOnly() {

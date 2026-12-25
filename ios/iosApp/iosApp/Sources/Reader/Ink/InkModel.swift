@@ -45,6 +45,8 @@ struct InkStroke: Equatable {
     var wid: Int64 = 0
     /// خط من أداة «خطوط متصلة»: تلتصق أطرافه بمثيلاته.
     var joint = false
+    /// جسم سهم مستقيم من أداة الأشكال، ولو انحنى طرفه: له مقبضان يغيّران طوله.
+    var arrow = false
 
     static let defaultFillAlpha: CGFloat = 0.2
 
@@ -248,6 +250,7 @@ extension InkDrawing {
         if st.style != .solid { s += ",\"ls\":" + String(st.style.rawValue) }
         if st.shape { s += ",\"sh\":true" }
         if st.joint { s += ",\"jn\":true" }
+        if st.arrow { s += ",\"ar\":true" }
         if st.fill { s += ",\"fl\":true" }
         if st.lineF >= 0 {
             s += ",\"lf\":"
@@ -324,5 +327,6 @@ extension InkStroke {
         word = o["wd"] as? String ?? ""
         wid = (o["wi"] as? NSNumber)?.int64Value ?? 0
         joint = (o["jn"] as? NSNumber)?.boolValue ?? false
+        arrow = (o["ar"] as? NSNumber)?.boolValue ?? false
     }
 }

@@ -1418,6 +1418,7 @@ struct ShapeSettingsWindow: View {
             PanelDivider()
             PanelSwitch(label: L("زوايا مستديرة", "Rounded corners"), isOn: $app.shapeRounded)
             PanelSwitch(label: L("إظهار الزوايا", "Show angles"), isOn: $app.shapeAngles)
+            PanelSwitch(label: L("الأسهم تتبع الأشكال", "Arrows follow shapes"), isOn: $app.arrowTrack)
             label(L("رؤوس الأسهم (للخطوط): النهاية ثم البداية", "Arrowheads (lines): end, then start"))
             HStack(spacing: 8) {
                 ForEach(ArrowHead.allCases, id: \.self) { h in arrowOption(h, start: false, selected: app.arrowEnd == h) { app.arrowEnd = h } }

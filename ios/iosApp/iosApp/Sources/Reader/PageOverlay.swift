@@ -107,6 +107,12 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         laser.isHidden = false
         laser.demoTrail(pts.map { CGPoint(x: $0.x * k, y: $0.y * k) })
     }
+    /// لقطات العرض: رسم باليد (بنقاط الصفحة) والقلم ثابت في آخره.
+    static let demoHold = Notification.Name("hamish.demoHold")
+    @objc private func onDemoHold(_ n: Notification) {
+        guard n.object as? String == pageId, let pts = n.userInfo?["pts"] as? [CGPoint] else { return }
+        showHoldPreview(pts.map { CGPoint(x: $0.x * k, y: $0.y * k) })
+    }
     private let laser = LaserView()
     private let shapes = ShapeCaptureView()
     private let lasso = LassoView()
@@ -117,6 +123,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
     private let insertLayer = CAShapeLayer()
     private var selectionFrame: ImageSelectionView?
     private var inlineView: InlineTextView?
+    private let heldAngles = JointOverlay()
     private let holdPreview = CAShapeLayer()
     private let holdFill = CAShapeLayer()
     private let eraserCursor = CAShapeLayer()
@@ -227,9 +234,16 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
             guard let self, let src = self.session?.data.pages.first(where: { $0.id == self.pageId })?.src, src.hasPrefix("blank:") else { return false }
             return ColorMath.luminance(Templates.parse(src).1) < 0.3
         }
-        shapes.onDrag = { [weak self] id in self?.canvas.hideStroke(id) }
+        shapes.onDrag = { [weak self] ids in self?.canvas.hideStrokes(ids) }
         shapes.onMove = { [weak self] id, a, b in self?.moveJoint(id, a, b) }
+        NotificationCenter.default.addObserver(self, selector: #selector(onDemoHold(_:)), name: PageOverlayView.demoHold, object: nil)
+        shapes.onArrow = { [weak self] old, strokes in self?.replaceArrow(old, strokes) }
         content.addSubview(shapes)
+        // زوايا الشكل المرتّب من رسم القلم، والقلم ما زال على الشاشة
+        heldAngles.frame = content.bounds
+        heldAngles.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        heldAngles.layer.zPosition = 51
+        content.addSubview(heldAngles)
 
 
         // ضغط مطوّل بالإصبع على نص الكتاب: تحديده (ثم السحب يمدّه)
@@ -344,6 +358,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         canvas.frozen = false
         holdPreview.path = nil
         holdFill.path = nil
+        heldAngles.show([], angles: .none)
     }
 
     private func drawHeld(_ r: [[CGPoint]]) {
@@ -359,6 +374,8 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         holdPreview.strokeColor = UIColor(argb: c.colorFor(c.tool)).cgColor
         holdPreview.lineWidth = max(1, Sizes.width(c.tool, c.sizeFor(c.tool)) * k)
         holdPreview.path = p.cgPath
+        heldAngles.darkPaper = shapes.darkPaper()
+        heldAngles.show([], r.count == 1 ? r.compactMap { $0.first == $0.last ? Poly.of($0) : nil } : [], angles: .all)
         if c.shapeFill, let poly = PageOverlayView.closedPolygon(r) {
             let fp = UIBezierPath()
             fp.move(to: poly[0])
@@ -577,6 +594,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         shapes.rounded = c.shapeRounded
         shapes.arrowStart = c.arrowStart
         shapes.arrowEnd = c.arrowEnd
+        shapes.track = c.arrowTrack
         shapes.fill = c.shapeFill
         shapes.fillAlpha = CGFloat(c.shapeFillAlpha)
     }
@@ -709,6 +727,17 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         guard let s = session, canvas.drawing.strokes.indices.contains(id) else { return }
         var d = canvas.drawing
         d.strokes[id].pts = [InkPt(a.x / k, a.y / k, 0.5), InkPt(b.x / k, b.y / k, 0.5)]
+        canvas.setDrawing(d)
+        s.inkChanged(pageId, d)
+    }
+
+    /// سُحب طرف سهم: يُعاد رسمه مكانه في الحبر، خطوةً واحدة في التراجع.
+    private func replaceArrow(_ old: ArrowInk, _ strokes: [InkStroke]) {
+        guard let s = session, !strokes.isEmpty, canvas.drawing.strokes.indices.contains(old.ids.max() ?? -1) else { return }
+        var d = canvas.drawing
+        let at = old.body - old.ids.filter { $0 < old.body }.count
+        d.strokes = d.strokes.enumerated().filter { !old.ids.contains($0.offset) }.map { $0.element }
+        d.strokes.insert(contentsOf: strokes.map { $0.transformed(CGAffineTransform(scaleX: 1 / k, y: 1 / k)) }, at: at)
         canvas.setDrawing(d)
         s.inkChanged(pageId, d)
     }
@@ -1660,15 +1689,22 @@ final class ShapeCaptureView: UIView {
     var pageK: CGFloat = 1
     /// نُقل خط متصل (مكانه في الحبر) إلى طرفين جديدين بنقاط هذه الطبقة.
     var onMove: ((Int, CGPoint, CGPoint) -> Void)?
-    /// يُسحب طرف هذا الخط الآن (nil = انتهى): يختفي من الحبر المثبّت.
-    var onDrag: ((Int?) -> Void)?
+    /// تغيّر طول سهم مرسوم: السهم القديم وخطوطه الجديدة بنقاط هذه الطبقة.
+    var onArrow: ((ArrowInk, [InkStroke]) -> Void)?
+    /// يُسحب طرف هذه الخطوط الآن (فارغة = انتهى): تختفي من الحبر المثبّت.
+    var onDrag: ((Set<Int>) -> Void)?
+    /// «الأسهم تتبع الأشكال».
+    var track = true
     private let joints = JointOverlay()
-    /// «إظهار الزوايا»: كلها ظاهرة ما دامت الأداة مفتوحة، وإلا فزوايا الخط أثناء رسمه أو سحبه فقط.
+    /// «إظهار الزوايا»: كلها ظاهرة ما دام شريط الأشكال مفتوحًا، وإلا فزوايا ما يُرسم أو يُسحب فقط.
     var showAngles = false
     var darkPaper: () -> Bool = { false }
     private let target = CAShapeLayer()
     /// الخطوط المتصلة عند بدء الرسم، والطرف المسحوب وبُعد القلم عنه، وهل تحرك.
     private var lines: [Joints.Line] = []
+    private var polys: [Poly] = []
+    /// السهم الذي يُسحب طرفه الآن.
+    private var held: ArrowInk?
     private var drag: (end: Joints.End, off: CGPoint)?
     private var moved = false
     private var inkNow: [InkStroke] = []
@@ -1707,9 +1743,29 @@ final class ShapeCaptureView: UIView {
         moved = false
         drag = nil
         inkNow = strokes()
-        if kind == .joint {
+        if kind == .joint || showAngles {
             lines = Joints.lines(inkNow, k: pageK)
-            if let e = Joints.grab(lines, p, gap: JointOverlay.gap, reach: ShapeCaptureView.reach, margin: JointOverlay.margin, page: bounds.size) {
+            polys = Poly.all(inkNow, k: pageK)
+        }
+        if kind == .line {
+            let all = ArrowInk.all(inkNow, k: pageK, W: bounds.width)
+            if let e = Joints.grab(ShapeCaptureView.arrowEnds(all), p, gap: JointOverlay.gap, reach: ShapeCaptureView.reach, margin: JointOverlay.margin, page: bounds.size),
+               let old = all.first(where: { $0.body == e.line.id }) {
+                drag = (e, CGPoint(x: p.x - e.pt.x, y: p.y - e.pt.y))
+                held = old
+                // بلونه ورأسيه هو، لا بإعدادات الشريط
+                let s = inkNow[old.body]
+                ink = (s.color, s.width * pageK)
+                style = s.style
+                arrowStart = old.start
+                arrowEnd = old.end
+                start = e.other
+                end = e.pt
+                return
+            }
+        }
+        if kind == .joint {
+            if let e = Joints.grab(Joints.freeEnds(lines, W: bounds.width), p, gap: JointOverlay.gap, reach: ShapeCaptureView.reach, margin: JointOverlay.margin, page: bounds.size) {
                 drag = (e, CGPoint(x: p.x - e.pt.x, y: p.y - e.pt.y))
                 lines.removeAll { $0.id == e.line.id }
                 start = e.other
@@ -1717,34 +1773,56 @@ final class ShapeCaptureView: UIView {
                 // حتى يتحرك القلم: كما كان
                 return
             }
-            start = Joints.nearestEnd(lines, p, reach: ShapeCaptureView.reach) ?? p
+            start = Joints.anchor(lines, polys, p, reach: ShapeCaptureView.reach) ?? p
         }
         update()
     }
 
-    /// شكل قرب نهاية السهم المرسوم الآن.
+    /// شكل قرب نهاية السهم المرسوم الآن، وقرب بدايته.
     var aim: ArrowSnap.Hit?
+    var aimStart: ArrowSnap.Hit?
+
+    /// طرفا كل سهم: لكل منهما دائرة تغيّر طوله.
+    private static func arrowEnds(_ all: [ArrowInk]) -> [Joints.End] { Joints.ends(all.map { Joints.Line(id: $0.body, a: $0.a, b: $0.b) }) }
+
+    /// البداية ثم النهاية كما رُسم السهم، أيًا كان الطرف المسحوب.
+    private var tips: (CGPoint, CGPoint)? {
+        guard let a = start, let b = end else { return nil }
+        return drag?.end.first == true ? (b, a) : (a, b)
+    }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let t = touches.first, let a = start else { return }
         var p = t.location(in: self)
-        if kind == .joint {
-            if let d = drag {
-                p = CGPoint(x: p.x - d.off.x, y: p.y - d.off.y)
-                if !moved, hypot(p.x - d.end.pt.x, p.y - d.end.pt.y) < 6 { return }
-            }
-            p = Joints.place(lines, from: a, to: p, reach: ShapeCaptureView.reach, W: bounds.width)
+        if let d = drag {
+            p = CGPoint(x: p.x - d.off.x, y: p.y - d.off.y)
+            if !moved, hypot(p.x - d.end.pt.x, p.y - d.end.pt.y) < 6 { return }
         }
-        if !moved, let d = drag { onDrag?(d.end.line.id) }
+        if kind == .joint {
+            p = Joints.place(lines, polys, from: a, to: p, reach: ShapeCaptureView.reach, W: bounds.width)
+        }
+        if !moved, let d = drag { onDrag?(held?.ids ?? [d.end.line.id]) }
         moved = true
-        aim = aimArrow(a, p)
         end = p
+        if let (x, y) = tips { aimArrow(x, y) }
         update()
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         defer { clear() }
         guard let a = start, let b = end, hypot(b.x - a.x, b.y - a.y) > 6 else { return }
+        if let old = held {
+            if moved, let (x, y) = tips {
+                let was = inkNow[old.body]
+                onArrow?(old, shapeStrokes(x, y).map { s in
+                    var s = s
+                    s.t = was.t
+                    s.tool = was.tool
+                    return s
+                })
+            }
+            return
+        }
         if let d = drag {
             if moved { onMove?(d.end.line.id, d.end.first ? b : a, d.end.first ? a : b) }
             return
@@ -1755,36 +1833,54 @@ final class ShapeCaptureView: UIView {
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { clear() }
 
     private func clear() {
-        start = nil; end = nil; aim = nil
+        start = nil; end = nil; aim = nil; aimStart = nil
         preview.path = nil; fillPreview.path = nil; headPreview.path = nil; target.path = nil
-        if drag != nil { onDrag?(nil) }
-        drag = nil; lines = []; inkNow = []
+        if drag != nil { onDrag?([]) }
+        drag = nil; held = nil; lines = []; polys = []; inkNow = []
         showJoints()
     }
 
     /// مدى الالتصاق ومسك الدائرة.
     static let reach: CGFloat = 14
 
-    /// الزوايا والدوائر كما هي في الحبر الآن (تختفي مع غير هذه الأداة).
+    /// الزوايا والدوائر كما هي في الحبر الآن.
     func showJoints() {
         joints.darkPaper = darkPaper()
-        joints.show(kind == .joint ? Joints.lines(strokes(), k: pageK) : [], ends: true, angles: kind == .joint && showAngles ? .all : .none)
+        let ink = strokes()
+        let all = kind == .joint || showAngles ? Joints.lines(ink, k: pageK) : []
+        let knobs = kind == .joint ? Joints.freeEnds(all, W: bounds.width) : kind == .line ? ShapeCaptureView.arrowEnds(ArrowInk.all(ink, k: pageK, W: bounds.width)) : []
+        joints.show(all, showAngles ? Poly.all(ink, k: pageK) : [], knobs: knobs, angles: showAngles ? .all : .none)
     }
 
-    /// سهم قرب شكل مغلق: يميل نحوه وطرفه حيث القلم، ويُلوَّن الشكل خفيفًا أثناء الرسم.
-    private func aimArrow(_ a: CGPoint, _ b: CGPoint) -> ArrowSnap.Hit? {
+    /// سهم من a إلى b قرب شكل مغلق: ينحني طرفه نحوه وهو حيث القلم، ويُلوَّن الشكل خفيفًا أثناء الرسم.
+    /// السهم المرسوم من قبل: ينحني طرفه المسحوب، والآخر إن كان منحنيًا أصلًا.
+    private func aimArrow(_ a: CGPoint, _ b: CGPoint) {
         target.path = nil
-        guard kind.headed, kind == .curve || arrowEnd != .none,
-              let hit = ArrowSnap.find(inkNow, from: a, to: b, W: bounds.width, k: pageK) else { return nil }
+        aim = nil
+        aimStart = nil
+        guard track, kind.headed else { return }
+        let atEnd: Bool, atStart: Bool
+        if let h = held, let d = drag {
+            atEnd = h.headed && (!d.end.first || h.bentB)
+            atStart = h.headed && (d.end.first || h.bentA)
+        } else {
+            atEnd = kind == .curve || arrowEnd != .none
+            atStart = kind == .line && arrowStart != .none
+        }
+        if atEnd { aim = ArrowSnap.find(inkNow, from: a, to: b, W: bounds.width, k: pageK) }
+        if atStart { aimStart = ArrowSnap.find(inkNow, from: b, to: a, W: bounds.width, k: pageK) }
+        let hits = Set([aim, aimStart].compactMap { $0?.target })
+        guard !hits.isEmpty else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         var t = CGAffineTransform(scaleX: pageK, y: pageK)
-        target.path = InkRender.polyPath(inkNow[hit.target].pts, closed: true).copy(using: &t)
+        let shapes = CGMutablePath()
+        for i in hits { shapes.addPath(InkRender.polyPath(inkNow[i].pts, closed: true)) }
+        target.path = shapes.copy(using: &t)
         target.fillColor = UIColor(Palette.navy).withAlphaComponent(0.14).cgColor
         target.strokeColor = UIColor(Palette.navy).withAlphaComponent(0.55).cgColor
         target.lineWidth = 2
         CATransaction.commit()
-        return hit
     }
 
     /// مضلع الملء للأشكال المغلقة.
@@ -1803,6 +1899,7 @@ final class ShapeCaptureView: UIView {
             if closed, let f = body.first { body[body.count - 1] = f }
             var s = InkStroke(points: body, color: ink.0, width: ink.1, tool: .ballpoint, t: t, style: style, shape: true)
             s.joint = kind == .joint
+            s.arrow = kind == .line
             if closed && fill {
                 s.shapeFill = true
                 s.fillAlpha = fillAlpha
@@ -1821,8 +1918,13 @@ final class ShapeCaptureView: UIView {
     }
 
     private func update() {
-        guard let a = start, let b = end else { return }
-        if kind == .joint { joints.show(lines + [Joints.Line(id: -1, a: a, b: b)], ends: false, angles: showAngles ? .all : .of(-1)) }
+        guard let (a, b) = tips else { return }
+        if kind == .joint {
+            joints.show(lines + [Joints.Line(id: -1, a: a, b: b)], polys, angles: showAngles ? .all : .of(-1))
+        } else {
+            let drawn = kind.closed ? Shapes.paths(kind, a, b, rounded: rounded).first.flatMap { Poly.of($0) } : nil
+            joints.show(lines, polys + [drawn].compactMap { $0 }, angles: showAngles || drawn != nil ? .all : .none)
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
@@ -1865,7 +1967,7 @@ final class ShapeCaptureView: UIView {
 extension ShapeCaptureView {
     /// الشكل بنمطه: الزوايا المستديرة، ورؤوس الأسهم للخطوط (النمط المتقطع يُرسم من خصائص الخط).
     func styledParts(_ a: CGPoint, _ b: CGPoint) -> (body: [[CGPoint]], heads: [[CGPoint]]) {
-        var paths = Shapes.paths(kind, a, b, rounded: rounded, aim: aim, head: StrokeKit.headLen(ink.1))
+        var paths = Shapes.paths(kind, a, b, rounded: rounded, aim: aim, start: aimStart, head: StrokeKit.headLen(ink.1))
         var heads: [[CGPoint]] = []
         if kind.headed, var main = paths.first, main.count > 1 {
             let len = StrokeKit.headLen(ink.1)
@@ -1873,21 +1975,10 @@ extension ShapeCaptureView {
             let endHead: ArrowHead = kind == .curve && arrowEnd == .none ? .open : arrowEnd
             let rev = Array(main.reversed())
             // الخط يتوقف عند قاعدة الرأس المغلق فيبقى طرفه حادًا
-            var endCut = len * cos(StrokeKit.spread)
-            if let last = main.last {
-                var from = StrokeKit.pointBack(main, len)
-                if kind == .line, let hit = aim {
-                    // رأس المستقيم وحده يميل نحو الشكل؛ والخط يقف عند قاعدة المثلث، أو قرب رأسه إن دخله من جانبه
-                    let along = atan2(last.y - from.y, last.x - from.x), ang = ArrowSnap.turned(along, hit)
-                    from = CGPoint(x: last.x - cos(ang) * len, y: last.y - sin(ang) * len)
-                    let off = abs(Joints.turn(along, ang))
-                    endCut = off < StrokeKit.spread ? endCut / cos(off) : ink.1 * 0.5
-                }
-                if let h = StrokeKit.arrow(endHead, tip: last, from: from, width: ink.1) { heads.append(h) }
-            }
+            if let last = main.last, let h = StrokeKit.arrow(endHead, tip: last, from: StrokeKit.pointBack(main, len), width: ink.1) { heads.append(h) }
             if let first = main.first, let h = StrokeKit.arrow(arrowStart, tip: first, from: StrokeKit.pointBack(rev, len), width: ink.1) { heads.append(h) }
             let cut = len * cos(StrokeKit.spread)
-            if endHead == .closed { main = StrokeKit.trimEnd(main, endCut) }
+            if endHead == .closed { main = StrokeKit.trimEnd(main, cut) }
             if arrowStart == .closed { main = Array(StrokeKit.trimEnd(main.reversed(), cut).reversed()) }
             paths[0] = main
         }
@@ -1928,11 +2019,11 @@ enum Shapes {
         return out
     }
 
-    static func paths(_ kind: ShapeKind, _ a: CGPoint, _ b: CGPoint, rounded: Bool = false, aim: ArrowSnap.Hit? = nil, head: CGFloat = 10) -> [[CGPoint]] {
+    static func paths(_ kind: ShapeKind, _ a: CGPoint, _ b: CGPoint, rounded: Bool = false, aim: ArrowSnap.Hit? = nil, start: ArrowSnap.Hit? = nil, head: CGFloat = 10) -> [[CGPoint]] {
         let r = CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y))
         switch kind {
         case .line:
-            return [dense([a, b], closed: false)]
+            return [ArrowSnap.line(a, b, start: start, end: aim, head: head)]
         case .joint:
             return [[a, b]]
         case .elbow:

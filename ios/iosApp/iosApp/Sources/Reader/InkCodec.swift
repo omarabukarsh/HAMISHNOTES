@@ -23,6 +23,7 @@ struct AStroke: Equatable {
     var wd = ""
     var wi: Int64 = 0
     var jn = false
+    var ar = false
 
     init() {}
 
@@ -43,6 +44,7 @@ struct AStroke: Equatable {
         wd = o["wd"] as? String ?? ""
         wi = AJSON.int(o["wi"]) ?? 0
         jn = AJSON.bool(o["jn"])
+        ar = AJSON.bool(o["ar"])
     }
 
     var json: [String: Any] {
@@ -50,6 +52,7 @@ struct AStroke: Equatable {
         if ls != 0 { o["ls"] = ls }
         if sh { o["sh"] = true }
         if jn { o["jn"] = true }
+        if ar { o["ar"] = true }
         if fl { o["fl"] = true }
         if lf >= 0 { o["lf"] = lf; o["ef"] = ef }
         if sf { o["sf"] = true; o["sfa"] = sfa }
@@ -303,6 +306,7 @@ extension AStroke {
         wd = s.word
         wi = s.wid
         jn = s.joint
+        ar = s.arrow
         pts.reserveCapacity(s.pts.count * 3)
         for p in s.pts { pts += [Double(p.x) * k, Double(p.y) * k, Double(p.p)] }
     }
@@ -327,5 +331,6 @@ extension InkStroke {
         word = a.wd
         wid = a.wi
         joint = a.jn
+        arrow = a.ar
     }
 }

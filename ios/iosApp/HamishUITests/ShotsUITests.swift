@@ -282,11 +282,36 @@ final class ShotsUITests: XCTestCase {
             a.terminate()
         }
         do {
-            let (a, p, _) = open("shapearrow")
+            let (a, p, w) = open("shapearrow")
             drag(p(0.1, 0.15), p(0.54, 0.36))
             drag(p(0.1, 0.75), p(0.6, 0.45))
             drag(p(0.1, 0.9), p(0.4, 0.9))
             save("233-arrow-to-shape")
+            // الدائرتان تغيّران الطول من الجهتين، والطرف المسحوب ينحني نحو الشكل
+            dragShot(p(0.4 + 20 / w, 0.9), p(0.66, 0.52), "246-arrow-end-dragged")
+            let d = hypot(0.44, 0.21)
+            drag(p(0.1 - 0.44 / d * 20 / w, 0.15 - 0.21 / d * 20 / w), p(0.25, 0.1))
+            save("247-arrow-start-dragged")
+            a.terminate()
+        }
+        // زوايا الأشكال: أثناء الرسم ثم بعد الرفع، وكلها، وخط يلتصق بشكل، وشكل مرتّب من رسم القلم
+        for (kind, to) in [("shaperect", (0.75, 0.55)), ("shapetriangle", (0.8, 0.6)), ("shapediamond", (0.8, 0.5))] as [(String, (CGFloat, CGFloat))] {
+            let (a, p, _) = open(kind)
+            dragShot(p(0.2, 0.2), p(to.0, to.1), "248-\(kind)-drawing")
+            save("249-\(kind)-lifted")
+            a.terminate()
+        }
+        for (tag, screen, theme) in [("", "shapeonshape", ["-hamishLight"]), ("-dark", "shapeonshapedark", ["-hamishDark"])] {
+            let (a, p, w) = open(screen, theme)
+            dragShot(p(0.1 + 5 / w, 0.2 + 4 / w), p(0.6 - 6 / w, 0.5 - 5 / w), "260-line-corners" + tag)
+            dragShot(p(0.3, 0.2 + 5 / w), p(0.45, 0.5 - 6 / w), "261-line-sides" + tag)
+            dragShot(p(0.5, 0.65 + 8 / w), p(0.5 + 3 / w, 1.05 - 5 / w), "262-line-square" + tag)
+            save("263-line-lifted" + tag)
+            a.terminate()
+        }
+        for (n, kind, theme) in [("264-shapes-all", "shapeangles", "-hamishLight"), ("265-pen-hold", "shapehold", "-hamishLight")] {
+            let (a, _, _) = open(kind, [theme])
+            save(n)
             a.terminate()
         }
         // المنكسر والمنحني يدخل خطهما نفسه نحو الشكل: من اليسار، ومن أسفل، ومن أعلى، وسهم بعيد لا يتأثر

@@ -38,6 +38,10 @@ final class RubEraseTests: XCTestCase {
         XCTAssertFalse(rub(loops, [word]).rubbing)
         // كتابة: wwww بأسنان واسعة، وأسنان السين المتصلة، و m
         XCTAssertFalse(rub(line((0..<9).map { p(110 + CGFloat($0) * 12, $0 % 2 == 0 ? 80 : 100) }), [word]).rubbing)
+        // W ضيقة وطويلة: أربع حركات متباعدة، ليست فركًا؛ والخامسة تكفي
+        for (n, on) in [(4, false), (5, true)] {
+            XCTAssertEqual(rub(line((0...n).map { p(112 + CGFloat($0) * 6, $0 % 2 == 0 ? 72 : 105) }), [word]).rubbing, on)
+        }
         let teeth = (0...120).map { i -> CGPoint in let t = CGFloat(i) / 120; return p(170 - 70 * t, 90 + 7 * sin(t * 8 * .pi)) }
         XCTAssertFalse(rub(teeth, [word]).rubbing)
         let m = (0...120).map { i -> CGPoint in let t = CGFloat(i) / 120; return p(110 + 45 * t, 100 - 20 * abs(sin(t * 3 * .pi))) }
@@ -52,6 +56,16 @@ final class RubEraseTests: XCTestCase {
         // جار لمسه طرف الخربشة فقط، وآخر بعيد، ونقطة صغيرة تحتها
         let near = ink([p(161, 75), p(161, 105)]), far = ink([p(200, 80), p(220, 100)]), dot = ink([p(130, 88), p(130.5, 88)])
         XCTAssertEqual(rub(zigzag(100, 160, 82, 98, 7), [near, word, far, dot]).covered, [1, 3])
+    }
+
+    /// نقطة بين تمريرتين متباعدتين قليلًا تُمسح، وما هو خارج الفرك أو بين تمريرتين بعيدتين يبقى.
+    func testDotBetweenPasses() {
+        func dot(_ y: CGFloat) -> InkStroke { ink([p(130, y), p(131.5, y)]) }
+        for y in stride(from: CGFloat(78), through: 116, by: 1) {
+            XCTAssertEqual(rub(zigzag(100, 160, 70, 124, 7), [dot(y)]).covered, [0], "\(y)")
+        }
+        XCTAssertTrue(rub(zigzag(100, 160, 70, 124, 7), [dot(134), dot(60)]).covered.isEmpty)
+        XCTAssertTrue(rub(zigzag(100, 160, 60, 200, 5), [dot(130)]).covered.isEmpty)
     }
 
     func testNeverShapesHighlighterOrFilteredInk() {

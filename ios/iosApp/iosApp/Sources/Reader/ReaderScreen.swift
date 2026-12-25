@@ -1324,6 +1324,7 @@ private struct ShapeBar: View {
                 .padding(.horizontal, 2)
             }
             .buttonStyle(PressScale())
+            .accessibilityLabel(L("إعدادات الشكل", "Shape settings"))
             .dropdown(isPresented: $settings, fromEdge: true) {
                 ShapeSettingsWindow(onClose: { settings = false }, onCustom: { settings = false; picker = true }).environmentObject(app)
             }
@@ -1416,6 +1417,7 @@ struct ShapeSettingsWindow: View {
             }
             PanelDivider()
             PanelSwitch(label: L("زوايا مستديرة", "Rounded corners"), isOn: $app.shapeRounded)
+            PanelSwitch(label: L("إظهار الزوايا", "Show angles"), isOn: $app.shapeAngles)
             label(L("رؤوس الأسهم (للخطوط): النهاية ثم البداية", "Arrowheads (lines): end, then start"))
             HStack(spacing: 8) {
                 ForEach(ArrowHead.allCases, id: \.self) { h in arrowOption(h, start: false, selected: app.arrowEnd == h) { app.arrowEnd = h } }

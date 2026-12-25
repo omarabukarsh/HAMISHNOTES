@@ -21,7 +21,17 @@ extension Demo {
         s.fitHook?()
         let square = box(CGRect(x: W * 0.55, y: W * 0.3, width: W * 0.25, height: W * 0.2), 0xFF2E7D32)
         switch kind {
-        case "shapejoint": c.shapeKind = .joint; c.shapeActive = true
+        case "shapejoint", "shapejointdark": c.shapeAngles = false; c.shapeKind = .joint; c.shapeActive = true
+        case "shapejointall":
+            // قائمة، وضيقة، ومنفرجة، وتقاطع: «إظهار الزوايا» مفعّل
+            func j(_ a: (CGFloat, CGFloat), _ b: (CGFloat, CGFloat)) -> InkStroke {
+                var l = InkStroke(points: [CGPoint(x: a.0 * W, y: a.1 * W), CGPoint(x: b.0 * W, y: b.1 * W)], color: 0xFF1565C0, width: 2.5, t: InkKey.now())
+                l.joint = true
+                return l
+            }
+            s.setInk(pid, InkDrawing(strokes: [j((0.1, 0.45), (0.1, 0.2)), j((0.1, 0.45), (0.4, 0.45)), j((0.55, 0.45), (0.9, 0.45)), j((0.55, 0.45), (0.9, 0.37)),
+                                               j((0.3, 0.85), (0.1, 0.7)), j((0.3, 0.85), (0.5, 0.85)), j((0.6, 0.7), (0.9, 0.95)), j((0.6, 0.95), (0.9, 0.7))]), record: false)
+            c.shapeAngles = true; c.shapeKind = .joint; c.shapeActive = true
         case "shapearrow", "shapeelbow", "shapecurve":
             s.setInk(pid, InkDrawing(strokes: [square]), record: false)
             c.shapeKind = kind == "shapeelbow" ? .elbow : kind == "shapecurve" ? .curve : .line; c.arrowEnd = .closed; c.shapeActive = true
@@ -87,8 +97,8 @@ extension Demo {
             c.openDocument(n.id)
             if let s = c.tabs.first(where: { $0.id == n.id }) { after(1.5) { marks(s, lasso: parts[0] == "markslasso") } }
         // خطوط متصلة، سهم قرب شكل، مسح الملء، مقابض التحديد، وقلم الرصاص: صفحة فارغة والإصبع يكتب
-        case "shapejoint", "shapearrow", "shapeelbow", "shapecurve", "shapeerase", "shapelasso", "pencil":
-            guard let n = c.repo.createNote(name: L("الأشكال", "Shapes"), choice: PaperChoice(kind: "blank", color: 0xFFFFFFFF, size: "a4", landscape: false), folder: "") else { return true }
+        case "shapejoint", "shapejointdark", "shapejointall", "shapearrow", "shapeelbow", "shapecurve", "shapeerase", "shapelasso", "pencil":
+            guard let n = c.repo.createNote(name: L("الأشكال", "Shapes"), choice: PaperChoice(kind: "blank", color: parts[0] == "shapejointdark" ? 0xFF1E232B : 0xFFFFFFFF, size: "a4", landscape: false), folder: "") else { return true }
             c.library.append(n)
             c.openDocument(n.id)
             if let s = c.tabs.first(where: { $0.id == n.id }) { after(1.5) { shapeTools(parts[0], s) } }

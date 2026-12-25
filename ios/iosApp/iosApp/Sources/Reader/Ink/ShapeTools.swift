@@ -113,10 +113,11 @@ enum Joints {
         return CGPoint(x: a.x + len * cos(dir + add), y: a.y + len * sin(dir + add))
     }
 
-    /// كل الزوايا: بين الخطوط الملتقية عند طرف، وعند التقاطع.
-    static func angles(_ lines: [Line], W: CGFloat) -> [Angle] {
+    /// كل الزوايا: بين الخطوط الملتقية عند طرف، وعند التقاطع. of: زوايا هذا الخط وحده.
+    static func angles(_ lines: [Line], W: CGFloat, of id: Int? = nil) -> [Angle] {
         var out: [Angle] = []
-        func add(_ at: CGPoint, _ from: CGFloat, _ sweep: CGFloat, _ room: CGFloat) {
+        func add(_ at: CGPoint, _ from: CGFloat, _ sweep: CGFloat, _ room: CGFloat, _ i: Int, _ j: Int) {
+            if let id = id, i != id, j != id { return }
             if abs(sweep) >= .pi / 180 { out.append(Angle(at: at, from: from, sweep: sweep, room: room)) }
         }
         // الالتقاء: الخطوط الخارجة من نقطة واحدة مرتبة حولها، وزاوية بين كل اثنين متجاورين
@@ -130,15 +131,15 @@ enum Joints {
                 return meets
             }
             if rays.count < 2 { continue }
-            let dirs: [(CGFloat, CGFloat)] = rays.map { (atan2($0.other.y - $0.pt.y, $0.other.x - $0.pt.x), dist($0.pt, $0.other)) }.sorted { $0.0 < $1.0 }
+            let dirs: [(CGFloat, CGFloat, Int)] = rays.map { (atan2($0.other.y - $0.pt.y, $0.other.x - $0.pt.x), dist($0.pt, $0.other), $0.line.id) }.sorted { $0.0 < $1.0 }
             if dirs.count == 2 {
-                add(e.pt, dirs[0].0, turn(dirs[0].0, dirs[1].0), min(dirs[0].1, dirs[1].1))
+                add(e.pt, dirs[0].0, turn(dirs[0].0, dirs[1].0), min(dirs[0].1, dirs[1].1), dirs[0].2, dirs[1].2)
             } else {
                 for i in dirs.indices {
                     let n = dirs[(i + 1) % dirs.count]
                     var sw = n.0 - dirs[i].0
                     if sw < 0 { sw += 2 * .pi }
-                    if sw < .pi { add(e.pt, dirs[i].0, sw, min(dirs[i].1, n.1)) }
+                    if sw < .pi { add(e.pt, dirs[i].0, sw, min(dirs[i].1, n.1), dirs[i].2, n.2) }
                 }
             }
         }
@@ -150,7 +151,7 @@ enum Joints {
                 let u = atan2(b.y - a.y, b.x - a.x)
                 var sw = turn(u, atan2(d.y - c.y, d.x - c.x)), end = d
                 if abs(sw) > .pi / 2 { sw = turn(u, atan2(c.y - d.y, c.x - d.x)); end = c }
-                add(p, u, sw, min(dist(p, b), dist(p, end)))
+                add(p, u, sw, min(dist(p, b), dist(p, end)), lines[i].id, lines[j].id)
             }
         }
         return out

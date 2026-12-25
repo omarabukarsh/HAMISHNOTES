@@ -223,6 +223,10 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         // إعدادات الشكل (اللون، السماكة، الملء وشفافيته، الرؤوس، النمط) تُقرأ عند بدء كل شكل: تسري فورًا
         shapes.onBegin = { [weak self] in self?.configureShapes() }
         shapes.strokes = { [weak self] in self?.canvas.drawing.strokes ?? [] }
+        shapes.darkPaper = { [weak self] in
+            guard let self, let src = self.session?.data.pages.first(where: { $0.id == self.pageId })?.src, src.hasPrefix("blank:") else { return false }
+            return ColorMath.luminance(Templates.parse(src).1) < 0.3
+        }
         shapes.onDrag = { [weak self] id in self?.canvas.hideStroke(id) }
         shapes.onMove = { [weak self] id, a, b in self?.moveJoint(id, a, b) }
         content.addSubview(shapes)
@@ -528,7 +532,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         laser.mode = c.laserMode
         shapes.isHidden = !shapeOn
         shapes.pageK = k
-        if shapeOn { shapes.kind = c.shapeKind; shapes.showJoints() }
+        if shapeOn { shapes.kind = c.shapeKind; shapes.showAngles = c.shapeAngles; shapes.showJoints() }
         canvas.isUserInteractionEnabled = !laserOn && !shapeOn && !tapeOn && !c.readOnly
         // أداة من القسم الأوسط (الدرج، النص، الملاحظة) نشطة: القلم لا يكتب، ونقرته تذهب لها
         canvas.writingEnabled = canvas.isUserInteractionEnabled && !c.lassoActive && !insertOn
@@ -1659,6 +1663,9 @@ final class ShapeCaptureView: UIView {
     /// يُسحب طرف هذا الخط الآن (nil = انتهى): يختفي من الحبر المثبّت.
     var onDrag: ((Int?) -> Void)?
     private let joints = JointOverlay()
+    /// «إظهار الزوايا»: كلها ظاهرة ما دامت الأداة مفتوحة، وإلا فزوايا الخط أثناء رسمه أو سحبه فقط.
+    var showAngles = false
+    var darkPaper: () -> Bool = { false }
     private let target = CAShapeLayer()
     /// الخطوط المتصلة عند بدء الرسم، والطرف المسحوب وبُعد القلم عنه، وهل تحرك.
     private var lines: [Joints.Line] = []
@@ -1760,7 +1767,8 @@ final class ShapeCaptureView: UIView {
 
     /// الزوايا والدوائر كما هي في الحبر الآن (تختفي مع غير هذه الأداة).
     func showJoints() {
-        joints.show(kind == .joint ? Joints.lines(strokes(), k: pageK) : [], ends: true)
+        joints.darkPaper = darkPaper()
+        joints.show(kind == .joint ? Joints.lines(strokes(), k: pageK) : [], ends: true, angles: kind == .joint && showAngles ? .all : .none)
     }
 
     /// سهم قرب شكل مغلق: يميل نحوه وطرفه حيث القلم، ويُلوَّن الشكل خفيفًا أثناء الرسم.
@@ -1814,7 +1822,7 @@ final class ShapeCaptureView: UIView {
 
     private func update() {
         guard let a = start, let b = end else { return }
-        if kind == .joint { joints.show(lines + [Joints.Line(id: -1, a: a, b: b)], ends: false) }
+        if kind == .joint { joints.show(lines + [Joints.Line(id: -1, a: a, b: b)], ends: false, angles: showAngles ? .all : .of(-1)) }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }

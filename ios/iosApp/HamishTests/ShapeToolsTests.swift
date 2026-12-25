@@ -46,6 +46,29 @@ final class ShapeToolsTests: XCTestCase {
         XCTAssertEqual(Joints.angles(y, W: W).map { $0.degrees }, [90, 90])
     }
 
+    func testOnlyAnglesOfTheMovingLine() {
+        let t = [ln(0, p(0, 0), p(100, 0)), ln(1, p(100, 0), p(0, 100)), ln(2, p(0, 100), p(0, 0)), ln(3, p(300, 300), p(400, 300))]
+        XCTAssertEqual(Joints.angles(t, W: W, of: 1).map { $0.degrees }, [45, 45])
+        XCTAssertTrue(Joints.angles(t, W: W, of: 3).isEmpty)
+    }
+
+    /// الرقم في فتحة القوس، والقائمة مربع، والضيقة قوسها كامل والرقم بعده.
+    func testAngleDrawing() {
+        func a(_ deg: CGFloat, from: CGFloat = 0) -> Joints.Angle { Joints.Angle(at: p(100, 100), from: from, sweep: deg * .pi / 180, room: 200) }
+        func far(_ q: CGPoint) -> CGFloat { hypot(q.x - 100, q.y - 100) }
+        let size = CGSize(width: 28, height: 16)
+        let wide = JointOverlay.draw(a(120), text: size)
+        XCTAssertEqual(far(wide.label), 34, accuracy: 0.01)
+        let box = CGRect(x: wide.label.x - 14, y: wide.label.y - 8, width: 28, height: 16)
+        let line = wide.path.copy(strokingWithWidth: 1.8, lineCap: .round, lineJoin: .round, miterLimit: 10)
+        for x in stride(from: box.minX, through: box.maxX, by: 1) { for y in stride(from: box.minY, through: box.maxY, by: 1) { XCTAssertFalse(line.contains(CGPoint(x: x, y: y))) } }
+        XCTAssertGreaterThan(far(JointOverlay.draw(a(30), text: size).label), 34 + 10)
+        let sq = JointOverlay.draw(a(-90), text: size)
+        XCTAssertEqual(sq.path.boundingBoxOfPath, CGRect(x: 100, y: 85, width: 15, height: 15))
+        XCTAssertGreaterThan(sq.label.x, 115)
+        XCTAssertLessThan(sq.label.y, 85)
+    }
+
     func testKnobMovesOnlyWhenTouchedOnIt() {
         let l = [ln(0, p(100, 100), p(300, 100))], page = CGSize(width: 600, height: 800)
         XCTAssertEqual(Joints.grab(l, p(321, 101), gap: 20, reach: 14, margin: 10, page: page)?.first, false)

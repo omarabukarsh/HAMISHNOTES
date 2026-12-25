@@ -252,19 +252,33 @@ final class ShotsUITests: XCTestCase {
             a.press(forDuration: 0.05, thenDragTo: b, withVelocity: 500, thenHoldForDuration: 0.1)
             usleep(500_000)
         }
-        for (tag, theme) in [("", ["-hamishLight"]), ("-dark", ["-hamishDark"])] {
-            let (a, p, w) = open("shapejoint", theme)
+        /// لقطة والإصبع ما زال على الشاشة في نهاية السحب.
+        func dragShot(_ a: XCUICoordinate, _ b: XCUICoordinate, _ name: String) {
+            let done = expectation(description: name)
+            DispatchQueue.global().asyncAfter(deadline: .now() + 2.2) { self.save(name); done.fulfill() }
+            a.press(forDuration: 0.05, thenDragTo: b, withVelocity: 500, thenHoldForDuration: 4)
+            wait(for: [done], timeout: 10)
+            usleep(700_000)
+        }
+        for (tag, screen, theme) in [("", "shapejoint", ["-hamishLight"]), ("-dark", "shapejoint", ["-hamishDark"]), ("-darkpaper", "shapejointdark", ["-hamishDark"])] {
+            let (a, p, w) = open(screen, theme)
             drag(p(0.2, 0.7), p(0.7, 0.7))
-            drag(p(0.2, 0.7), p(0.45, 0.35))
-            save("230-joint-two" + tag)
+            dragShot(p(0.2, 0.7), p(0.45, 0.35), "230-joint-drawing" + tag)
+            save("231-joint-lifted" + tag)
             // الطرف يقف قريبًا من الطرف الآخر فيلتصق به
-            drag(p(0.45, 0.35), p(0.7 + 8 / w, 0.7 - 6 / w))
+            dragShot(p(0.45, 0.35), p(0.7 + 8 / w, 0.7 - 6 / w), "232-joint-close" + tag)
             drag(p(0.15, 0.95), p(0.75, 0.55))
-            save("231-joint-angles" + tag)
             // سحب الدائرة ينقل الطرف
             let d = hypot(0.6, 0.4)
-            drag(p(0.75 + 0.6 / d * 20 / w, 0.55 - 0.4 / d * 20 / w), p(0.8, 0.9))
-            save("232-joint-moved" + tag)
+            dragShot(p(0.75 + 0.6 / d * 20 / w, 0.55 - 0.4 / d * 20 / w), p(0.8, 0.9), "243-joint-moving" + tag)
+            a.terminate()
+        }
+        for (tag, theme) in [("", ["-hamishLight"]), ("-dark", ["-hamishDark"])] {
+            let (a, _, _) = open("shapejointall", theme)
+            save("244-angles-always" + tag)
+            a.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "إعدادات الشكل", "Shape settings")).firstMatch.tap()
+            sleep(2)
+            save("245-shape-settings" + tag)
             a.terminate()
         }
         do {

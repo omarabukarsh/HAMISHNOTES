@@ -135,6 +135,8 @@ final class AppController: ObservableObject {
     @Published var shapeStyle: LineStyle = .solid { didSet { prefs.set(shapeStyle.rawValue, forKey: "shape_style") } }
     @Published var shapeSize = 2 { didSet { prefs.set(shapeSize, forKey: "shape_size") } }
     @Published var shapeRounded = true { didSet { prefs.set(shapeRounded, forKey: "shape_round") } }
+    /// زوايا الخطوط المتصلة ظاهرة دائمًا، لا أثناء الرسم فقط.
+    @Published var shapeAngles = false { didSet { prefs.set(shapeAngles, forKey: "shape_angles") } }
     /// ملء الأشكال المغلقة بلونها، وشفافية الملء.
     @Published var shapeFill = false { didSet { prefs.set(shapeFill, forKey: "shape_fill") } }
     @Published var shapeFillAlpha: Double = 0.2 { didSet { prefs.set(shapeFillAlpha, forKey: "shape_fill_a") } }
@@ -319,6 +321,7 @@ final class AppController: ObservableObject {
         shapeStyle = LineStyle(rawValue: p.integer(forKey: "shape_style")) ?? .solid
         shapeSize = p.object(forKey: "shape_size") as? Int ?? 2
         shapeRounded = p.object(forKey: "shape_round") as? Bool ?? true
+        shapeAngles = p.bool(forKey: "shape_angles")
         shapeFill = p.bool(forKey: "shape_fill")
         shapeFillAlpha = min(1, max(0.1, p.object(forKey: "shape_fill_a") as? Double ?? 0.2))
         arrowStart = ArrowHead(rawValue: p.string(forKey: "arrow_s") ?? "") ?? .none

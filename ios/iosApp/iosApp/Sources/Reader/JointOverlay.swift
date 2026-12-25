@@ -1,10 +1,18 @@
 import UIKit
 
-/// زوايا «خطوط متصلة» ودوائر أطرافها الحرة: تُعرض والأداة مفتوحة فقط، ولا تُحفظ مع الصفحة.
+/// زوايا «خطوط متصلة» ودوائر أطرافها الحرة: تُعرض والأداة مفتوحة فقط، ولا تُحفظ مع الصفحة ولا تُصدَّر.
+/// الزاوية قوس رفيع هادئ والرقم في فتحة منتصفه، والقائمة مربع صغير والرقم بجانبه.
 final class JointOverlay: UIView {
     static let gap: CGFloat = 20
     static let margin: CGFloat = 10
 
+    /// أي الزوايا تظهر: لا شيء (تتلاشى الظاهرة)، أو زوايا الخط المتحرك، أو كلها.
+    enum Shown { case none, of(Int), all }
+
+    /// ورق داكن: الألوان فاتحة عليه. لون الورق لا يتبع مظهر التطبيق.
+    var darkPaper = false
+
+    private let marks = UIView()
     private let arcs = CAShapeLayer()
     private let knobs = CAShapeLayer()
     private var labels: [UILabel] = []
@@ -13,53 +21,62 @@ final class JointOverlay: UIView {
         super.init(frame: frame)
         backgroundColor = .clear
         isUserInteractionEnabled = false
+        marks.frame = bounds
+        marks.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        marks.alpha = 0
+        addSubview(marks)
         arcs.fillColor = UIColor.clear.cgColor
-        arcs.lineWidth = 2
+        arcs.lineWidth = 1.8
         arcs.lineCap = .round
+        arcs.lineJoin = .round
         knobs.lineWidth = 2
-        layer.addSublayer(arcs)
+        marks.layer.addSublayer(arcs)
         layer.addSublayer(knobs)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func show(_ lines: [Joints.Line], ends: Bool) {
+    /// رسم زاوية واحدة: خطوطها، ومركز رقمها. text: حجم الرقم.
+    static func draw(_ a: Joints.Angle, text: CGSize) -> (path: CGPath, label: CGPoint) {
+        let p = CGMutablePath()
+        let mid = a.from + a.sweep / 2, end = a.from + a.sweep
+        func at(_ ang: CGFloat, _ r: CGFloat) -> CGPoint { CGPoint(x: a.at.x + cos(ang) * r, y: a.at.y + sin(ang) * r) }
+        /// نصف امتداد الرقم على اتجاه منتصف الزاوية، وعلى عموده.
+        let along = (text.width * abs(cos(mid)) + text.height * abs(sin(mid))) / 2
+        let across = (text.width * abs(sin(mid)) + text.height * abs(cos(mid))) / 2
+        if a.degrees == 90 {
+            let q = max(6, min(15, a.room * 0.4))
+            p.move(to: at(a.from, q))
+            p.addLine(to: CGPoint(x: a.at.x + (cos(a.from) + cos(end)) * q, y: a.at.y + (sin(a.from) + sin(end)) * q))
+            p.addLine(to: at(end, q))
+            return (p, at(mid, q * 1.42 + along + 4))
+        }
+        let r = max(8, min(34, a.room * 0.6)), dir: CGFloat = a.sweep < 0 ? -1 : 1
+        func arc(_ from: CGFloat, _ to: CGFloat) {
+            p.move(to: at(from, r))
+            p.addArc(center: a.at, radius: r, startAngle: from, endAngle: to, clockwise: a.sweep < 0)
+        }
+        // نصف الفتحة؛ ولا بد أن يبقى من القوس جزء ظاهر على كل جانب
+        let open = (across + 4) / r
+        if abs(a.sweep) / 2 >= open + 7 / r {
+            arc(a.from, mid - dir * open)
+            arc(mid + dir * open, end)
+            return (p, at(mid, r))
+        }
+        arc(a.from, end)
+        return (p, at(mid, r + along + 5))
+    }
+
+    func show(_ lines: [Joints.Line], ends: Bool, angles shown: Shown) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        // الصفحة بيضاء في المظهرين: ألوان ثابتة واضحة عليها
-        let accent = UIColor(argb: 0xFF1255C4)
-        let angles = lines.count < 2 ? [] : Joints.angles(lines, W: bounds.width)
-        let arc = CGMutablePath()
-        for (i, a) in angles.enumerated() {
-            let r = max(6, min(28, a.room * 0.6))
-            let p = CGMutablePath()
-            p.addArc(center: a.at, radius: r, startAngle: a.from, endAngle: a.from + a.sweep, clockwise: a.sweep < 0)
-            arc.addPath(p)
-            if i == labels.count {
-                let l = UILabel()
-                l.font = Fonts.ui(13, bold: true)
-                l.textAlignment = .center
-                l.layer.masksToBounds = true
-                l.layer.borderWidth = 1
-                l.backgroundColor = .white
-                addSubview(l)
-                labels.append(l)
-            }
-            let l = labels[i], mid = a.from + a.sweep / 2
-            l.isHidden = false
-            l.text = "\(a.degrees)°"
-            l.textColor = accent
-            l.layer.borderColor = accent.withAlphaComponent(0.35).cgColor
-            let s = l.intrinsicContentSize
-            l.bounds = CGRect(x: 0, y: 0, width: s.width + 12, height: s.height + 4)
-            l.layer.cornerRadius = l.bounds.height / 2
-            l.center = CGPoint(x: min(max(a.at.x + cos(mid) * (r + 20), 20), max(20, bounds.width - 20)),
-                               y: min(max(a.at.y + sin(mid) * (r + 20), 12), max(12, bounds.height - 12)))
+        switch shown {
+        case .none: fade()
+        case .of(let id): draw(lines.count < 2 ? [] : Joints.angles(lines, W: bounds.width, of: id))
+        case .all: draw(lines.count < 2 ? [] : Joints.angles(lines, W: bounds.width))
         }
-        for l in labels.dropFirst(angles.count) { l.isHidden = true }
-        arcs.strokeColor = accent.cgColor
-        arcs.path = arc
+        // دوائر الأطراف: ألوان ثابتة واضحة على كل ورق
         let k = CGMutablePath()
         if ends {
             for e in Joints.freeEnds(lines, W: bounds.width) {
@@ -68,7 +85,42 @@ final class JointOverlay: UIView {
             }
         }
         knobs.fillColor = UIColor.white.cgColor
-        knobs.strokeColor = accent.cgColor
+        knobs.strokeColor = UIColor(argb: 0xFF1255C4).cgColor
         knobs.path = k
+    }
+
+    /// رُفع القلم: تتلاشى الزوايا في مكانها.
+    private func fade() {
+        guard marks.alpha > 0 else { return }
+        UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut]) { self.marks.alpha = 0 }
+    }
+
+    private func draw(_ angles: [Joints.Angle]) {
+        marks.layer.removeAllAnimations()
+        marks.alpha = 1
+        let ink = UIColor(argb: darkPaper ? 0xFFF1F3F7 : 0xFF1F2937)
+        let all = CGMutablePath()
+        for (i, a) in angles.enumerated() {
+            if i == labels.count {
+                let l = UILabel()
+                l.font = Fonts.ui(13, bold: true)
+                l.textAlignment = .center
+                marks.addSubview(l)
+                labels.append(l)
+            }
+            let l = labels[i]
+            l.isHidden = false
+            l.text = "\(a.degrees)°"
+            l.textColor = ink
+            let s = l.intrinsicContentSize
+            let d = JointOverlay.draw(a, text: s)
+            all.addPath(d.path)
+            l.bounds = CGRect(origin: .zero, size: s)
+            l.center = CGPoint(x: min(max(d.label.x, s.width / 2 + 2), max(s.width / 2 + 2, bounds.width - s.width / 2 - 2)),
+                               y: min(max(d.label.y, s.height / 2 + 2), max(s.height / 2 + 2, bounds.height - s.height / 2 - 2)))
+        }
+        for l in labels.dropFirst(angles.count) { l.isHidden = true }
+        arcs.strokeColor = UIColor(argb: darkPaper ? 0xFFA9B2C1 : 0xFF667085).cgColor
+        arcs.path = all
     }
 }

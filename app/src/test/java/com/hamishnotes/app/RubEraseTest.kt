@@ -43,9 +43,17 @@ class RubEraseTest {
         assertEquals(listOf(word), rub(up, word).covered)
     }
 
+    @Test fun fourTightPassesAreEnoughAndWideOnesNeedAFifth() {
+        assertEquals(listOf(word), rub(zigzag(100f, 160f, 82f, 98f, 4), word).covered)
+        // أسنان متباعدة، كحرف W ضيق: كتابة عند أربع
+        fun teeth(n: Int) = line(*Array(n + 1) { 110f + it * 6f to (if (it % 2 == 0) 70f else 105f) })
+        assertFalse(rub(teeth(4), word).rubbing)
+        assertTrue(rub(teeth(5), word).rubbing)
+    }
+
     @Test fun otherMovementsStayDrawing() {
-        // خط شطب واحد، وذهاب وإياب أقل من 4 مرات
-        for (n in 1..4) assertFalse("$n", rub(zigzag(100f, 160f, 82f, 98f, n), word).rubbing)
+        // خط شطب واحد، وذهاب وإياب، وثلاث تمريرات
+        for (n in 1..3) assertFalse("$n", rub(zigzag(100f, 160f, 82f, 98f, n), word).rubbing)
         // حلقات ودوائر فوق الكلمة
         val loops = (0..200).map { val a = it / 200.0 * 12 * PI; Pt((130f + 25f * cos(a).toFloat()) * dp, (90f + 12f * sin(a).toFloat()) * dp, .5f) }
         assertFalse(rub(loops, word).rubbing)

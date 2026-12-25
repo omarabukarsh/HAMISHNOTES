@@ -4202,7 +4202,7 @@ private fun PageView(
                                             fadeAngles(true)
                                         }
                                         if (noteTarget != null) session.addNoteInk(noteTarget, ink) else {
-                                            // على النص المتحول: شخبطة/خط = حذف كلمة، ∧ = مكان إضافة (لا تُحفظ كحبر)
+                                            // على النص المتحول: ∧ = مكان إضافة (لا تُحفظ كحبر)
                                             if (shaped == null && AutoFont.gesture(session, index, ink)) {
                                                 Unit
                                             } else {

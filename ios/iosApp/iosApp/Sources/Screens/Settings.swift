@@ -247,6 +247,9 @@ struct SettingsView: View {
                 SwitchRow(icon: "ph_shape_detect", color: TilePurple, title: L("ارسم وأبقِ: تحويل الرسم إلى شكل", "Draw and hold: make a shape"),
                           desc: L("ارسم ثم أبقِ القلم ثابتًا لحظة فيصبح الرسم شكلًا مرتبًا", "Draw, then hold the pen still for a moment to turn it into a neat shape"), isOn: $app.drawAndHold)
                 GroupDivider()
+                SwitchRow(icon: "ph_eraser", color: TileBlue, title: L("المسح بالخربشة", "Scribble to erase"),
+                          desc: L("افرك القلم ذهابًا وإيابًا فوق كتابتك دون رفعه فتُمسح", "Rub the pen back and forth over your writing without lifting it to erase it"), isOn: $app.rubErase)
+                GroupDivider()
                 GroupRow(icon: "ph_translate", color: TileBlue, title: L("لغة خط يدك", "Handwriting language"),
                          desc: L("تُقرأ كتابتك بها لتلتقطها بالهايلايتر وتبحث فيها", "Your writing is read in it, so you can highlight and search it")) {
                     Segmented(options: [L("الاثنان", "Both"), "عربي", "English"], selected: [2, 0, 1].firstIndex(of: app.hwLang) ?? 0) { app.hwLang = [2, 0, 1][$0] }

@@ -50,6 +50,32 @@ extension Demo {
                 s.setInk(pid, InkDrawing(strokes: [shape(.rect, (0.1, 0.2), (0.6, 0.5), rounded: false), shape(.triangle, (0.2, 0.65), (0.8, 1.05))]), record: false)
                 c.shapeAngles = false; c.shapeKind = .joint; c.shapeActive = true
             }
+        case "rubbefore", "rubwait", "rubdone", "rubundo", "rubempty":
+            // «المسح بالخربشة»: كلمتان وشكل وهايلايتر، والخربشة فوق الأولى
+            func pen(_ v: [(CGFloat, CGFloat)], _ tool: Tool = .fountain, _ col: UInt32 = 0xFF1A1A1A, _ w: CGFloat = 2.5) -> InkStroke {
+                var pts: [InkPt] = []
+                for (a, b) in zip(v, v.dropFirst()) { for i in 0..<10 { let t = CGFloat(i) / 10; pts.append(InkPt((a.0 + (b.0 - a.0) * t) * W, (a.1 + (b.1 - a.1) * t) * W, 0.5)) } }
+                return InkStroke(pts: pts, color: col, width: w, tool: tool, t: InkKey.now())
+            }
+            func word(_ x: CGFloat, _ y: CGFloat) -> [InkStroke] {
+                [pen((0..<9).map { (x + CGFloat($0) * 0.025, y + ($0 % 2 == 0 ? 0.05 : 0)) }), pen([(x + 0.22, y - 0.03), (x + 0.22, y + 0.05)]), pen([(x + 0.1, y + 0.075), (x + 0.104, y + 0.075)])]
+            }
+            var box = InkStroke(points: [CGPoint(x: W * 0.12, y: W * 0.24), CGPoint(x: W * 0.45, y: W * 0.24), CGPoint(x: W * 0.45, y: W * 0.42), CGPoint(x: W * 0.12, y: W * 0.42), CGPoint(x: W * 0.12, y: W * 0.24)], color: 0xFF1565C0, width: 2, t: InkKey.now())
+            box.pts[4] = box.pts[0]
+            s.setInk(pid, InkDrawing(strokes: [pen([(0.15, 0.33), (0.42, 0.33)], .highlighter, 0xFFFFEB3B, 22), box] + word(0.17, 0.3) + word(0.55, 0.3)), record: false)
+            c.eraserMode = .stroke
+            c.selectTool(.fountain)
+            guard kind != "rubbefore" else { return }
+            let (x, y): (CGFloat, CGFloat) = kind == "rubempty" ? (0.17, 0.6) : (0.155, 0.27)
+            var pts: [CGPoint] = []
+            for i in 0..<9 { for j in 0..<12 {
+                let t = CGFloat(j) / 12, u = i % 2 == 0 ? t : 1 - t
+                pts.append(CGPoint(x: (x + 0.255 * u) * W, y: (y + 0.115 * (CGFloat(i) + t) / 9) * W))
+            } }
+            after(1) {
+                NotificationCenter.default.post(name: PageOverlayView.demoHold, object: pid, userInfo: ["pts": pts, "rub": kind != "rubwait"])
+                if kind == "rubundo" { after(0.5) { s.undo() } }
+            }
         case "shapehold":
             // مثلث مرسوم باليد والقلم ثابت في آخره
             var pts: [CGPoint] = []
@@ -127,7 +153,8 @@ extension Demo {
             if let s = c.tabs.first(where: { $0.id == n.id }) { after(1.5) { marks(s, lasso: parts[0] == "markslasso") } }
         // خطوط متصلة، سهم قرب شكل، مسح الملء، مقابض التحديد، وقلم الرصاص: صفحة فارغة والإصبع يكتب
         case "shapejoint", "shapejointdark", "shapejointall", "shapearrow", "shapeelbow", "shapecurve", "shapeerase", "shapelasso", "pencil",
-             "shaperect", "shapetriangle", "shapediamond", "shapeangles", "shapeonshape", "shapeonshapedark", "shapehold":
+             "shaperect", "shapetriangle", "shapediamond", "shapeangles", "shapeonshape", "shapeonshapedark", "shapehold",
+             "rubbefore", "rubwait", "rubdone", "rubundo", "rubempty":
             guard let n = c.repo.createNote(name: L("الأشكال", "Shapes"), choice: PaperChoice(kind: "plain", color: parts[0].hasPrefix("shape") && parts[0].hasSuffix("dark") ? 0xFF1E232B : 0xFFFFFFFF, size: "a4", landscape: false), folder: "") else { return true }
             c.library.append(n)
             c.openDocument(n.id)

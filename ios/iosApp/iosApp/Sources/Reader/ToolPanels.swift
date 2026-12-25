@@ -262,6 +262,7 @@ struct ToolSettingsPanel: View {
 
     @ViewBuilder private func penSection(_ t: Tool) -> some View {
         PanelSwitch(label: L("ارسم وأبقِ لتحويل الرسم إلى شكل", "Draw and hold to make a shape"), isOn: $app.drawAndHold)
+        if RubErase.works(with: t) { PanelSwitch(label: L("المسح بالخربشة", "Scribble to erase"), isOn: $app.rubErase) }
         PanelDivider()
         HStack {
             PanelLabel(L("نمط الخط", "Line style"))

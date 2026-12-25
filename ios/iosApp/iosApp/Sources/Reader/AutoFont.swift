@@ -69,35 +69,19 @@ enum HandwritingReader {
 /// مكان النص المتحول وحجمه ليأخذ عرض الكتابة اليدوية تقريبًا ويجلس على سطرها.
 struct TextFit { let x: CGFloat, y: CGFloat, w: CGFloat, size: CGFloat }
 
-// ---------------------------------------------------------------- الحذف والإضافة بالقلم
+// ---------------------------------------------------------------- الإضافة بالقلم
 
 extension AutoFont {
-    private enum Gesture { case scribble, strike, caret }
-
-    private static func classify(_ p: [CGPoint], size: CGFloat) -> Gesture? {
-        guard p.count >= 3 else { return nil }
+    /// علامة ∧ بحجم الحروف تقريبًا.
+    private static func isCaret(_ p: [CGPoint], size: CGFloat) -> Bool {
+        guard p.count >= 3, let first = p.first, let last = p.last, let apex = p.min(by: { $0.y < $1.y }) else { return false }
         let xs = p.map { $0.x }, ys = p.map { $0.y }
         let l = xs.min()!, r = xs.max()!, t = ys.min()!, b = ys.max()!
         let w = r - l, h = b - t
-        var len: CGFloat = 0, rev = 0, lastSign = 0, acc: CGFloat = 0
-        for i in 1..<p.count {
-            let dx = p[i].x - p[i - 1].x, dy = p[i].y - p[i - 1].y
-            len += hypot(dx, dy)
-            acc += dx
-            if abs(acc) > size * 0.12 {
-                let sg = acc > 0 ? 1 : -1
-                if lastSign != 0 && sg != lastSign { rev += 1 }
-                lastSign = sg
-                acc = 0
-            }
-        }
-        if w > size * 0.4 && len > w * 2.8 && rev >= 3 && h < size * 2 { return .scribble }
-        if h < size * 0.45 && w > size * 0.6 && len < w * 1.25 { return .strike }
-        guard let apex = p.min(by: { $0.y < $1.y }) else { return nil }
-        if w < size * 1.5 && w > size * 0.15 && h > size * 0.25 && h < size * 1.5 &&
+        let len = zip(p, p.dropFirst()).reduce(CGFloat(0)) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) }
+        return w < size * 1.5 && w > size * 0.15 && h > size * 0.25 && h < size * 1.5 &&
             apex.x > l + w * 0.2 && apex.x < r - w * 0.2 &&
-            p.first!.y - t > h * 0.6 && p.last!.y - t > h * 0.6 && len < (w + h) * 2.6 { return .caret }
-        return nil
+            first.y - t > h * 0.6 && last.y - t > h * 0.6 && len < (w + h) * 2.6
     }
 
     /// تخطيط نص المربع بنقاط الصفحة (نفس ما يرسمه المربع على الصفحة).
@@ -119,7 +103,7 @@ extension AutoFont {
         return min(n, f > 0.5 ? i + 1 : i)
     }
 
-    /// خط القلم فوق نص متحوّل: شخبطة أو خط فوق كلمة = حذفها، و∧ بين كلمتين = مكان لإضافة.
+    /// ∧ بالقلم بين كلمتين من نص متحوّل = مكان لإضافة.
     /// true = الخط إشارة نُفذت (لا يُحفظ كحبر).
     func gesture(_ s: DocSession, pageId pid: String, stroke: InkStroke) -> Bool {
         guard stroke.tool != .highlighter, !stroke.shape, !stroke.fill else { return false }
@@ -136,44 +120,18 @@ extension AutoFont {
             let (lm, tc, bh) = Self.layout(tb)
             let lineH = tb.size * 1.25
             if cx < tb.x - pw * 0.01 || cx > tb.x + tb.w + pw * 0.01 || cy < tb.y - lineH * 0.3 || cy > tb.y + bh + lineH * 0.7 { continue }
-            guard let kind = Self.classify(p, size: tb.size) else { return false }
+            guard Self.isCaret(p, size: tb.size) else { return false }
             let chars = Array(tb.text)
-            switch kind {
-            case .scribble, .strike:
-                if cy > tb.y + bh { return false }
-                if kind == .strike {
-                    let gi = lm.glyphIndex(for: CGPoint(x: cx - tb.x, y: cy - tb.y), in: tc)
-                    let line = lm.lineFragmentRect(forGlyphAt: gi, effectiveRange: nil)
-                    let top = tb.y + line.minY, bot = tb.y + line.maxY
-                    if cy < top + (bot - top) * 0.2 || cy > top + (bot - top) * 0.8 { return false }
-                }
-                let a = Self.offset(lm, tc, CGPoint(x: l + tb.size * 0.1 - tb.x, y: cy - tb.y), chars.count)
-                let z = Self.offset(lm, tc, CGPoint(x: r - tb.size * 0.1 - tb.x, y: cy - tb.y), chars.count)
-                var st = min(a, z), en = max(a, z)
-                if st >= chars.count { return false }
-                while st > 0 && !chars[st - 1].isWhitespace { st -= 1 }
-                en = max(en, st + 1)
-                while en < chars.count && !chars[en - 1].isWhitespace && !chars[en].isWhitespace { en += 1 }
-                en = min(en, chars.count)
-                if en <= st { return false }
-                let nt = (String(chars[0..<st]) + String(chars[en...])).replacingOccurrences(of: "  ", with: " ").trimmingCharacters(in: .whitespaces)
-                s.edit { d in
-                    if nt.isEmpty { d.boxes.removeAll { $0.id == tb.id } }
-                    else if let i = d.boxes.firstIndex(where: { $0.id == tb.id }) { d.boxes[i].text = nt }
-                }
-                return true
-            case .caret:
-                guard let apex = p.min(by: { $0.y < $1.y }) else { return false }
-                let o = Self.offset(lm, tc, CGPoint(x: apex.x - tb.x, y: t - lineH * 0.35 - tb.y), chars.count)
-                var ws = o, we = o
-                while ws > 0 && !chars[ws - 1].isWhitespace { ws -= 1 }
-                while we < chars.count && !chars[we].isWhitespace { we += 1 }
-                let pos = (o - ws < we - o) ? ws : we
-                insertTarget = InsertTarget(docId: s.id, pageId: pid, boxId: tb.id, offset: min(max(0, pos), chars.count),
-                                            area: CGRect(x: apex.x - pw * 0.18, y: b - lineH * 0.2, width: pw * 0.36, height: lineH * 2.6))
-                AppController.shared.say(.tip, L("اكتب الإضافة في المربع المنقط", "Write the addition in the dotted box"))
-                return true
-            }
+            guard let apex = p.min(by: { $0.y < $1.y }) else { return false }
+            let o = Self.offset(lm, tc, CGPoint(x: apex.x - tb.x, y: t - lineH * 0.35 - tb.y), chars.count)
+            var ws = o, we = o
+            while ws > 0 && !chars[ws - 1].isWhitespace { ws -= 1 }
+            while we < chars.count && !chars[we].isWhitespace { we += 1 }
+            let pos = (o - ws < we - o) ? ws : we
+            insertTarget = InsertTarget(docId: s.id, pageId: pid, boxId: tb.id, offset: min(max(0, pos), chars.count),
+                                        area: CGRect(x: apex.x - pw * 0.18, y: b - lineH * 0.2, width: pw * 0.36, height: lineH * 2.6))
+            AppController.shared.say(.tip, L("اكتب الإضافة في المربع المنقط", "Write the addition in the dotted box"))
+            return true
         }
         return false
     }
@@ -736,7 +694,7 @@ struct AutoFontSheet: View {
                             CardSegmented(options: [(AutoFont.outInk, L("✎ حبر قلم", "✎ Pen ink")), (AutoFont.outText, L("T مربع نص", "T Text box"))],
                                           selected: af.output) { af.output = $0 }
                             Text(ink ? L("حبر بشكل الخط تماماً: تمسحه بالممحاة وتحدده وتلوّنه مثل أي كتابة.", "Ink shaped exactly like the font: erase, select and recolor it like any writing.")
-                                     : L("نص يمكن تعديله؛ شخبطة على كلمة تحذفها و∧ يضيف كلمة.", "Editable text; scribble a word to delete it, ∧ to insert one."))
+                                     : L("نص يمكن تعديله، و∧ بالقلم يضيف كلمة.", "Editable text; draw ∧ to insert a word."))
                                 .font(Fonts.sans(12.5)).foregroundColor(Muted).fixedSize(horizontal: false, vertical: true)
                                 .padding(.horizontal, 16).padding(.bottom, 12)
                         }

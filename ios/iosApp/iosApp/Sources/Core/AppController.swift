@@ -152,6 +152,8 @@ final class AppController: ObservableObject {
     }
     @Published var shapeColor: UInt32 = 0xFF000000 { didSet { prefs.set(Int(shapeColor), forKey: "shape_color") } }
     @Published var drawAndHold = true { didSet { prefs.set(drawAndHold, forKey: "draw_hold") } }
+    /// فرك القلم ذهابًا وإيابًا فوق الكتابة يمسحها.
+    @Published var rubErase = true { didSet { prefs.set(rubErase, forKey: "rub_erase") } }
     /// نمط خط الأقلام (متصل، متقطع، منقّط).
     @Published var penStyle: LineStyle = .solid { didSet { prefs.set(penStyle.rawValue, forKey: "pen_style") } }
     // إعدادات القلم المتقدمة (كما في أندرويد): حدة الطرف، حساسية الضغط، تثبيت الخط
@@ -337,6 +339,7 @@ final class AppController: ObservableObject {
         arrowEnd = AppController.arrowEnd(saved: p.string(forKey: "arrow_end"), old: p.string(forKey: "arrow_e"))
         shapeColor = UInt32(truncatingIfNeeded: p.object(forKey: "shape_color") as? Int ?? 0xFF000000)
         drawAndHold = p.object(forKey: "draw_hold") as? Bool ?? true
+        rubErase = p.object(forKey: "rub_erase") as? Bool ?? true
         stickyStyle = p.integer(forKey: "sticky_style")
         tapeStraight = p.object(forKey: "tape_straight") as? Bool ?? true
         tapeSize = min(2, max(0, p.object(forKey: "tape_size") as? Int ?? 1))

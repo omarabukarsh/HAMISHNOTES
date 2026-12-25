@@ -111,6 +111,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
     static let demoHold = Notification.Name("hamish.demoHold")
     @objc private func onDemoHold(_ n: Notification) {
         guard n.object as? String == pageId, let pts = n.userInfo?["pts"] as? [CGPoint] else { return }
+        if let lift = n.userInfo?["rub"] as? Bool { canvas.demoStroke(pts.map { ($0, 0.5) }, lift: lift); return }
         showHoldPreview(pts.map { CGPoint(x: $0.x * k, y: $0.y * k) })
     }
     private let laser = LaserView()
@@ -175,6 +176,8 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         canvas.onBegin = { [weak self] in self?.inkBegan() }
         canvas.onEnd = { [weak self] in self?.inkEnded() }
         canvas.onStroke = { [weak self] st in self?.newStroke(st) }
+        canvas.rubSource = { [weak self] p in self?.rubSource(p) }
+        canvas.onRub = { [weak self] r in self?.rubbed(r) }
         canvas.onErase = { [weak self] d in self?.erased(d) }
         canvas.onEraseAt = { [weak self] p, r in self?.eraseMarks(at: p, radius: r) }
         canvas.onEraseEnd = { [weak self] ok in self?.finishMarkErase(commit: ok) }
@@ -325,7 +328,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
     /// القلم ثبت وهو على الشاشة: يظهر الشكل المرتب فورًا (ويُملأ إن كان الملء مفعّلًا)، ويُثبَّت عند رفع القلم.
     private func showHoldPreview(_ pts: [CGPoint]) {
         let c = AppController.shared
-        guard pts.count > 3, c.drawAndHold, c.tool.isPen, !c.shapeActive, !c.lassoActive, !canvas.isHidden, canvas.isUserInteractionEnabled,
+        guard pts.count > 3, c.drawAndHold, !canvas.rubbing, c.tool.isPen, !c.shapeActive, !c.lassoActive, !canvas.isHidden, canvas.isUserInteractionEnabled,
               let r = ShapeRecognizer.recognize(pts, pageW: pageSize.width * k), let at = pts.last else {
             dropHeld()
             return
@@ -656,6 +659,39 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         if s.pruneFills(pageId) { reloadMarks() }
     }
 
+    /// الملاحظة اللاصقة التي تُفرك كتابتها الآن.
+    private var rubNote: String?
+
+    /// ما تمسحه الخربشة: حبر الصفحة، أو كتابة الملاحظة اللاصقة التي بدأ القلم فوقها.
+    private func rubSource(_ p: CGPoint) -> (inks: [InkStroke], page: Bool)? {
+        let c = AppController.shared
+        rubNote = nil
+        guard c.rubErase, !c.shapeActive, let s = session else { return nil }
+        if let n = s.data.notes.last(where: { $0.page == pageId && !$0.collapsed && CGRect(x: $0.x, y: $0.y, width: $0.w, height: $0.h).contains(p) }),
+           let ink = n.ink.flatMap({ InkDrawing.load($0) }), !ink.strokes.isEmpty {
+            rubNote = n.id
+            return (ink.strokes.map { $0.transformed(CGAffineTransform(translationX: n.x, y: n.y)) }, false)
+        }
+        return (canvas.drawing.strokes, true)
+    }
+
+    /// خربشة غطّت كتابة: تُمسح خطوةً واحدة في التراجع، ولا يبقى خط الخربشة.
+    private func rubbed(_ r: RubErase) {
+        hold.consume()
+        dropHeld()
+        guard let s = session else { return }
+        let left = r.result(area: AppController.shared.eraserMode == .area)
+        if let id = rubNote {
+            guard var n = s.data.notes.first(where: { $0.id == id }) else { return }
+            n.ink = left.isEmpty ? nil : InkDrawing(strokes: left.map { $0.transformed(CGAffineTransform(translationX: -n.x, y: -n.y)) }).dataRepresentation()
+            s.upsertNote(n)
+            return
+        }
+        let d = InkDrawing(strokes: left)
+        canvas.setDrawing(d)
+        erased(d)
+    }
+
     /// خط جديد اكتمل (بنقاط الصفحة).
     private func newStroke(_ st: InkStroke) {
         guard let s = session else { return }
@@ -671,7 +707,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         hold.consume()
         dropHeld()
         if !shape && st.tool.isPen {
-            // شخبطة أو خط فوق كلمة متحوّلة = حذفها، و∧ = مكان إضافة: الخط لا يُحفظ
+            // ∧ على نص متحوّل = مكان إضافة: الخط لا يُحفظ
             if AutoFont.shared.gesture(s, pageId: pageId, stroke: st) { return }
             // الكتابة بالقلم على ملاحظة لاصقة تصير جزءًا منها (تتحرك معها)
             let b = st.renderBounds

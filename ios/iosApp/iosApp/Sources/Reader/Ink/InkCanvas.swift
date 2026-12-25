@@ -175,6 +175,14 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
     var onEnd: (() -> Void)?
     /// خط جديد اكتمل (بنقاط الصفحة): المضيف يقرر ما يفعل به ثم يضيفه بـ append.
     var onStroke: ((InkStroke) -> Void)?
+    /// «المسح بالخربشة»: ما يُفرك تحت خط يبدأ من هذه النقطة، وهل هو حبر الصفحة نفسه. nil = مطفأة.
+    var rubSource: ((CGPoint) -> (inks: [InkStroke], page: Bool)?)?
+    /// رُفع القلم بعد خربشة غطّت كتابة: الخط نفسه لا يُحفظ.
+    var onRub: ((RubErase) -> Void)?
+    private var rub: RubErase?
+    private var rubPage = false
+    /// تغطي الخربشة الجارية كتابة الآن: لا يصير الخط شكلًا.
+    var rubbing: Bool { rub?.covered.isEmpty == false }
     /// انتهى مسح غيّر الحبر: الحبر الجديد كاملًا.
     var onErase: ((InkDrawing) -> Void)?
     /// الممحاة مرّت بهذه النقطة (بنقاط الصفحة) بهذا النصف قطر: لمسح كلمات التمييز الملتقط.
@@ -212,7 +220,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         didSet {
             guard frozen != oldValue else { return }
             for l in [liveFill, liveLine, livePredict] { l.isHidden = frozen }
-            if frozen { dropPencil() }
+            if frozen { dropPencil(); dropRub() }
         }
     }
 
@@ -349,6 +357,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         let variable = (config.tool == .fountain || config.tool == .brush) && config.style == .solid
         outline = variable ? InkOutline.Builder(width: config.width, tool: config.tool) : nil
         feedOutline(first)
+        startRub(p)
         updateLive(predicted: [])
     }
 
@@ -365,6 +374,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         for c in all {
             let raw = pagePoint(c)
             rawPts.append(raw)
+            if rub?.add(raw) == true { showRub() }
             if config.stabilize > 0.01 {
                 smooth.x += (raw.x - smooth.x) * follow
                 smooth.y += (raw.y - smooth.y) * follow
@@ -396,6 +406,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         let end = pagePoint(t)
         rawPts.append(end)
         lastRaw = rawPts
+        if finishRub(end) { return }
         if let last = pts.last, hypot(end.x - last.x, end.y - last.y) > 0.05 { pts.append(InkPt(end, last.p)) }
         // نقرة (بلا حركة) لأداة أخرى: لا نقطة حبر، والنقرة تصل إلى تلك الأداة
         let spread = rawPts.reduce(CGFloat(0)) { max($0, hypot($1.x - rawPts[0].x, $1.y - rawPts[0].y)) } * k
@@ -418,7 +429,8 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
 
     /// صور المحاكي: يكتب خطًا كأن قلم Apple رسمه (نقاط بنقاط الصفحة وضغط القلم 0…1)،
     /// بالمسار نفسه: إعدادات الأداة، التثبيت، الضغط، ترقيق الطرفين، ثم onStroke (الحفظ والتراجع).
-    func demoStroke(_ path: [(CGPoint, CGFloat)]) {
+    /// lift: false يبقي الخط حيًا كأن القلم ما زال على الشاشة.
+    func demoStroke(_ path: [(CGPoint, CGFloat)], lift: Bool = true) {
         guard let first = path.first, !active else { return }
         if let p = configProvider { config = p() }
         guard config.tool != .eraser else { return }
@@ -431,8 +443,10 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         let variable = (config.tool == .fountain || config.tool == .brush) && config.style == .solid
         outline = variable ? InkOutline.Builder(width: config.width, tool: config.tool) : nil
         feedOutline(p0)
+        startRub(first.0)
         let follow = CGFloat(1 - config.stabilize * 0.85)
         for (raw, f) in path.dropFirst() {
+            if rub?.add(raw) == true { showRub() }
             if config.stabilize > 0.01 {
                 smooth.x += (raw.x - smooth.x) * follow
                 smooth.y += (raw.y - smooth.y) * follow
@@ -446,6 +460,8 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         }
         if let end = path.last?.0, let last = pts.last, hypot(end.x - last.x, end.y - last.y) > 0.05 { pts.append(InkPt(end, last.p)) }
         lastRaw = rawPts
+        if !lift { updateLive(predicted: []); return }
+        if finishRub(rawPts[rawPts.count - 1]) { return }
         if let st = finishedStroke() {
             onStroke?(st)
             staticView.layer.displayIfNeeded()
@@ -463,9 +479,60 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
             if eraseChanged { setDrawing(InkDrawing(strokes: eraseStart)) }
             onEraseEnd?(false)
         }
+        dropRub()
         pts = []
         clearLive()
         onEnd?()
+    }
+
+    // ---------------------------------------------------------------- المسح بالخربشة
+
+    private func startRub(_ p: CGPoint) {
+        rub = nil
+        guard RubErase.works(with: config.tool), let s = rubSource?(p), !s.inks.isEmpty else { return }
+        rubPage = s.page
+        rub = RubErase(s.inks, penWidth: config.width, unit: 1 / max(0.0001, k), canErase: config.canErase)
+        rub?.add(p)
+    }
+
+    /// ما غطّته الخربشة يبهت، والقلم معه، والقلم ما زال على الشاشة.
+    private func showRub() {
+        guard let r = rub, !r.covered.isEmpty else { return }
+        for l in [liveFill, liveLine, livePredict] { l.opacity = 0.35 }
+        guard rubPage else { return }
+        var s = drawing.strokes
+        var dirty = CGRect.null
+        for i in r.covered where s.indices.contains(i) {
+            dirty = dirty.union(s[i].renderBounds)
+            s[i].color = (s[i].color & 0xFFFFFF) | 0x40000000
+        }
+        staticView.strokes = s
+        redraw(dirty)
+    }
+
+    /// يعود كل شيء إلى لونه (انتهت أو أُلغيت، أو صار الخط شكلًا).
+    private func dropRub() {
+        guard let r = rub else { return }
+        rub = nil
+        guard !r.covered.isEmpty else { return }
+        for l in [liveFill, liveLine, livePredict] { l.opacity = 1 }
+        staticView.strokes = drawing.strokes
+        staticView.setNeedsDisplay()
+    }
+
+    /// رُفع القلم. true = كان خربشة مسحت، فلا يُحفظ خطها.
+    private func finishRub(_ end: CGPoint) -> Bool {
+        guard let r = rub, !frozen else { dropRub(); return false }
+        r.add(end)
+        r.end()
+        guard !r.covered.isEmpty else { rub = nil; return false }
+        pts = []
+        clearLive()
+        dropRub()
+        onRub?(r)
+        staticView.layer.displayIfNeeded()
+        onEnd?()
+        return true
     }
 
     /// الحبر قبل بدء المسح (يعود إن أُلغي).
@@ -554,7 +621,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
             liveLine.path = nil
             livePredict.strokeColor = nil
             livePredict.lineWidth = 0
-            livePredict.opacity = 1
+            livePredict.opacity = rubbing ? 0.35 : 1
             livePredict.fillColor = col
             livePredict.fillRule = .nonZero
             livePredict.path = InkOutline.cgPath(b.tail(extra: predicted), transform: scale)
@@ -572,7 +639,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         liveLine.path = path.copy(using: &tr)
         liveLine.strokeColor = col
         liveLine.lineWidth = config.width * k
-        liveLine.opacity = Float(InkRender.alpha(tool))
+        liveLine.opacity = rubbing ? 0.35 : Float(InkRender.alpha(tool))
         let d = InkRender.dash(config.style, width: config.width * k)
         liveLine.lineDashPattern = d.isEmpty || !tool.isPen ? nil : d.map { NSNumber(value: Double($0)) }
         liveFill.path = nil

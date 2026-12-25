@@ -309,7 +309,9 @@ final class ShotsUITests: XCTestCase {
             save("263-line-lifted" + tag)
             a.terminate()
         }
-        for (n, kind, theme) in [("264-shapes-all", "shapeangles", "-hamishLight"), ("265-pen-hold", "shapehold", "-hamishLight")] {
+        for (n, kind, theme) in [("264-shapes-all", "shapeangles", "-hamishLight"), ("265-pen-hold", "shapehold", "-hamishLight"),
+                                 ("266-rub-before", "rubbefore", "-hamishLight"), ("267-rub-pen-down", "rubwait", "-hamishLight"), ("268-rub-done", "rubdone", "-hamishLight"),
+                                 ("269-rub-undo", "rubundo", "-hamishLight"), ("270-rub-empty", "rubempty", "-hamishLight")] {
             let (a, _, _) = open(kind, [theme])
             save(n)
             a.terminate()

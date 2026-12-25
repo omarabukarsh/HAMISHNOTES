@@ -268,12 +268,17 @@ class PdfDoc private constructor(private val id: String, private val opener: (Fi
         if (ref == null || widthPx <= 0) return null
         val k = key(ref, widthPx)
         PageCache.get(k)?.let { return it }
-        val bmp: Bitmap = synchronized(this) {
-            if (closed || !alive()) return null
-            // ربما رسمها طلب آخر أثناء الانتظار
-            PageCache.get(k)?.let { return it }
-            draw(ref, widthPx)
-        } ?: return null
+        waiting.incrementAndGet()
+        val bmp: Bitmap = try {
+            synchronized(this) {
+                if (closed || !alive()) return null
+                // ربما رسمها طلب آخر أثناء الانتظار
+                PageCache.get(k)?.let { return it }
+                draw(ref, widthPx)
+            } ?: return null
+        } finally {
+            waiting.decrementAndGet()
+        }
         if (closed) return null
         PageCache.put(k, bmp)
         return bmp
@@ -285,6 +290,15 @@ class PdfDoc private constructor(private val id: String, private val opener: (Fi
      */
     fun renderRegion(ref: PageRef?, fullW: Int, left: Int, top: Int, w: Int, h: Int, alive: () -> Boolean = { true }): Bitmap? {
         if (ref == null || fullW <= 0 || w <= 0 || h <= 0) return null
+        waiting.incrementAndGet()
+        try {
+            return region(ref, fullW, left, top, w, h, alive)
+        } finally {
+            waiting.decrementAndGet()
+        }
+    }
+
+    private fun region(ref: PageRef, fullW: Int, left: Int, top: Int, w: Int, h: Int, alive: () -> Boolean): Bitmap? {
         return synchronized(this) {
             if (closed || !alive()) return null
             if (ref.src.startsWith("blank:")) {
@@ -305,6 +319,45 @@ class PdfDoc private constructor(private val id: String, private val opener: (Fi
                 m.postTranslate(-left.toFloat(), -top.toFloat())
                 Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) to m
             }
+        }
+    }
+
+    /** رسوم للشاشة تنتظر القفل أو تُرسم الآن: القراءة في الخلفية تتنحى عنها. */
+    private val waiting = java.util.concurrent.atomic.AtomicInteger()
+
+    /**
+     * للقراءة في الخلفية: كصورة [renderFresh]، لكن على أجزاء يُترك القفل بينها، فلا تنتظر صفحة تظهر على الشاشة
+     * إلا جزءًا واحدًا على الأكثر. null إن توقفت ([alive]) أو تعذرت.
+     */
+    fun renderForReading(ref: PageRef, widthPx: Int, alive: () -> Boolean): Bitmap? {
+        if (ref.src.startsWith("blank:")) return if (alive()) renderFresh(ref, widthPx) else null
+        probe(ref)
+        val h = (widthPx / (known(ref) ?: return null)).toInt().coerceAtLeast(1)
+        val band = (h + READ_BANDS - 1) / READ_BANDS
+        var strip: Bitmap? = null
+        val out = Bitmap.createBitmap(widthPx, h, Bitmap.Config.ARGB_8888)
+        var done = false
+        try {
+            val part = Bitmap.createBitmap(widthPx, band, Bitmap.Config.ARGB_8888).also { strip = it }
+            val canvas = Canvas(out)
+            for (top in 0 until h step band) {
+                while (waiting.get() > 0 && alive() && !closed) Thread.sleep(8)
+                synchronized(this) {
+                    if (closed || !alive()) return null
+                    val src = sources[ref.src] ?: return null
+                    if (ref.index < 0 || ref.index >= src.pageCount) return null
+                    src.render(ref.index) { pw, _ ->
+                        val k = widthPx.toFloat() / pw
+                        part to Matrix().apply { setScale(k, k); postTranslate(0f, -top.toFloat()) }
+                    }
+                }
+                canvas.drawBitmap(part, 0f, top.toFloat(), null)
+            }
+            done = true
+            return out
+        } finally {
+            strip?.recycle()
+            if (!done) out.recycle()
         }
     }
 
@@ -339,6 +392,7 @@ class PdfDoc private constructor(private val id: String, private val opener: (Fi
 
     companion object {
         const val DEFAULT_RATIO = 0.707f
+        private const val READ_BANDS = 3
 
         /**
          * يفتح المستند دون انتظار مقاسات كل الصفحات: تُقرأ مقاسات الصفحة [at] وما حولها فقط، وتأخذ البقية

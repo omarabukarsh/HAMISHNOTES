@@ -1115,6 +1115,7 @@ object AppController {
         }
         updateEntry(id) { it.copy(locked = !it.locked) }
         unlocked.remove(id)
+        if (!e.locked) LastPage.drop(id)
         // قُفل الآن: يُغلق تبويبه، ويحتاج الرمز أو البصمة في الفتح التالي
         if (!e.locked) closeTab(id)
         saveLibrary()
@@ -1529,11 +1530,7 @@ object AppController {
             s.load(repo.file(entry), repo)
             if (s.status is SessionStatus.Ready) {
                 s.applyPending()
-                // قراءة النص تبدأ تلقائيًا دون انتظار المستخدم، بعد أن تُرسم الصفحة الظاهرة
-                delay(1200)
-                if (s !in tabs) return@launch
-                s.startOcr()
-                s.startRich()
+                BackgroundReader.wake()
             }
         }
         saveSession()
@@ -1669,6 +1666,7 @@ object AppController {
         switchSave?.cancel()
         switchSave = null
         tabs.forEach { it.flushPersist() }
+        tabs.forEach { if (it.id == activeId || it.id == splitId) LastPage.save(it) }
         tabs.forEach { recordPage(it.id) }
         saveLibrary()
         if (stats.isNotEmpty()) saveStats()
@@ -1791,6 +1789,7 @@ object AppController {
 
     /** يُستدعى من MainActivity عند ظهور التطبيق واختفائه. يحسب الوقت للمستند المفتوح فقط. */
     fun setVisible(visible: Boolean) {
+        BackgroundReader.visible = visible
         clockJob?.cancel()
         clockJob = null
         if (!visible) return
@@ -1833,15 +1832,13 @@ object AppController {
             while (ocrQueue.isNotEmpty()) {
                 val e = ocrQueue.removeFirst()
                 if (library.none { it.id == e.id }) continue
-                if (tabs.any { it.id == e.id }) continue
+                BackgroundReader.awaitIdle()
+                if (tabs.any { it.id == e.id } || library.none { it.id == e.id }) continue
                 val s = DocSession(e)
                 try {
                     s.load(repo.file(e), repo)
-                    if (s.status is SessionStatus.Ready) {
-                        s.startOcr()?.join()
-                        // القراءة المحسّنة؛ تتوقف إن فتح المستخدم المستند، فيكملها هو من حيث وصلت
-                        s.startRich { tabs.any { it.id == e.id } || library.none { it.id == e.id } }?.join()
-                    }
+                    // تتوقف إن فتح المستخدم المستند، فيكملها هو من حيث وصلت
+                    if (s.status is SessionStatus.Ready) BackgroundReader.readImported(s) { tabs.any { it.id == e.id } || library.none { it.id == e.id } }
                 } finally {
                     s.dispose()
                 }

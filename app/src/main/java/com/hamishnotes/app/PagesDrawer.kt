@@ -21,6 +21,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateMapOf
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import androidx.compose.foundation.layout.Arrangement
@@ -87,6 +88,11 @@ fun PagesDrawer(s: DocSession, pdf: PdfDoc, modifier: Modifier = Modifier) {
     // يفتح الدرج عند الصفحة المعروضة لا من البداية
     val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = (cur - 2).coerceAtLeast(0))
     var tabForFollow by remember { mutableStateOf(0) }
+    // الفهرس يُقرأ والصفحات المصغّرة تظهر: جاهز حين يُختار، ولا يزاحم حركة الدرج
+    LaunchedEffect(s) {
+        if (tabForFollow == 0) kotlinx.coroutines.withTimeoutOrNull(500L) { androidx.compose.runtime.snapshotFlow { tabForFollow }.first { it != 0 } }
+        s.loadOutline()
+    }
     // تقليب صفحات المستند والدرج مفتوح: تبقى صورة الصفحة الحالية ظاهرة في الدرج
     androidx.compose.runtime.LaunchedEffect(cur, tabForFollow) {
         if (tabForFollow != 0) return@LaunchedEffect
@@ -674,7 +680,9 @@ private fun OutlineList(s: DocSession, current: Int, onGo: (Int) -> Unit) {
     var adding by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (list.isEmpty()) {
+            if (list.isEmpty() && s.outlineLoading) {
+                androidx.compose.material3.CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp), strokeWidth = 2.dp, color = Palette.TextSecondary)
+            } else if (list.isEmpty()) {
                 EmptyPanel(
                     R.drawable.ph_list,
                     L("لا توجد عناوين بعد", "No headings yet"),

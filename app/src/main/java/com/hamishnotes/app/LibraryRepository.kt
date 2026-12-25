@@ -388,6 +388,7 @@ class LibraryRepository(context: Context) {
         file(entry).delete()
         File(annDir, "${entry.id}.json").delete()
         File(thumbDir, "${entry.id}.jpg").delete()
+        LastPage.drop(entry.id)
         File(imgRoot, entry.id).deleteRecursively()
         File(ocrRoot, entry.id).deleteRecursively()
         File(richRoot, entry.id).deleteRecursively()
@@ -823,6 +824,9 @@ class LibraryRepository(context: Context) {
                     })
                     .toString()
     }
+
+    /** يعود بعد أن يُكتب كل ما طُلب حفظه قبله. */
+    suspend fun afterWrites() = withContext(writer) { }
 
     suspend fun saveDocData(id: String, data: DocData) {
         withContext(writer) {

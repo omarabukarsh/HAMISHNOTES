@@ -646,47 +646,27 @@ object AutoFont {
         s.textBoxToInk(id)
     }
 
-    // ---------------------------------------------------------------- الحذف والإضافة بالقلم
+    // ---------------------------------------------------------------- الإضافة بالقلم
 
-    private enum class Gesture { SCRIBBLE, STRIKE, CARET }
-
-    private fun classify(ink: Ink, size: Float): Gesture? {
+    /** علامة ∧ بحجم الكتابة. */
+    private fun isCaret(ink: Ink, size: Float): Boolean {
         val p = ink.pts
-        if (p.size < 3) return null
+        if (p.size < 3) return false
         val l = p.minOf { it.x }
         val r = p.maxOf { it.x }
         val t = p.minOf { it.y }
-        val b = p.maxOf { it.y }
         val w = r - l
-        val h = b - t
+        val h = p.maxOf { it.y } - t
         var len = 0f
-        var rev = 0
-        var lastSign = 0
-        var acc = 0f
-        for (i in 1 until p.size) {
-            val dx = p[i].x - p[i - 1].x
-            val dy = p[i].y - p[i - 1].y
-            len += kotlin.math.sqrt(dx * dx + dy * dy)
-            acc += dx
-            if (kotlin.math.abs(acc) > size * 0.12f) {
-                val sg = if (acc > 0) 1 else -1
-                if (lastSign != 0 && sg != lastSign) rev++
-                lastSign = sg
-                acc = 0f
-            }
-        }
-        if (w > size * 0.4f && len > w * 2.8f && rev >= 3 && h < size * 2f) return Gesture.SCRIBBLE
-        if (h < size * 0.45f && w > size * 0.6f && len < w * 1.25f) return Gesture.STRIKE
-        val apex = p.minByOrNull { it.y } ?: return null
-        if (w < size * 1.5f && w > size * 0.15f && h > size * 0.25f && h < size * 1.5f &&
+        for (i in 1 until p.size) len += kotlin.math.hypot(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y)
+        val apex = p.minByOrNull { it.y } ?: return false
+        return w < size * 1.5f && w > size * 0.15f && h > size * 0.25f && h < size * 1.5f &&
             apex.x > l + w * 0.2f && apex.x < r - w * 0.2f &&
             p.first().y - t > h * 0.6f && p.last().y - t > h * 0.6f && len < (w + h) * 2.6f
-        ) return Gesture.CARET
-        return null
     }
 
     /**
-     * خط القلم فوق نص متحول: شخبطة أو خط فوق كلمة = حذفها، و∧ بين كلمتين = مكان لإضافة.
+     * خط القلم فوق نص متحول: ∧ بين كلمتين = مكان لإضافة. الحذف بالقلم للكتابة وحدها (RubErase).
      * true = الخط إشارة نُفذت (لا يُحفظ كحبر).
      */
     fun gesture(s: DocSession, pg: Int, ink: Ink): Boolean {
@@ -708,46 +688,18 @@ object AutoFont {
             val bh = lay.size.height / wp
             val lineH = tb.size * 1.25f
             if (cx < tb.x - 0.01f || cx > tb.x + tb.w + 0.01f || cy < tb.y - lineH * 0.3f || cy > tb.y + bh + lineH * 0.7f) continue
-            val kind = classify(ink, tb.size) ?: return false
+            if (!isCaret(ink, tb.size)) return false
             fun off(nx: Float, ny: Float) = lay.getOffsetForPosition(Offset((nx - tb.x) * wp, (ny - tb.y) * wp))
-            when (kind) {
-                Gesture.SCRIBBLE, Gesture.STRIKE -> {
-                    if (cy > tb.y + bh) return false
-                    if (kind == Gesture.STRIKE) {
-                        // خط تحت السطر (تسطير) ليس حذفاً
-                        val li = lay.getLineForVerticalPosition((cy - tb.y) * wp)
-                        val top = tb.y + lay.getLineTop(li) / wp
-                        val bot = tb.y + lay.getLineBottom(li) / wp
-                        if (cy < top + (bot - top) * 0.2f || cy > top + (bot - top) * 0.8f) return false
-                    }
-                    val a = off(l + tb.size * 0.1f, cy)
-                    val z = off(r - tb.size * 0.1f, cy)
-                    var st = minOf(a, z)
-                    var en = maxOf(a, z)
-                    if (st >= tb.text.length) return false
-                    st = lay.getWordBoundary(st).start
-                    en = lay.getWordBoundary((en - 1).coerceAtLeast(st)).end.coerceAtMost(tb.text.length)
-                    if (en <= st) return false
-                    val nt = (tb.text.substring(0, st) + tb.text.substring(en)).replace(Regex(" {2,}"), " ").trim()
-                    s.texts = s.texts + (pg to (s.texts[pg] ?: emptyList()).mapNotNull {
-                        if (it.id != tb.id) it else if (nt.isEmpty()) null else it.copy(text = nt)
-                    })
-                    if (nt.isEmpty() && s.selectedTextId == tb.id) s.selectedTextId = null
-                    return true
-                }
-                Gesture.CARET -> {
-                    val apex = p.minByOrNull { it.y } ?: return false
-                    val o = off(apex.x, t - lineH * 0.35f).coerceIn(0, tb.text.length)
-                    val wb = lay.getWordBoundary(o)
-                    val pos = if (o - wb.start < wb.end - o) wb.start else wb.end
-                    insertTarget = InsertTarget(
-                        s, pg, tb.id, pos.coerceIn(0, tb.text.length),
-                        Rect(apex.x - 0.18f, b - lineH * 0.2f, apex.x + 0.18f, b + lineH * 2.4f)
-                    )
-                    AppController.say(MsgKind.TIP, L("اكتب الإضافة في المربع المنقط", "Write the addition in the dotted box"))
-                    return true
-                }
-            }
+            val apex = p.minByOrNull { it.y } ?: return false
+            val o = off(apex.x, t - lineH * 0.35f).coerceIn(0, tb.text.length)
+            val wb = lay.getWordBoundary(o)
+            val pos = if (o - wb.start < wb.end - o) wb.start else wb.end
+            insertTarget = InsertTarget(
+                s, pg, tb.id, pos.coerceIn(0, tb.text.length),
+                Rect(apex.x - 0.18f, b - lineH * 0.2f, apex.x + 0.18f, b + lineH * 2.4f)
+            )
+            AppController.say(MsgKind.TIP, L("اكتب الإضافة في المربع المنقط", "Write the addition in the dotted box"))
+            return true
         }
         return false
     }

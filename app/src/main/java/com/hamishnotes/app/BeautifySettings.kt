@@ -271,7 +271,7 @@ fun AutoFontDialog(onDismiss: () -> Unit) {
                             ) { AutoFont.changeOutput(it) }
                             Text(
                                 if (ink) L("حبر بشكل الخط تماماً: تمسحه بالممحاة وتحدده وتلوّنه مثل أي كتابة.", "Ink shaped exactly like the font: erase, select and recolor it like any writing.")
-                                else L("نص يمكن تعديله؛ شخبطة على كلمة تحذفها و∧ يضيف كلمة.", "Editable text; scribble a word to delete it, ∧ to insert one."),
+                                else L("نص يمكن تعديله، وعلامة ∧ بالقلم تضيف كلمة.", "Editable text; draw ∧ to insert a word."),
                                 fontSize = 12.5.sp, color = Muted, lineHeight = 17.sp,
                                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
                             )

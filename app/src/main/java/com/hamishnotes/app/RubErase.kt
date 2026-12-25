@@ -23,8 +23,9 @@ internal class RubErase(private val inks: List<Ink>, private val penWidth: Float
     private val legs = ArrayList<Leg>()
     private var start = 0
     private var far = 0
-    /** كم تمريرة متعاكسة متتالية حتى الآن. */
+    /** كم تمريرة متعاكسة متتالية حتى الآن، وكم منها متراصّة (تكاد تعود على خطها). */
     private var run = 0
+    private var tight = 0
     private var checked = 0
     private val hits = IntArray(inks.size)
 
@@ -52,6 +53,7 @@ internal class RubErase(private val inks: List<Ink>, private val penWidth: Float
         // رجع القلم: اكتملت تمريرة
         val leg = Leg(start, far)
         run = if (!straight(leg)) 0 else if (run > 0 && opposite(legs.last(), leg)) run + 1 else 1
+        tight = if (run == 0) 0 else if (run > 1 && opposite(legs.last(), leg, TIGHT)) tight + 1 else 1
         legs.add(leg)
         // الاحتكاك يُحسب تمريرة تمريرة، فلا يتجمع عمله لحظة اكتمال الفرك؛ ولا أثر له في القرار
         if (run >= 2) while (checked < legs.size) touch(legs[checked++])
@@ -67,7 +69,9 @@ internal class RubErase(private val inks: List<Ink>, private val penWidth: Float
         val open = Leg(start, far)
         if (!rubbing) {
             // التمريرة الجارية تُحسب حين تطول
-            if (run < PASSES - 1 || !straight(open) || !opposite(legs.last(), open)) return false
+            if (run < PASSES - 1 || !straight(open)) return false
+            val four = tight >= PASSES - 1 && opposite(legs.last(), open, TIGHT)
+            if (!four && !(run >= PASSES && opposite(legs.last(), open))) return false
             rubbing = true
         }
         val before = covered.size
@@ -91,11 +95,11 @@ internal class RubErase(private val inks: List<Ink>, private val penWidth: Float
         return len < d * 1.25f
     }
 
-    private fun opposite(a: Leg, b: Leg): Boolean {
+    private fun opposite(a: Leg, b: Leg, limit: Float = -0.87f): Boolean {
         val ax = path[a.to].x - path[a.from].x; val ay = path[a.to].y - path[a.from].y
         val bx = path[b.to].x - path[b.from].x; val by = path[b.to].y - path[b.from].y
         val la = hypot(ax, ay); val lb = hypot(bx, by)
-        return (ax * bx + ay * by) / (la * lb) < -0.87f && minOf(la, lb) > maxOf(la, lb) * 0.35f
+        return (ax * bx + ay * by) / (la * lb) < limit && minOf(la, lb) > maxOf(la, lb) * 0.35f
     }
 
     /** يعدّ التمريرة لكل خط احتكّت به؛ دون طرفيها، فما لمسه طرف الخربشة وحده يبقى. */
@@ -168,8 +172,10 @@ internal class RubErase(private val inks: List<Ink>, private val penWidth: Float
     }
 
     companion object {
-        /** ذهاب وإياب 4 مرات: خمس تمريرات متعاكسة متتالية. */
-        const val PASSES = 5
+        /** أربع تمريرات متعاكسة متتالية متراصّة؛ والمتباعدة (كأسنان W) تحتاج خامسة، فلا تُحسب الكتابة فركًا. */
+        const val PASSES = 4
+        /** الزاوية بين تمريرتين متراصّتين 14 درجة على الأكثر. */
+        private const val TIGHT = -0.97f
         private const val MIN_LEG = 12f
         private const val TURN = 4f
         private const val TIP = 3f

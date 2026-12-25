@@ -62,7 +62,9 @@ object PenPrefs {
     var shapeStyle by mutableStateOf(LineStyle.SOLID); private set
     var shapeSize by mutableStateOf(2); private set
     var shapeRounded by mutableStateOf(true); private set
-    /** «إظهار الزوايا»: درجات الخطوط المتصلة تبقى ظاهرة ما دامت الأداة مفتوحة (وإلا تظهر أثناء الرسم فقط). */
+    /** «تتبّع السهم للشكل»: طرف السهم يميل نحو الشكل القريب منه. */
+    var arrowTrack by mutableStateOf(true); private set
+    /** «إظهار الزوايا»: درجات الأشكال والخطوط المتصلة تبقى ظاهرة ما دام شريط الأشكال مفتوحًا (وإلا تظهر أثناء الرسم فقط). */
     var showAngles by mutableStateOf(false); private set
     /** ملء خفيف بلون الشكل للأشكال المغلقة (تحت الكتابة). */
     var shapeFill by mutableStateOf(false); private set
@@ -127,6 +129,7 @@ object PenPrefs {
         shapeSize = sp.getInt("shape_size", 2)
         shapeRounded = sp.getBoolean("shape_round", true)
         showAngles = sp.getBoolean("shape_angles", false)
+        arrowTrack = sp.getBoolean("arrow_track", true)
         shapeFill = sp.getBoolean("shape_fill", false)
         shapeFillAlpha = sp.getFloat("shape_fill_a", SHAPE_FILL_ALPHA).coerceIn(0.1f, 1f)
         arrowStart = try { ArrowHead.valueOf(sp.getString("arrow_s", "NONE")!!) } catch (t: Throwable) { ArrowHead.NONE }
@@ -210,6 +213,7 @@ object PenPrefs {
     fun changeShapeKind(v: ShapeKind) { shapeKind = v; put("shape_kind", v.name) }
     fun changeShapeStyle(v: Int) { shapeStyle = v; put("shape_style", v) }
     fun changeShapeSize(v: Int) { shapeSize = v; put("shape_size", v) }
+    fun changeArrowTrack(v: Boolean) { arrowTrack = v; put("arrow_track", v) }
     fun changeShowAngles(v: Boolean) { showAngles = v; put("shape_angles", v) }
     fun changeShapeRounded(v: Boolean) { shapeRounded = v; put("shape_round", v) }
     fun changeShapeFill(v: Boolean) { shapeFill = v; put("shape_fill", v) }
@@ -224,7 +228,7 @@ object PenPrefs {
     }
     fun changeShapeColor(v: Int) { shapeColor = v; put("shape_color", v) }
     fun resetShape() {
-        changeShapeStyle(0); changeShapeSize(2); changeShapeRounded(true); changeShowAngles(false); changeArrowStart(ArrowHead.NONE); changeArrowEnd(ArrowHead.OPEN)
+        changeShapeStyle(0); changeShapeSize(2); changeShapeRounded(true); changeShowAngles(false); changeArrowTrack(true); changeArrowStart(ArrowHead.NONE); changeArrowEnd(ArrowHead.OPEN)
     }
 
     /** هل تمسح الممحاة هذا الخط حسب «فلتر الممحاة». */
@@ -277,13 +281,17 @@ object PenPrefs {
 object ShapeBuilder {
     private fun p(x: Float, y: Float) = Pt(x, y, 0.5f)
 
-    /** [aim]: شكل قرب نهاية السهم؛ رأس المستقيم وحده يميل نحوه، والمنكسر والمنحني يدخل خطهما نحوه. */
-    internal fun build(kind: ShapeKind, a: Pt, b: Pt, rounded: Boolean, start: ArrowHead, end: ArrowHead, width: Float, aim: ArrowSnap.Hit? = null): List<List<Pt>> {
+    /**
+     * [aim]: شكل قرب نهاية السهم؛ المستقيم ينحني آخره إليه ورأسه يتبع خطه، والمنكسر والمنحني يدخل خطهما نحوه.
+     * [aimStart]: شكل قرب بداية السهم المستقيم.
+     */
+    internal fun build(kind: ShapeKind, a: Pt, b: Pt, rounded: Boolean, start: ArrowHead, end: ArrowHead, width: Float, aim: ArrowSnap.Hit? = null, aimStart: ArrowSnap.Hit? = null): List<List<Pt>> {
         val l = min(a.x, b.x); val r = maxOf(a.x, b.x)
         val t = min(a.y, b.y); val bt = maxOf(a.y, b.y)
         val cx = (l + r) / 2f; val cy = (t + bt) / 2f
         val body: List<Pt> = when (kind) {
-            ShapeKind.LINE, ShapeKind.JOINT -> listOf(p(a.x, a.y), p(b.x, b.y))
+            ShapeKind.JOINT -> listOf(p(a.x, a.y), p(b.x, b.y))
+            ShapeKind.LINE -> bentLine(a, b, headLen(width), aim, aimStart)
             ShapeKind.ELBOW -> {
                 val corner = if (abs(b.x - a.x) >= abs(b.y - a.y)) p(b.x, a.y) else p(a.x, b.y)
                 val raw = (if (aim != null) elbowInto(a, b, aim.angle, headLen(width)) else null) ?: listOf(p(a.x, a.y), corner, p(b.x, b.y))
@@ -331,14 +339,9 @@ object ShapeBuilder {
             if (end != ArrowHead.NONE) {
                 val from = pointBack(body, len)
                 val tip = body.last()
-                val along = atan2(tip.y - from.y, tip.x - from.x)
-                val ang = if (aim != null && kind == ShapeKind.LINE) turned(along, aim) else along
-                heads.add(head(p(tip.x - cos(ang), tip.y - sin(ang)), tip, end, width))
-                if (end == ArrowHead.CLOSED) {
-                    // الخط يقف عند قاعدة المثلث، أو قرب رأسه إن دخله من جانبه
-                    val off = abs(Joints.angleOf(along, ang))
-                    shaft = trimEnd(shaft, if (off < SPREAD) len * cos(SPREAD) / cos(off) else width * 0.5f)
-                }
+                heads.add(head(from, tip, end, width))
+                // الخط يقف عند قاعدة المثلث
+                if (end == ArrowHead.CLOSED) shaft = trimEnd(shaft, len * cos(SPREAD))
             }
             if (start != ArrowHead.NONE) {
                 val rev = body.asReversed()
@@ -352,6 +355,50 @@ object ShapeBuilder {
 
     /** الاتجاه [from] بعد ميله نحو الشكل. */
     private fun turned(from: Float, aim: ArrowSnap.Hit): Float = from + Joints.angleOf(from, aim.angle) * aim.pull
+
+    /** عدد نقاط السهم المستقيم: بلا انحناء، وبانحناء عند طرف، وعند الطرفين. */
+    internal val LINE_SIZES = setOf(2, 15, 28)
+    private const val BEND = 0.045f
+
+    /**
+     * خط مستقيم من بدايته، ينحني جزؤه الأخير وحده برفق نحو الشكل ثم يستقيم بطول رأس السهم [head]،
+     * فيبقى الرأس على امتداده. القصير يبقى مستقيمًا.
+     */
+    private fun bentLine(a: Pt, b: Pt, head: Float, end: ArrowSnap.Hit?, start: ArrowSnap.Hit?): List<Pt> {
+        val len = hypot(b.x - a.x, b.y - a.y)
+        val sides = listOfNotNull(end, start).size
+        val k = if (sides == 0) 0f else ((len / head - 1.4f * sides) / 1.5f).coerceIn(0f, 1f)
+        if (k == 0f) return listOf(p(a.x, a.y), p(b.x, b.y))
+        val dir = atan2(b.y - a.y, b.x - a.x)
+        val h = min(BEND, (len - head * sides) / sides * 0.4f)
+        /** اتجاه الطرف نحو شكله. الشكل الذي تجاوزه السهم (خلفه) لا يلفّه. */
+        fun toward(from: Float, hit: ArrowSnap.Hit): Float {
+            val off = Joints.angleOf(from, hit.angle)
+            val f = ((2.6f - abs(off)) / 1.3f).coerceIn(0f, 1f)
+            return from + off * hit.pull * k * f * f * (3f - 2f * f)
+        }
+        val ue = end?.let { toward(dir, it) }
+        val us = start?.let { toward(dir + Math.PI.toFloat(), it) }
+        // نقطتا الانحناء: عندهما يلتقي الجزء المستقيم بامتداد الطرف
+        val ce = if (ue == null) b else p(b.x - cos(ue) * (head + h), b.y - sin(ue) * (head + h))
+        val cs = if (us == null) a else p(a.x - cos(us) * (head + h), a.y - sin(us) * (head + h))
+        val mid = hypot(ce.x - cs.x, ce.y - cs.y)
+        val g = min(h, mid * 0.45f)
+        val mx = (ce.x - cs.x) / mid.coerceAtLeast(1e-6f) * g
+        val my = (ce.y - cs.y) / mid.coerceAtLeast(1e-6f) * g
+        val out = arrayListOf(p(a.x, a.y))
+        fun bend(x0: Float, y0: Float, c: Pt, x1: Float, y1: Float) {
+            for (i in 0..12) {
+                val f = i / 12f
+                val q = 1f - f
+                out.add(p(q * q * x0 + 2 * q * f * c.x + f * f * x1, q * q * y0 + 2 * q * f * c.y + f * f * y1))
+            }
+        }
+        if (us != null) bend(a.x - cos(us) * head, a.y - sin(us) * head, cs, cs.x + mx, cs.y + my)
+        if (ue != null) bend(ce.x - mx, ce.y - my, ce, b.x - cos(ue) * head, b.y - sin(ue) * head)
+        out.add(p(b.x, b.y))
+        return out
+    }
 
     /** سهم منكسر آخره عمودي نحو الشكل: بزاوية واحدة إن أمكن، وإلا بزاويتين. */
     private fun elbowInto(a: Pt, b: Pt, angle: Float, head: Float): List<Pt>? {

@@ -3167,25 +3167,36 @@ private fun PageView(
     // أثناء سحب التحديد: خطوطه تُرسم متحركة فوق الصفحة، فتُخفى من صورة الصفحة
     val dragging = session.lassoPreview != null && session.lassoSel?.page == index
     val dragSel = if (dragging) session.lassoSel else null
-    /** أداة الأشكال: رأسا السهم أثناء الرسم، والشكل الذي سيشير إليه، والخط المتصل الجاري، وخط يُسحب طرفه (يُخفى من الصورة). */
+    /** أداة الأشكال: رأسا السهم أثناء الرسم، والشكل الذي سيشير إليه، والخط المتصل الجاري، والخطوط التي يُسحب طرفها (تُخفى من الصورة). */
     val liveHeads = remember { ArrayList<Ink>() }
-    val arrowTarget = remember { arrayOfNulls<Ink>(1) }
+    val arrowTarget = remember { arrayOfNulls<Ink>(2) }
     val liveJoint = remember { arrayOfNulls<Ink>(1) }
-    /** زوايا الخط الذي يُرسم الآن؛ تبقى لحظة بعد رفع القلم وتتلاشى. */
+    /** الشكل الذي يُرسم الآن (من الشريط، أو بالقلم بعد ترتيبه): تظهر زوايا أركانه. */
+    val liveShape = remember { arrayOfNulls<Ink>(1) }
+    val shapeView = remember { ShapeView() }
+    /** زوايا الخط أو الشكل الذي يُرسم الآن؛ تبقى لحظة بعد رفع القلم وتتلاشى. */
     val liveAngles = remember { arrayOf<List<Joints.Angle>>(emptyList()) }
     var angleFade by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val angleJob = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
-    var movedJoint by remember { mutableStateOf<Ink?>(null) }
+    var movedInks by remember { mutableStateOf<List<Ink>>(emptyList()) }
+    /** بعد رفع القلم: الزوايا الظاهرة تتلاشى ([shown] خطأ: لم يُرسم شيء). */
+    fun fadeAngles(shown: Boolean) {
+        angleFade = if (shown) 1f else 0f
+        angleJob[0]?.cancel()
+        if (shown) angleJob[0] = scope.launch {
+            androidx.compose.animation.core.animate(1f, 0f, animationSpec = androidx.compose.animation.core.tween(280)) { v, _ -> angleFade = v }
+        }
+    }
     /** ما غطته الخربشة والقلم على الصفحة: يخرج من الصورة ويُرسم باهتًا حتى رفع القلم. */
     var rubbed by remember { mutableStateOf<List<Ink>>(emptyList()) }
     var rubFade by remember { mutableStateOf(false) }
-    val layerStrokes = remember(strokes, dragSel, movedJoint, rubbed) {
-        val gone = movedJoint
+    val layerStrokes = remember(strokes, dragSel, movedInks, rubbed) {
+        val gone = movedInks
         if (rubbed.isNotEmpty()) {
             val out = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Ink, Boolean>()).apply { addAll(rubbed) }
             return@remember strokes.filter { it !in out }
         }
-        if (dragSel == null) (if (gone == null) strokes else strokes.filter { it !== gone }) else {
+        if (dragSel == null) (if (gone.isEmpty()) strokes else strokes.filter { s -> gone.none { it === s } }) else {
             val picked = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Ink, Boolean>()).apply { addAll(dragSel.strokes) }
             strokes.filter { it !in picked }
         }
@@ -3866,15 +3877,19 @@ private fun PageView(
                                 val kind = PenPrefs.shapeKind
                                 val start = Pt(down.position.x / w, down.position.y / w, 0.5f)
                                 val joints = if (kind == ShapeKind.JOINT) Joints.lines(strokesNow) else emptyList()
+                                val sides = if (kind == ShapeKind.JOINT) strokesNow.mapNotNull { ShapeSides.of(it) } else emptyList()
+                                val arrows = if (kind == ShapeKind.LINE) ArrowSnap.arrows(strokesNow) else emptyList()
                                 val joinReach = JOIN_REACH.toPx() / w
-                                // دائرة طرف حر: يُسحب الطرف نفسه، وإلا فخط جديد
-                                val grabbed = if (kind == ShapeKind.JOINT) grabJoint(joints, start.x, start.y, w, size.height.toFloat()) else null
+                                // دائرة طرف حر أو طرف سهم: يُسحب الطرف نفسه، وإلا فخط جديد
+                                val grabbed = grabEnd(if (kind == ShapeKind.JOINT) Joints.freeEnds(joints, sides) else arrows.flatMap { it.ends }, start.x, start.y, w, size.height.toFloat())
+                                val grabbedArrow = arrows.firstOrNull { it.shaft === grabbed?.ink }
+                                val grabbedInks = grabbedArrow?.inks ?: listOfNotNull(grabbed?.ink)
                                 val rest = if (grabbed == null) joints else joints.filter { it !== grabbed.ink }
                                 val shiftX = if (grabbed == null) 0f else grabbed.pt.x - start.x
                                 val shiftY = if (grabbed == null) 0f else grabbed.pt.y - start.y
                                 val headed = kind == ShapeKind.LINE || kind == ShapeKind.ELBOW || kind == ShapeKind.CURVE
-                                val headStart = if (headed) PenPrefs.arrowStart else ArrowHead.NONE
-                                val headEnd = if (headed) PenPrefs.arrowEnd else ArrowHead.NONE
+                                val headStart = grabbedArrow?.start ?: if (headed) PenPrefs.arrowStart else ArrowHead.NONE
+                                val headEnd = grabbedArrow?.end ?: if (headed) PenPrefs.arrowEnd else ArrowHead.NONE
                                 val sw = grabbed?.ink?.width ?: Sizes.width(Tool.BALLPOINT, PenPrefs.shapeSize)
                                 val sCol = grabbed?.ink?.color ?: Color(PenPrefs.shapeColor)
                                 val sStyle = grabbed?.ink?.style ?: PenPrefs.shapeStyle
@@ -3883,13 +3898,17 @@ private fun PageView(
                                 live.width = sw
                                 live.style = sStyle
                                 live.sharp = true
-                                val a = grabbed?.other ?: Joints.nearestEnd(rest, start.x, start.y, joinReach)?.let { Pt(it.x, it.y, 0.5f) } ?: start
+                                val a = grabbed?.other ?: Joints.stick(rest, sides, start.x, start.y, joinReach)?.let { Pt(it.x, it.y, 0.5f) } ?: start
                                 var bEnd = grabbed?.pt ?: a
                                 var aim: ArrowSnap.Hit? = null
+                                var aimStart: ArrowSnap.Hit? = null
+                                /** بداية السهم ونهايته: الطرف المسحوب قد يكون بدايته. */
+                                fun first() = if (grabbedArrow != null && grabbed?.first == true) bEnd else a
+                                fun last() = if (grabbedArrow != null && grabbed?.first == true) a else bEnd
                                 /** أجزاء الشكل الجاهزة: الخط ثم رؤوس الأسهم (مثلث الرأس المغلق مملوء ومتصل دائمًا). */
                                 fun shapeInks(t: Long): List<Ink> {
                                     val fillIt = PenPrefs.shapeFill && kind.closed()
-                                    return ShapeBuilder.build(kind, a, bEnd, PenPrefs.shapeRounded, headStart, headEnd, sw, aim).mapIndexed { pi, pts ->
+                                    return ShapeBuilder.build(kind, first(), last(), PenPrefs.shapeRounded, headStart, headEnd, sw, aim, aimStart).mapIndexed { pi, pts ->
                                         val closedHead = pi > 0 && isClosedShape(pts)
                                         Ink(
                                             pts, sCol, sw, Tool.BALLPOINT, t, if (pi > 0) LineStyle.SOLID else sStyle, true,
@@ -3908,21 +3927,26 @@ private fun PageView(
                                         val ch = e.changes.firstOrNull { it.id == id } ?: break
                                         if (!ch.pressed) { ch.consume(); break }
                                         // لمسة على الدائرة بلا سحب لا تغيّر الخط
-                                        if (grabbed != null && movedJoint == null && (ch.position - down.position).getDistance() < viewConfiguration.touchSlop) {
+                                        if (grabbed != null && movedInks.isEmpty() && (ch.position - down.position).getDistance() < viewConfiguration.touchSlop) {
                                             ch.consume()
                                             continue
                                         }
                                         val at = Pt(ch.position.x / w + shiftX, ch.position.y / w + shiftY, 0.5f)
-                                        aim = if ((kind == ShapeKind.LINE || kind == ShapeKind.ELBOW || kind == ShapeKind.CURVE) && headEnd != ArrowHead.NONE) ArrowSnap.find(strokesNow, a, at) else null
+                                        bEnd = if (kind == ShapeKind.JOINT) Joints.place(rest, a, at, joinReach, sides) else at
+                                        if (headed && PenPrefs.arrowTrack) {
+                                            val straight = kind == ShapeKind.LINE && (headStart != ArrowHead.NONE || headEnd != ArrowHead.NONE)
+                                            aim = if (straight || headEnd != ArrowHead.NONE) ArrowSnap.find(strokesNow, first(), last()) else null
+                                            aimStart = if (straight) ArrowSnap.find(strokesNow, last(), first()) else null
+                                        }
                                         arrowTarget[0] = aim?.target
-                                        bEnd = if (kind == ShapeKind.JOINT) Joints.place(rest, a, at, joinReach) else at
-                                        if (grabbed != null && movedJoint == null) movedJoint = grabbed.ink
+                                        arrowTarget[1] = aimStart?.target
+                                        if (grabbed != null && movedInks.isEmpty()) movedInks = grabbedInks
                                         val parts = shapeInks(0L)
                                         livePts.clear()
                                         livePts.addAll(parts.first().pts)
                                         liveHeads.clear()
                                         liveHeads.addAll(parts.drop(1))
-                                        if (kind == ShapeKind.JOINT) liveJoint[0] = parts.first()
+                                        if (kind == ShapeKind.JOINT) liveJoint[0] = parts.first() else if (kind.closed()) liveShape[0] = parts.first()
                                         tick++
                                         ch.consume()
                                     }
@@ -3930,30 +3954,31 @@ private fun PageView(
                                     livePts.clear()
                                     live.sharp = false
                                     liveHeads.clear()
-                                    arrowTarget[0] = null
+                                    arrowTarget.fill(null)
                                     liveJoint[0] = null
+                                    liveShape[0] = null
                                     tick++
                                     val long = hypot(bEnd.x - a.x, bEnd.y - a.y) > 0.004f
                                     if (long && grabbed == null) {
                                         session.beginEdit()
                                         shapeInks(System.currentTimeMillis()).forEach { pendingInk.add(it); session.addInk(index, it) }
                                         session.endEdit()
-                                    } else if (long && grabbed != null && movedJoint != null) {
+                                    } else if (long && grabbedArrow != null && movedInks.isNotEmpty()) {
+                                        val made = shapeInks(grabbedArrow.shaft.t)
+                                        session.beginEdit()
+                                        pendingInk.addAll(made)
+                                        session.replaceInks(index, grabbedInks, made)
+                                        session.endEdit()
+                                    } else if (long && grabbed != null && movedInks.isNotEmpty()) {
                                         val made = grabbed.ink.copy(pts = if (grabbed.first) listOf(bEnd, a) else listOf(a, bEnd))
                                         session.beginEdit()
                                         pendingInk.add(made)
                                         session.replaceInk(index, grabbed.ink, made)
                                         session.endEdit()
                                     }
-                                    movedJoint = null
-                                    if (kind == ShapeKind.JOINT) {
-                                        // بلا خط جديد (لمسة أو إلغاء): لا شيء يتلاشى
-                                        angleFade = if (long) 1f else 0f
-                                        angleJob[0]?.cancel()
-                                        if (long) angleJob[0] = scope.launch {
-                                            androidx.compose.animation.core.animate(1f, 0f, animationSpec = androidx.compose.animation.core.tween(280)) { v, _ -> angleFade = v }
-                                        }
-                                    }
+                                    movedInks = emptyList()
+                                    // بلا خط جديد (لمسة أو إلغاء): لا شيء يتلاشى
+                                    if (kind == ShapeKind.JOINT || kind.closed()) fadeAngles(long)
                                 }
                                 continue
                             }
@@ -4025,6 +4050,7 @@ private fun PageView(
                                 livePts.addAll(shape)
                                 live.hasPred = false
                                 live.sharp = true
+                                liveShape[0] = Ink(shape, live.color, live.width, live.tool, shape = true)
                                 tick++
                             }
                             // «المسح بالخربشة»: الملاحظة اللاصقة تُفحص خطوطها بإحداثيات الصفحة
@@ -4085,6 +4111,7 @@ private fun PageView(
                                             snappedLive = next
                                             livePts.clear()
                                             livePts.addAll(next)
+                                            liveShape[0] = Ink(next, live.color, live.width, live.tool, shape = true)
                                             tick++
                                         } else if (hypot(ch.position.x - lastMoveX, ch.position.y - lastMoveY) > viewConfiguration.touchSlop) snapPen = pen
                                         ch.consume()
@@ -4129,6 +4156,7 @@ private fun PageView(
                             } finally {
                                 live.hasPred = false
                                 live.sharp = false
+                                liveShape[0] = null
                                 // بعد رفع القلم تختفي الحدود (وتعود مع التحويم إن دعمه الجهاز)
                                 if (erasing) {
                                     eraserCursor[0] = null
@@ -4169,6 +4197,10 @@ private fun PageView(
                                         // شكل مغلق مرتب بالقلم: يُملأ ملئاً خفيفاً بلونه إن كان «ملء الشكل» مفعّلاً
                                         val fillIt = shaped != null && PenPrefs.shapeFill && isClosedShape(pts)
                                         val ink = Ink(pts, live.color, live.width, live.tool, System.currentTimeMillis(), live.style, shaped != null, shapeFill = fillIt, fillAlpha = PenPrefs.shapeFillAlpha)
+                                        if (shaped != null) {
+                                            liveAngles[0] = ShapeSides.of(ink)?.let { Joints.corners(it) } ?: emptyList()
+                                            fadeAngles(true)
+                                        }
                                         if (noteTarget != null) session.addNoteInk(noteTarget, ink) else {
                                             // على النص المتحول: شخبطة/خط = حذف كلمة، ∧ = مكان إضافة (لا تُحفظ كحبر)
                                             if (shaped == null && AutoFont.gesture(session, index, ink)) {
@@ -4620,18 +4652,23 @@ private fun PageView(
                     drawInk(livePts, lc, live.width, live.tool, if (live.sharp) null else extra, style = live.style, sharp = live.sharp, density = pencilUnder, keep = false)
                 }
                 arrowTarget[0]?.let { drawArrowTarget(it) }
+                arrowTarget[1]?.let { if (it !== arrowTarget[0]) drawArrowTarget(it) }
                 if (liveHeads.isNotEmpty()) drawStack(liveHeads, { if (night) nightOf(it.color) else it.color })
-                if (PenPrefs.shapeActive && PenPrefs.shapeKind == ShapeKind.JOINT && !lassoNow && !AppController.readOnly) {
-                    val lj = liveJoint[0]
-                    val shown = Joints.lines(strokesNow).filter { it !== movedJoint }
-                    val paperNow = if (night) nightOf(paperColor) else paperColor
-                    val dark = paperNow.luminance() < 0.4f
-                    val angles = if (lj != null || PenPrefs.showAngles) Joints.angles(if (lj != null) shown + lj else shown) else emptyList()
-                    if (lj != null) liveAngles[0] = angles.filter { a -> a.lines.any { it === lj } }
-                    if (PenPrefs.showAngles) drawAngles(angles, dark)
-                    else if (lj != null) drawAngles(liveAngles[0], dark)
-                    else drawAngles(liveAngles[0], dark, angleFade)
-                    if (lj == null) drawKnobs(shown, night)
+                val lj = liveJoint[0]
+                val shapeNow = liveShape[0]
+                val bar = PenPrefs.shapeActive && !lassoNow && !AppController.readOnly
+                val seen = if (bar) shapeView.also { it.update(strokesNow, movedInks) } else null
+                if (lj != null && seen != null) liveAngles[0] = Joints.angles(seen.lines + lj, seen.shapes, only = lj)
+                if (shapeNow != null) liveAngles[0] = ShapeSides.of(shapeNow)?.let { Joints.corners(it) } ?: emptyList()
+                val dark = (if (night) nightOf(paperColor) else paperColor).luminance() < 0.4f
+                if (seen != null && PenPrefs.showAngles) {
+                    drawAngles(if (lj != null) Joints.angles(seen.lines + lj, seen.shapes) else seen.angles, dark)
+                    if (shapeNow != null) drawAngles(liveAngles[0], dark)
+                } else drawAngles(liveAngles[0], dark, if (lj != null || shapeNow != null) 1f else angleFade)
+                if (seen != null && movedInks.isEmpty() && livePts.isEmpty()) when (PenPrefs.shapeKind) {
+                    ShapeKind.JOINT -> drawKnobs(seen.freeEnds, night)
+                    ShapeKind.LINE -> drawKnobs(seen.arrowEnds, night)
+                    else -> Unit
                 }
             }
 

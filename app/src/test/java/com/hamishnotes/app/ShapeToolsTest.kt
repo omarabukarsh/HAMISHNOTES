@@ -91,19 +91,128 @@ class ShapeToolsTest {
         return Math.toDegrees(kotlin.math.atan2(t.y - (l.y + r.y) / 2f, t.x - (l.x + r.x) / 2f).toDouble()).toFloat()
     }
 
-    @Test fun onlyTheHeadOfAStraightArrowTurns() {
+    private fun deg(a: Pt, b: Pt) = Math.toDegrees(kotlin.math.atan2(b.y - a.y, b.x - a.x).toDouble()).toFloat()
+
+    @Test fun aStraightArrowBendsOnlyNearTheShapeAndItsHeadFollows() {
         val r = shape(ShapeKind.RECT, p(.6f, .4f), p(.8f, .6f))
         val a = p(.2f, .1f)
         val b = p(.58f, .5f)
-        val parts = arrow(ShapeKind.LINE, a, b, ArrowSnap.find(listOf(r), a, b))
-        assertEquals(listOf(a, b).map { it.x to it.y }, parts.first().map { it.x to it.y })
-        assertEquals(b.x, parts.last()[1].x, 0f)
-        assertEquals(0f, headAngle(parts), 0.5f)
-        // بلا شكل: كما كان
-        assertEquals(Math.toDegrees(kotlin.math.atan2(.4, .38)).toFloat(), headAngle(arrow(ShapeKind.LINE, a, b, null)), 0.5f)
-        // الرأس المغلق يبقى رأس سهم
-        val shut = arrow(ShapeKind.LINE, a, b, ArrowSnap.find(listOf(r), a, b), ArrowHead.CLOSED)
-        assertTrue(Ink(shut.last(), Color.Black, 0.003f, Tool.BALLPOINT, 1L, shape = true, shapeFill = true, fillAlpha = 1f).isArrowHead())
+        for (head in listOf(open, ArrowHead.CLOSED)) {
+            val parts = arrow(ShapeKind.LINE, a, b, ArrowSnap.find(listOf(r), a, b), head)
+            val body = parts.first()
+            assertEquals(15, body.size)
+            assertEquals(a.x to a.y, body.first().x to body.first().y)
+            assertEquals(b.x, parts.last()[1].x, 0f)
+            // الرأس على امتداد آخر الخط، عموديًا على الضلع
+            assertEquals(0f, headAngle(parts), 0.5f)
+            assertEquals(0f, deg(body[13], body[14]), 0.5f)
+            // مستقيم أكثر من ثلثي طوله، ولا انكسار بعده
+            assertTrue(kotlin.math.hypot(body[1].x - a.x, body[1].y - a.y) > .55f * kotlin.math.hypot(b.x - a.x, b.y - a.y))
+            body.zipWithNext { x, y -> deg(x, y) }.zipWithNext().forEach { (x, y) -> assertTrue("$x $y", kotlin.math.abs(x - y) < 9f) }
+        }
+        assertTrue(Ink(arrow(ShapeKind.LINE, a, b, ArrowSnap.find(listOf(r), a, b), ArrowHead.CLOSED).last(), Color.Black, 0.003f, Tool.BALLPOINT, 1L, shape = true, shapeFill = true, fillAlpha = 1f).isArrowHead())
+        // بلا شكل: مستقيم كله
+        val plain = arrow(ShapeKind.LINE, a, b, null)
+        assertEquals(2, plain.first().size)
+        assertEquals(deg(a, b), headAngle(plain), 0.5f)
+        // قصير: يبقى مستقيمًا
+        assertEquals(2, arrow(ShapeKind.LINE, p(.56f, .49f), b, ArrowSnap.find(listOf(r), p(.56f, .49f), b)).first().size)
+    }
+
+    @Test fun theArrowBendsSmoothlyAsThePenMoves() {
+        val r = shape(ShapeKind.RECT, p(.6f, .4f), p(.8f, .6f))
+        val a = p(.3f, .2f)
+        // طرف القلم يعبر المكان كله حول الشكل: لا قفزة في اتجاه الرأس بعيدًا عن الأركان ووسط الشكل
+        val angles = (0..200).map { val b = p(.5f + it * .0005f, .5f); headAngle(arrow(ShapeKind.LINE, a, b, ArrowSnap.find(listOf(r), a, b))) }
+        assertTrue(angles.zipWithNext().all { (x, y) -> kotlin.math.abs(x - y) < 4f })
+    }
+
+    @Test fun bothEndsBendAndTheArrowIsFoundAgain() {
+        val l = shape(ShapeKind.RECT, p(.1f, .2f), p(.3f, .4f))
+        val r = shape(ShapeKind.RECT, p(.6f, .5f), p(.8f, .7f))
+        val a = p(.31f, .3f)
+        val b = p(.59f, .6f)
+        val all = listOf(l, r)
+        for (start in ArrowHead.values()) for (end in listOf(open, ArrowHead.CLOSED)) {
+            val parts = ShapeBuilder.build(ShapeKind.LINE, a, b, false, start, end, .003f, ArrowSnap.find(all, a, b), ArrowSnap.find(all, b, a))
+            assertEquals(28, parts.first().size)
+            assertEquals(0f, deg(parts.first()[0], parts.first()[1]), 0.5f)
+            val inks = parts.mapIndexed { i, x ->
+                val shut = i > 0 && isClosedShape(x)
+                Ink(x, Color.Black, .003f, Tool.BALLPOINT, 7L, shape = true, shapeFill = shut, fillAlpha = if (shut) 1f else .3f)
+            }
+            val found = ArrowSnap.arrows(all + inks + shape(ShapeKind.ELBOW, a, b)).single()
+            assertEquals(inks.size, found.inks.size)
+            assertEquals(start, found.start)
+            assertEquals(end, found.end)
+            assertEquals(0f, kotlin.math.hypot(found.a.x - a.x, found.a.y - a.y), 1e-5f)
+            assertEquals(0f, kotlin.math.hypot(found.b.x - b.x, found.b.y - b.y), 1e-5f)
+        }
+    }
+
+    private fun sides(k: ShapeKind, a: Pt, b: Pt, rounded: Boolean) =
+        ShapeSides.of(Ink(ShapeBuilder.build(k, a, b, rounded, ArrowHead.NONE, ArrowHead.NONE, .003f).first(), Color.Black, .003f, Tool.BALLPOINT, 1L, shape = true))
+
+    @Test fun cornersComeFromTheSidesEvenWhenRounded() {
+        for (rounded in listOf(false, true)) {
+            val r = sides(ShapeKind.RECT, p(.2f, .2f), p(.5f, .4f), rounded)!!
+            assertEquals(listOf(90, 90, 90, 90), r.degrees)
+            assertEquals(.2f, r.corners[0].x, 1e-4f)
+            assertEquals(.2f, r.corners[0].y, 1e-4f)
+            assertEquals(1, Joints.corners(r).count { it.label })
+            val t = sides(ShapeKind.TRIANGLE, p(.2f, .2f), p(.53f, .41f), rounded)!!
+            assertEquals(3, t.size)
+            assertEquals(180, t.degrees.sum())
+            assertEquals(t.degrees[1], t.degrees[2])
+            assertEquals(3, Joints.corners(t).count { it.label })
+            assertEquals(360, sides(ShapeKind.DIAMOND, p(.2f, .2f), p(.53f, .41f), rounded)!!.degrees.sum())
+            for (k in listOf(ShapeKind.CIRCLE, ShapeKind.ELLIPSE, ShapeKind.LINE, ShapeKind.ELBOW, ShapeKind.CURVE)) assertNull("$k", sides(k, p(.2f, .2f), p(.53f, .41f), rounded))
+        }
+        val head = arrow(ShapeKind.LINE, p(.1f, .1f), p(.4f, .4f), null, ArrowHead.CLOSED).last()
+        assertNull(ShapeSides.of(Ink(head, Color.Black, .003f, Tool.BALLPOINT, 1L, shape = true, shapeFill = true, fillAlpha = 1f)))
+    }
+
+    @Test fun aTidiedPenShapeHasCornersAndAPlainStrokeHasNone() {
+        val c = listOf(p(.2f, .5f), p(.35f, .2f), p(.5f, .5f), p(.2f, .5f))
+        val drawn = c.zipWithNext().flatMap { (a, b) -> (0 until 20).map { p(a.x + (b.x - a.x) * it / 20f, a.y + (b.y - a.y) * it / 20f) } } + c.last()
+        val tidy = Ink(ShapeRecognizer.recognize(drawn)!!, Color.Black, .003f, Tool.FOUNTAIN, 1L, shape = true)
+        val s = ShapeSides.of(tidy)!!
+        assertEquals(3, s.size)
+        assertEquals(180, s.degrees.sum())
+        // بعد تكبيره وتدويره كذلك
+        val turned = tidy.copy(pts = tidy.pts.map { Pt(.3f + it.x * 1.3f * .8f - it.y * 1.3f * .6f, .1f + it.x * 1.3f * .6f + it.y * 1.3f * .8f, it.p) })
+        assertEquals(s.degrees, ShapeSides.of(turned)!!.degrees)
+        assertNull(ShapeSides.of(tidy.copy(pts = drawn, shape = false)))
+    }
+
+    @Test fun aLineSplitsTheCornerAndTheSide() {
+        for (rounded in listOf(false, true)) {
+            val t = sides(ShapeKind.TRIANGLE, p(.2f, .2f), p(.53f, .41f), rounded)!!
+            // من الركن الأعلى إلى القاعدة: ركن ينقسم وضلع مجموعه 180
+            val from = Joints.stick(emptyList(), listOf(t), .37f, .205f, .012f)!!
+            assertEquals(t.tips[0].x, from.x, 0f)
+            val to = Joints.place(emptyList(), from, p(.43f, .405f), .012f, listOf(t))
+            assertEquals(.41f, to.y, 1e-4f)
+            val l = line(from, to)
+            val shown = Joints.angles(listOf(l), listOf(t), only = l)
+            assertEquals(4, shown.size)
+            assertEquals(t.degrees[0], shown.filter { it.y < .3f }.sumOf { it.degrees })
+            assertEquals(180, shown.filter { it.y > .3f }.sumOf { it.degrees })
+            // الكل: زاويتا الركنين الآخرين أيضًا، والركن المقسوم لا يتكرر
+            assertEquals(6, Joints.angles(listOf(l), listOf(t)).size)
+            assertTrue(Joints.freeEnds(listOf(l), listOf(t)).isEmpty())
+            assertEquals(2, Joints.freeEnds(listOf(l)).size)
+            // قرب العمودي على الضلع يقف عند 90
+            val square = Joints.place(emptyList(), from, p(from.x + .004f, .405f), .012f, listOf(t))
+            assertEquals(from.x, square.x, 1e-4f)
+            assertEquals(listOf(90, 90), Joints.angles(listOf(line(from, square)), listOf(t)).filter { it.y > .4f && kotlin.math.abs(it.x - from.x) < .01f }.map { it.degrees })
+        }
+        // يبدأ من ضلع: يقف عند 90 معه، والضلع نفسه لا يجذب نهايته
+        val r = sides(ShapeKind.RECT, p(.2f, .2f), p(.5f, .4f), false)!!
+        val a = Joints.stick(emptyList(), listOf(r), .35f, .195f, .012f)!!
+        assertEquals(.2f, a.y, 1e-6f)
+        assertEquals(.35f, Joints.place(emptyList(), a, p(.353f, .1f), .012f, listOf(r)).x, 1e-4f)
+        assertEquals(.205f, Joints.place(emptyList(), a, p(.39f, .205f), .012f, listOf(r)).y, 0f)
     }
 
     @Test fun elbowAndCurveEnterTheShape() {

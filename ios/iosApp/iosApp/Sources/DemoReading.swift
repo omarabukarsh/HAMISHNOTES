@@ -65,7 +65,7 @@ extension Demo {
                 var teeth: [(CGFloat, CGFloat)] = []
                 for i in 0..<9 { teeth.append((x + CGFloat(i) * 0.025, i % 2 == 0 ? y + 0.05 : y)) }
                 let tall: [(CGFloat, CGFloat)] = [(x + 0.22, y - 0.03), (x + 0.22, y + 0.05)]
-                let dot: [(CGFloat, CGFloat)] = [(x + 0.1, y + 0.064), (x + 0.104, y + 0.064)]
+                let dot: [(CGFloat, CGFloat)] = [(x + 0.1, y + 0.055), (x + 0.104, y + 0.055)]
                 return [pen(teeth), pen(tall), pen(dot)]
             }
             var box = InkStroke(points: [CGPoint(x: W * 0.12, y: W * 0.24), CGPoint(x: W * 0.45, y: W * 0.24), CGPoint(x: W * 0.45, y: W * 0.42), CGPoint(x: W * 0.12, y: W * 0.42), CGPoint(x: W * 0.12, y: W * 0.24)], color: 0xFF1565C0, width: 2, t: InkKey.now())

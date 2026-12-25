@@ -240,12 +240,12 @@ jobs:
           WAIT=110 shot 154-read-scan-formula read-5 -hamishLight
           WAIT=60 shot 155-summary-pdf readpdf-0 -hamishLight
           # زاوية القائمة الجانبية وخطوط المكتبة
-          shot 280-lines-recent librecent -hamishEnglish -hamishLight
-          shot 281-lines-recent-dark librecent -hamishEnglish -hamishDark
-          shot 282-lines-subject nested -hamishEnglish -hamishLight
-          shot 283-lines-subject-dark nested -hamishEnglish -hamishDark
-          shot 284-lines-favorites-ar libfav -hamishLight
-          shot 285-lines-subject-ar-dark nested -hamishDark
+          shot 280-lines-recent librecent -hamishEnglish -hamishLight -hamishTab
+          shot 281-lines-recent-dark librecent -hamishEnglish -hamishDark -hamishTab
+          shot 282-lines-subject nested -hamishEnglish -hamishLight -hamishTab
+          shot 283-lines-subject-dark nested -hamishEnglish -hamishDark -hamishTab
+          shot 284-lines-favorites-ar libfav -hamishLight -hamishTab
+          shot 285-lines-subject-ar-dark nested -hamishDark -hamishTab
           shot 286-lines-no-tabs libnotabs -hamishEnglish -hamishLight
           # لغات الواجهة
           n=200

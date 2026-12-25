@@ -12,6 +12,9 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 
 /** مسار ناعم عبر النقاط. extra نقطة تنبؤية اختيارية تُضاف في النهاية (لا تُحفظ). */
 internal fun buildPath(pts: List<Pt>, w: Float, extra: Pt?): Path {
@@ -61,8 +64,8 @@ internal fun dashEffect(style: Int, strokePx: Float): PathEffect? = when (style)
 }
 
 /** يرسم خطًا محفوظًا بكل خصائصه (النمط والشكل). */
-internal fun DrawScope.drawStroke(s: Ink, color: Color, scaleW: Float = size.width) {
-    if (s.fill) drawFilled(s, color, scaleW) else drawInk(s.pts, color, s.width, s.tool, null, scaleW, s.style, s.shape, cached = s)
+internal fun DrawScope.drawStroke(s: Ink, color: Color, scaleW: Float = size.width, grainW: Float = scaleW) {
+    if (s.fill) drawFilled(s, color, scaleW) else drawInk(s.pts, color, s.width, s.tool, null, scaleW, s.style, s.shape, cached = s, grainW = grainW)
 }
 
 /** شفافية ملء الأشكال الافتراضية: تظليل خفيف بلون الشكل. */
@@ -87,9 +90,9 @@ internal fun DrawScope.drawUnder(s: Ink, color: Color, scaleW: Float = size.widt
 }
 
 /** يرسم مجموعة خطوط بترتيب الطبقات: الخلفية (هايلايتر وملء أشكال) ثم الكتابة. */
-internal fun DrawScope.drawStack(strokes: List<Ink>, colorOf: (Ink) -> Color, scaleW: Float = size.width) {
+internal fun DrawScope.drawStack(strokes: List<Ink>, colorOf: (Ink) -> Color, scaleW: Float = size.width, grainW: Float = scaleW) {
     for (s in strokes) if (s.inUnderlay()) drawUnder(s, colorOf(s), scaleW)
-    for (s in strokes) if (s.inOverlay()) drawStroke(s, colorOf(s), scaleW)
+    for (s in strokes) if (s.inOverlay()) drawStroke(s, colorOf(s), scaleW, grainW)
 }
 
 /** شكل حرف مملوء من حدوده (قاعدة nonzero كالخطوط)، مع تعريض اختياري حوله. */
@@ -121,19 +124,24 @@ internal fun DrawScope.drawInk(
     style: Int = LineStyle.SOLID,
     sharp: Boolean = false,
     /** خط محفوظ (ثابت): يُعاد استعمال مساره المبني بدل بنائه في كل إطار. */
-    cached: Ink? = null
+    cached: Ink? = null,
+    /** عرض الصفحة بالبكسل (لحبيبات قلم الرصاص) إن كانت النقاط نسبية لغيره، مثل الملاحظة اللاصقة. */
+    grainW: Float = scaleW
 ) {
     val n = pts.size + (if (extra != null) 1 else 0)
     if (n == 0) return
     val w = scaleW
+    if (tool == Tool.PENCIL) {
+        drawIntoCanvas { PencilInk.draw(it.nativeCanvas, if (extra != null) pts + extra else pts, color.toArgb(), width, w, grainW, style, sharp) }
+        return
+    }
     // خط متقطع/منقّط أو شكل: مسار بعرض ثابت
     if (style != LineStyle.SOLID || sharp) {
         val alpha = when (tool) {
             Tool.HIGHLIGHTER -> 0.35f
-            Tool.PENCIL -> 0.78f
             else -> 1f
         }
-        val px = width * w * (if (tool == Tool.PENCIL) 0.85f else 1f)
+        val px = width * w
         val path = if (sharp) polyPath(if (extra != null) pts + extra else pts, w) else buildPath(pts, w, extra)
         drawPath(
             path, color.copy(alpha = color.alpha * alpha),
@@ -155,11 +163,6 @@ internal fun DrawScope.drawInk(
             buildPath(pts, w, extra),
             color.copy(alpha = 0.35f),
             style = Stroke(width = width * w, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
-        Tool.PENCIL -> drawPath(
-            buildPath(pts, w, extra),
-            color.copy(alpha = 0.78f),
-            style = Stroke(width = width * w * 0.85f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
         else -> drawPath(
             buildPath(pts, w, extra),

@@ -28,8 +28,11 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
@@ -431,9 +434,16 @@ fun InkLayer(
         val img = base.image
         if (img == null) {
             // قبل جهوز الصورة الأولى: الرسم المباشر
-            strokes.forEach {
-                val col = if (night) nightOf(it.color) else it.color
-                if (under) drawUnder(it, col) else drawStroke(it, col)
+            var i = 0
+            while (i < strokes.size) {
+                val s = strokes[i]
+                val col = if (night) nightOf(s.color) else s.color
+                var j = i + 1
+                if (!under && s.tool == Tool.PENCIL && !s.fill) {
+                    while (j < strokes.size && strokes[j].tool == Tool.PENCIL && !strokes[j].fill && strokes[j].color == s.color) j++
+                    drawIntoCanvas { PencilInk.drawQuick(it.nativeCanvas, strokes.subList(i, j), col.toArgb(), size.width) }
+                } else if (under) drawUnder(s, col) else drawStroke(s, col)
+                i = j
             }
             return@Canvas
         }

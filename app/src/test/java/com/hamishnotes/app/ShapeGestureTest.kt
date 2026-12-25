@@ -226,4 +226,25 @@ class ShapeGestureTest {
         s.undo()
         assertEquals(0, ink.size)
     }
+
+    @Test fun pencilDrawsLiveAndAfterLifting() {
+        PenPrefs.shapeActive = false
+        AppController.selectTool(Tool.PENCIL)
+        settle()
+        pen(0.2f to 0.2f, 0.5f to 0.4f, 0.8f to 0.2f)
+        assertEquals(Tool.PENCIL, ink.single().tool)
+        draw()
+        // PDF: صورة شفافة في مكان الخط نفسه
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(rule.activity.applicationContext)
+        com.tom_roush.pdfbox.pdmodel.PDDocument().use { doc ->
+            val page = com.tom_roush.pdfbox.pdmodel.PDPage(com.tom_roush.pdfbox.pdmodel.common.PDRectangle(500f, 625f)).also { doc.addPage(it) }
+            Exporter.drawOverlay(doc, page, Exporter.snapshotOf(s)!!, 0)
+            val text = page.contents.use { it.readBytes().toString(Charsets.ISO_8859_1) }
+            val m = text.lines().filter { it.trim().endsWith(" cm") }.map { l -> l.trim().split(" ").dropLast(1).map { it.toFloat() } }.first { it[0] > 10f }
+            assertEquals(300f, m[0], 8f)
+            assertEquals(100f, m[4], 5f)
+            // أعلى الخط عند 0.2 من عرض الصفحة
+            assertEquals(625f - 100f, m[5] + m[3], 5f)
+        }
+    }
 }

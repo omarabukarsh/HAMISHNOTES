@@ -282,6 +282,8 @@ object PenInput {
      */
     fun pressureFor(type: PointerType, raw: Float, tool: Tool, speed: SpeedWidth, x: Float, y: Float, t: Long, widthPx: Float): Float {
         val pen = if (type == PointerType.Stylus || type == PointerType.Eraser) current() else null
+        // قلم الرصاص بلا ضغط: غمق ثابت متوسط (لا يتبع السرعة)
+        if (tool == Tool.PENCIL && (pen == null || pen.flatPressure || raw <= 0f)) return PencilInk.FLAT
         val base = when {
             pen == null -> speed.next(x, y, t, widthPx)
             pen.flatPressure || raw <= 0f -> speed.next(x, y, t, widthPx)

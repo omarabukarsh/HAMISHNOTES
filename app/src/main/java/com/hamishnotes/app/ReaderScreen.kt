@@ -3213,13 +3213,13 @@ private fun PageView(
     fun settlePending(drawnLists: List<List<Ink>>, under: Boolean) {
         layerDrawn[if (under) 0 else 1] = drawnLists
         if (pendingInk.isEmpty()) return
+        // ما يُرسم منها فوق الصور يُحسب من جديد مع كل صورة تتبدل (ReadyInk.drawMissing)
+        tick++
         fun shown(i: Int, p: Ink) = layerDrawn[i]?.let { ls -> ls.isNotEmpty() && ls.all { l -> l.any { it === p } } } ?: false
         val cur = strokesNow
-        val before = pendingInk.size
         pendingInk.removeAll { p ->
             ((!p.inUnderlay() || shown(0, p)) && (!p.inOverlay() || shown(1, p))) || cur.none { it === p }
         }
-        if (pendingInk.size != before) tick++
     }
 
     // تلاشي أثر الليزر وإبقاء نقطته حاضرة طالما القلم فوق الشاشة
@@ -3400,14 +3400,16 @@ private fun PageView(
         AudioMarkLayer(session, index, strokes, ratio, wPx, paperColor.takeIf { ref?.src?.startsWith("blank:") == true }, bmp, night)
 
         // الهايلايتر وملء الأشكال: تحت النص والكتابة
-        InkLayer("${session.id}:$index:u", underInk, night, visRect, Modifier.fillMaxSize(), under = true) { settlePending(it, under = true) }
+        InkLayer("${session.id}:$index:u", underInk, night, visRect, Modifier.fillMaxSize(), under = true, pending = pendingInk) { settlePending(it, under = true) }
         // الحي منها (أثناء الرسم) وما لم يظهر بعد في صورتها: تحت النص والكتابة أيضاً
         Canvas(Modifier.fillMaxSize()) {
             @Suppress("UNUSED_VARIABLE")
             val t = tick
             if (lassoDrawing[0]) return@Canvas
             session.waitingMarks[index]?.forEach { drawUnder(it, if (night) nightOf(it.color) else it.color) }
-            pendingInk.forEach { if (it.inUnderlay()) drawUnder(it, if (night) nightOf(it.color) else it.color) }
+            pendingInk.forEach {
+                if (it.inUnderlay()) ReadyInk.drawMissing(this, "${session.id}:$index:u", it, size.width) { drawUnder(it, if (night) nightOf(it.color) else it.color) }
+            }
             val lc = if (night) nightOf(live.color) else live.color
             // معاينة ملء الشكل أثناء السحب
             if (live.sharp && PenPrefs.shapeActive && PenPrefs.shapeFill && PenPrefs.shapeKind.closed() && livePts.size > 2) {
@@ -3498,7 +3500,7 @@ private fun PageView(
         }
 
         // الخطوط المثبّتة: صورة Bitmap للصفحة تُعرض بأمر واحد (InkLayer.kt)
-        InkLayer("${session.id}:$index", overInk, night, visRect, Modifier.fillMaxSize()) { settlePending(it, under = false) }
+        InkLayer("${session.id}:$index", overInk, night, visRect, Modifier.fillMaxSize(), pending = pendingInk) { settlePending(it, under = false) }
         // الملاحظات اللاصقة فوق الكتابة
         NotesLayer(session, index, night)
         // الأشرطة اللاصقة فوق كل شيء (Tape.kt)
@@ -4594,11 +4596,13 @@ private fun PageView(
                 pendingInk.forEach {
                     if (!it.inOverlay() || (rubFade && rubbed.any { r -> r === it })) return@forEach
                     val col = if (night) nightOf(it.color) else it.color
-                    if (!it.isPencil()) { drawStroke(it, col); return@forEach }
-                    val under = ReadyInk.density("${session.id}:$index", without = it)
-                    if (livePts.isEmpty() && !it.shape && it.style == LineStyle.SOLID && liveRaster.holds(it.pts))
-                        liveRaster.draw(this, it.pts, col, it.width, it.tool, visRect.value, liveGen[0], under)
-                    else drawStroke(it, col, density = under, keep = false)
+                    ReadyInk.drawMissing(this, "${session.id}:$index", it, size.width) {
+                        if (!it.isPencil()) { drawStroke(it, col); return@drawMissing }
+                        val under = ReadyInk.density("${session.id}:$index", without = it)
+                        if (livePts.isEmpty() && !it.shape && it.style == LineStyle.SOLID && liveRaster.holds(it.pts))
+                            liveRaster.draw(this, it.pts, col, it.width, it.tool, visRect.value, liveGen[0], under)
+                        else drawStroke(it, col, density = under, keep = false)
+                    }
                 }
                 val lc = if (night) nightOf(live.color) else live.color
                 if (live.tool == Tool.HIGHLIGHTER && !live.sharp) {

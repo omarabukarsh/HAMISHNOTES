@@ -75,6 +75,8 @@ final class PencilInkTests: XCTestCase {
         let go = one.pts
         one.pts = go + go.reversed() + go + go.reversed()
         XCTAssertEqual(try tone([one]).mean, t[2].mean, accuracy: 0.02)
+        // وقرب طرفي الذهاب والإياب أيضًا
+        XCTAssertEqual(try tone([one], 24...40).mean, try tone(many(4, 0.2), 24...40).mean, accuracy: 0.03)
         // المسح أو التراجع يعيد الدرجة السابقة
         XCTAssertEqual(try tone(many(1, 0.2)).mean, t[0].mean)
     }
@@ -84,6 +86,9 @@ final class PencilInkTests: XCTestCase {
         var dense = stroke(0.4, width: 12)
         dense.pts = stride(from: CGFloat(10), through: 190, by: 0.4).map { InkPt($0, 50, 0.4) }
         XCTAssertEqual(try tone([dense]).mean, try tone([stroke(0.4, width: 12)]).mean, accuracy: 0.01)
+        // خط سريع: نقاط متباعدة وقلم رفيع
+        func fast(_ step: CGFloat) -> InkStroke { InkStroke(pts: stride(from: CGFloat(5), through: 195, by: step).map { InkPt($0, 50, 0.4) }, width: 1.2, tool: .pencil) }
+        XCTAssertEqual(try tone([fast(63)]).mean, try tone([fast(2)]).mean, accuracy: 0.01)
         let bend = InkStroke(pts: (0...40).map { InkPt(40 + CGFloat($0) * 1.5, 50, 0.4) } + (1...30).map { InkPt(100, 50 + CGFloat($0) * 1.5, 0.4) }, width: 12, tool: .pencil)
         XCTAssertEqual(try tone([bend], 90...100).mean, try tone([dense], 90...100).mean, accuracy: 0.05)
     }

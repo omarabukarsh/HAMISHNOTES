@@ -35,7 +35,7 @@ enum PencilInk {
     static func pass(_ s: Float, _ f: Float) -> Float { s <= 0 ? f : min(full, s + build * f * (full - s)) }
 
     /// قطعة قصيرة من الخط (بالبكسل): بدايتها ونهايتها، ونصف عرضها، وشدتها، وطول الخط حتى نهايتها.
-    private struct Piece { var ax: Float, ay: Float, bx: Float, by: Float, r: Float, v: Float, s: Float }
+    private struct Piece { var ax: Float, ay: Float, bx: Float, by: Float, r: Float, v: Float, from: Float, s: Float }
     /// خط جاهز للرسم: قطع (قلم حر)، أو صورة شدة (متقطع أو شكل). gap: بعد هذا الطول يكون اللمس مرورًا ثانيًا.
     private struct Prepared { var pieces: [Piece] = []; var flat: Flat?; var gap: Float; var s: Float; var box: CGRect }
     private final class Flat {
@@ -105,7 +105,7 @@ enum PencilInk {
     private static func prepare(_ s: InkStroke, scale: CGFloat, ox: CGFloat, oy: CGFloat, w: Int, h: Int, base: inout Float) -> Prepared? {
         guard let f = s.pts.first, s.width > 0 else { return nil }
         let px = s.width * scale
-        let gap = Float(px * 2.5 + 2)
+        let gap = Float(px * 1.2 + 1)
         base += gap + 1
         let b = s.renderBounds.insetBy(dx: -s.width - 1, dy: -s.width - 1)
         let box = CGRect(x: b.minX * scale + ox, y: b.minY * scale + oy, width: b.width * scale, height: b.height * scale)
@@ -143,8 +143,9 @@ enum PencilInk {
         func add(_ q: CGPoint, _ p: CGFloat, force: Bool) {
             let e = at(q), d = hypotf(e.0 - from.0, e.1 - from.1)
             if d < step && !force { return }
+            let start = base
             base += d
-            out.append(Piece(ax: from.0, ay: from.1, bx: e.0, by: e.1, r: Float(max(px * widthOf(p), 1) / 2), v: Float(strengthOf(p)), s: base))
+            out.append(Piece(ax: from.0, ay: from.1, bx: e.0, by: e.1, r: Float(max(px * widthOf(p), 1) / 2), v: Float(strengthOf(p)), from: start, s: base))
             from = e
         }
         let n = s.pts.count
@@ -182,8 +183,9 @@ enum PencilInk {
         buf.initialize(repeating: 0, count: n * 2)
         seen.initialize(repeating: -1e9, count: n)
         var any = false
-        @inline(__always) func touch(_ i: Int, _ f: Float, _ s: Float, _ gap: Float) {
-            if s - seen[i] > gap {
+        @inline(__always) func touch(_ i: Int, _ f: Float, _ from: Float, _ s: Float, _ gap: Float) {
+            // من بداية القطعة: قطعتان طويلتان متتاليتان (خط سريع) ليستا مرورين
+            if from - seen[i] > gap {
                 if now[i] > 0 { done[i] = done[i] <= 0 ? now[i] : min(full, done[i] + build * now[i] * (full - done[i])) }
                 now[i] = f
             } else if f > now[i] {
@@ -198,7 +200,7 @@ enum PencilInk {
                 for y in max(t, g.y)..<max(max(t, g.y), min(b, g.y + g.h)) {
                     for x in max(l, g.x)..<max(max(l, g.x), min(r, g.x + g.w)) {
                         let v = g.data[(y - g.y) * row + x - g.x]
-                        if v > 0 { touch((y - t) * tw + x - l, Float(v) / 255, q.s, 0); any = true }
+                        if v > 0 { touch((y - t) * tw + x - l, Float(v) / 255, q.s, q.s, 0); any = true }
                     }
                 }
                 continue
@@ -233,7 +235,7 @@ enum PencilInk {
                             let e3: Float = p.v * min(1, max(0, r3 - d))
                             f = max(e1, max(e2, e3))
                         }
-                        if f > 0 { touch(line + x, f, p.s, q.gap) }
+                        if f > 0 { touch(line + x, f, p.from, p.s, q.gap) }
                     }
                 }
             }

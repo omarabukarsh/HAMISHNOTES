@@ -322,7 +322,7 @@ jobs:
           grep -q "TEST SUCCEEDED" signin.log
       # علامات التسجيل وشريط التحديد (170)، والتصغير بإصبعين مع تصوير الشاشة (180)
       - name: Audio marks and zoom (UI tests)
-        if: ${{ contains(format(' {0} ', inputs.shots), ' 170 ') || contains(format(' {0} ', inputs.shots), ' 180 ') || contains(format(' {0} ', inputs.shots), ' 190 ') }}
+        if: ${{ contains(format(' {0} ', inputs.shots), ' 170 ') || contains(format(' {0} ', inputs.shots), ' 180 ') || contains(format(' {0} ', inputs.shots), ' 190 ') || contains(format(' {0} ', inputs.shots), ' 230 ') }}
         working-directory: ios/iosApp
         shell: bash
         run: |
@@ -346,6 +346,7 @@ jobs:
           S=" ${{ inputs.shots }} "
           if [[ "$S" == *" 170 "* ]]; then ui testAudioMarks; fi
           if [[ "$S" == *" 190 "* ]]; then ui testTranslate; fi
+          if [[ "$S" == *" 230 "* ]]; then ui testShapes; fi
           if [[ "$S" == *" 180 "* ]]; then
             xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$GITHUB_WORKSPACE/shots/180-zoom.mp4" &
             pid=$!

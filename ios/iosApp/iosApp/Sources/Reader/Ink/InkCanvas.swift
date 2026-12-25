@@ -95,6 +95,8 @@ final class InkInput: UIGestureRecognizer {
 /// حبر الصفحة المثبّت: يُرسم مرة، ويُعاد رسم الجزء المتغير فقط.
 final class InkStaticView: UIView {
     var strokes: [InkStroke] = []
+    /// خط قلم الرصاص الجاري: يُرسم هنا مباشرة بحبيباته (الجزء المتغير فقط).
+    var live: InkStroke?
     var k: CGFloat = 1
     /// نقطة الصفحة في أعلى يسار الطبقة (للنافذة المكبّرة التي تعرض جزءًا من الصفحة).
     var origin: CGPoint = .zero
@@ -110,13 +112,14 @@ final class InkStaticView: UIView {
     required init?(coder: NSCoder) { fatalError() }
 
     override func draw(_ rect: CGRect) {
-        guard let c = UIGraphicsGetCurrentContext(), !strokes.isEmpty, k > 0 else { return }
+        guard let c = UIGraphicsGetCurrentContext(), !strokes.isEmpty || live != nil, k > 0 else { return }
         // الحبر بألوانه كما اختيرت في كل المظاهر
         c.scaleBy(x: k, y: k)
         c.translateBy(x: -origin.x, y: -origin.y)
         let pr = CGRect(x: rect.minX / k + origin.x, y: rect.minY / k + origin.y, width: rect.width / k, height: rect.height / k)
         let visible = strokes.filter { let b = $0.renderBounds; return !b.isNull && b.intersects(pr) }
         InkRender.drawStack(visible, in: c)
+        if let l = live { InkRender.draw(l, in: c) }
     }
 }
 
@@ -193,6 +196,17 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
     private var eraseChanged = false
     private var lastErase: CGPoint?
     private var active = false
+    /// ما رُسم من ذيل خط قلم الرصاص (مع التنبؤ)، وعدد نقاطه: يُعاد رسمه في الحركة التالية.
+    private var liveTail = CGRect.null
+    private var liveShown = 0
+    /// ظهر الشكل المرتب («ارسم وأبقِ»): الخط المرسوم باليد يختفي ولا يطول.
+    var frozen = false {
+        didSet {
+            guard frozen != oldValue else { return }
+            for l in [liveFill, liveLine, livePredict] { l.isHidden = frozen }
+            if frozen { dropPencil() }
+        }
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -255,6 +269,15 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         staticView.setNeedsDisplay()
     }
 
+    /// يخفي خطًا واحدًا أثناء سحب طرفه (nil = يظهر كل شيء).
+    func hideStroke(_ i: Int?) {
+        var s = drawing.strokes
+        if let i = i, s.indices.contains(i) { s.remove(at: i) }
+        guard s.count != staticView.strokes.count else { return }
+        staticView.strokes = s
+        staticView.setNeedsDisplay()
+    }
+
     /// يضيف خطًا (أو أكثر) في آخر الحبر ويرسمه وحده.
     func append(_ strokes: [InkStroke]) {
         guard !strokes.isEmpty else { return }
@@ -286,6 +309,9 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         let raw: CGFloat
         if t.type == .pencil {
             raw = InkPen.pencilPressure(force: t.force, maxForce: t.maximumPossibleForce)
+        } else if config.tool == .pencil {
+            // قلم الرصاص بلا ضغط: غمق ثابت، لا يتبع السرعة
+            raw = PencilInk.flat
         } else {
             raw = speed.next(p, time: t.timestamp, pageW: pageW)
         }
@@ -326,6 +352,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
             for c in all { eraseTo(pagePoint(c)) }
             return
         }
+        if frozen { return }
         let follow = CGFloat(1 - config.stabilize * 0.85)
         let minGap = 0.4 / max(0.0001, k)
         for c in all {
@@ -374,6 +401,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         let stroke = finishedStroke()
         if let s = stroke {
             // الخط المكتمل يُرسم في الطبقة الثابتة الآن، قبل إزالة الخط الحي، في الإطار نفسه: لا وميض ولا تبدّل
+            dropPencil()
             onStroke?(s)
             staticView.layer.displayIfNeeded()
         }
@@ -460,6 +488,32 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         CATransaction.commit()
         livePath = CGMutablePath()
         outline = nil
+        dropPencil()
+    }
+
+    /// يزيل خط قلم الرصاص الحي من الطبقة.
+    private func dropPencil() {
+        guard let l = staticView.live else { return }
+        staticView.live = nil
+        staticView.isHidden = drawing.strokes.isEmpty
+        redraw(l.renderBounds.union(liveTail))
+        liveTail = .null
+        liveShown = 0
+    }
+
+    /// قلم الرصاص الحي: يُرسم في الطبقة الثابتة نفسها بحبيباته، ويُعاد رسم آخره فقط في كل حركة.
+    private func updatePencil(_ predicted: [InkPt]) {
+        guard !frozen else { return }
+        var s = InkStroke(pts: pts + predicted, color: config.color, width: config.width, tool: .pencil)
+        s.style = config.style
+        var tail = InkStroke(pts: Array(s.pts[max(0, min(liveShown, pts.count) - 3)...]), width: config.width, tool: .pencil)
+        tail.style = config.style
+        let now = tail.renderBounds
+        staticView.live = s
+        staticView.isHidden = false
+        redraw(now.union(liveTail))
+        liveTail = now
+        liveShown = pts.count
     }
 
     /// نقطة جديدة لقلم الحبر/الفرشاة: ما اكتمل من حدود الخط يُضاف إلى المسار الحي الثابت (لا يُعاد حسابه).
@@ -475,6 +529,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
     private func updateLive(predicted: [InkPt]) {
         guard !pts.isEmpty else { return }
         let tool = config.tool
+        if tool == .pencil { updatePencil(predicted); return }
         let scale = toLayer
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -509,7 +564,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         var tr = scale
         liveLine.path = path.copy(using: &tr)
         liveLine.strokeColor = col
-        liveLine.lineWidth = config.width * (tool == .pencil ? 0.85 : 1) * k
+        liveLine.lineWidth = config.width * k
         liveLine.opacity = Float(InkRender.alpha(tool))
         let d = InkRender.dash(config.style, width: config.width * k)
         liveLine.lineDashPattern = d.isEmpty || !tool.isPen ? nil : d.map { NSNumber(value: Double($0)) }

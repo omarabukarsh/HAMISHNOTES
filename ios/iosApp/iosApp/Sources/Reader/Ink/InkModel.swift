@@ -43,6 +43,8 @@ struct InkStroke: Equatable {
     /// للحروف المحوّلة: الكلمة التي ينتمي إليها الحرف ورقمها.
     var word = ""
     var wid: Int64 = 0
+    /// خط من أداة «خطوط متصلة»: تلتصق أطرافه بمثيلاته.
+    var joint = false
 
     static let defaultFillAlpha: CGFloat = 0.2
 
@@ -87,6 +89,7 @@ struct InkStroke: Equatable {
     /// أقصى سماكة يُرسم بها الخط (قلم الحبر والفرشاة يتبعان الضغط).
     var maxDrawnWidth: CGFloat {
         if fill { return max(0, width) }
+        if tool == .pencil { return width * 1.12 }
         if shape || style != .solid { return width }
         switch tool {
         case .fountain: return width * 1.4
@@ -244,6 +247,7 @@ extension InkDrawing {
         s += ",\"k\":\"" + st.tool.inkName + "\",\"t\":" + String(st.t)
         if st.style != .solid { s += ",\"ls\":" + String(st.style.rawValue) }
         if st.shape { s += ",\"sh\":true" }
+        if st.joint { s += ",\"jn\":true" }
         if st.fill { s += ",\"fl\":true" }
         if st.lineF >= 0 {
             s += ",\"lf\":"
@@ -319,5 +323,6 @@ extension InkStroke {
         fillAlpha = InkStroke.d(o["sfa"]) ?? InkStroke.defaultFillAlpha
         word = o["wd"] as? String ?? ""
         wid = (o["wi"] as? NSNumber)?.int64Value ?? 0
+        joint = (o["jn"] as? NSNumber)?.boolValue ?? false
     }
 }

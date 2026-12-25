@@ -10,13 +10,9 @@ enum InkRender {
                        blue: CGFloat(argb & 0xFF) / 255, alpha: (a == 0 ? 1 : a) * alpha).cgColor
     }
 
-    /// شفافية القلم (الهايلايتر وقلم الرصاص شفافان).
+    /// شفافية القلم (الهايلايتر شفاف؛ وقلم الرصاص شفافيته من حبيباته: PencilInk).
     static func alpha(_ tool: Tool) -> CGFloat {
-        switch tool {
-        case .highlighter: return 0.35
-        case .pencil: return 0.78
-        default: return 1
-        }
+        tool == .highlighter ? 0.35 : 1
     }
 
     /// مسار ناعم عبر النقاط (منحنيات تمر بمنتصفات النقاط)؛ extra نقاط تنبؤية تُضاف في النهاية.
@@ -75,8 +71,10 @@ enum InkRender {
     }
 
     /// يرسم خطًا واحدًا في طبقة الكتابة حسب نوع القلم. extra: نقاط تنبؤية للخط الحي (لا تُحفظ).
-    static func draw(_ s: InkStroke, in c: CGContext, extra: [InkPt] = []) {
+    /// forced: دقة قلم الرصاص في ملفات PDF.
+    static func draw(_ s: InkStroke, in c: CGContext, extra: [InkPt] = [], forced: CGFloat? = nil) {
         if s.fill { drawGlyph(s, in: c); return }
+        if s.tool == .pencil { PencilInk.draw(s, in: c, extra: extra, forced: forced); return }
         let n = s.pts.count + extra.count
         guard n > 0, s.width > 0 else { return }
         c.saveGState()
@@ -84,7 +82,7 @@ enum InkRender {
         c.setLineCap(.round)
         // خط متقطع/منقّط أو شكل: مسار بعرض ثابت
         if s.style != .solid || s.shape {
-            let w = s.width * (s.tool == .pencil ? 0.85 : 1)
+            let w = s.width
             c.setStrokeColor(cg(s.color, alpha: alpha(s.tool)))
             c.setLineWidth(w)
             // الأشكال بوصلات حادة (الزوايا المستديرة مبنية في نقاط الشكل نفسه)
@@ -109,7 +107,7 @@ enum InkRender {
         default:
             c.setLineJoin(.round)
             c.setStrokeColor(cg(s.color, alpha: alpha(s.tool)))
-            c.setLineWidth(s.width * (s.tool == .pencil ? 0.85 : 1))
+            c.setLineWidth(s.width)
             c.addPath(smoothPath(s.pts, extra: extra))
             c.strokePath()
         }
@@ -155,7 +153,9 @@ enum InkRender {
         }
         for s in strokes where s.inUnderlay { drawUnder(s, in: c) }
         if multiplyUnder { c.restoreGState() }
-        for s in strokes where s.inOverlay { draw(s, in: c) }
+        // سياق PDF بلا بكسلات: قلم الرصاص يدخله صورًا شفافة بدقة ثابتة
+        let forced: CGFloat? = multiplyUnder && strokes.contains(where: { $0.tool == .pencil }) && c.width == 0 ? PencilInk.exportScale : nil
+        for s in strokes where s.inOverlay { draw(s, in: c, forced: forced) }
     }
 }
 

@@ -31,6 +31,8 @@ final class HoldTracker: UIGestureRecognizer {
     private var timer: Timer?
     private var tracking = false
     private var fired = false
+    /// ظهر الشكل المرتب: الحركة بعده تغيّر حجمه ولا تلغيه.
+    var locked = false
 
     private func arm() {
         timer?.invalidate()
@@ -50,6 +52,7 @@ final class HoldTracker: UIGestureRecognizer {
         guard let t = touches.first, t.type == .pencil || fingerWrites, (event.allTouches?.count ?? 1) == 1 else { tracking = false; return }
         tracking = true
         fired = false
+        locked = false
         pts = [lastPt]
         onTrack?(lastPt)
         arm()
@@ -57,6 +60,7 @@ final class HoldTracker: UIGestureRecognizer {
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let p = touches.first?.location(in: view) else { return }
         if tracking { pts.append(p); onTrack?(p) }
+        if locked { return }
         if hypot(p.x - lastPt.x, p.y - lastPt.y) > 6 {
             lastMove = CACurrentMediaTime(); lastPt = p
             if tracking {
@@ -126,6 +130,9 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
     private var noteEditor: NoteTextEditor?
     /// مضلع ملء الشكل المرتب الأخير (ارسم وأبقِ مع الملء)، بإحداثيات الكانفاس.
     private var pendingFill: [CGPoint]?
+    /// «ارسم وأبقِ» والقلم ما زال على الشاشة: الشكل كما تُعرّف عليه وموضع القلم حينها، والشكل بحجمه الآن.
+    private var held: (shape: [[CGPoint]], from: CGPoint, moved: Bool)?
+    private var heldShape: [[CGPoint]]?
     private var lastTouchType: UITouch.TouchType = .direct
     private var k: CGFloat = 1
     /// كل ما فوق الصفحة داخل هذه الحاوية: حجمها بنقاط الشاشة الفعلية (حجم الصفحة × نسبة العرض)،
@@ -187,7 +194,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         // القلم يكتب فوق النصوص والملاحظات والصور مع أدوات الكتابة؛ مع التحديد وأدوات الإدراج يلمس العناصر
         topLayer.pencilPasses = { [weak self] in !AppController.shared.lassoActive && !(self?.insertOn ?? false) }
         hold.onHold = { [weak self] pts in self?.showHoldPreview(pts) }
-        hold.onTrack = { [weak self] p in self?.showEraserCursor(p); self?.trackTapeErase(p) }
+        hold.onTrack = { [weak self] p in self?.showEraserCursor(p); self?.resizeHeld(p); self?.trackTapeErase(p) }
         content.addSubview(topLayer)
         tapeView.pageW = size.width
         tapeView.onTape = { [weak self] pts, w in
@@ -215,6 +222,9 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         shapes.onShape = { [weak self] strokes in self?.commitShape(strokes) }
         // إعدادات الشكل (اللون، السماكة، الملء وشفافيته، الرؤوس، النمط) تُقرأ عند بدء كل شكل: تسري فورًا
         shapes.onBegin = { [weak self] in self?.configureShapes() }
+        shapes.strokes = { [weak self] in self?.canvas.drawing.strokes ?? [] }
+        shapes.onDrag = { [weak self] id in self?.canvas.hideStroke(id) }
+        shapes.onMove = { [weak self] id, a, b in self?.moveJoint(id, a, b) }
         content.addSubview(shapes)
 
 
@@ -298,11 +308,42 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
     private func showHoldPreview(_ pts: [CGPoint]) {
         let c = AppController.shared
         guard pts.count > 3, c.drawAndHold, c.tool.isPen, !c.shapeActive, !c.lassoActive, !canvas.isHidden, canvas.isUserInteractionEnabled,
-              let r = ShapeRecognizer.recognize(pts, pageW: pageSize.width * k) else {
-            holdPreview.path = nil
-            holdFill.path = nil
+              let r = ShapeRecognizer.recognize(pts, pageW: pageSize.width * k), let at = pts.last else {
+            dropHeld()
             return
         }
+        // الشكل ظهر والقلم ما زال على الشاشة: تحريكه الآن يغيّر الحجم، والخط المرسوم باليد يختفي
+        held = (r, at, false)
+        heldShape = r
+        hold.locked = true
+        canvas.frozen = true
+        drawHeld(r)
+    }
+
+    /// تحريك القلم بعد ظهور الشكل: المغلق يكبر أو يصغر حول مركزه، والخط يتبع القلم.
+    private func resizeHeld(_ p: CGPoint?) {
+        guard let p = p, var h = held else { return }
+        if !h.moved {
+            guard hypot(p.x - h.from.x, p.y - h.from.y) > 8 else { return }
+            h.moved = true
+            held = h
+        }
+        let r = HoldResize.apply(h.shape, from: h.from, to: p, W: pageSize.width * k)
+        heldShape = r
+        drawHeld(r)
+    }
+
+    private func dropHeld() {
+        held = nil
+        heldShape = nil
+        hold.locked = false
+        canvas.frozen = false
+        holdPreview.path = nil
+        holdFill.path = nil
+    }
+
+    private func drawHeld(_ r: [[CGPoint]]) {
+        let c = AppController.shared
         let p = UIBezierPath()
         for path in r {
             guard let f = path.first else { continue }
@@ -486,6 +527,8 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         laser.width = Sizes.width(.laser, c.sizeFor(.laser)) * k
         laser.mode = c.laserMode
         shapes.isHidden = !shapeOn
+        shapes.pageK = k
+        if shapeOn { shapes.kind = c.shapeKind; shapes.showJoints() }
         canvas.isUserInteractionEnabled = !laserOn && !shapeOn && !tapeOn && !c.readOnly
         // أداة من القسم الأوسط (الدرج، النص، الملاحظة) نشطة: القلم لا يكتب، ونقرته تذهب لها
         canvas.writingEnabled = canvas.isUserInteractionEnabled && !c.lassoActive && !insertOn
@@ -545,6 +588,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         inkPending = false
         canvas.k = k
         canvas.setDrawing(d)
+        if !shapes.isHidden { shapes.showJoints() }
         audioMarks.schedule()
     }
 
@@ -572,8 +616,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
 
     private func inkEnded() {
         AutoFont.shared.penUp()
-        holdPreview.path = nil
-        holdFill.path = nil
+        dropHeld()
         eraserCursor.path = nil
         // الرجوع إلى القلم تلقائيًا بعد المسح
         let c = AppController.shared
@@ -603,8 +646,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
             shape = true
         }
         hold.consume()
-        holdPreview.path = nil
-        holdFill.path = nil
+        dropHeld()
         if !shape && st.tool.isPen {
             // شخبطة أو خط فوق كلمة متحوّلة = حذفها، و∧ = مكان إضافة: الخط لا يُحفظ
             if AutoFont.shared.gesture(s, pageId: pageId, stroke: st) { return }
@@ -628,9 +670,15 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
     /// «ارسم وأبقِ»: القلم ثبت لحظة قبل رفعه والخط يشبه شكلًا، فيصير شكلًا مرتبًا (ويُملأ إن كان الملء مفعّلًا).
     private func restyle(_ st: InkStroke) -> [InkStroke]? {
         let c = AppController.shared
-        let raw = canvas.lastRaw.count > 3 ? canvas.lastRaw : st.pts.map { $0.cg }
-        guard c.drawAndHold, hold.heldNow, raw.count > 3,
-              let r = ShapeRecognizer.recognize(raw, pageW: pageSize.width) else { return nil }
+        let r: [[CGPoint]]
+        if c.drawAndHold, let h = heldShape {
+            r = h.map { $0.map { CGPoint(x: $0.x / k, y: $0.y / k) } }
+        } else {
+            let raw = canvas.lastRaw.count > 3 ? canvas.lastRaw : st.pts.map { $0.cg }
+            guard c.drawAndHold, hold.heldNow, raw.count > 3,
+                  let made = ShapeRecognizer.recognize(raw, pageW: pageSize.width) else { return nil }
+            r = made
+        }
         let fillPoly = c.shapeFill ? PageOverlayView.closedPolygon(r) : nil
         return r.map { path in
             var s = InkStroke(points: path, color: st.color, width: st.width, tool: st.tool, t: st.t, style: st.style, shape: true)
@@ -649,6 +697,15 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         let page = strokes.map { $0.transformed(CGAffineTransform(scaleX: 1 / k, y: 1 / k)) }
         canvas.append(page)
         s.inkChanged(pageId, canvas.drawing)
+    }
+
+    /// سُحب طرف خط متصل: يتحرك مكانه في الحبر نفسه، خطوةً واحدة في التراجع.
+    private func moveJoint(_ id: Int, _ a: CGPoint, _ b: CGPoint) {
+        guard let s = session, canvas.drawing.strokes.indices.contains(id) else { return }
+        var d = canvas.drawing
+        d.strokes[id].pts = [InkPt(a.x / k, a.y / k, 0.5), InkPt(b.x / k, b.y / k, 0.5)]
+        canvas.setDrawing(d)
+        s.inkChanged(pageId, d)
     }
 
     // ======================================================== التمييز والتقاط النص
@@ -1588,6 +1645,20 @@ final class ShapeCaptureView: UIView {
     private var start: CGPoint?
     private var end: CGPoint?
     private let preview = CAShapeLayer()
+    /// حبر الصفحة (بنقاطها)، ونسبة نقاط هذه الطبقة إليها: لالتصاق الخطوط واتجاه السهم.
+    var strokes: () -> [InkStroke] = { [] }
+    var pageK: CGFloat = 1
+    /// نُقل خط متصل (مكانه في الحبر) إلى طرفين جديدين بنقاط هذه الطبقة.
+    var onMove: ((Int, CGPoint, CGPoint) -> Void)?
+    /// يُسحب طرف هذا الخط الآن (nil = انتهى): يختفي من الحبر المثبّت.
+    var onDrag: ((Int?) -> Void)?
+    private let joints = JointOverlay()
+    private let target = CAShapeLayer()
+    /// الخطوط المتصلة عند بدء الرسم، والطرف المسحوب وبُعد القلم عنه، وهل تحرك.
+    private var lines: [Joints.Line] = []
+    private var drag: (end: Joints.End, off: CGPoint)?
+    private var moved = false
+    private var inkNow: [InkStroke] = []
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -1596,9 +1667,13 @@ final class ShapeCaptureView: UIView {
         preview.lineCap = .round
         preview.lineJoin = .miter
         headPreview.lineJoin = .miter
+        layer.addSublayer(target)
         layer.addSublayer(fillPreview)
         layer.addSublayer(preview)
         layer.addSublayer(headPreview)
+        joints.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        joints.frame = bounds
+        addSubview(joints)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -1613,20 +1688,50 @@ final class ShapeCaptureView: UIView {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let t = touches.first, accept(t) else { return }
         onBegin?()
-        start = t.location(in: self)
-        end = start
+        let p = t.location(in: self)
+        start = p
+        end = p
+        moved = false
+        drag = nil
+        inkNow = strokes()
+        if kind == .joint {
+            lines = Joints.lines(inkNow, k: pageK)
+            if let e = Joints.grab(lines, p, gap: JointOverlay.gap, reach: ShapeCaptureView.reach, margin: JointOverlay.margin, page: bounds.size) {
+                drag = (e, CGPoint(x: p.x - e.pt.x, y: p.y - e.pt.y))
+                lines.removeAll { $0.id == e.line.id }
+                start = e.other
+                end = e.pt
+                // حتى يتحرك القلم: كما كان
+                return
+            }
+            start = Joints.nearestEnd(lines, p, reach: ShapeCaptureView.reach) ?? p
+        }
         update()
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let t = touches.first, start != nil else { return }
-        end = t.location(in: self)
+        guard let t = touches.first, let a = start else { return }
+        var p = t.location(in: self)
+        if kind == .joint {
+            if let d = drag {
+                p = CGPoint(x: p.x - d.off.x, y: p.y - d.off.y)
+                if !moved, hypot(p.x - d.end.pt.x, p.y - d.end.pt.y) < 6 { return }
+            }
+            p = Joints.place(lines, from: a, to: p, reach: ShapeCaptureView.reach, W: bounds.width)
+        }
+        if !moved, let d = drag { onDrag?(d.end.line.id) }
+        moved = true
+        end = snapArrow(a, p)
         update()
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         defer { clear() }
         guard let a = start, let b = end, hypot(b.x - a.x, b.y - a.y) > 6 else { return }
+        if let d = drag {
+            if moved { onMove?(d.end.line.id, d.end.first ? b : a, d.end.first ? a : b) }
+            return
+        }
         onShape?(shapeStrokes(a, b))
     }
 
@@ -1634,12 +1739,39 @@ final class ShapeCaptureView: UIView {
 
     private func clear() {
         start = nil; end = nil
-        preview.path = nil; fillPreview.path = nil; headPreview.path = nil
+        preview.path = nil; fillPreview.path = nil; headPreview.path = nil; target.path = nil
+        if drag != nil { onDrag?(nil) }
+        drag = nil; lines = []; inkNow = []
+        showJoints()
+    }
+
+    /// مدى الالتصاق ومسك الدائرة.
+    static let reach: CGFloat = 14
+
+    /// الزوايا والدوائر كما هي في الحبر الآن (تختفي مع غير هذه الأداة).
+    func showJoints() {
+        joints.show(kind == .joint ? Joints.lines(strokes(), k: pageK) : [], ends: true)
+    }
+
+    /// سهم قرب شكل مغلق: يتجه إليه ويقف قبله، ويُلوَّن الشكل خفيفًا أثناء الرسم.
+    private func snapArrow(_ a: CGPoint, _ b: CGPoint) -> CGPoint {
+        target.path = nil
+        guard kind == .line, arrowEnd != .none,
+              let hit = ArrowSnap.find(inkNow, from: a, to: b, width: ink.1, W: bounds.width, k: pageK) else { return b }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        var t = CGAffineTransform(scaleX: pageK, y: pageK)
+        target.path = InkRender.polyPath(inkNow[hit.target].pts, closed: true).copy(using: &t)
+        target.fillColor = UIColor(Palette.navy).withAlphaComponent(0.14).cgColor
+        target.strokeColor = UIColor(Palette.navy).withAlphaComponent(0.55).cgColor
+        target.lineWidth = 2
+        CATransaction.commit()
+        return hit.tip
     }
 
     /// مضلع الملء للأشكال المغلقة.
     func fillPolygon(_ a: CGPoint, _ b: CGPoint) -> [CGPoint]? {
-        guard fill, ![.line, .elbow, .curve].contains(kind) else { return nil }
+        guard fill, kind.closed else { return nil }
         return Shapes.paths(kind, a, b, rounded: rounded).first
     }
 
@@ -1649,9 +1781,10 @@ final class ShapeCaptureView: UIView {
         let t = InkKey.now()
         var out: [InkStroke] = []
         if var body = parts.body.first, body.count > 1 {
-            let closed = ![.line, .elbow, .curve].contains(kind)
+            let closed = kind.closed
             if closed, let f = body.first { body[body.count - 1] = f }
             var s = InkStroke(points: body, color: ink.0, width: ink.1, tool: .ballpoint, t: t, style: style, shape: true)
+            s.joint = kind == .joint
             if closed && fill {
                 s.shapeFill = true
                 s.fillAlpha = fillAlpha
@@ -1671,6 +1804,7 @@ final class ShapeCaptureView: UIView {
 
     private func update() {
         guard let a = start, let b = end else { return }
+        if kind == .joint { joints.show(lines + [Joints.Line(id: -1, a: a, b: b)], ends: false) }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
@@ -1715,7 +1849,7 @@ extension ShapeCaptureView {
     func styledParts(_ a: CGPoint, _ b: CGPoint) -> (body: [[CGPoint]], heads: [[CGPoint]]) {
         var paths = Shapes.paths(kind, a, b, rounded: rounded)
         var heads: [[CGPoint]] = []
-        if [.line, .elbow, .curve].contains(kind), var main = paths.first, main.count > 1 {
+        if kind.headed, var main = paths.first, main.count > 1 {
             let len = StrokeKit.headLen(ink.1)
             // السهم المنحني سهمٌ كما في أيقونته: رأس في نهايته حتى لو لم يُختر رأس
             let endHead: ArrowHead = kind == .curve && arrowEnd == .none ? .open : arrowEnd
@@ -1770,6 +1904,8 @@ enum Shapes {
         switch kind {
         case .line:
             return [dense([a, b], closed: false)]
+        case .joint:
+            return [[a, b]]
         case .elbow:
             return [dense([a, CGPoint(x: b.x, y: a.y), b], closed: false)]
         case .curve:

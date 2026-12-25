@@ -170,6 +170,12 @@ enum InkErase {
 
     /// هل تلمس دائرة الممحاة هذا الخط؟ (الخط بسماكته، وداخل الشكل المملوء، وداخل الحرف المملوء)
     static func hits(_ s: InkStroke, at: CGPoint, radius: CGFloat) -> Bool {
+        // شكل مملوء: داخله منه أيضًا
+        touches(s, at: at, radius: radius) || (!s.fill && s.fillContains(at))
+    }
+
+    /// تلمس الخط نفسه (لا الملء).
+    static func touches(_ s: InkStroke, at: CGPoint, radius: CGFloat) -> Bool {
         if s.fill { return InkFill.hit(s.pts, at, radius: radius, outline: s.width) }
         let r = radius + s.maxDrawnWidth / 2
         let b = s.pointBounds
@@ -177,14 +183,27 @@ enum InkErase {
         if at.x < b.minX - r || at.x > b.maxX + r || at.y < b.minY - r || at.y > b.maxY + r { return false }
         if s.pts.count == 1 { return hypot(s.pts[0].x - at.x, s.pts[0].y - at.y) < r }
         for i in 1..<s.pts.count where InkFill.segDist(at, s.pts[i - 1].cg, s.pts[i].cg) < r { return true }
-        // شكل مملوء: لمس داخله يمسحه أيضًا
-        return s.shapeFill && InkFill.winding(at, [s.pts.map { $0.cg }]) != 0
+        return false
     }
 
-    /// «الخط كاملًا»: يمسح كل خط تلمسه الممحاة. nil = لم يتغير شيء.
+    /// «الخط كاملًا»: يمسح كل خط تلمسه الممحاة، وداخل الشكل المملوء يزول الملء وحده ويبقى الخط الخارجي. nil = لم يتغير شيء.
     static func whole(_ list: [InkStroke], at: CGPoint, radius: CGFloat, canErase: (InkStroke) -> Bool = { _ in true }) -> [InkStroke]? {
-        let next = list.filter { !(canErase($0) && hits($0, at: at, radius: radius)) }
-        return next.count == list.count ? nil : next
+        var changed = false
+        var out: [InkStroke] = []
+        out.reserveCapacity(list.count)
+        for s in list {
+            guard canErase(s) else { out.append(s); continue }
+            let inside = !s.fill && s.fillContains(at)
+            if (inside && s.isArrowHead) || touches(s, at: at, radius: radius) { changed = true; continue }
+            if inside { changed = true; out.append(unfilled(s)) } else { out.append(s) }
+        }
+        return changed ? out : nil
+    }
+
+    private static func unfilled(_ s: InkStroke) -> InkStroke {
+        var o = s
+        o.shapeFill = false
+        return o
     }
 
     /// «الجزء الملموس»: يُقسم الخط عند دائرة الممحاة ويبقى الباقي. nil = لم يتغير شيء.
@@ -230,7 +249,11 @@ enum InkErase {
                 }
                 dense.append(q)
             }
-            if !dense.contains(where: inside) { out.append(s); continue }
+            if !dense.contains(where: inside) {
+                // داخل شكل مملوء دون لمس خطه: يزول الملء كله ويبقى الخط الخارجي
+                if s.fillContains(at) && !s.isArrowHead { changed = true; out.append(unfilled(s)) } else { out.append(s) }
+                continue
+            }
             changed = true
             var cur: [InkPt] = []
             func flush() {

@@ -58,6 +58,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         // الممحاة «الجزء الملموس» تقص الحروف المملوءة بعمليات المسارات
         InkCut.install()
+        PencilInk.warm()
         AppController.shared.initialize()
         _ = Premium.shared
         #if TEST_PREMIUM

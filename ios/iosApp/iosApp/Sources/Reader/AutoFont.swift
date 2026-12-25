@@ -26,7 +26,8 @@ enum HandwritingReader {
         let d = InkDrawing(strokes: strokes.map { s in
             var c = s
             c.color = 0xFF000000
-            if c.tool == .highlighter { c.tool = .ballpoint }
+            // بلا حبيبات قلم الرصاص: قراءة أوضح
+            if c.tool == .highlighter || c.tool == .pencil { c.tool = .ballpoint }
             return c
         })
         let r = d.bounds.insetBy(dx: -24, dy: -24)

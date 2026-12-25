@@ -22,6 +22,7 @@ struct AStroke: Equatable {
     var sfa: Double = 0.2
     var wd = ""
     var wi: Int64 = 0
+    var jn = false
 
     init() {}
 
@@ -41,12 +42,14 @@ struct AStroke: Equatable {
         sfa = o["sfa"].map { AJSON.double($0) } ?? 0.2
         wd = o["wd"] as? String ?? ""
         wi = AJSON.int(o["wi"]) ?? 0
+        jn = AJSON.bool(o["jn"])
     }
 
     var json: [String: Any] {
         var o: [String: Any] = ["c": AJSON.signed(color), "w": w, "k": k, "t": t, "p": pts]
         if ls != 0 { o["ls"] = ls }
         if sh { o["sh"] = true }
+        if jn { o["jn"] = true }
         if fl { o["fl"] = true }
         if lf >= 0 { o["lf"] = lf; o["ef"] = ef }
         if sf { o["sf"] = true; o["sfa"] = sfa }
@@ -299,6 +302,7 @@ extension AStroke {
         sfa = Double(s.fillAlpha)
         wd = s.word
         wi = s.wid
+        jn = s.joint
         pts.reserveCapacity(s.pts.count * 3)
         for p in s.pts { pts += [Double(p.x) * k, Double(p.y) * k, Double(p.p)] }
     }
@@ -322,5 +326,6 @@ extension InkStroke {
         fillAlpha = CGFloat(a.sfa)
         word = a.wd
         wid = a.wi
+        joint = a.jn
     }
 }

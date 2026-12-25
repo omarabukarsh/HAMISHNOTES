@@ -32,7 +32,10 @@ final class InkEngineTests: XCTestCase {
     /// صورة الشاشة: «الممحاة تمسح الإطار فقط». الآن لمس داخل الشكل المملوء يمسحه.
     func testEraserRemovesFilledShapeFromInside() {
         let shape = triangle(filled: true)
-        XCTAssertEqual(InkErase.whole([shape], at: CGPoint(x: 50, y: 30), radius: 5)?.count, 0)
+        let kept = InkErase.whole([shape], at: CGPoint(x: 50, y: 30), radius: 5)
+        XCTAssertEqual(kept?.count, 1)   // داخل الشكل: يزول الملء وحده
+        XCTAssertEqual(kept?.first?.shapeFill, false)
+        XCTAssertEqual(InkErase.whole([shape], at: CGPoint(x: 50, y: 0), radius: 5)?.count, 0)
         XCTAssertNil(InkErase.whole([triangle(filled: false)], at: CGPoint(x: 50, y: 30), radius: 5))
     }
 
@@ -99,7 +102,7 @@ final class InkEngineTests: XCTestCase {
         let s = try XCTUnwrap(DocSession.fillStroke(f))
         XCTAssertTrue(s.shapeFill && s.isClosed)
         XCTAssertEqual(s.t, InkKey.ms(1000))
-        XCTAssertEqual(InkErase.whole([s], at: CGPoint(x: 50, y: 30), radius: 3)?.count, 0)
+        XCTAssertEqual(InkErase.whole([s], at: CGPoint(x: 50, y: 30), radius: 3)?.first?.shapeFill, false)
     }
 
     /// معرّفات من ملف مستورد لا تصير مسارات خارج مجلد المستند.

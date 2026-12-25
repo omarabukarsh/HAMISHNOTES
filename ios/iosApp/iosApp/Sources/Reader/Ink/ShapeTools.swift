@@ -1,0 +1,264 @@
+import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
+
+// حساب أداة الأشكال (ShapeTools.kt في أندرويد): الخطوط المتصلة وزواياها، والسهم قرب شكل، وتغيير الحجم قبل
+// رفع القلم، ومقابض إطار التحديد. بلا رسم ولا UIKit. W = عرض الصفحة بوحدة النقاط نفسها.
+
+private func dist(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(a.x - b.x, a.y - b.y) }
+
+/// بُعد النقطة عن خط الشكل كله (لا عن رؤوسه فقط).
+func outlineDist(_ pts: [CGPoint], _ p: CGPoint) -> CGFloat {
+    guard let f = pts.first else { return .greatestFiniteMagnitude }
+    if pts.count == 1 { return dist(f, p) }
+    var d = CGFloat.greatestFiniteMagnitude
+    for i in 1..<pts.count { d = min(d, InkFill.segDist(p, pts[i - 1], pts[i])) }
+    return d
+}
+
+extension InkStroke {
+    /// رأس سهم مغلق: مثلث صغير مملوء، ملؤه جزء منه وليس «ملء شكل».
+    var isArrowHead: Bool {
+        guard shape, shapeFill, fillAlpha == 1, pts.count == 4, isClosed else { return false }
+        let l = pts[0].cg, t = pts[1].cg, r = pts[2].cg
+        let a = dist(l, t), b = dist(r, t)
+        if a <= 0 || abs(a - b) > a * 0.02 { return false }
+        let turn = abs(Joints.turn(atan2(l.y - t.y, l.x - t.x), atan2(r.y - t.y, r.x - t.x)))
+        // رأس الآيباد (0.32π) ورأس أندرويد (0.9)
+        return abs(turn - 0.32 * .pi) < 0.03 || abs(turn - 0.9) < 0.03
+    }
+
+    /// داخل شكل مملوء.
+    func fillContains(_ p: CGPoint) -> Bool { shapeFill && InkFill.winding(p, [pts.map { $0.cg }]) != 0 }
+}
+
+/// أداة «خطوط متصلة»: خطوط مستقيمة تلتصق أطرافها، وتظهر الزاوية عند كل التقاء أو تقاطع.
+/// كل خط من أوله إلى آخره؛ الزوايا والدوائر تُعرض والأداة مفتوحة فقط ولا تُحفظ.
+enum Joints {
+    /// نقطتان على هذا البعد أو أقل (من عرض الصفحة) = طرف واحد.
+    static let same: CGFloat = 0.0015
+    /// توقف خفيف عند هذه الزوايا.
+    private static let stops: [CGFloat] = [45, 60, 90]
+
+    struct Line: Equatable {
+        /// مكان الخط في حبر الصفحة.
+        var id: Int
+        var a: CGPoint
+        var b: CGPoint
+    }
+
+    struct End: Equatable {
+        var line: Line
+        var first: Bool
+        var pt: CGPoint { first ? line.a : line.b }
+        var other: CGPoint { first ? line.b : line.a }
+    }
+
+    /// زاوية عند at: من الاتجاه from بمقدار sweep (راديان). room: طول أقصر الضلعين.
+    struct Angle: Equatable {
+        var at: CGPoint
+        var from: CGFloat
+        var sweep: CGFloat
+        var room: CGFloat
+        var degrees: Int { Int((abs(sweep) * 180 / .pi).rounded()) }
+    }
+
+    /// k: يضرب نقاط الصفحة (نسبة طبقة الرسم).
+    static func lines(_ strokes: [InkStroke], k: CGFloat = 1) -> [Line] {
+        strokes.enumerated().compactMap { i, s in
+            guard s.joint, s.pts.count >= 2, let a = s.pts.first, let b = s.pts.last else { return nil }
+            return Line(id: i, a: CGPoint(x: a.x * k, y: a.y * k), b: CGPoint(x: b.x * k, y: b.y * k))
+        }
+    }
+
+    static func ends(_ lines: [Line]) -> [End] { lines.flatMap { [End(line: $0, first: true), End(line: $0, first: false)] } }
+
+    /// الفرق بين اتجاهين في (-π، π].
+    static func turn(_ a: CGFloat, _ b: CGFloat) -> CGFloat {
+        var d = (b - a).truncatingRemainder(dividingBy: 2 * .pi)
+        if d > .pi { d -= 2 * .pi }
+        if d <= -.pi { d += 2 * .pi }
+        return d
+    }
+
+    static func nearestEnd(_ lines: [Line], _ p: CGPoint, reach: CGFloat) -> CGPoint? {
+        guard let e = ends(lines).map({ $0.pt }).min(by: { dist($0, p) < dist($1, p) }), dist(e, p) <= reach else { return nil }
+        return e
+    }
+
+    /// الأطراف التي لا يلتقي بها خط آخر.
+    static func freeEnds(_ lines: [Line], W: CGFloat) -> [End] {
+        let all = ends(lines)
+        return all.filter { e in !all.contains { $0.line.id != e.line.id && dist($0.pt, e.pt) <= same * W } }
+    }
+
+    /// موضع نهاية خط يبدأ من a والقلم عند b: تلتصق بطرف قريب، أو تتوقف قليلًا عند زاوية معروفة
+    /// مع الخط الملتصق ببدايته، وإلا تبقى حيث القلم.
+    static func place(_ lines: [Line], from a: CGPoint, to b: CGPoint, reach: CGFloat, W: CGFloat) -> CGPoint {
+        if let e = nearestEnd(lines, b, reach: reach), dist(e, a) > reach { return e }
+        let len = dist(a, b)
+        if len <= 0 { return b }
+        let dir = atan2(b.y - a.y, b.x - a.x)
+        var add: CGFloat = 0, best: CGFloat = 2.5
+        for e in ends(lines) where dist(e.pt, a) <= same * W {
+            let d = turn(atan2(e.other.y - e.pt.y, e.other.x - e.pt.x), dir)
+            let deg = abs(d) * 180 / .pi
+            for s in stops where abs(deg - s) < best {
+                best = abs(deg - s)
+                add = (s - deg) * .pi / 180 * (d < 0 ? -1 : 1)
+            }
+        }
+        if add == 0 { return b }
+        return CGPoint(x: a.x + len * cos(dir + add), y: a.y + len * sin(dir + add))
+    }
+
+    /// كل الزوايا: بين الخطوط الملتقية عند طرف، وعند التقاطع.
+    static func angles(_ lines: [Line], W: CGFloat) -> [Angle] {
+        var out: [Angle] = []
+        func add(_ at: CGPoint, _ from: CGFloat, _ sweep: CGFloat, _ room: CGFloat) {
+            if abs(sweep) >= .pi / 180 { out.append(Angle(at: at, from: from, sweep: sweep, room: room)) }
+        }
+        // الالتقاء: الخطوط الخارجة من نقطة واحدة مرتبة حولها، وزاوية بين كل اثنين متجاورين
+        var left = ends(lines)
+        while !left.isEmpty {
+            let e = left.removeFirst()
+            var rays = [e]
+            left.removeAll { o in
+                let meets = o.line.id != e.line.id && dist(o.pt, e.pt) <= same * W
+                if meets { rays.append(o) }
+                return meets
+            }
+            if rays.count < 2 { continue }
+            let dirs: [(CGFloat, CGFloat)] = rays.map { (atan2($0.other.y - $0.pt.y, $0.other.x - $0.pt.x), dist($0.pt, $0.other)) }.sorted { $0.0 < $1.0 }
+            if dirs.count == 2 {
+                add(e.pt, dirs[0].0, turn(dirs[0].0, dirs[1].0), min(dirs[0].1, dirs[1].1))
+            } else {
+                for i in dirs.indices {
+                    let n = dirs[(i + 1) % dirs.count]
+                    var sw = n.0 - dirs[i].0
+                    if sw < 0 { sw += 2 * .pi }
+                    if sw < .pi { add(e.pt, dirs[i].0, sw, min(dirs[i].1, n.1)) }
+                }
+            }
+        }
+        // التقاطع: الزاوية الحادة بين الخطين
+        for i in lines.indices {
+            for j in lines.indices where j > i {
+                let a = lines[i].a, b = lines[i].b, c = lines[j].a, d = lines[j].b
+                guard let p = crossing(a, b, c, d), ![a, b, c, d].contains(where: { dist($0, p) <= same * W }) else { continue }
+                let u = atan2(b.y - a.y, b.x - a.x)
+                var sw = turn(u, atan2(d.y - c.y, d.x - c.x)), end = d
+                if abs(sw) > .pi / 2 { sw = turn(u, atan2(c.y - d.y, c.x - d.x)); end = c }
+                add(p, u, sw, min(dist(p, b), dist(p, end)))
+            }
+        }
+        return out
+    }
+
+    static func crossing(_ a: CGPoint, _ b: CGPoint, _ c: CGPoint, _ d: CGPoint) -> CGPoint? {
+        let rx = b.x - a.x, ry = b.y - a.y, sx = d.x - c.x, sy = d.y - c.y
+        let k = rx * sy - ry * sx
+        if abs(k) < 1e-6 { return nil }
+        let t = ((c.x - a.x) * sy - (c.y - a.y) * sx) / k
+        let u = ((c.x - a.x) * ry - (c.y - a.y) * rx) / k
+        guard (0...1).contains(t), (0...1).contains(u) else { return nil }
+        return CGPoint(x: a.x + rx * t, y: a.y + ry * t)
+    }
+
+    /// دائرة السحب لطرف حر: بعده بمسافة gap على امتداد الخط، فيبقى الطرف نفسه لبدء خط ملتصق.
+    static func knob(_ e: End, gap: CGFloat, margin: CGFloat, page: CGSize) -> CGPoint {
+        let l = max(1e-6, dist(e.pt, e.other))
+        let x = e.pt.x + (e.pt.x - e.other.x) / l * gap, y = e.pt.y + (e.pt.y - e.other.y) / l * gap
+        return CGPoint(x: min(max(x, margin), max(margin, page.width - margin)), y: min(max(y, margin), max(margin, page.height - margin)))
+    }
+
+    /// الطرف الحر الذي نزل القلم على دائرته؛ الأقرب إلى الطرف نفسه يبدأ خطًا جديدًا.
+    static func grab(_ lines: [Line], _ p: CGPoint, gap: CGFloat, reach: CGFloat, margin: CGFloat, page: CGSize) -> End? {
+        let found = freeEnds(lines, W: page.width).map { ($0, dist(knob($0, gap: gap, margin: margin, page: page), p)) }.min { $0.1 < $1.1 }
+        guard let (e, d) = found, d <= reach, d < dist(e.pt, p) else { return nil }
+        return e
+    }
+}
+
+/// نهاية السهم قرب شكل مغلق: تتجه إلى مركزه وتقف قبله بمسافة صغيرة.
+enum ArrowSnap {
+    struct Hit { var target: Int; var tip: CGPoint }
+
+    /// k: نسبة نقاط الطبقة (a وb وwidth بها) إلى نقاط الصفحة (الخطوط بها).
+    static func find(_ list: [InkStroke], from a: CGPoint, to b: CGPoint, width: CGFloat, W: CGFloat, k: CGFloat = 1) -> Hit? {
+        var best: (i: Int, d: CGFloat, pts: [CGPoint], box: CGRect)?
+        for (i, s) in list.enumerated() where s.shape && !s.fill && s.isClosed && !s.isArrowHead {
+            let box = s.pointBounds.applying(CGAffineTransform(scaleX: k, y: k))
+            guard box.insetBy(dx: -0.03 * W, dy: -0.03 * W).contains(b) else { continue }
+            let pts = s.pts.map { CGPoint(x: $0.x * k, y: $0.y * k) }
+            // السهم يبدأ من داخل الشكل نفسه: خارجٌ منه لا إليه
+            if InkFill.winding(a, [pts]) != 0 { continue }
+            let d = outlineDist(pts, b)
+            let near = d < 0.03 * W || (min(box.width, box.height) < 0.25 * W && InkFill.winding(b, [pts]) != 0)
+            if near && d < best?.d ?? .greatestFiniteMagnitude { best = (i, d, pts, box) }
+        }
+        guard let s = best else { return nil }
+        let c = CGPoint(x: s.box.midX, y: s.box.midY), len = dist(a, c)
+        if len <= 0 { return nil }
+        var hit: CGFloat?
+        for i in 1..<s.pts.count {
+            if let p = Joints.crossing(a, c, s.pts[i - 1], s.pts[i]) { hit = min(hit ?? .greatestFiniteMagnitude, dist(a, p)) }
+        }
+        guard let h = hit else { return nil }
+        let room = h - 0.008 * W - (list[s.i].width * k + width) / 2
+        // لا مكان لسهم بين البداية والشكل
+        if room < 0.02 * W { return nil }
+        return Hit(target: s.i, tip: CGPoint(x: a.x + (c.x - a.x) / len * room, y: a.y + (c.y - a.y) / len * room))
+    }
+}
+
+/// «ارسم وأبقِ»: الشكل بعد تحريك القلم من from إلى to وهو مضغوط: المغلق يكبر أو يصغر حول مركزه،
+/// والخط أو السهم يتبع طرفه القلم وتبقى بدايته.
+enum HoldResize {
+    static func apply(_ shape: [[CGPoint]], from: CGPoint, to: CGPoint, W: CGFloat) -> [[CGPoint]] {
+        guard let main = shape.first, let o = main.first, let e = main.last else { return shape }
+        if shape.count == 1, main.count > 3, dist(o, e) < 1e-3 * W {
+            let xs = main.map { $0.x }, ys = main.map { $0.y }
+            let l = xs.min() ?? 0, r = xs.max() ?? 0, t = ys.min() ?? 0, b = ys.max() ?? 0
+            let c = CGPoint(x: (l + r) / 2, y: (t + b) / 2), d0 = dist(from, c)
+            if d0 < 0.004 * W { return shape }
+            let big = max(r - l, b - t, 1e-4 * W)
+            let k = min(max(dist(to, c) / d0, 0.02 * W / big), W / big + 1)
+            return [main.map { CGPoint(x: c.x + ($0.x - c.x) * k, y: c.y + ($0.y - c.y) * k) }]
+        }
+        let ux = from.x - o.x, uy = from.y - o.y, vx = to.x - o.x, vy = to.y - o.y
+        let l2 = ux * ux + uy * uy
+        if l2 < 1e-5 * W * W || vx * vx + vy * vy < 1e-4 * W * W { return shape }
+        // دوران وتكبير معًا ينقلان u إلى v
+        let c = (vx * ux + vy * uy) / l2, s = (vy * ux - vx * uy) / l2
+        return shape.map { $0.map { p in
+            let x = p.x - o.x, y = p.y - o.y
+            return CGPoint(x: o.x + x * c - y * s, y: o.y + x * s + y * c)
+        } }
+    }
+}
+
+/// مقابض إطار التحديد: أربعة أركان للتكبير حول الركن المقابل، ومقبض تدوير.
+enum LassoFrame {
+    static let gap: CGFloat = 34
+    static let margin: CGFloat = 12
+
+    /// 0 أعلى يسار، 1 أعلى يمين، 2 أسفل يمين، 3 أسفل يسار.
+    static func corner(_ b: CGRect, _ i: Int) -> CGPoint {
+        CGPoint(x: i == 1 || i == 2 ? b.maxX : b.minX, y: i >= 2 ? b.maxY : b.minY)
+    }
+
+    /// الركن تحت القلم أو nil. داخل إطار صغير تضيق مساحة الأركان ليبقى مكان للتحريك.
+    static func cornerAt(_ b: CGRect, _ p: CGPoint) -> Int? {
+        let reach = b.contains(p) ? min(28, 0.3 * min(b.width, b.height)) : 28
+        guard let i = (0..<4).min(by: { dist(corner(b, $0), p) < dist(corner(b, $1), p) }) else { return nil }
+        return dist(corner(b, i), p) < reach ? i : nil
+    }
+
+    /// مقبض التدوير: فوق الإطار، أو تحته إن لم يتسع أعلى الصفحة، أو داخله إن لم يتسع الاثنان.
+    static func knob(_ b: CGRect, height: CGFloat, gap: CGFloat = gap, margin: CGFloat = margin) -> CGPoint {
+        let y = b.minY - gap >= margin ? b.minY - gap : (b.maxY + gap <= height - margin ? b.maxY + gap : b.minY + gap)
+        return CGPoint(x: b.midX, y: y)
+    }
+}

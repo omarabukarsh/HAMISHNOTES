@@ -36,6 +36,8 @@ enum HandwritingWords {
         let ok = d.strokes.filter(eligible).map { s -> InkStroke in
             var c = s
             c.color = 0xFF000000
+            // بلا حبيبات قلم الرصاص: قراءة أوضح
+            if c.tool == .pencil { c.tool = .ballpoint }
             return c
         }
         guard !ok.isEmpty else { return [] }

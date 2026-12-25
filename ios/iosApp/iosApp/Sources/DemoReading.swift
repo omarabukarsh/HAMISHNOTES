@@ -5,6 +5,57 @@ import UIKit
 /// شاشات العرض للتسجيل والمفضلة والصور والقراءة المحسّنة (لقطات المحاكي في CI فقط).
 extension Demo {
     /// true = الشاشة من هذه المجموعة.
+    private static func shapeTools(_ kind: String, _ s: DocSession) {
+        let c = AppController.shared
+        guard let pid = s.pageId(0) else { return }
+        let W = s.pageSize(0).width
+        func box(_ r: CGRect, _ col: UInt32) -> InkStroke {
+            var b = InkStroke(points: [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.minX, y: r.minY)], color: col, width: 3, t: InkKey.now())
+            b.shapeFill = true
+            b.fillAlpha = 0.3
+            return b
+        }
+        c.fingerWrites = true
+        c.shapeColor = 0xFF1565C0
+        c.selectTool(.ballpoint)
+        s.fitHook?()
+        let square = box(CGRect(x: W * 0.55, y: W * 0.3, width: W * 0.25, height: W * 0.2), 0xFF2E7D32)
+        switch kind {
+        case "shapejoint": c.shapeKind = .joint; c.shapeActive = true
+        case "shapearrow":
+            s.setInk(pid, InkDrawing(strokes: [square]), record: false)
+            c.shapeKind = .line; c.arrowEnd = .closed; c.shapeActive = true
+        case "shapeerase":
+            s.setInk(pid, InkDrawing(strokes: [square]), record: false)
+            c.eraserMode = .stroke
+            c.selectTool(.eraser)
+        case "shapelasso":
+            s.setInk(pid, InkDrawing(strokes: [square]), record: false)
+            c.lassoActive = true
+            after(0.5) { s.lassoSel = LassoSel(pageId: pid, strokes: [0]) }
+        default:
+            // خطوط بضغط يزيد من الخفيف إلى القوي، وتظليل، بأحجام مختلفة
+            var out: [InkStroke] = []
+            for row in 0..<4 {
+                let pts = (0...120).map { i -> InkPt in
+                    let t = CGFloat(i) / 120
+                    return InkPt(W * (0.1 + 0.8 * t), W * (0.15 + 0.1 * CGFloat(row)) + sin(t * 40) * W * 0.012, 0.15 + 0.8 * t)
+                }
+                out.append(InkStroke(pts: pts, color: [0xFF1A1A1A, 0xFF1565C0, 0xFFC62828, 0xFF1A1A1A][row], width: [2, 4, 6, 10][row], tool: .pencil, t: Int64(row + 1)))
+            }
+            for i in 0..<26 {
+                let x = W * (0.12 + 0.012 * CGFloat(i))
+                let p: CGFloat = 0.2 + 0.7 * CGFloat(i) / 26
+                out.append(InkStroke(pts: [InkPt(x, W * 0.6, p), InkPt(x + W * 0.05, W * 0.7, p), InkPt(x + W * 0.1, W * 0.8, p)], color: 0xFF333333, width: 6, tool: .pencil, t: Int64(100 + i)))
+            }
+            var ring = InkStroke(points: (0...72).map { i in CGPoint(x: W * 0.72 + W * 0.12 * cos(CGFloat(i) / 36 * .pi), y: W * 0.7 + W * 0.12 * sin(CGFloat(i) / 36 * .pi)) }, color: 0xFF6A1B9A, width: 5, tool: .pencil, t: 200)
+            ring.pts[72] = ring.pts[0]
+            out.append(ring)
+            s.setInk(pid, InkDrawing(strokes: out), record: false)
+            c.selectTool(.pencil)
+        }
+    }
+
     static func showNew(_ screen: String, _ e: DocEntry, folder: URL) -> Bool {
         let c = AppController.shared
         let parts = screen.split(separator: "-").map(String.init)
@@ -24,6 +75,12 @@ extension Demo {
             c.library.append(n)
             c.openDocument(n.id)
             if let s = c.tabs.first(where: { $0.id == n.id }) { after(1.5) { marks(s, lasso: parts[0] == "markslasso") } }
+        // خطوط متصلة، سهم قرب شكل، مسح الملء، مقابض التحديد، وقلم الرصاص: صفحة فارغة والإصبع يكتب
+        case "shapejoint", "shapearrow", "shapeerase", "shapelasso", "pencil":
+            guard let n = c.repo.createNote(name: L("الأشكال", "Shapes"), choice: PaperChoice(kind: "blank", color: 0xFFFFFFFF, size: "a4", landscape: false), folder: "") else { return true }
+            c.library.append(n)
+            c.openDocument(n.id)
+            if let s = c.tabs.first(where: { $0.id == n.id }) { after(1.5) { shapeTools(parts[0], s) } }
         case "translate":
             TranslateEngine.current = DemoTranslator()
             c.translateTo = "ar"

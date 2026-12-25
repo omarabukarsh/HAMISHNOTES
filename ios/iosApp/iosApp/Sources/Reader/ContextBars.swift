@@ -218,12 +218,15 @@ struct AnchoredBar<Bar: View>: View {
     var preferBelow = false
     /// false: الشريط يرجع قطرةً ويختفي (أثناء السحب، أو قبل اكتمال التحديد).
     var visible = true
+    /// مسافة إضافية فوق العنصر وتحته (لمقبض التدوير).
+    var room: CGFloat = 0
     @ViewBuilder let bar: () -> Bar
     @State private var size: CGSize = .zero
     @State private var prog: CGFloat = 0
 
-    init(session: DocSession, anchor: BarAnchor, preferBelow: Bool = false, visible: Bool = true, @ViewBuilder bar: @escaping () -> Bar) {
+    init(session: DocSession, anchor: BarAnchor, preferBelow: Bool = false, visible: Bool = true, room: CGFloat = 0, @ViewBuilder bar: @escaping () -> Bar) {
         self.visible = visible
+        self.room = room
         _session = ObservedObject(wrappedValue: session)
         _geo = ObservedObject(wrappedValue: session.geo)
         self.anchor = anchor
@@ -237,7 +240,7 @@ struct AnchoredBar<Bar: View>: View {
         GeometryReader { g in
             let origin = g.frame(in: .global).origin
             let _ = geo.tick
-            if let el = session.anchorHook?(anchor), let spot = place(el.offsetBy(dx: -origin.x, dy: -origin.y),
+            if let el = session.anchorHook?(anchor), let spot = place(el.offsetBy(dx: -origin.x, dy: -origin.y).insetBy(dx: 0, dy: -room),
                                                                        session.viewportHook?()?.offsetBy(dx: -origin.x, dy: -origin.y),
                                                                        g.size) {
                 let ox = size.width > 0 ? min(max((spot.ax + 8 - spot.x) / size.width, 0), 1) : 0.5

@@ -181,6 +181,51 @@ extension DocSession {
         wordCache.removeValue(forKey: lassoSel?.pageId ?? "")
     }
 
+    /// تدوير حول نقطة (راديان): الخطوط تدور، والصور والنصوص والملاحظات تدور أماكنها وتبقى قائمة.
+    func lassoRotate(_ angle: CGFloat, around c: CGPoint) {
+        guard abs(angle) > 0.001 else { return }
+        let keys = lassoKeys()
+        let t = CGAffineTransform(translationX: -c.x, y: -c.y)
+            .concatenating(CGAffineTransform(rotationAngle: angle))
+            .concatenating(CGAffineTransform(translationX: c.x, y: c.y))
+        let pw = max(1, pageSize(index(of: lassoSel?.pageId ?? "") ?? 0).width)
+        func moved(_ r: CGRect) -> CGPoint {
+            let m = CGPoint(x: r.midX, y: r.midY).applying(t)
+            return CGPoint(x: m.x - r.width / 2, y: m.y - r.height / 2)
+        }
+        lassoChange(strokes: { st in
+            var s = st.transformed(t)
+            // الحرف المائل: خط سطره لم يعد نسبةً من ارتفاعه
+            if s.fill { s.lineF = -1; s.emF = 0 }
+            return s
+        }, items: { d, sel in
+            for i in d.images.indices where sel.images.contains(d.images[i].id) {
+                let im = d.images[i]
+                let p = moved(CGRect(x: im.x, y: im.y, width: im.w, height: im.w / max(0.01, im.aspect)))
+                d.images[i].x = p.x; d.images[i].y = p.y
+            }
+            for i in d.boxes.indices where sel.boxes.contains(d.boxes[i].id) {
+                let b = d.boxes[i]
+                let p = moved(CGRect(x: b.x, y: b.y, width: b.w, height: self.boxHeight(b)))
+                d.boxes[i].x = p.x; d.boxes[i].y = p.y
+            }
+            for i in d.notes.indices where sel.notes.contains(d.notes[i].id) {
+                let n = d.notes[i]
+                let p = moved(CGRect(x: n.x, y: n.y, width: n.w, height: n.h))
+                d.notes[i].x = p.x; d.notes[i].y = p.y
+            }
+            for i in d.converted.indices where d.converted[i].page == sel.pageId && keys.contains(InkKey.ms(d.converted[i].key)) {
+                d.converted[i].words = d.converted[i].words.map { w in
+                    var x = w
+                    let r = CGRect(x: w.l * pw, y: w.t * pw, width: (w.r - w.l) * pw, height: (w.b - w.t) * pw).applying(t)
+                    x.l = r.minX / pw; x.t = r.minY / pw; x.r = r.maxX / pw; x.b = r.maxY / pw
+                    return x
+                }
+            }
+        })
+        wordCache.removeValue(forKey: lassoSel?.pageId ?? "")
+    }
+
     func lassoRecolor(_ argb: UInt32) {
         // اللون لا يغيّر الشكل المحدد
         let area = lassoArea
@@ -383,7 +428,7 @@ extension DocSession {
     }
 }
 
-/// طبقة التحديد الحر فوق الصفحة: ترسم مسار التحديد، وإطار المحدد مع مقبض التكبير، وتنقله بالسحب.
+/// طبقة التحديد الحر فوق الصفحة: ترسم مسار التحديد، وإطار المحدد (أركانه الأربعة تكبّره، والمقبض فوقه يدوّره)، وتنقله بالسحب.
 final class LassoView: UIView {
     weak var session: DocSession?
     var pageId = ""
@@ -391,12 +436,18 @@ final class LassoView: UIView {
     var fingerWrites = false
     var rect = false
     private var path: [CGPoint] = []
-    private var mode = 0           // 0 تحديد، 1 نقل، 2 تكبير
+    private var mode = 0           // 0 تحديد، 1 نقل، 2 تكبير، 3 تدوير
+    private var cornerNo = 0
+    private var turned: CGFloat = 0
     private var startPt: CGPoint = .zero
     private var livePt: CGPoint = .zero
     private let pathLayer = CAShapeLayer()
     private let boxLayer = CAShapeLayer()
-    private let handle = UIView()
+    private let dots = CAShapeLayer()
+    private let cores = CAShapeLayer()
+    private let knob = UIImageView()
+    /// المحدد وهو يتحرك أو يكبر أو يدور (نسخة شفافة حتى الإفلات).
+    private let ghost = CALayer()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -412,13 +463,22 @@ final class LassoView: UIView {
         boxLayer.lineWidth = 1.5
         boxLayer.lineDashPattern = [6, 5]
         layer.addSublayer(boxLayer)
-        handle.backgroundColor = .white
-        handle.layer.borderColor = UIColor(Palette.navy).cgColor
-        handle.layer.borderWidth = 2
-        handle.layer.cornerRadius = 9
-        handle.isUserInteractionEnabled = false
-        handle.isHidden = true
-        addSubview(handle)
+        ghost.opacity = 0.65
+        ghost.isHidden = true
+        layer.insertSublayer(ghost, at: 0)
+        dots.fillColor = UIColor(Palette.navy).cgColor
+        cores.fillColor = UIColor.white.cgColor
+        layer.addSublayer(dots)
+        layer.addSublayer(cores)
+        knob.image = UIImage(systemName: "arrow.clockwise", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold))
+        knob.tintColor = .white
+        knob.contentMode = .center
+        knob.backgroundColor = UIColor(Palette.navy)
+        knob.layer.cornerRadius = 11
+        knob.isHidden = true
+        knob.isAccessibilityElement = true
+        knob.accessibilityLabel = L("تدوير", "Rotate")
+        addSubview(knob)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -428,7 +488,7 @@ final class LassoView: UIView {
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         // لمسات الإصبع تمر للتمرير ما لم يكن الإصبع يكتب، إلا داخل المحدد
         if let t = event?.allTouches?.first, t.type == .direct, !fingerWrites {
-            if let b = selBounds() { return b.insetBy(dx: -16, dy: -16).contains(point) }
+            if let b = selBounds() { return b.insetBy(dx: -16, dy: -16).contains(point) || LassoFrame.cornerAt(b, point) != nil || onKnob(b, point) }
             return false
         }
         return super.point(inside: point, with: event)
@@ -453,24 +513,77 @@ final class LassoView: UIView {
         guard let b = selBounds() else {
             // مساحة ليس فيها إلا المطبوع: يبقى شكلها ظاهرًا
             boxLayer.path = areaPath()
-            handle.isHidden = true
+            dots.path = nil
+            cores.path = nil
+            knob.isHidden = true
             return
         }
-        var r = b
-        if mode == 1 { r = r.offsetBy(dx: livePt.x - startPt.x, dy: livePt.y - startPt.y) }
-        if mode == 2 {
-            let sc = scaleFactor(b)
-            r = CGRect(x: b.minX, y: b.minY, width: b.width * sc, height: b.height * sc)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        var t = live(b)
+        boxLayer.path = UIBezierPath(roundedRect: b, cornerRadius: mode == 3 ? 0 : 6).cgPath.copy(using: &t)
+        let dp = CGMutablePath(), cp = CGMutablePath()
+        for i in 0..<4 {
+            let c = LassoFrame.corner(b, i).applying(t)
+            dp.addEllipse(in: CGRect(x: c.x - 9, y: c.y - 9, width: 18, height: 18))
+            cp.addEllipse(in: CGRect(x: c.x - 3.6, y: c.y - 3.6, width: 7.2, height: 7.2))
         }
-        boxLayer.path = UIBezierPath(roundedRect: r, cornerRadius: 6).cgPath
-        handle.isHidden = false
-        handle.frame = CGRect(x: r.maxX - 9, y: r.maxY - 9, width: 18, height: 18)
+        dots.path = dp
+        cores.path = cp
+        knob.isHidden = session?.lassoSel?.strokes.isEmpty != false
+        let kp = mode == 3 ? LassoFrame.knob(b, height: bounds.height).applying(t) : LassoFrame.knob(b.applying(t), height: bounds.height)
+        knob.frame = CGRect(x: kp.x - 11, y: kp.y - 11, width: 22, height: 22)
+        if !ghost.isHidden {
+            ghost.setAffineTransform(.identity)
+            ghost.frame = b
+            // التحويل حول مركز الطبقة
+            let m = CGPoint(x: b.midX, y: b.midY)
+            ghost.setAffineTransform(CGAffineTransform(translationX: m.x, y: m.y).concatenating(t).concatenating(CGAffineTransform(translationX: -m.x, y: -m.y)))
+        }
     }
 
+    /// حركة السحب الجارية على الإطار.
+    private func live(_ b: CGRect) -> CGAffineTransform {
+        func about(_ p: CGPoint, _ t: CGAffineTransform) -> CGAffineTransform {
+            CGAffineTransform(translationX: -p.x, y: -p.y).concatenating(t).concatenating(CGAffineTransform(translationX: p.x, y: p.y))
+        }
+        switch mode {
+        case 1: return CGAffineTransform(translationX: livePt.x - startPt.x, y: livePt.y - startPt.y)
+        case 2: let s = scaleFactor(b); return about(LassoFrame.corner(b, (cornerNo + 2) % 4), CGAffineTransform(scaleX: s, y: s))
+        case 3: return about(CGPoint(x: b.midX, y: b.midY), CGAffineTransform(rotationAngle: turned))
+        default: return .identity
+        }
+    }
+
+    private func onKnob(_ b: CGRect, _ p: CGPoint) -> Bool {
+        guard session?.lassoSel?.strokes.isEmpty == false else { return false }
+        let c = LassoFrame.knob(b, height: bounds.height)
+        return hypot(p.x - c.x, p.y - c.y) < 22
+    }
+
+    /// التكبير حول الركن المقابل، ولا يصغر المحدد عن 3% من عرض الصفحة.
     private func scaleFactor(_ b: CGRect) -> CGFloat {
-        let d0 = hypot(b.width, b.height)
-        let d1 = hypot(livePt.x - b.minX, livePt.y - b.minY)
-        return max(0.2, min(5, d1 / max(1, d0)))
+        let o = LassoFrame.corner(b, (cornerNo + 2) % 4)
+        // بُعد القلم عن الركن الممسوك يبقى كما كان عند النزول
+        let c = LassoFrame.corner(b, cornerNo)
+        let p = CGPoint(x: livePt.x + c.x - startPt.x, y: livePt.y + c.y - startPt.y)
+        let big = max(1, max(b.width, b.height))
+        return max(min(1, 0.03 * bounds.width / big), min(8, hypot(p.x - o.x, p.y - o.y) / max(1, hypot(b.width, b.height))))
+    }
+
+    /// صورة المحدد تتبع السحب.
+    private func showGhost() {
+        guard ghost.isHidden, let s = session, let d = s.lassoDrawing(), let r = s.lassoBounds(), r.width > 0, r.height > 0 else { return }
+        let px = min(3 * k, 2400 / max(r.width, r.height))
+        ghost.contents = d.lightImage(from: r, scale: max(0.5, px)).cgImage
+        ghost.isHidden = false
+    }
+
+    private func dropGhost() {
+        ghost.isHidden = true
+        ghost.setAffineTransform(.identity)
+        ghost.contents = nil
     }
 
     private var downTime: TimeInterval = 0
@@ -482,7 +595,9 @@ final class LassoView: UIView {
         startPt = p
         livePt = p
         if let b = selBounds() {
-            if hypot(p.x - b.maxX, p.y - b.maxY) < 28 { mode = 2; return }
+            // مقبض التدوير أولًا (خارج الإطار عادةً)، ثم الأركان الأربعة، ثم التحريك
+            if onKnob(b, p) { mode = 3; turned = 0; return }
+            if let c = LassoFrame.cornerAt(b, p) { mode = 2; cornerNo = c; return }
             if b.contains(p) { mode = 1; return }
         }
         guard accept(t) else { mode = -1; return }
@@ -496,7 +611,12 @@ final class LassoView: UIView {
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let t = touches.first, mode >= 0 else { return }
         let p = t.location(in: self)
+        if mode == 3, let b = selBounds() {
+            func dir(_ q: CGPoint) -> CGFloat { atan2(q.y - b.midY, q.x - b.midX) }
+            turned += Joints.turn(dir(livePt), dir(p))
+        }
         livePt = p
+        if mode >= 1, hypot(p.x - startPt.x, p.y - startPt.y) > 6 { showGhost() }
         // أثناء سحب التحديد يختفي شريطه، ويبقى مخفيًا بعد الإفلات
         if mode >= 1, hypot(p.x - startPt.x, p.y - startPt.y) > 6, session?.barHidden == false { session?.barHidden = true }
         if mode == 0 {
@@ -516,7 +636,7 @@ final class LassoView: UIView {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        defer { mode = 0; path = []; pathLayer.path = nil; refresh() }
+        defer { mode = 0; path = []; pathLayer.path = nil; dropGhost(); refresh() }
         guard let s = session else { return }
         switch mode {
         case 0:
@@ -542,14 +662,17 @@ final class LassoView: UIView {
         case 2:
             if let b = selBounds() {
                 let sc = scaleFactor(b)
-                s.lassoTransform(dx: 0, dy: 0, k: sc, pivot: CGPoint(x: b.minX / k, y: b.minY / k))
+                let o = LassoFrame.corner(b, (cornerNo + 2) % 4)
+                if abs(sc - 1) > 0.005 { s.lassoTransform(dx: 0, dy: 0, k: sc, pivot: CGPoint(x: o.x / k, y: o.y / k)) }
             }
+        case 3:
+            if let b = selBounds() { s.lassoRotate(turned, around: CGPoint(x: b.midX / k, y: b.midY / k)) }
         default: break
         }
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        mode = 0; path = []; pathLayer.path = nil; refresh()
+        mode = 0; path = []; pathLayer.path = nil; dropGhost(); refresh()
     }
 }
 

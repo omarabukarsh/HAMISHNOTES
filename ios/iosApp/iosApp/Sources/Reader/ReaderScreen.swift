@@ -124,6 +124,8 @@ private struct ReaderContent: View {
                         Color.clear.frame(width: 640, height: 640).allowsHitTesting(false)
                             .accessibilityElement().accessibilityIdentifier("pinch-area")
                     }
+                    // اختبار الأشكال: مكان الصفحة على الشاشة
+                    if ProcessInfo.processInfo.arguments.contains("-hamishPage") { PageProbe(session: s) }
                     #endif
                     if !s.summaryOpen && !s.pageMenuOpen {
                         PageScrubber(session: s).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
@@ -254,7 +256,7 @@ private struct ReaderContent: View {
             // أشرطة العنصر المحدد: فوق العنصر مباشرة (وتحته إن لم يتسع فوقه)، وتتبعه مع التمرير والتكبير
             ZStack {
                 if let sel = s.lassoSel, let idx = s.index(of: sel.pageId), let r = s.lassoBounds() {
-                    AnchoredBar(session: s, anchor: .page(idx, r), visible: !s.barHidden) { LassoBar(session: s, sheet: $sheet) }
+                    AnchoredBar(session: s, anchor: .page(idx, r), visible: !s.barHidden, room: sel.strokes.isEmpty ? 0 : LassoFrame.gap + 8) { LassoBar(session: s, sheet: $sheet) }
                 } else if let a = s.lassoArea, let idx = s.index(of: a.pageId) {
                     AnchoredBar(session: s, anchor: .page(idx, a.box)) { AreaBar(session: s) }
                 }
@@ -1302,14 +1304,11 @@ private struct ShapeBar: View {
     @State private var settings = false
     @State private var picker = false
     var body: some View {
-        let kinds: [(ShapeKind, String)] = [(.line, "ph_shape_line"), (.elbow, "ph_shape_elbow"), (.curve, "ph_shape_curve"), (.rect, "ph_shape_rect"),
+        let kinds: [(ShapeKind, String)] = [(.line, "ph_shape_line"), (.joint, "ph_shape_joint"), (.elbow, "ph_shape_elbow"), (.curve, "ph_shape_curve"), (.rect, "ph_shape_rect"),
                                             (.circle, "ph_shape_circle"), (.triangle, "ph_shape_triangle"), (.diamond, "ph_shape_diamond"), (.ellipse, "ph_shape_ellipse")]
         HStack(spacing: 0) {
-            // «ارسم وأبقِ»: التعرف على الشكل المرسوم بالقلم عند إبقائه ثابتًا
-            TBtn(selected: app.drawAndHold, action: { app.drawAndHold.toggle() }) { PhIcon("ph_shape_detect", barTint(app.drawAndHold)) }
-            ToolbarSep()
             ForEach(kinds, id: \.0) { item in
-                TBtn(selected: app.shapeKind == item.0, action: { app.shapeKind = item.0 }) { PhIcon(item.1, barTint(app.shapeKind == item.0)) }
+                TBtn(selected: app.shapeKind == item.0, action: { app.shapeKind = item.0 }) { PhIcon(item.1, barTint(app.shapeKind == item.0), 22, item.0 == .joint ? L("خطوط متصلة", "Connected lines") : nil) }
             }
             ToolbarSep()
             // زر واحد (كبسولة): نمط الخط ولونه، ويفتح نافذة إعدادات الشكل كلها
@@ -1454,6 +1453,7 @@ struct ShapeSettingsWindow: View {
             var p = Path()
             switch kind {
             case .line: p.move(to: CGPoint(x: l, y: b)); p.addLine(to: CGPoint(x: r, y: t))
+            case .joint: p.move(to: CGPoint(x: cx, y: t)); p.addLine(to: CGPoint(x: l, y: b)); p.addLine(to: CGPoint(x: r, y: b))
             case .elbow: p.move(to: CGPoint(x: l, y: t)); p.addLine(to: CGPoint(x: l, y: b)); p.addLine(to: CGPoint(x: r, y: b))
             case .curve: p.move(to: CGPoint(x: l, y: b)); p.addCurve(to: CGPoint(x: r, y: t), control1: CGPoint(x: cx, y: b), control2: CGPoint(x: cx, y: t))
             case .rect: p.addRoundedRect(in: CGRect(x: l, y: t, width: r - l, height: b - t), cornerSize: CGSize(width: rounded ? 6 : 0, height: rounded ? 6 : 0))
@@ -1462,7 +1462,7 @@ struct ShapeSettingsWindow: View {
             case .triangle: p.move(to: CGPoint(x: cx, y: t)); p.addLine(to: CGPoint(x: r, y: b)); p.addLine(to: CGPoint(x: l, y: b)); p.closeSubpath()
             case .diamond: p.move(to: CGPoint(x: cx, y: t)); p.addLine(to: CGPoint(x: r, y: cy)); p.addLine(to: CGPoint(x: cx, y: b)); p.addLine(to: CGPoint(x: l, y: cy)); p.closeSubpath()
             }
-            if fill && ![.line, .elbow, .curve].contains(kind) { ctx.fill(p, with: .color(col.opacity(alpha))) }
+            if fill && kind.closed { ctx.fill(p, with: .color(col.opacity(alpha))) }
             ctx.stroke(p, with: .color(col), style: StrokeStyle(lineWidth: sw, lineCap: .round, lineJoin: rounded ? .round : .miter, dash: dash))
         }
         .frame(height: 70)
@@ -1849,3 +1849,23 @@ private struct ImageBar: View {
         session.upsertImage(im)
     }
 }
+
+#if DEBUG
+/// عنصر خفي فوق الصفحة الأولى بحجمها (لاختبارات الواجهة: عناصر PDFKit لا تظهر لها).
+private struct PageProbe: View {
+    @ObservedObject var session: DocSession
+    @ObservedObject var geo: PageGeo
+    init(session: DocSession) { self.session = session; geo = session.geo }
+    var body: some View {
+        GeometryReader { g in
+            let o = g.frame(in: .global).origin
+            let _ = geo.tick
+            if let r = session.anchorHook?(.page(0, CGRect(origin: .zero, size: session.pageSize(0)))) {
+                Color.clear.frame(width: r.width, height: r.height).accessibilityElement().accessibilityIdentifier("page-area")
+                    .offset(x: r.minX - o.x, y: r.minY - o.y)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+#endif

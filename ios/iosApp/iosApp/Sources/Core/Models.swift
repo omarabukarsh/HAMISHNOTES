@@ -36,7 +36,12 @@ enum Tool: String, Codable, CaseIterable {
 enum LaserMode: String, Codable { case dot, line }
 enum EraserMode: String, Codable { case stroke, area }
 enum ToolbarStyle: String, Codable { case classic, penBar }
-enum ShapeKind: String, Codable, CaseIterable { case line, elbow, curve, rect, circle, triangle, diamond, ellipse }
+enum ShapeKind: String, Codable, CaseIterable { case line, joint, elbow, curve, rect, circle, triangle, diamond, ellipse
+    /// خط برؤوس أسهم اختيارية.
+    var headed: Bool { self == .line || self == .elbow || self == .curve }
+    /// شكل مغلق يقبل الملء.
+    var closed: Bool { !headed && self != .joint }
+}
 
 /// عشرة أحجام لكل أداة (بالنقاط على صفحة عرضها نحو 600 نقطة).
 enum Sizes {

@@ -204,6 +204,72 @@ final class ShotsUITests: XCTestCase {
         }
     }
 
+    /// أداة الأشكال وقلم الرصاص بإصبع حقيقي على الصفحة: خطوط متصلة، سهم قرب شكل، مسح الملء، أركان التحديد وتدويره.
+    func testShapes() {
+        func open(_ screen: String, _ theme: [String] = ["-hamishLight"]) -> (XCUIApplication, (CGFloat, CGFloat) -> XCUICoordinate, CGFloat) {
+            let a = launch(screen, theme + ["-hamishPage"])
+            let page = a.descendants(matching: .any)["page-area"].firstMatch
+            XCTAssertTrue(page.waitForExistence(timeout: 25), "الصفحة لم تُفتح")
+            sleep(5)
+            let f = page.frame
+            // المواضع نسبية لعرض الصفحة
+            return (a, { x, y in a.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: f.minX + x * f.width, dy: f.minY + y * f.width)) }, f.width)
+        }
+        func drag(_ a: XCUICoordinate, _ b: XCUICoordinate) {
+            a.press(forDuration: 0.05, thenDragTo: b, withVelocity: 500, thenHoldForDuration: 0.1)
+            usleep(500_000)
+        }
+        for (tag, theme) in [("", ["-hamishLight"]), ("-dark", ["-hamishDark"])] {
+            let (a, p, w) = open("shapejoint", theme)
+            drag(p(0.2, 0.7), p(0.7, 0.7))
+            drag(p(0.2, 0.7), p(0.45, 0.35))
+            save("230-joint-two" + tag)
+            // الطرف يقف قريبًا من الطرف الآخر فيلتصق به
+            drag(p(0.45, 0.35), p(0.7 + 8 / w, 0.7 - 6 / w))
+            drag(p(0.15, 0.95), p(0.75, 0.55))
+            save("231-joint-angles" + tag)
+            // سحب الدائرة ينقل الطرف
+            let d = hypot(0.6, 0.4)
+            drag(p(0.75 + 0.6 / d * 20 / w, 0.55 - 0.4 / d * 20 / w), p(0.8, 0.9))
+            save("232-joint-moved" + tag)
+            a.terminate()
+        }
+        do {
+            let (a, p, _) = open("shapearrow")
+            drag(p(0.1, 0.15), p(0.54, 0.36))
+            drag(p(0.1, 0.75), p(0.6, 0.45))
+            drag(p(0.1, 0.9), p(0.4, 0.9))
+            save("233-arrow-to-shape")
+            a.terminate()
+        }
+        do {
+            let (a, p, _) = open("shapeerase")
+            save("234-erase-before")
+            drag(p(0.64, 0.4), p(0.7, 0.41))
+            save("235-erase-fill-only")
+            a.terminate()
+        }
+        do {
+            let (a, p, w) = open("shapelasso")
+            save("236-lasso-frame")
+            // الإطار أبعد من الشكل بخمس نقاط تقريبًا
+            drag(p(0.55 - 6 / w, 0.3 - 6 / w), p(0.4, 0.2))
+            save("237-lasso-corner")
+            let rot = a.images["تدوير"].firstMatch
+            if rot.exists { drag(rot.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)), p(0.95, 0.2)) } else { drag(p(0.6, 0.2 - 42 / w), p(0.95, 0.2)) }
+            save("238-lasso-rotated")
+            a.terminate()
+        }
+        do {
+            let (a, p, _) = open("pencil")
+            save("239-pencil-pressure")
+            drag(p(0.1, 1.0), p(0.9, 1.05))
+            drag(p(0.1, 1.05), p(0.9, 1.0))
+            save("240-pencil-finger")
+            a.terminate()
+        }
+    }
+
     func testNewMenu() {
         for (name, theme) in [("130-new-menu", "-hamishLight"), ("131-new-menu-dark", "-hamishDark")] {
             let a = launch("library", [theme])

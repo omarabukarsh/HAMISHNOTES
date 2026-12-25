@@ -27,7 +27,8 @@ final class JointOverlay: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        let accent = UIColor(Palette.navy)
+        // الصفحة بيضاء في المظهرين: ألوان ثابتة واضحة عليها
+        let accent = UIColor(argb: 0xFF1255C4)
         let angles = lines.count < 2 ? [] : Joints.angles(lines, W: bounds.width)
         let arc = CGMutablePath()
         for (i, a) in angles.enumerated() {
@@ -41,6 +42,7 @@ final class JointOverlay: UIView {
                 l.textAlignment = .center
                 l.layer.masksToBounds = true
                 l.layer.borderWidth = 1
+                l.backgroundColor = .white
                 addSubview(l)
                 labels.append(l)
             }
@@ -48,7 +50,6 @@ final class JointOverlay: UIView {
             l.isHidden = false
             l.text = "\(a.degrees)°"
             l.textColor = accent
-            l.backgroundColor = UIColor(Palette.surface)
             l.layer.borderColor = accent.withAlphaComponent(0.35).cgColor
             let s = l.intrinsicContentSize
             l.bounds = CGRect(x: 0, y: 0, width: s.width + 12, height: s.height + 4)
@@ -66,7 +67,7 @@ final class JointOverlay: UIView {
                 k.addEllipse(in: CGRect(x: c.x - 6, y: c.y - 6, width: 12, height: 12))
             }
         }
-        knobs.fillColor = UIColor(Palette.surface).cgColor
+        knobs.fillColor = UIColor.white.cgColor
         knobs.strokeColor = accent.cgColor
         knobs.path = k
     }

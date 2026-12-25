@@ -74,7 +74,12 @@ enum InkRender {
     /// forced: دقة قلم الرصاص في ملفات PDF.
     static func draw(_ s: InkStroke, in c: CGContext, extra: [InkPt] = [], forced: CGFloat? = nil) {
         if s.fill { drawGlyph(s, in: c); return }
-        if s.tool == .pencil { PencilInk.draw(s, in: c, extra: extra, forced: forced); return }
+        if s.tool == .pencil {
+            var p = s
+            p.pts += extra
+            PencilInk.draw([p], in: c, forced: forced)
+            return
+        }
         let n = s.pts.count + extra.count
         guard n > 0, s.width > 0 else { return }
         c.saveGState()
@@ -146,16 +151,53 @@ enum InkRender {
 
     /// يرسم مجموعة خطوط بترتيب الطبقات: الخلفية (هايلايتر وملء أشكال) ثم الكتابة.
     /// multiplyUnder: الهايلايتر يُمزج مع ما تحته (فيبقى النص تحته واضحًا) — للتصدير والصور.
-    static func drawStack(_ strokes: [InkStroke], in c: CGContext, multiplyUnder: Bool = false) {
+    /// plan: ترتيب محسوب من قبل (الطبقة الحية)؛ only: يُرسم ما يمس هذا المستطيل فقط.
+    static func drawStack(_ strokes: [InkStroke], in c: CGContext, multiplyUnder: Bool = false, plan: InkPlan? = nil, only: CGRect? = nil) {
         if multiplyUnder {
             c.saveGState()
             c.setBlendMode(.multiply)
         }
-        for s in strokes where s.inUnderlay { drawUnder(s, in: c) }
+        for s in strokes where s.inUnderlay && (only.map { s.renderBounds.intersects($0) } ?? true) { drawUnder(s, in: c) }
         if multiplyUnder { c.restoreGState() }
         // سياق PDF بلا بكسلات: قلم الرصاص يدخله صورًا شفافة بدقة ثابتة
-        let forced: CGFloat? = multiplyUnder && strokes.contains(where: { $0.tool == .pencil }) && c.width == 0 ? PencilInk.exportScale : nil
-        for s in strokes where s.inOverlay { draw(s, in: c, forced: forced) }
+        guard let plan = plan ?? InkPlan(strokes) else {
+            for s in strokes where s.inOverlay && (only.map { s.renderBounds.intersects($0) } ?? true) { draw(s, in: c) }
+            return
+        }
+        let forced: CGFloat? = multiplyUnder && c.width == 0 ? PencilInk.exportScale : nil
+        for item in plan.items {
+            let list = item.filter { i in only.map { plan.bounds[i].intersects($0) } ?? true }.map { strokes[$0] }
+            guard let f = list.first else { continue }
+            if f.tool == .pencil && !f.fill { PencilInk.draw(list, in: c, forced: forced) } else { list.forEach { draw($0, in: c) } }
+        }
+    }
+}
+
+/// ترتيب الرسم حين يكون في الصفحة قلم رصاص: خطوط الرصاص ذات اللون الواحد تُرسم معًا فيتراكم رصاصها،
+/// ما لم يمر بينها فوق المكان نفسه خط آخر (فيبقى الترتيب كما كُتب).
+struct InkPlan {
+    private(set) var items: [[Int]] = []
+    private(set) var bounds: [CGRect] = []
+    private var last: [UInt32: Int] = [:]
+
+    /// nil = لا رصاص: الترتيب العادي.
+    init?(_ strokes: [InkStroke]) {
+        guard strokes.contains(where: { $0.tool == .pencil && !$0.fill }) else { return nil }
+        for s in strokes { add(s) }
+    }
+
+    /// يضيف خطًا في الآخر.
+    mutating func add(_ s: InkStroke) {
+        let i = bounds.count, b = s.renderBounds
+        bounds.append(b)
+        guard s.inOverlay else { return }
+        guard s.tool == .pencil, !s.fill else { items.append([i]); return }
+        if let g = last[s.color], !items[(g + 1)...].contains(where: { $0.contains { bounds[$0].intersects(b) } }) {
+            items[g].append(i)
+        } else {
+            last[s.color] = items.count
+            items.append([i])
+        }
     }
 }
 

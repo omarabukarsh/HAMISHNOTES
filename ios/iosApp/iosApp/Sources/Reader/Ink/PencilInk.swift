@@ -2,8 +2,9 @@ import UIKit
 
 /// قلم الرصاص (PencilInk.kt في أندرويد): خط بحبيبات ورق ناعمة، والضغط يغيّر الغمق والعرض معًا.
 ///
-/// يُرسم الخط أولًا «شدةً» (رمادي على أسود، والأقوى يغلب فلا تتراكم المقاطع المتداخلة)، ثم تُضرب الشدة في
-/// حبيبات الورق، ثم تصير شفافيةً بلون القلم: الخفيف يترك فراغات كثيرة والقوي يملأ معظمها. الحبيبات مثبّتة على
+/// لكل بكسل «امتلاء»: داخل المرور الواحد يغلب الأقوى (فلا تغمق النقاط المتجاورة والمنعطفات)، وكل مرور جديد
+/// على المكان نفسه — ذهابًا وإيابًا دون رفع القلم أو بخط آخر — يزيده حتى لا تبقى فراغات. ثم تُطبَّق حبيبات الورق
+/// مرة واحدة فتصير شفافيةً بلون القلم: الخفيف يترك فراغات كثيرة والقوي يملأ معظمها. الحبيبات مثبّتة على
 /// نقاط الصفحة، فلا تتحرك مع التمرير أو التكبير، وكل الخطوط في المكان نفسه تشترك فيها.
 /// الرسم الحي والمحفوظ والتصدير والملصقات كلها من هنا، ولا يُحفظ شيء لكل خط.
 enum PencilInk {
@@ -19,163 +20,257 @@ enum PencilInk {
     /// الشدة بعد الحبيبات ← شفافية: a = gain·v − cut.
     private static let gain: Float = 2.5
     private static let cut: Float = 0.33
-    /// درجات الضغط: مقاطع الدرجة نفسها مسار واحد.
-    private static let levels: CGFloat = 10
-    private static let tile = 512
-    /// حافة ناعمة في الثلث الخارجي: نسبة العرض ونسبة الشدة لكل طبقة.
-    private static let soft: [(CGFloat, CGFloat)] = [(1, 0.3), (0.84, 0.65), (0.68, 1)]
-    private static let thin: [(CGFloat, CGFloat)] = [(1, 0.5), (0.7, 1)]
+    /// تراكم الرصاص: ما يضيفه كل مرور جديد، وأقصى امتلاء.
+    private static let build: Float = 0.72
+    private static let full: Float = 1.14
+    private static let tile = 256
 
     static func widthOf(_ p: CGFloat) -> CGFloat { 0.62 + 0.5 * p }
     static func strengthOf(_ p: CGFloat) -> CGFloat { min(1, max(0, 0.23 + 0.75 * p)) }
 
-    /// مقطع بدرجة ضغط واحدة.
-    private struct Run { var path: CGMutablePath; var level: CGFloat; var dash: LineStyle = .solid }
+    /// الامتلاء بعد مرور جديد شدته f فوق مكان امتلاؤه s.
+    static func pass(_ s: Float, _ f: Float) -> Float { s <= 0 ? f : min(full, s + build * f * (full - s)) }
 
-    /// يرسم خطًا بقلم الرصاص. وحدة السياق نقطة الصفحة. forced: دقة الرسم حين لا دقة للسياق نفسه (PDF).
-    static func draw(_ s: InkStroke, in c: CGContext, extra: [InkPt] = [], forced: CGFloat? = nil) {
-        let pts = extra.isEmpty ? s.pts : s.pts + extra
-        guard !pts.isEmpty, s.width > 0 else { return }
+    /// قطعة قصيرة من الخط (بالبكسل): بدايتها ونهايتها، ونصف عرضها، وشدتها، وطول الخط حتى نهايتها.
+    private struct Piece { var ax: Float, ay: Float, bx: Float, by: Float, r: Float, v: Float, s: Float }
+    /// خط جاهز للرسم: قطع (قلم حر)، أو صورة شدة (متقطع أو شكل). gap: بعد هذا الطول يكون اللمس مرورًا ثانيًا.
+    private struct Prepared { var pieces: [Piece] = []; var flat: Flat?; var gap: Float; var s: Float; var box: CGRect }
+    private final class Flat {
+        let ctx: CGContext, x: Int, y: Int, w: Int, h: Int, data: UnsafeMutablePointer<UInt8>
+        init?(_ x: Int, _ y: Int, _ w: Int, _ h: Int) {
+            guard w > 0, h > 0, let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: PencilInk.gray,
+                                                  bitmapInfo: CGImageAlphaInfo.none.rawValue), let d = c.data else { return nil }
+            memset(d, 0, c.bytesPerRow * h)
+            ctx = c; self.x = x; self.y = y; self.w = w; self.h = h; data = d.assumingMemoryBound(to: UInt8.self)
+        }
+    }
+
+    private static let gray = CGColorSpaceCreateDeviceGray()
+
+    /// يرسم خطوطًا بلون واحد: كل مرور على المكان نفسه (في الخط نفسه أو في خط آخر) يغمّقه ويملأ فراغات الورق.
+    /// وحدة السياق نقطة الصفحة. forced: دقة الرسم حين لا دقة للسياق نفسه (PDF).
+    static func draw(_ list: [InkStroke], in c: CGContext, forced: CGFloat? = nil) {
+        guard let color = list.first?.color else { return }
         let m = c.ctm
-        let scale = forced ?? min(12, sqrt(abs(m.a * m.d - m.b * m.c)))
+        var scale = forced ?? min(12, sqrt(abs(m.a * m.d - m.b * m.c)))
         guard scale.isFinite, scale > 0.02 else { return }
-        let sharp = s.shape
-        let flatRun: Run? = sharp || s.style != .solid
-            ? Run(path: (sharp ? InkRender.polyPath(pts, closed: s.isClosed && extra.isEmpty) : InkRender.smoothPath(pts)).mutableCopy() ?? CGMutablePath(), level: flat, dash: s.style)
-            : nil
-        let pad = s.width * (sharp ? 3 : 0.6) + 2 / scale
-        var probe = InkStroke(pts: pts)
-        probe.width = 0
-        let full = probe.pointBounds.insetBy(dx: -pad, dy: -pad)
-        let box = full.intersection(c.boundingBoxOfClipPath)
+        let bounds = list.map { $0.renderBounds.insetBy(dx: -$0.width - 1, dy: -$0.width - 1) }
+        let clip = c.boundingBoxOfClipPath
+        let box = bounds.reduce(CGRect.null) { $0.union($1) }.intersection(clip)
         guard !box.isNull, box.width > 0, box.height > 0 else { return }
-        // شبكة البكسلات منطبقة على بكسلات السياق، فلا تظهر حدود بين المربعات
+        // سقف للذاكرة
+        let area = box.width * box.height * scale * scale
+        if area > 40_000_000 { scale *= sqrt(40_000_000 / area) }
+        // شبكة البكسلات منطبقة على بكسلات السياق
         let upright = forced == nil && m.b == 0 && m.c == 0
         let fx = upright ? (m.tx - m.tx.rounded(.down)) * (m.a < 0 ? -1 : 1) : 0
         let fy = upright ? (m.ty - m.ty.rounded(.down)) * (m.d < 0 ? -1 : 1) : 0
         let x0 = Int((box.minX * scale + fx).rounded(.down)), x1 = Int((box.maxX * scale + fx).rounded(.up))
         let y0 = Int((box.minY * scale + fy).rounded(.down)), y1 = Int((box.maxY * scale + fy).rounded(.up))
-        guard x1 > x0, y1 > y0, x1 - x0 < 60000, y1 - y0 < 60000 else { return }
-        // PDF: صورة واحدة لكل خط
-        let step = forced != nil && (x1 - x0) * (y1 - y0) < 16_000_000 ? max(x1 - x0, y1 - y0) : tile
-        var ty = y0
-        while ty < y1 {
-            let h = min(step, y1 - ty)
-            var tx = x0
-            while tx < x1 {
-                let w = min(step, x1 - tx)
-                let page = CGRect(x: (CGFloat(tx) - fx) / scale, y: (CGFloat(ty) - fy) / scale, width: CGFloat(w) / scale, height: CGFloat(h) / scale)
-                let runs = flatRun.map { [$0] } ?? self.runs(pts, near: page.insetBy(dx: -pad, dy: -pad))
-                if !runs.isEmpty, let mask = mask(runs, page: page, w: w, h: h, scale: scale, width: s.width, sharp: sharp) {
-                    c.saveGState()
-                    c.clip(to: page, mask: mask)
-                    c.setFillColor(InkRender.cg(s.color))
-                    c.fill(page)
-                    c.restoreGState()
-                }
-                tx += w
-            }
-            ty += h
+        let w = x1 - x0, h = y1 - y0
+        guard w > 0, h > 0 else { return }
+        // من نقاط الصفحة إلى بكسلات الصورة (y إلى أسفل الصفحة)
+        let ox = fx - CGFloat(x0), oy = fy - CGFloat(y0)
+        var base: Float = 0
+        var ready: [Prepared] = []
+        for (s, b) in zip(list, bounds) where !b.isNull && b.intersects(box) {
+            if let r = prepare(s, scale: scale, ox: ox, oy: oy, w: w, h: h, base: &base) { ready.append(r) }
         }
+        guard !ready.isEmpty else { return }
+        let bytes = UnsafeMutablePointer<UInt8>.allocate(capacity: w * h)
+        bytes.initialize(repeating: 0, count: w * h)
+        let tx = (w + tile - 1) / tile, ty = (h + tile - 1) / tile
+        let gx = -Double(ox), gy = -Double(oy)
+        let work = { (i: Int) in
+            let l = i % tx * tile, t = i / tx * tile
+            fill(bytes, w: w, h: h, l: l, t: t, r: min(w, l + tile), b: min(h, t + tile), ready, gx: gx, gy: gy, scale: scale)
+        }
+        // صفحة مليئة بالرصاص: المربعات تُحسب معًا على كل الأنوية
+        if tx * ty > 1 { DispatchQueue.concurrentPerform(iterations: tx * ty, execute: work) } else { work(0) }
+        guard let provider = CGDataProvider(dataInfo: nil, data: bytes, size: w * h, releaseData: { _, d, _ in d.deallocate() }),
+              let mask = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: w, space: gray,
+                                 bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue), provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        else { return }
+        let page = CGRect(x: -ox / scale, y: -oy / scale, width: CGFloat(w) / scale, height: CGFloat(h) / scale)
+        c.saveGState()
+        c.clip(to: page, mask: mask)
+        c.setFillColor(InkRender.cg(color))
+        c.fill(page)
+        c.restoreGState()
     }
 
-    /// مقاطع الخط القريبة من المستطيل (المنحنيات نفسها في InkRender.smoothPath).
-    private static func runs(_ pts: [InkPt], near r: CGRect) -> [Run] {
-        let n = pts.count
-        func level(_ p: CGFloat) -> CGFloat { (min(1, max(0, p)) * levels).rounded() / levels }
-        if n == 1 {
-            let p = CGMutablePath()
-            p.move(to: pts[0].cg)
-            p.addLine(to: CGPoint(x: pts[0].x + 0.01, y: pts[0].y))
-            return [Run(path: p, level: level(pts[0].p))]
-        }
-        var out: [Run] = []
-        var last = -1
-        for k in 1..<n {
-            let a = pts[k - 1], q = pts[k], b = pts[min(k + 1, n - 1)]
-            let l = min(a.x, q.x, b.x), t = min(a.y, q.y, b.y)
-            let seg = CGRect(x: l, y: t, width: max(a.x, q.x, b.x) - l, height: max(a.y, q.y, b.y) - t)
-            if seg.maxX < r.minX || seg.minX > r.maxX || seg.maxY < r.minY || seg.minY > r.maxY { continue }
-            let lv = level(q.p)
-            if out.isEmpty || last != k - 1 || out[out.count - 1].level != lv {
-                let p = CGMutablePath()
-                p.move(to: k == 1 ? a.cg : CGPoint(x: (a.x + q.x) / 2, y: (a.y + q.y) / 2))
-                out.append(Run(path: p, level: lv))
-            }
-            let p = out[out.count - 1].path
-            if k < n - 1 { p.addQuadCurve(to: CGPoint(x: (q.x + b.x) / 2, y: (q.y + b.y) / 2), control: q.cg) } else { p.addLine(to: q.cg) }
-            last = k
-        }
-        return out
-    }
-
-    private static let gray = CGColorSpaceCreateDeviceGray()
-
-    /// قناع الشفافية لمستطيل من الصفحة: الشدة × الحبيبات.
-    private static func mask(_ runs: [Run], page: CGRect, w: Int, h: Int, scale: CGFloat, width: CGFloat, sharp: Bool) -> CGImage? {
-        guard let g = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: gray,
-                                bitmapInfo: CGImageAlphaInfo.none.rawValue), let data = g.data else { return nil }
-        memset(data, 0, g.bytesPerRow * h)
-        g.setBlendMode(.lighten)
-        g.scaleBy(x: scale, y: scale)
-        g.translateBy(x: -page.minX, y: -page.minY)
-        g.setLineCap(.round)
-        g.setLineJoin(sharp ? .miter : .round)
-        g.setMiterLimit(10)
-        for r in runs {
-            let px = max(width * scale * widthOf(r.level), 1)
-            for (we, st) in px < 8 ? thin : soft {
-                let v = strengthOf(r.level) * st
-                guard let col = CGColor(colorSpace: gray, components: [v, 1]) else { continue }
+    private static func prepare(_ s: InkStroke, scale: CGFloat, ox: CGFloat, oy: CGFloat, w: Int, h: Int, base: inout Float) -> Prepared? {
+        guard let f = s.pts.first, s.width > 0 else { return nil }
+        let px = s.width * scale
+        let gap = Float(px * 2.5 + 2)
+        base += gap + 1
+        let b = s.renderBounds.insetBy(dx: -s.width - 1, dy: -s.width - 1)
+        let box = CGRect(x: b.minX * scale + ox, y: b.minY * scale + oy, width: b.width * scale, height: b.height * scale)
+        if s.shape || s.style != .solid {
+            let r = box.intersection(CGRect(x: 0, y: 0, width: w, height: h)).integral
+            guard !r.isNull, let fl = Flat(Int(r.minX), Int(r.minY), Int(r.width), Int(r.height)) else { return nil }
+            let g = fl.ctx
+            let full = max(px * widthOf(flat), 1)
+            g.setBlendMode(.lighten)
+            // صف الذاكرة الأول هو أعلى السياق: نقلب فيصير أعلى الصفحة أولًا
+            g.translateBy(x: 0, y: CGFloat(fl.h))
+            g.scaleBy(x: 1, y: -1)
+            g.translateBy(x: ox - CGFloat(fl.x), y: oy - CGFloat(fl.y))
+            g.scaleBy(x: scale, y: scale)
+            g.setLineCap(.round)
+            g.setLineJoin(s.shape ? .miter : .round)
+            g.setMiterLimit(10)
+            let path = s.shape ? InkRender.polyPath(s.pts, closed: s.isClosed) : InkRender.smoothPath(s.pts)
+            for (we, st) in full < 8 ? thin : soft {
+                guard let col = CGColor(colorSpace: gray, components: [strengthOf(flat) * st, 1]) else { continue }
                 g.setStrokeColor(col)
-                g.setLineWidth(px * we / scale)
-                g.setLineDash(phase: 0, lengths: InkRender.dash(r.dash, width: px / scale))
-                g.addPath(r.path)
+                g.setLineWidth(full * we / scale)
+                g.setLineDash(phase: 0, lengths: InkRender.dash(s.style, width: full / scale))
+                g.addPath(path)
                 g.strokePath()
             }
+            return Prepared(flat: fl, gap: gap, s: base, box: box)
         }
-        apply(data.assumingMemoryBound(to: UInt8.self), row: g.bytesPerRow, w: w, h: h, page: page, scale: scale)
-        return g.makeImage()
+        // المنحنيات نفسها في InkRender.smoothPath، مقطّعة قطعًا قصيرة متقاربة الطول
+        var out: [Piece] = []
+        out.reserveCapacity(s.pts.count)
+        func at(_ p: CGPoint) -> (Float, Float) { (Float(p.x * scale + ox), Float(p.y * scale + oy)) }
+        let step = Float(max(1, px * 0.12))
+        var from = at(f.cg)
+        func add(_ q: CGPoint, _ p: CGFloat, force: Bool) {
+            let e = at(q), d = hypotf(e.0 - from.0, e.1 - from.1)
+            if d < step && !force { return }
+            base += d
+            out.append(Piece(ax: from.0, ay: from.1, bx: e.0, by: e.1, r: Float(max(px * widthOf(p), 1) / 2), v: Float(strengthOf(p)), s: base))
+            from = e
+        }
+        let n = s.pts.count
+        if n == 1 { add(f.cg, f.p, force: true) }
+        var a = f.cg
+        for k in stride(from: 1, to: n, by: 1) {
+            let q = s.pts[k]
+            if k == n - 1 { add(q.cg, q.p, force: true); break }
+            let e = CGPoint(x: (q.x + s.pts[k + 1].x) / 2, y: (q.y + s.pts[k + 1].y) / 2)
+            let len = Float((hypot(q.x - a.x, q.y - a.y) + hypot(e.x - q.x, e.y - q.y)) * scale)
+            let cnt = min(24, max(1, Int(len / step)))
+            for i in 1...cnt {
+                let t = CGFloat(i) / CGFloat(cnt), u = 1 - t
+                add(CGPoint(x: u * u * a.x + 2 * u * t * q.x + t * t * e.x, y: u * u * a.y + 2 * u * t * q.y + t * t * e.y), q.p, force: false)
+            }
+            a = e
+        }
+        return Prepared(pieces: out, gap: gap, s: base, box: box)
     }
 
-    /// يضرب الشدة في الحبيبات ويحوّلها إلى شفافية. صفوف الذاكرة من أعلى السياق، وy الصفحة من أسفله.
-    private static func apply(_ f: UnsafeMutablePointer<UInt8>, row: Int, w: Int, h: Int, page: CGRect, scale: CGFloat) {
-        let k = scale * texel
-        let lv = k >= 1 ? 0 : min(maps.count - 1, max(0, Int(log2(1 / k))))
-        let n = grain >> lv
-        // بكسل ← حبة في هذا الحجم من النسيج
-        let toTexel = 1 / (k * CGFloat(1 << lv))
-        func axis(_ start: CGFloat, _ count: Int) -> ([Int32], [Int32], [Int32]) {
-            var i0 = [Int32](repeating: 0, count: count), i1 = i0, fr = i0
-            for i in 0..<count {
-                let t = (start * scale + CGFloat(i) + 0.5) * toTexel - 0.5
-                let fl = t.rounded(.down)
-                let a = ((Int(fl) % n) + n) % n
-                i0[i] = Int32(a); i1[i] = Int32((a + 1) % n); fr[i] = Int32((t - fl) * 256)
+    /// يحسب مربعًا واحدًا من القناع: امتلاء كل بكسل بعد كل المرورات، ثم الحبيبات مرة واحدة.
+    private static func fill(_ bytes: UnsafeMutablePointer<UInt8>, w: Int, h: Int, l: Int, t: Int, r: Int, b: Int,
+                             _ list: [Prepared], gx: Double, gy: Double, scale: CGFloat) {
+        let tw = r - l, th = b - t, n = tw * th
+        let area = CGRect(x: l, y: t, width: tw, height: th)
+        let mine = list.filter { $0.box.intersects(area) }
+        if mine.isEmpty { return }
+        // done: امتلاء المرورات السابقة، now: أقوى ما في المرور الحالي، seen: طول الخط عند آخر لمسة
+        let buf = UnsafeMutablePointer<Float>.allocate(capacity: n * 3)
+        defer { buf.deallocate() }
+        let done = buf, now = buf + n, seen = buf + n * 2
+        buf.initialize(repeating: 0, count: n * 2)
+        seen.initialize(repeating: -1e9, count: n)
+        var any = false
+        @inline(__always) func touch(_ i: Int, _ f: Float, _ s: Float, _ gap: Float) {
+            if s - seen[i] > gap {
+                if now[i] > 0 { done[i] = done[i] <= 0 ? now[i] : min(full, done[i] + build * now[i] * (full - done[i])) }
+                now[i] = f
+            } else if f > now[i] {
+                now[i] = f
             }
-            return (i0, i1, fr)
+            seen[i] = s
         }
-        let (xa, xb, xf) = axis(page.minX, w), (ya, yb, yf) = axis(page.minY, h)
-        maps[lv].withUnsafeBufferPointer { m in lut.withUnsafeBufferPointer { lut in
-            xa.withUnsafeBufferPointer { xa in xb.withUnsafeBufferPointer { xb in xf.withUnsafeBufferPointer { xf in
-                for y in 0..<h {
-                    let line = f + (h - 1 - y) * row
-                    let r0 = Int(ya[y]) * n, r1 = Int(yb[y]) * n, fy = Int(yf[y])
-                    for x in 0..<w {
-                        let v = Int(line[x])
-                        if v == 0 { continue }
-                        let a = Int(xa[x]), b = Int(xb[x]), fx = Int(xf[x])
-                        let top = Int(m[r0 + a]) * (256 - fx) + Int(m[r0 + b]) * fx
-                        let bot = Int(m[r1 + a]) * (256 - fx) + Int(m[r1 + b]) * fx
-                        let g = (top * (256 - fy) + bot * fy) >> 16
-                        line[x] = lut[v * g / 255]
+        let fl = Float(l), ft = Float(t), fr = Float(r), fb = Float(b)
+        for q in mine {
+            if let g = q.flat {
+                let row = g.ctx.bytesPerRow
+                for y in max(t, g.y)..<max(max(t, g.y), min(b, g.y + g.h)) {
+                    for x in max(l, g.x)..<max(max(l, g.x), min(r, g.x + g.w)) {
+                        let v = g.data[(y - g.y) * row + x - g.x]
+                        if v > 0 { touch((y - t) * tw + x - l, Float(v) / 255, q.s, 0); any = true }
                     }
                 }
-            } } }
-        } }
+                continue
+            }
+            for p in q.pieces {
+                let reach = p.r + 0.5
+                if max(p.ax, p.bx) + reach < fl || min(p.ax, p.bx) - reach > fr || max(p.ay, p.by) + reach < ft || min(p.ay, p.by) - reach > fb { continue }
+                let xa = max(l, Int((min(p.ax, p.bx) - reach).rounded(.down))), xb = min(r, Int((max(p.ax, p.bx) + reach).rounded(.up)))
+                let ya = max(t, Int((min(p.ay, p.by) - reach).rounded(.down))), yb = min(b, Int((max(p.ay, p.by) + reach).rounded(.up)))
+                if xa >= xb || ya >= yb { continue }
+                any = true
+                let dx = p.bx - p.ax, dy = p.by - p.ay, l2 = dx * dx + dy * dy
+                let inv: Float = l2 > 0 ? 1 / l2 : 0
+                // طبقات الحافة الناعمة (أنصاف العرض)
+                let fine = p.r * 2 < 8
+                let r1 = p.r, r2 = p.r * (fine ? 0.7 : 0.84), r3 = p.r * (fine ? 0.7 : 0.68)
+                let v1 = p.v * (fine ? 0.5 : 0.3), v2 = p.v * (fine ? 1 : 0.65)
+                let core = max(0, r3 - 0.5), core2 = core * core, out2 = reach * reach
+                for y in ya..<yb {
+                    let py = Float(y) + 0.5 - p.ay
+                    let line = (y - t) * tw - l
+                    for x in xa..<xb {
+                        let px = Float(x) + 0.5 - p.ax
+                        let k = min(1, max(0, (px * dx + py * dy) * inv))
+                        let ex = px - k * dx, ey = py - k * dy, d2 = ex * ex + ey * ey
+                        if d2 >= out2 { continue }
+                        var f = p.v
+                        if d2 > core2 {
+                            let d = d2.squareRoot() - 0.5
+                            f = max(v1 * min(1, r1 - d), max(v2 * min(1, max(0, r2 - d)), p.v * min(1, max(0, r3 - d))))
+                        }
+                        if f > 0 { touch(line + x, f, p.s, q.gap) }
+                    }
+                }
+            }
+        }
+        if !any { return }
+        // الحبيبات
+        let k = scale * texel
+        let lv = k >= 1 ? 0 : min(maps.count - 1, max(0, Int(log2(1 / k))))
+        let size = grain >> lv
+        let per = 1 / (Double(k) * Double(1 << lv))
+        func axis(_ from: Double, _ count: Int) -> [(Int, Int, Int)] {
+            (0..<count).map { i in
+                let v = (from + Double(i) + 0.5) * per - 0.5, fl = v.rounded(.down)
+                let a = ((Int(fl) % size) + size) % size
+                return (a, (a + 1) % size, Int((v - fl) * 256))
+            }
+        }
+        let xs = axis(gx + Double(l), tw), ys = axis(gy + Double(t), th)
+        maps[lv].withUnsafeBufferPointer { m in lut.withUnsafeBufferPointer { lut in xs.withUnsafeBufferPointer { xs in
+            for y in 0..<th {
+                let line = bytes + (h - 1 - (y + t)) * w + l
+                let (ya, yb, yf) = ys[y]
+                for x in 0..<tw {
+                    let i = y * tw + x
+                    let cur = now[i]
+                    if cur <= 0 { continue }
+                    let v = done[i] <= 0 ? cur : min(full, done[i] + build * cur * (full - done[i]))
+                    let (a, b, f) = xs[x]
+                    let top = Int(m[ya * size + a]) * (256 - f) + Int(m[ya * size + b]) * f
+                    let bot = Int(m[yb * size + a]) * (256 - f) + Int(m[yb * size + b]) * f
+                    line[x] = lut[Int(v * 255) << 8 | (top * (256 - yf) + bot * yf) >> 16]
+                }
+            }
+        } } }
     }
 
-    private static let lut: [UInt8] = (0...255).map { UInt8(min(255, max(0, (gain * Float($0) / 255 - cut) * 255)).rounded()) }
+    /// (الامتلاء، الحبيبة) ← شفافية. المرور الواحد كما هو، وفوق أقصى مرور واحد تمتلئ الفراغات نفسها حتى لا يبقى منها شيء.
+    private static let lut: [UInt8] = {
+        var out = [UInt8](repeating: 0, count: 292 * 256)
+        for s in 0..<292 {
+            let v = Float(s) / 255
+            let d = depth * (1 - 0.75 * min(1, max(0, (v - 0.98) / (full - 0.98))))
+            for g in 0..<256 { out[s << 8 | g] = UInt8(min(255, max(0, (gain * v * (1 - d * Float(g) / 255) - cut) * 255)).rounded()) }
+        }
+        return out
+    }()
 
     // ---------- حبيبات الورق ----------
 
@@ -185,7 +280,7 @@ enum PencilInk {
         var g = grainValues(n)
         var out: [[UInt8]] = []
         while n >= 32 {
-            out.append(g.map { UInt8(min(255, max(0, (1 - depth * $0) * 255)).rounded()) })
+            out.append(g.map { UInt8(min(255, max(0, $0 * 255)).rounded()) })
             let h = n / 2
             var next = [Float](repeating: 0, count: h * h)
             for y in 0..<h { for x in 0..<h {

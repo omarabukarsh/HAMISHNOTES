@@ -48,6 +48,17 @@ extension Demo {
                 let p: CGFloat = 0.2 + 0.7 * CGFloat(i) / 26
                 out.append(InkStroke(pts: [InkPt(x, W * 0.6, p), InkPt(x + W * 0.05, W * 0.7, p), InkPt(x + W * 0.1, W * 0.8, p)], color: 0xFF333333, width: 6, tool: .pencil, t: Int64(100 + i)))
             }
+            // المرور مرة ومرتين و4 و6 و10: بخطوط منفصلة، ثم ذهابًا وإيابًا دون رفع القلم
+            for (c, n) in [1, 2, 4, 6, 10].enumerated() {
+                let x = W * (0.1 + 0.17 * CGFloat(c)), w = W * 0.12
+                for k in 0..<n { out.append(InkStroke(pts: [InkPt(x, W * 1.15, 0.2), InkPt(x + w / 2, W * 1.15, 0.2), InkPt(x + w, W * 1.15, 0.2)], color: 0xFF1A1A1A, width: 14, tool: .pencil, t: Int64(300 + c * 20 + k))) }
+                var one: [InkPt] = []
+                for k in 0..<n { for i in 0...12 {
+                    let t = CGFloat(i) / 12
+                    one.append(InkPt(x + w * (k % 2 == 0 ? t : 1 - t), W * 1.24, 0.2))
+                } }
+                out.append(InkStroke(pts: one, color: 0xFF1A1A1A, width: 14, tool: .pencil, t: Int64(500 + c)))
+            }
             var ring = InkStroke(points: (0...72).map { i in CGPoint(x: W * 0.72 + W * 0.12 * cos(CGFloat(i) / 36 * .pi), y: W * 0.7 + W * 0.12 * sin(CGFloat(i) / 36 * .pi)) }, color: 0xFF6A1B9A, width: 5, tool: .pencil, t: 200)
             ring.pts[72] = ring.pts[0]
             out.append(ring)

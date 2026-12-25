@@ -94,7 +94,8 @@ final class InkInput: UIGestureRecognizer {
 
 /// حبر الصفحة المثبّت: يُرسم مرة، ويُعاد رسم الجزء المتغير فقط.
 final class InkStaticView: UIView {
-    var strokes: [InkStroke] = []
+    var strokes: [InkStroke] = [] { didSet { planned = nil } }
+    private var planned: InkPlan??
     /// خط قلم الرصاص الجاري: يُرسم هنا مباشرة بحبيباته (الجزء المتغير فقط).
     var live: InkStroke?
     var k: CGFloat = 1
@@ -117,9 +118,16 @@ final class InkStaticView: UIView {
         c.scaleBy(x: k, y: k)
         c.translateBy(x: -origin.x, y: -origin.y)
         let pr = CGRect(x: rect.minX / k + origin.x, y: rect.minY / k + origin.y, width: rect.width / k, height: rect.height / k)
-        let visible = strokes.filter { let b = $0.renderBounds; return !b.isNull && b.intersects(pr) }
-        InkRender.drawStack(visible, in: c)
-        if let l = live { InkRender.draw(l, in: c) }
+        let plan: InkPlan?
+        if let p = planned { plan = p } else { plan = InkPlan(strokes); planned = .some(plan) }
+        // الخط الحي كأنه آخر خط في الصفحة: رصاصه يتراكم على ما تحته كما سيبقى بعد رفع القلم
+        if let l = live {
+            var p = plan
+            if p == nil { p = InkPlan(strokes + [l]) } else { p?.add(l) }
+            InkRender.drawStack(strokes + [l], in: c, plan: p, only: pr)
+        } else {
+            InkRender.drawStack(strokes, in: c, plan: plan, only: pr)
+        }
     }
 }
 
@@ -506,9 +514,9 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         guard !frozen else { return }
         var s = InkStroke(pts: pts + predicted, color: config.color, width: config.width, tool: .pencil)
         s.style = config.style
-        var tail = InkStroke(pts: Array(s.pts[max(0, min(liveShown, pts.count) - 3)...]), width: config.width, tool: .pencil)
+        var tail = InkStroke(pts: Array(s.pts[max(0, min(liveShown, pts.count) - 6)...]), width: config.width, tool: .pencil)
         tail.style = config.style
-        let now = tail.renderBounds
+        let now = tail.renderBounds.insetBy(dx: -config.width * 0.3, dy: -config.width * 0.3)
         staticView.live = s
         staticView.isHidden = false
         redraw(now.union(liveTail))

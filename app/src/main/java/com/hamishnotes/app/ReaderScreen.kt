@@ -197,7 +197,7 @@ fun ReaderScreen(session: DocSession) {
     when (val st = session.status) {
         is SessionStatus.Loading -> {
             val doc = session.previewDoc
-            if (doc != null && !session.isMap) OpeningPage(session, doc)
+            if (!session.isMap && (doc != null || session.openingPictureNow() != null)) OpeningPage(session, doc)
             else Box(Modifier.fillMaxSize().background(Palette.Desk), Alignment.Center) { CircularProgressIndicator() }
         }
         is SessionStatus.Failed -> FailedView(session, st.message)
@@ -210,7 +210,10 @@ fun ReaderScreen(session: DocSession) {
                 onDismiss = { AppController.closeTab(session.id) },
                 standalone = true
             )
-        } else ReaderContent(session)
+        } else Box(Modifier.fillMaxSize()) {
+            ReaderContent(session)
+            OpeningCover(session)
+        }
     }
 }
 
@@ -238,11 +241,12 @@ internal object PagesTop {
 
 /** المستند يُفتح: صفحته الأخيرة ظاهرة فورًا للقراءة، ثم تحل محلها شاشة القراءة بعد اكتمال تحميل الكتابة. */
 @Composable
-internal fun OpeningPage(s: DocSession, doc: PdfDoc) {
+internal fun OpeningPage(s: DocSession, doc: PdfDoc?) {
     val density = LocalDensity.current
     val widthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val night = AppController.nightPages
-    val first = s.openingPage().coerceIn(0, maxOf(0, doc.count - 1))
+    val pic = s.openingPictureNow()?.takeIf { it.page == s.openingPage() }
+    val first = s.openingPage().coerceIn(0, maxOf(0, (doc?.count ?: Int.MAX_VALUE) - 1))
     var myTop by remember { mutableStateOf(0f) }
     BoxWithConstraints(
         Modifier.fillMaxSize().background(Palette.ReaderDesk).clipToBounds().onGloballyPositioned { myTop = it.boundsInWindow().top }
@@ -257,7 +261,7 @@ internal fun OpeningPage(s: DocSession, doc: PdfDoc) {
             val out = ArrayList<Pair<Int, Float>>()
             var y = bar + pad
             var i = first
-            while (i < doc.count && y < constraints.maxHeight && out.size < 4) {
+            while (doc != null && i < doc.count && y < constraints.maxHeight && out.size < 4) {
                 out.add(i to y)
                 y += pageW / doc.ratio(i) + gap
                 i++
@@ -265,7 +269,7 @@ internal fun OpeningPage(s: DocSession, doc: PdfDoc) {
             out
         }
         LaunchedEffect(doc, tops) {
-            for (w in listOf(PREVIEW_W, renderWidthFor(pageW.roundToInt()))) for ((i, _) in tops) {
+            if (doc != null) for (w in listOf(PREVIEW_W, renderWidthFor(pageW.roundToInt()))) for ((i, _) in tops) {
                 val b = withContext(Dispatchers.IO) {
                     val ctx = coroutineContext
                     try {
@@ -280,7 +284,8 @@ internal fun OpeningPage(s: DocSession, doc: PdfDoc) {
         val rail = Palette.ChromeRail
         Canvas(Modifier.fillMaxSize().semantics { contentDescription = L("صفحة ${first + 1}", "Page {1}", first + 1) }) {
             for ((i, y) in tops) {
-                val src = doc.pages.getOrNull(i)?.src ?: continue
+                if (i == first && pic != null) continue
+                val src = doc?.pages?.getOrNull(i)?.src ?: continue
                 val paper = if (src.startsWith("blank:")) Color(Templates.parse(src).second) else Color.White
                 val size = androidx.compose.ui.geometry.Size(pageW, pageW / doc.ratio(i))
                 drawRect(if (night) nightOf(paper) else paper, Offset(pad, y), size)
@@ -293,9 +298,10 @@ internal fun OpeningPage(s: DocSession, doc: PdfDoc) {
                     )
                 }
             }
+            if (pic != null) drawPicture(pic, Offset(pad, bar + pad), pageW)
             if (bar > 0f) drawRect(rail, size = androidx.compose.ui.geometry.Size(size.width, bar))
         }
-        CircularProgressIndicator(Modifier.align(Alignment.BottomCenter).padding(24.dp).size(28.dp), strokeWidth = 3.dp)
+        if (pic == null) CircularProgressIndicator(Modifier.align(Alignment.BottomCenter).padding(24.dp).size(28.dp), strokeWidth = 3.dp)
     }
 }
 
@@ -2091,14 +2097,18 @@ private fun ReaderSearchBar(s: DocSession) {
         Text(
             when {
                 s.searchQuery.isBlank() -> ""
-                s.hits.isEmpty() -> L("لا نتائج", "No results")
+                s.hits.isEmpty() -> if (s.searching) L("جارٍ البحث…", "Searching…") else L("لا نتائج", "No results")
                 else -> L("${s.hitIndex + 1} من ${s.hits.size}", "{1} of {2}", s.hitIndex + 1, s.hits.size)
             },
             fontSize = 13.sp, color = Palette.BarMuted, maxLines = 1
         )
-        // البحث يشمل الصفحات المقروءة فقط: «قراءة الكل» يقرأ الباقي
-        if (!s.ocrRunning && s.ocr.size < total && s.searchQuery.isNotBlank()) {
-            TextButton(onClick = { s.startOcr() }) { Text(L("قراءة الكل", "Read all"), fontSize = 13.sp, color = Palette.BarAccent, maxLines = 1) }
+        // بقية الصفحات تُقرأ الآن ونتائجها تُضاف تباعًا
+        if (s.searching) CircularProgressIndicator(
+            Modifier.size(14.dp).semantics { contentDescription = L("جارٍ البحث…", "Searching…") }, color = Palette.BarAccent, strokeWidth = 2.dp
+        )
+        // صفحات تعذرت قراءتها: «قراءة الكل» يعيد المحاولة
+        else if (s.ocr.size < total && s.searchQuery.isNotBlank()) {
+            TextButton(onClick = { s.readEverything() }) { Text(L("قراءة الكل", "Read all"), fontSize = 13.sp, color = Palette.BarAccent, maxLines = 1) }
         }
         SearchRoundButton(L("السابق", "Previous"), onClick = { s.stepHit(-1) }) { ChevronGlyph(Palette.BarFg, up = true) }
         SearchRoundButton(L("التالي", "Next"), onClick = { s.stepHit(1) }) { ChevronGlyph(Palette.BarFg, up = false) }
@@ -2499,11 +2509,12 @@ internal fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
                     }
                 }
                 if (scrolling) return@collectLatest
+                s.warmText(first - 1..first + visible)
                 delay(250)
                 val w = renderWidthFor((vw * sc - 2f * pad).roundToInt())
                 withContext(Dispatchers.IO) {
                     val ctx = coroutineContext
-                    for (k in listOf(first + visible, first + visible + 1)) {
+                    for (k in listOf(first + visible, first - 1, first + visible + 1)) {
                         if (k !in 0 until n) continue
                         if (!ctx.isActive) return@withContext
                         try {
@@ -2633,6 +2644,7 @@ internal fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
         }
 
         // شريط التمرير بالصفحات على الحافة
+        LaunchedEffect(s.summaryOpen) { if (s.summaryOpen) s.startRich() }
         if (!s.summaryOpen) PageScrubber(s, pdf, Modifier.align(Alignment.TopEnd).padding(vertical = 10.dp))
 
         // أشرطة العنصر المحدد: فوق العنصر مباشرة (وتحته إن لم يتسع فوقه)
@@ -3360,6 +3372,7 @@ private fun PageView(
             @Suppress("UNUSED_VARIABLE")
             val t = tick
             if (lassoDrawing[0]) return@Canvas
+            session.waitingMarks[index]?.forEach { drawUnder(it, if (night) nightOf(it.color) else it.color) }
             pendingInk.forEach { if (it.inUnderlay()) drawUnder(it, if (night) nightOf(it.color) else it.color) }
             val lc = if (night) nightOf(live.color) else live.color
             // معاينة ملء الشكل أثناء السحب

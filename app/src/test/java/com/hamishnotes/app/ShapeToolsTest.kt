@@ -13,7 +13,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import kotlin.math.hypot
 
 /** حسابات الأشكال: الزوايا، السهم، مسح الملء، الأركان، و«ارسم وأبقِ». */
 @RunWith(RobolectricTestRunner::class)
@@ -48,15 +47,67 @@ class ShapeToolsTest {
         assertEquals(.707f, Joints.place(a, p(.7f, .5f), p(.707f, .2f), 0.01f).x, 1e-6f)
     }
 
-    @Test fun arrowAimsAtTheCentreWithAGap() {
-        val c = shape(ShapeKind.CIRCLE, p(.6f, .4f), p(.8f, .6f))
-        val hit = ArrowSnap.find(listOf(c), p(.2f, .5f), p(.61f, .55f), 0.003f)!!
-        assertSame(c, hit.target)
-        val d = .1f - hypot(hit.tip.x - .7f, hit.tip.y - .5f)
-        assertTrue("$d", d < -0.009f && d > -0.014f)
-        assertNull(ArrowSnap.find(listOf(c), p(.2f, .5f), p(.5f, .5f), 0.003f))
-        // يبدأ من داخل الشكل: لا يلتصق به
-        assertNull(ArrowSnap.find(listOf(c), p(.7f, .5f), p(.81f, .5f), 0.003f))
+    @Test fun arrowTurnsToTheNearestEdgePoint() {
+        val r = shape(ShapeKind.RECT, p(.6f, .4f), p(.8f, .6f))
+        val a = p(.2f, .3f)
+        val hit = ArrowSnap.find(listOf(r), a, p(.58f, .5f))!!
+        assertSame(r, hit.target)
+        assertEquals(0f, hit.angle, 1e-3f)
+        assertEquals(1f, hit.pull, 1e-3f)
+        // يميل بالتدريج كلما اقترب، ولا يتأثر بعيدًا
+        val pulls = (0..50).map { ArrowSnap.find(listOf(r), a, p(.54f + it * .001f, .5f))?.pull ?: 0f }
+        assertEquals(0f, pulls.first(), 0f)
+        assertTrue(pulls.zipWithNext().all { (x, y) -> y >= x && y - x < 0.1f })
+        // عبور الحافة لا يقلب الاتجاه
+        for (x in listOf(.599f, .6f, .601f, .62f)) assertEquals("$x", 0f, ArrowSnap.find(listOf(r), a, p(x, .5f))!!.angle, 1e-2f)
+        // يبدأ من داخل الشكل: لا يتأثر به
+        assertNull(ArrowSnap.find(listOf(r), p(.7f, .5f), p(.81f, .5f)))
+    }
+
+    private val open = ArrowHead.values().first { it != ArrowHead.NONE && it != ArrowHead.CLOSED }
+    private fun arrow(k: ShapeKind, a: Pt, b: Pt, hit: ArrowSnap.Hit?, head: ArrowHead = open) =
+        ShapeBuilder.build(k, a, b, false, ArrowHead.NONE, head, 0.003f, hit)
+    private fun headAngle(parts: List<List<Pt>>): Float {
+        val (l, t, r) = parts.last()
+        return Math.toDegrees(kotlin.math.atan2(t.y - (l.y + r.y) / 2f, t.x - (l.x + r.x) / 2f).toDouble()).toFloat()
+    }
+
+    @Test fun onlyTheHeadOfAStraightArrowTurns() {
+        val r = shape(ShapeKind.RECT, p(.6f, .4f), p(.8f, .6f))
+        val a = p(.2f, .1f)
+        val b = p(.58f, .5f)
+        val parts = arrow(ShapeKind.LINE, a, b, ArrowSnap.find(listOf(r), a, b))
+        assertEquals(listOf(a, b).map { it.x to it.y }, parts.first().map { it.x to it.y })
+        assertEquals(b.x, parts.last()[1].x, 0f)
+        assertEquals(0f, headAngle(parts), 0.5f)
+        // بلا شكل: كما كان
+        assertEquals(Math.toDegrees(kotlin.math.atan2(.4, .38)).toFloat(), headAngle(arrow(ShapeKind.LINE, a, b, null)), 0.5f)
+        // الرأس المغلق يبقى رأس سهم
+        val shut = arrow(ShapeKind.LINE, a, b, ArrowSnap.find(listOf(r), a, b), ArrowHead.CLOSED)
+        assertTrue(Ink(shut.last(), Color.Black, 0.003f, Tool.BALLPOINT, 1L, shape = true, shapeFill = true, fillAlpha = 1f).isArrowHead())
+    }
+
+    @Test fun elbowAndCurveEnterTheShape() {
+        // الشكل فوق طرف السهم: يدخله من أسفل، والطرف حيث القلم
+        val r = shape(ShapeKind.RECT, p(.5f, .2f), p(.8f, .4f))
+        val a = p(.2f, .3f)
+        val b = p(.6f, .42f)
+        val hit = ArrowSnap.find(listOf(r), a, b)!!
+        for (k in listOf(ShapeKind.ELBOW, ShapeKind.CURVE)) {
+            val parts = arrow(k, a, b, hit)
+            val body = parts.first()
+            assertEquals(a.x to a.y, body.first().x to body.first().y)
+            assertEquals(b.x, body.last().x, 1e-6f)
+            assertEquals(b.y, body.last().y, 1e-6f)
+            assertEquals("$k", -90f, headAngle(parts), 8f)
+        }
+        val elbow = arrow(ShapeKind.ELBOW, a, b, hit).first()
+        assertTrue(elbow.zipWithNext().all { (x, y) -> x.x == y.x || x.y == y.y })
+        assertEquals(4, elbow.size)
+        // الدخول من الجانب ممكن بزاوية واحدة
+        val side = ArrowSnap.find(listOf(r), a, p(.48f, .35f))!!
+        assertEquals(3, arrow(ShapeKind.ELBOW, a, p(.48f, .35f), side).first().size)
+        assertEquals(0f, headAngle(arrow(ShapeKind.ELBOW, a, p(.48f, .35f), side)), 1f)
     }
 
     @Test fun eraserInsideTakesTheFillOnly() {

@@ -188,36 +188,54 @@ internal object Joints {
 
 // ---------------------------------------------------------------- السهم قرب شكل
 
-/** نهاية السهم قرب شكل مغلق: تتجه إلى مركزه وتقف قبله بمسافة صغيرة. */
+/**
+ * نهاية السهم قرب شكل مغلق: طرفه يبقى حيث القلم، واتجاهه يميل نحو أقرب نقطة على الحافة،
+ * أكثر كلما اقترب. داخل الشكل يبقى الاتجاه إلى الداخل، فلا ينقلب عند عبور الحافة.
+ */
 internal object ArrowSnap {
-    private const val REACH = 0.03f
-    private const val GAP = 0.008f
+    /** يبدأ الميل من هذا البعد، ويكتمل عند [FULL]. */
+    private const val REACH = 0.05f
+    private const val FULL = 0.025f
 
-    class Hit(val target: Ink, val tip: Pt)
+    /** [angle]: الاتجاه نحو الحافة، و[pull]: مقدار الميل إليه (0..1). */
+    class Hit(val target: Ink, val angle: Float, val pull: Float)
 
     private fun closed(p: List<Pt>) = p.size > 3 && dist(p.first().x, p.first().y, p.last().x, p.last().y) < 1e-4f
 
-    fun find(list: List<Ink>, a: Pt, b: Pt, width: Float): Hit? {
+    fun find(list: List<Ink>, a: Pt, b: Pt): Hit? {
         var best: Ink? = null
-        var bestD = Float.MAX_VALUE
+        var bestD = REACH
         for (s in list) {
             if (!s.shape || s.fill || !closed(s.pts) || s.isArrowHead()) continue
+            val d = outlineDist(s.pts, b.x, b.y)
+            if (d >= bestD) continue
             // السهم يبدأ من داخل الشكل نفسه: خارجٌ منه لا إليه
             if (InkFill.winding(a.x, a.y, listOf(s.pts)) != 0) continue
-            val d = outlineDist(s.pts, b.x, b.y)
-            val small = minOf(s.pts.maxOf { it.x } - s.pts.minOf { it.x }, s.pts.maxOf { it.y } - s.pts.minOf { it.y }) < 0.25f
-            val near = d < REACH || (small && InkFill.winding(b.x, b.y, listOf(s.pts)) != 0)
-            if (near && d < bestD) { best = s; bestD = d }
+            best = s
+            bestD = d
         }
         val s = best ?: return null
-        val c = Pt((s.pts.minOf { it.x } + s.pts.maxOf { it.x }) / 2f, (s.pts.minOf { it.y } + s.pts.maxOf { it.y }) / 2f, 0.5f)
-        val len = dist(a.x, a.y, c.x, c.y)
-        if (len <= 0f) return null
-        val hit = (1 until s.pts.size).mapNotNull { Joints.crossing(a, c, s.pts[it - 1], s.pts[it]) }.minByOrNull { dist(it.x, it.y, a.x, a.y) } ?: return null
-        val room = dist(a.x, a.y, hit.x, hit.y) - GAP - (s.width + width) / 2f
-        // لا مكان لسهم بين البداية والشكل
-        if (room < 0.02f) return null
-        return Hit(s, Pt(a.x + (c.x - a.x) / len * room, a.y + (c.y - a.y) / len * room, 0.5f))
+        val k = (1 until s.pts.size).minByOrNull { segmentDist(b.x, b.y, s.pts[it - 1], s.pts[it]) } ?: return null
+        val p = s.pts[k - 1]
+        val q = s.pts[k]
+        val dx = q.x - p.x
+        val dy = q.y - p.y
+        val l2 = dx * dx + dy * dy
+        val f = if (l2 <= 0f) 0f else (((b.x - p.x) * dx + (b.y - p.y) * dy) / l2).coerceIn(0f, 1f)
+        val inside = InkFill.winding(b.x, b.y, listOf(s.pts)) != 0
+        val angle = if (bestD > 1e-4f) {
+            val side = if (inside) -1f else 1f
+            atan2((p.y + dy * f - b.y) * side, (p.x + dx * f - b.x) * side)
+        } else {
+            // على الحافة نفسها: عموديًا عليها نحو الداخل
+            val l = kotlin.math.sqrt(l2).coerceAtLeast(1e-9f)
+            val nx = -dy / l
+            val ny = dx / l
+            val inward = InkFill.winding(b.x + nx * 0.002f, b.y + ny * 0.002f, listOf(s.pts)) != 0
+            if (inward) atan2(ny, nx) else atan2(-ny, -nx)
+        }
+        val t = ((REACH - bestD) / (REACH - FULL)).coerceIn(0f, 1f)
+        return Hit(s, angle, t * t * (3f - 2f * t))
     }
 }
 

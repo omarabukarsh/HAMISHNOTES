@@ -204,6 +204,39 @@ final class ShotsUITests: XCTestCase {
         }
     }
 
+    /// الانتقال بين تبويبات كثيرة: ببطء ثم بسرعة، ثم إغلاقها واحدًا بعد واحد (تُفحص إطارات الفيديو من الوميض).
+    func testTabs() {
+        let a = launch("tabs", ["-hamishLight"])
+        func tab(_ n: String) -> XCUIElement { a.buttons.matching(NSPredicate(format: "label == %@", n)).firstMatch }
+        XCTAssertTrue(tab("Note 1").waitForExistence(timeout: 25), "التبويبات لم تُفتح")
+        sleep(4)
+        let at = (1...4).map { i in tab("Note \(i)").coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)) }
+        for c in at { c.tap(); sleep(2) }
+        save("250-tab-first")
+        for c in at { c.tap(); sleep(2) }
+        at[0].tap()
+        save("251-tab-back")
+        sleep(2)
+        for _ in 0..<4 { for c in at { c.tap() } }
+        save("252-tabs-fast")
+        sleep(2)
+        save("253-tabs-settled")
+        // الكتابة بعد الرجوع مباشرة تصل إلى الصفحة الحية
+        at[1].tap()
+        a.swipeUp()
+        sleep(1)
+        save("254-tab-scrolled")
+        at[2].tap(); sleep(2)
+        at[1].tap(); sleep(2)
+        save("255-tab-same-place")
+        for i in (1...4).reversed() {
+            a.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "إغلاق التبويب", "Close tab")).element(boundBy: i).tap()
+            usleep(700_000)
+        }
+        save("256-tabs-closed")
+        a.terminate()
+    }
+
     /// أداة الأشكال وقلم الرصاص بإصبع حقيقي على الصفحة: خطوط متصلة، سهم قرب شكل، مسح الملء، أركان التحديد وتدويره.
     func testShapes() {
         func open(_ screen: String, _ theme: [String] = ["-hamishLight"]) -> (XCUIApplication, (CGFloat, CGFloat) -> XCUICoordinate, CGFloat) {

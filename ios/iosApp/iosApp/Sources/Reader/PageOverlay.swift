@@ -609,6 +609,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
 
     private func inkBegan() {
         AppController.shared.noteInteraction()
+        PageReader.noteTouch()
         AutoFont.shared.penDown()
         // لمس الصفحة للكتابة يغلق لوحة خيارات الصفحة
         if session?.pageMenuOpen == true { session?.pageMenuOpen = false }
@@ -735,6 +736,11 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         if s.snapHighlight(index, pts: pts, color: c.colorFor(.highlighter), band: band) {
             reloadMarks()
             return true
+        }
+        // لم تُقرأ الصفحة بعد: الخط يظهر الآن كما رُسم، ويُلتقط على كلماته حين تُقرأ
+        if s.needsReading(index), page.map(TextLayout.hasText) != true {
+            s.snapLater(index, stroke: stroke, pts: pts, color: c.colorFor(.highlighter), band: band)
+            return false
         }
         c.say(.error, L("لا يوجد نص مقروء تحت التمييز، فحُفظ كتمييز حر", "No readable text under the highlight, so it was kept as a free highlight"))
         return false

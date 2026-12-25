@@ -155,7 +155,10 @@ enum PencilInk {
             let cnt = min(24, max(1, Int(len / step)))
             for i in 1...cnt {
                 let t = CGFloat(i) / CGFloat(cnt), u = 1 - t
-                add(CGPoint(x: u * u * a.x + 2 * u * t * q.x + t * t * e.x, y: u * u * a.y + 2 * u * t * q.y + t * t * e.y), q.p, force: false)
+                let ka: CGFloat = u * u, kq: CGFloat = 2 * u * t, ke: CGFloat = t * t
+                let nx: CGFloat = ka * a.x + kq * q.x + ke * e.x
+                let ny: CGFloat = ka * a.y + kq * q.y + ke * e.y
+                add(CGPoint(x: nx, y: ny), q.p, force: false)
             }
             a = e
         }
@@ -222,7 +225,10 @@ enum PencilInk {
                         var f = p.v
                         if d2 > core2 {
                             let d = d2.squareRoot() - 0.5
-                            f = max(v1 * min(1, r1 - d), max(v2 * min(1, max(0, r2 - d)), p.v * min(1, max(0, r3 - d))))
+                            let e1: Float = v1 * min(1, r1 - d)
+                            let e2: Float = v2 * min(1, max(0, r2 - d))
+                            let e3: Float = p.v * min(1, max(0, r3 - d))
+                            f = max(e1, max(e2, e3))
                         }
                         if f > 0 { touch(line + x, f, p.s, q.gap) }
                     }
@@ -253,9 +259,12 @@ enum PencilInk {
                     if cur <= 0 { continue }
                     let v = done[i] <= 0 ? cur : min(full, done[i] + build * cur * (full - done[i]))
                     let (a, b, f) = xs[x]
-                    let top = Int(m[ya * size + a]) * (256 - f) + Int(m[ya * size + b]) * f
-                    let bot = Int(m[yb * size + a]) * (256 - f) + Int(m[yb * size + b]) * f
-                    line[x] = lut[Int(v * 255) << 8 | (top * (256 - yf) + bot * yf) >> 16]
+                    let m0 = Int(m[ya * size + a]), m1 = Int(m[ya * size + b])
+                    let m2 = Int(m[yb * size + a]), m3 = Int(m[yb * size + b])
+                    let top: Int = m0 * (256 - f) + m1 * f
+                    let bot: Int = m2 * (256 - f) + m3 * f
+                    let g: Int = (top * (256 - yf) + bot * yf) >> 16
+                    line[x] = lut[Int(v * 255) * 256 + g]
                 }
             }
         } } }
@@ -265,9 +274,14 @@ enum PencilInk {
     private static let lut: [UInt8] = {
         var out = [UInt8](repeating: 0, count: 292 * 256)
         for s in 0..<292 {
-            let v = Float(s) / 255
-            let d = depth * (1 - 0.75 * min(1, max(0, (v - 0.98) / (full - 0.98))))
-            for g in 0..<256 { out[s << 8 | g] = UInt8(min(255, max(0, (gain * v * (1 - d * Float(g) / 255) - cut) * 255)).rounded()) }
+            let v: Float = Float(s) / 255
+            let over: Float = min(1, max(0, (v - 0.98) / (full - 0.98)))
+            let d: Float = depth * (1 - 0.75 * over)
+            for g in 0..<256 {
+                let paper: Float = 1 - d * Float(g) / 255
+                let a: Float = (gain * v * paper - cut) * 255
+                out[s * 256 + g] = UInt8(min(255, max(0, a)).rounded())
+            }
         }
         return out
     }()

@@ -53,7 +53,7 @@ final class DocSession: ObservableObject, Identifiable {
 
     // ---------- الواجهة ----------
     @Published var drawerOpen = false
-    @Published var summaryOpen = false
+    @Published var summaryOpen = false { didSet { if summaryOpen { startRich() } } }
     /// تظليل لُمس بالإصبع والملخص مفتوح: الملخص ينتقل إلى نصه (معرّف التظليل).
     @Published var summaryFocus: String? = nil
     @Published var pageMenuOpen = false
@@ -76,6 +76,19 @@ final class DocSession: ObservableObject, Identifiable {
     @Published var mapPlacing: [String]? = nil
     @Published var ocrRunning = false
     @Published var ocrProgress = 0
+    /// البحث لم يشمل كل الصفحات بعد: بقيتها تُقرأ الآن.
+    @Published private(set) var searchReading = false
+    /// يزيد كلما وجب الانتقال إلى النتيجة الحالية (لا مع كل نتيجة تُضاف).
+    @Published private(set) var hitNav = 0
+    /// فهرس الملف الأصلي: يُقرأ حين يُفتح درج الصفحات. nil = لم يُقرأ بعد.
+    @Published private(set) var fileOutline: [OutlineEntry]?
+    private var outlineVersion = -1
+    /// مكان العرض حين غادر المستخدم التبويب.
+    var place: ReaderPlace?
+    var pictureTried = false
+    var captureHook: (() -> (UIImage, ReaderPlace)?)?
+    /// يزيد مع كل كتابة لم تُحفظ.
+    private(set) var inkTick = 0
     @Published var scalePercent = 100
     @Published var editingBox: TextBox? = nil
     /// مربع النص الذي يُكتب فيه الآن على الصفحة، والمربع المحدد (شريطه أسفل الشاشة).
@@ -120,7 +133,7 @@ final class DocSession: ObservableObject, Identifiable {
     var audioStarts: [String: [(String, Int64)]] = [:]
 
     var drawings: [String: InkDrawing] = [:]
-    var dirtyInk: Set<String> = []
+    var dirtyInk: Set<String> = [] { didSet { if dirtyInk.count > oldValue.count { inkTick += 1 } } }
     var dataDirty = false
     private var pdfDirty = false
     private var pdfSaveWarned = false
@@ -200,11 +213,6 @@ final class DocSession: ObservableObject, Identifiable {
             }
             currentPage = max(0, min(doc.pageCount - 1, entry.lastPage))
             currentOrder = data.pages
-            loadOcr()
-            // المستند المستورد يُقرأ نصه تلقائيًا في الخلفية (مرة واحدة)
-            if !FileManager.default.fileExists(atPath: ocrURL.path), Premium.shared.active, !doc.isLocked {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.autoRead() }
-            }
             if doc.isLocked {
                 pdf = nil
                 failed = L("الملف محمي بكلمة مرور ولا يمكن فتحه.", "The file is password-protected and cannot be opened.")
@@ -234,6 +242,7 @@ final class DocSession: ObservableObject, Identifiable {
     func goTo(page: Int) {
         let p = max(0, min(pageCount - 1, page))
         currentPage = p
+        place = nil
         goToHook?(p)
     }
 
@@ -1132,7 +1141,7 @@ final class DocSession: ObservableObject, Identifiable {
         let docId = id
         let repo = self.repo
         let inkChanged = !inks.isEmpty
-        Repository.io.async {
+        Repository.later(docId) {
             for (pid, d) in inks { repo.saveInk(docId, page: pid, d) }
             repo.saveData(docId, snapshot)
             if inkChanged { repo.invalidateThumb(docId) }
@@ -1143,10 +1152,18 @@ final class DocSession: ObservableObject, Identifiable {
     /// بعد إغلاق التبويب: لا قراءة بعده، وتُحذف صور لم يعد يستعملها شيء.
     func closed() {
         stopRich()
+        writeOcr()
+        PagePictures.shared.drop(id)
         sweepImages()
     }
 
-    func flush(wait: Bool = true) {
+    /// wait = false: لا تتوقف الواجهة (الانتقال بين التبويبات)، وملف الصفحات إن تغيّر يُحفظ بعد لحظة.
+    func leave() {
+        flush(wait: false, pages: false)
+        if pdfDirty { scheduleSave() }
+    }
+
+    func flush(wait: Bool = true, pages: Bool = true) {
         saveWork?.cancel()
         commitInlineText()
         if currentOrder.isEmpty { currentOrder = data.pages }
@@ -1163,8 +1180,8 @@ final class DocSession: ObservableObject, Identifiable {
             if writeData { repo.saveData(docId, snapshot) }
             if inkChanged { repo.invalidateThumb(docId) }
         }
-        if wait { Repository.io.sync(execute: job) } else { Repository.io.async(execute: job) }
-        if pdfDirty, let doc = pdf {
+        if wait { Repository.io.sync(execute: job) } else if writeData { Repository.later(docId, job) }
+        if pages, pdfDirty, let doc = pdf {
             if repo.savePDF(id, doc) {
                 pdfDirty = false
                 pdfSaveWarned = false
@@ -1201,6 +1218,7 @@ final class DocSession: ObservableObject, Identifiable {
         searchQuery = ""
         searchIndex = 0
         searchBusy = false
+        endFind()
         lastSearched = ""
         if insertBeforeSearch {
             insertBeforeSearch = false
@@ -1227,6 +1245,7 @@ final class DocSession: ObservableObject, Identifiable {
     func showHit(_ i: Int) {
         guard searchHits.indices.contains(i) else { return }
         searchIndex = i
+        hitNav += 1
         // نتائج نص الملف ينقل إليها القارئ نفسه (يراقب searchIndex)؛ نتائج خط اليد والنص المقروء بالصفحة
         if searchHits[i].sel == nil { goTo(page: searchHits[i].page) }
     }
@@ -1251,49 +1270,101 @@ final class DocSession: ObservableObject, Identifiable {
         return min(1, max(0, (CGFloat(page) + min(1, max(0, fraction))) / CGFloat(pageCount)))
     }
 
-    /// البحث في نص الملف يجري على مراحل دون تجميد الواجهة (الملفات الكبيرة)، ثم تُعرض النتائج.
-    /// الصفحات غير المقروءة (صور ممسوحة) تُقرأ تلقائيًا في الخلفية وتظهر نتائجها تباعًا.
-    /// navigate = false: تحديث النتائج دون القفز إلى أولها (بعد قراءة صفحات جديدة).
+    private var findQuery = ""
+    /// نتائج نص الملف، ونتائج خط اليد والصفحات المقروءة ضوئيًا (لكل صفحة).
+    private var findText: [SearchHit] = []
+    private var findRead: [String: [SearchHit]] = [:]
+    /// بحث لم ينتقل إلى نتيجة بعد.
+    private var seeking: Date?
+
+    private func endFind() {
+        findQuery = ""
+        findText = []
+        findRead = [:]
+        seeking = nil
+        searchReading = false
+    }
+
+    /// البحث لا يجمّد الواجهة: نتائج ما قُرئ تظهر فورًا، ثم نتائج نص الملف تباعًا، والصفحات غير المقروءة
+    /// (صور ممسوحة) تُقرأ في الخلفية وتُضاف نتائجها.
     func runSearch(navigate: Bool = true) {
         let q = searchQuery.trimmingCharacters(in: .whitespaces)
         findToken += 1
         let token = findToken
         pdf?.cancelFindString()
         lastSearched = q
+        endFind()
         guard let doc = pdf, !q.isEmpty else { searchHits = []; searchPreferPage = nil; searchBusy = false; return }
+        findQuery = q
         searchBusy = true
-        if !ocrRunning && readPagesCount() < pageCount { startOcr(quiet: true) }
-        var hits: [SearchHit] = []
-        // خط اليد والصفحات المقروءة ضوئيًا
-        let tokens = q.split(separator: " ").map(String.init)
-        for (i, info) in data.pages.enumerated() {
-            let w = pageSize(i).width
-            let words = (handWords[info.id] ?? []) + (doc.page(at: i).map(TextLayout.hasText) == true ? [] : (ocr[info.id] ?? []))
-            for line in Dictionary(grouping: words, by: { $0.line }).values {
-                let sorted = line.sorted { $0.l < $1.l }
-                let text = sorted.map { $0.text }.joined(separator: " ")
-                guard text.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil else { continue }
-                let hitWords = sorted.filter { wd in tokens.contains { wd.text.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil } }
-                let r = hitWords.reduce(CGRect.null) { $0.union(CGRect(x: $1.l * w, y: $1.t * w, width: ($1.r - $1.l) * w, height: ($1.b - $1.t) * w)) }
-                if !r.isNull { hits.append(SearchHit(page: i, sel: nil, rect: r.insetBy(dx: -2, dy: -2))) }
-            }
+        if navigate { seeking = Date() }
+        for pid in Set(handWords.keys).union(ocr.keys) { if let i = index(of: pid) { findRead[pid] = readHits(i) } }
+        if nextUnread() != nil {
+            searchReading = true
+            PageReader.wake()
         }
-        let inkHits = hits
+        mergeHits()
         let collector = FindCollector()
-        collector.onEnd = { [weak self, weak doc] sels in
+        collector.onPart = { [weak self, weak doc] sels, end in
             DispatchQueue.main.async {
                 guard let self = self, let doc = doc, self.findToken == token, !self.searchQuery.isEmpty else { return }
-                let textHits: [SearchHit] = sels.compactMap { sel in
-                    // الصفحة الممسوحة نتائجها من قراءتنا لها (أعلاه)
+                self.findText += sels.compactMap { sel in
+                    // الصفحة الممسوحة نتائجها من قراءتنا لها
                     guard let p = sel.pages.first, TextLayout.hasFonts(p) else { return nil }
                     return SearchHit(page: doc.index(for: p), sel: sel, rect: nil)
                 }
-                self.showHits(textHits + inkHits, navigate: navigate)
+                if end { self.searchBusy = false }
+                self.mergeHits()
             }
         }
         finder = collector
         doc.delegate = collector
         doc.beginFindString(q, withOptions: [.caseInsensitive, .diacriticInsensitive])
+    }
+
+    /// نتائج خط اليد والنص المقروء ضوئيًا في صفحة.
+    private func readHits(_ i: Int) -> [SearchHit] {
+        guard let pid = pageId(i), !findQuery.isEmpty else { return [] }
+        let scanned = ocr[pid].map { w in !w.isEmpty && pdf?.page(at: i).map(TextLayout.hasText) != true } ?? false
+        let words = (handWords[pid] ?? []) + (scanned ? ocr[pid] ?? [] : [])
+        if words.isEmpty { return [] }
+        let opt: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        let w = pageSize(i).width
+        let tokens = findQuery.split(separator: " ").map(String.init)
+        var hits: [SearchHit] = []
+        for line in Dictionary(grouping: words, by: { $0.line }).values {
+            let sorted = line.sorted { $0.l < $1.l }
+            guard sorted.map({ $0.text }).joined(separator: " ").range(of: findQuery, options: opt) != nil else { continue }
+            let hitWords = sorted.filter { wd in tokens.contains { wd.text.range(of: $0, options: opt) != nil } }
+            let r = hitWords.reduce(CGRect.null) { $0.union(CGRect(x: $1.l * w, y: $1.t * w, width: ($1.r - $1.l) * w, height: ($1.b - $1.t) * w)) }
+            if !r.isNull { hits.append(SearchHit(page: i, sel: nil, rect: r.insetBy(dx: -2, dy: -2))) }
+        }
+        return hits
+    }
+
+    /// صفحة قُرئت للتو والبحث مفتوح: تُضاف نتائجها دون إعادة البحث في غيرها.
+    private func addReadHits(_ pid: String) {
+        guard searchOpen, !findQuery.isEmpty, let i = index(of: pid) else { return }
+        let new = readHits(i)
+        if new.isEmpty && findRead[pid]?.isEmpty != false { return }
+        findRead[pid] = new
+        mergeHits()
+    }
+
+    private func mergeHits() {
+        let all = findText + findRead.values.flatMap { $0 }
+        if let from = seeking {
+            let want = searchPreferPage
+            // الصفحة المطلوبة من بحث المكتبة: يُنتظر الوصول إليها
+            let there = want.map { w in all.contains { $0.page == w } } ?? !all.isEmpty
+            if there || !searchBusy && want != nil {
+                seeking = nil
+                // لا قفز إن مرّر المستخدم أثناء الانتظار
+                showHits(all, navigate: want != nil || PageReader.scrolled <= from)
+                return
+            }
+        }
+        showHits(all, navigate: false)
     }
 
     private func showHits(_ found: [SearchHit], navigate: Bool = true) {
@@ -1304,7 +1375,6 @@ final class DocSession: ObservableObject, Identifiable {
             if ya != yb { return ya < yb }
             return a.offset < b.offset
         }.map { $0.element }
-        searchBusy = false
         if !navigate {
             // تحديث بعد قراءة صفحات جديدة: النتيجة الحالية تبقى، والقارئ لا يقفز
             let old = searchHits.indices.contains(searchIndex) ? searchHits[searchIndex] : nil
@@ -1314,6 +1384,7 @@ final class DocSession: ObservableObject, Identifiable {
         }
         searchHits = hits
         searchIndex = 0
+        hitNav += 1
         let want = searchPreferPage
         searchPreferPage = nil
         if let p = want, let i = hits.firstIndex(where: { $0.page == p }) {
@@ -1341,73 +1412,146 @@ final class DocSession: ObservableObject, Identifiable {
 
     // ======================================================== القراءة الضوئية
 
-    @Published var ocr: [String: [OcrWord]] = [:]
-    private var digitalCache: Set<String>? = nil
+    private var ocrStore: [String: [OcrWord]] = [:]
+    /// صفحات فيها نص رقمي (لا تحتاج قراءة ضوئية).
+    private var digital: Set<String> = []
+    private var ocrLoaded = false
+    private var ocrDirty = false
+    private var ocrSave: DispatchWorkItem?
 
-    /// عدد الصفحات المقروءة (نص رقمي أو قراءة ضوئية) لملاحظة البحث.
-    func readPagesCount() -> Int {
-        if digitalCache == nil, let doc = pdf {
-            var set = Set<String>()
-            for i in 0..<doc.pageCount {
-                if let pid = pageId(i), let p = doc.page(at: i), TextLayout.hasText(p) { set.insert(pid) }
-            }
-            digitalCache = set
+    /// النص المقروء ضوئيًا: يُحمَّل من الجهاز عند أول حاجة إليه (أو في الخلفية بعد ظهور الصفحة).
+    var ocr: [String: [OcrWord]] {
+        get { needOcr(); return ocrStore }
+        set {
+            needOcr()
+            objectWillChange.send()
+            ocrStore = newValue
         }
-        return (digitalCache ?? []).union(ocr.keys).count
     }
 
     private var ocrURL: URL { repo.dir(id).appendingPathComponent("ocr.json") }
+    private var digitalURL: URL { repo.dir(id).appendingPathComponent("digital.json") }
 
-    func loadOcr() {
-        if let d = try? Data(contentsOf: ocrURL), let v = try? JSONDecoder().decode([String: [OcrWord]].self, from: d) { ocr = v }
+    private static func readOcr(_ a: URL, _ b: URL) -> ([String: [OcrWord]], Set<String>) {
+        let words = (try? Data(contentsOf: a)).flatMap { try? JSONDecoder().decode([String: [OcrWord]].self, from: $0) }
+        let typed = (try? Data(contentsOf: b)).flatMap { try? JSONDecoder().decode(Set<String>.self, from: $0) }
+        return (words ?? [:], typed ?? [])
     }
 
-    private func saveOcr() {
-        if let d = try? JSONEncoder().encode(ocr) { try? d.write(to: ocrURL, options: .atomic) }
+    private func needOcr() {
+        if ocrLoaded { return }
+        ocrLoaded = true
+        (ocrStore, digital) = DocSession.readOcr(ocrURL, digitalURL)
     }
 
-    /// يقرأ نص الصفحات التي ليس فيها نص (صور ممسوحة) بـ Vision.
-    /// quiet: بدأته خانة البحث (بلا رسالة في نهايته)؛ نتائج البحث تتحدّث كلما قُرئت صفحات.
-    func startOcr(quiet: Bool = false) {
-        guard let doc = pdf, !ocrRunning else { return }
-        ocrRunning = true
-        ocrProgress = 0
-        // كل صفحة تُربط بمعرّفها الآن: حذف صفحة أو نقلها أثناء القراءة لا ينسب النص إلى صفحة أخرى
-        let pages: [(Int, String, PDFPage)] = data.pages.enumerated().compactMap { i, info in doc.page(at: i).map { (i, info.id, $0) } }
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            for (i, pid, page) in pages {
-                guard let self = self, self.ocrRunning else { break }
-                if DispatchQueue.main.sync(execute: { TextLayout.hasText(page) }) { continue }
-                let ws = TextLayout.ocrWords(page)
-                DispatchQueue.main.async {
-                    guard self.index(of: pid) != nil else { return }
-                    self.ocr[pid] = ws
-                    self.wordCache.removeValue(forKey: pid)
-                    self.ocrProgress = i + 1
-                    // البحث مفتوح: نتائج الصفحة المقروءة تظهر دون انتظار نهاية القراءة
-                    if !ws.isEmpty && self.searchOpen && !self.searchQuery.isEmpty { self.runSearch(navigate: false) }
-                }
-            }
+    /// بعد أن تظهر الصفحة: النص المحفوظ يُحمَّل خارج الخيط الرئيسي، ثم تبدأ قراءة ما لم يُقرأ.
+    func warmText() {
+        guard !isMap, pdf != nil else { return }
+        let (a, b) = (ocrURL, digitalURL)
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            guard self != nil else { return }
+            let got = DocSession.readOcr(a, b)
             DispatchQueue.main.async {
                 guard let self = self else { return }
-                self.ocrRunning = false
-                self.saveOcr()
-                self.startRich()
-                if !quiet { AppController.shared.say(.done, L("اكتملت قراءة النص", "Text reading finished")) }
+                if !self.ocrLoaded {
+                    self.ocrLoaded = true
+                    self.objectWillChange.send()
+                    (self.ocrStore, self.digital) = got
+                }
+                PageReader.wake()
             }
         }
     }
 
-    func stopOcr() { ocrRunning = false }
+    /// القراءات تُكتب مجمّعة وفي الخلفية (ملف واحد لكل الصفحات).
+    private func saveOcr() {
+        ocrDirty = true
+        guard ocrSave == nil else { return }
+        let w = DispatchWorkItem { [weak self] in self?.writeOcr() }
+        ocrSave = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: w)
+    }
+
+    private func writeOcr() {
+        ocrSave?.cancel()
+        ocrSave = nil
+        guard ocrDirty else { return }
+        ocrDirty = false
+        let words = ocrStore, typed = digital, a = ocrURL, b = digitalURL
+        Repository.later(id) {
+            // المستند حُذف: لا يُعاد مجلده
+            guard FileManager.default.fileExists(atPath: a.deletingLastPathComponent().path) else { return }
+            if let d = try? JSONEncoder().encode(words) { try? d.write(to: a, options: .atomic) }
+            if let d = try? JSONEncoder().encode(typed) { try? d.write(to: b, options: .atomic) }
+        }
+    }
+
+    // ---------- ما بقي دون قراءة ----------
+
+    /// الصفحة لا يُعرف نصها بعد.
+    func needsReading(_ i: Int) -> Bool {
+        guard let pid = pageId(i), !isBlank(i) else { return false }
+        needOcr()
+        return ocrStore[pid] == nil && !digital.contains(pid)
+    }
+
+    /// المستخدم ينتظر كل الصفحات: بحث، أو «قراءة الكل».
+    var wantsAll: Bool { searchReading || ocrRunning }
+
+    /// الصفحة المفتوحة، ثم جارتاها.
+    func nearUnread() -> Int? {
+        guard pdf != nil else { return nil }
+        return [currentPage, currentPage + 1, currentPage - 1].first { needsReading($0) }
+    }
+
+    /// أول صفحة غير مقروءة من الصفحة المفتوحة إلى الأمام، ثم من البداية.
+    func nextUnread() -> Int? {
+        let n = pdf == nil ? 0 : data.pages.count
+        let cur = max(0, currentPage)
+        return (0..<n).lazy.map { (cur + $0) % n }.first { self.needsReading($0) }
+    }
+
+    /// دور الصفحة في القراءة الهادئة. الصفحات الرقمية معرفتها سريعة: عدة صفحات معًا ما لم يطل الوقت.
+    @MainActor func readInBackground(_ first: Int) async {
+        let from = Date()
+        var next: Int? = first
+        while let i = next, let pid = pageId(i) {
+            guard let page = pdf?.page(at: i) else { digital.insert(pid); break }
+            if TextLayout.hasText(page) {
+                digital.insert(pid)
+                saveOcr()
+                if Date().timeIntervalSince(from) > 0.008 { break }
+                next = i + 1 < data.pages.count && needsReading(i + 1) ? i + 1 : nil
+                continue
+            }
+            await withCheckedContinuation { c in quietOcr(pid, page) { c.resume() } }
+            break
+        }
+        if ocrRunning { ocrProgress = data.pages.indices.filter { !needsReading($0) }.count }
+        if wantsAll, nextUnread() == nil {
+            searchReading = false
+            if ocrRunning {
+                ocrRunning = false
+                AppController.shared.say(.done, L("اكتملت قراءة النص", "Text reading finished"))
+            }
+        }
+    }
+
+    /// «قراءة الكل»: كل الصفحات التي ليس فيها نص تُقرأ الآن.
+    func startOcr() {
+        guard pdf != nil, !ocrRunning, nextUnread() != nil else { return }
+        ocrProgress = data.pages.indices.filter { !needsReading($0) }.count
+        ocrRunning = true
+        PageReader.wake()
+    }
 
     /// كلمات صفحة قُرئت وحدها.
     func ocrDone(_ pid: String, _ ws: [OcrWord]) {
         ocr[pid] = ws
         wordCache.removeValue(forKey: pid)
         saveOcr()
+        addReadHits(pid)
     }
-
-    private var autoReading = false
 
     /// يقرأ صفحة ضوئيًا بدورها في الخلفية، ما لم تكن قُرئت حين يأتي دورها.
     func quietOcr(_ pid: String, _ page: PDFPage, then: @escaping () -> Void) {
@@ -1415,65 +1559,85 @@ final class DocSession: ObservableObject, Identifiable {
             let need = DispatchQueue.main.sync { self.map { $0.index(of: pid) != nil && $0.ocr[pid] == nil } ?? false }
             let ws = need ? TextLayout.ocrWords(page) : []
             DispatchQueue.main.async {
-                if need, let s = self, s.index(of: pid) != nil, s.ocr[pid] == nil {
-                    s.ocr[pid] = ws
-                    s.wordCache.removeValue(forKey: pid)
-                }
+                if need, let s = self, s.index(of: pid) != nil, s.ocr[pid] == nil { s.ocrDone(pid, ws) }
                 then()
             }
         }
     }
 
-    /// قراءة هادئة في الخلفية لصفحات بلا نص (بعد الاستيراد): بلا شريط تقدم ولا رسائل.
-    private func autoRead() {
-        guard let doc = pdf, !ocrRunning, !autoReading else { return }
-        autoReading = true
-        let done = Set(ocr.keys)
-        let pages: [(String, PDFPage)] = data.pages.enumerated().compactMap { i, info in doc.page(at: i).map { (info.id, $0) } }.filter { !done.contains($0.0) }
-        autoRead(pages[...])
-    }
-
-    private func autoRead(_ left: ArraySlice<(String, PDFPage)>) {
-        guard !ocrRunning, let (pid, page) = left.first else {
-            autoReading = false
-            saveOcr()
-            startRich()
-            return
-        }
-        let next = { [weak self] in self?.autoRead(left.dropFirst()) ?? () }
-        // صفحة لها نص: التي بعدها في دورة لاحقة كي لا تتأخر الواجهة
-        if TextLayout.hasText(page) { DispatchQueue.main.async(execute: next) } else { quietOcr(pid, page, then: next) }
-    }
-
-    /// يقرأ صفحة واحدة ضوئيًا عند الحاجة (تحديد نص في صفحة ممسوحة).
+    /// يقرأ صفحة واحدة ضوئيًا عند الحاجة (تحديد نص أو تمييزه في صفحة ممسوحة): تسبق القراءة الهادئة.
     func ocrPage(_ index: Int, then: @escaping () -> Void) {
         guard let page = pdf?.page(at: index), let pid = pageId(index) else { return }
+        PageReader.urgent += 1
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let ws = TextLayout.ocrWords(page)
             DispatchQueue.main.async {
+                PageReader.urgent -= 1
                 guard let self = self else { return }
                 self.ocrDone(pid, ws)
-                self.startRich()
                 then()
             }
         }
     }
 
+    /// هايلايتر على صفحة لم تُقرأ بعد: يبقى ظاهرًا كما رُسم (ومحفوظًا)، وحين تُقرأ يصير تمييزًا على كلماته.
+    func snapLater(_ index: Int, stroke: InkStroke, pts: [RelPt], color: UInt32, band: CGFloat) {
+        guard let pid = pageId(index) else { return }
+        ocrPage(index) { [weak self] in
+            guard let s = self, let i = s.index(of: pid) else { return }
+            let before = s.drawing(for: pid)
+            // تراجع عنه المستخدم أو مسحه أثناء القراءة
+            guard let k = before.strokes.lastIndex(where: { $0.tool == stroke.tool && $0.t == stroke.t && $0.pts.count == stroke.pts.count }) else { return }
+            guard s.snapHighlight(i, pts: pts, color: color, band: band) else {
+                AppController.shared.say(.error, L("لا يوجد نص مقروء تحت التمييز، فحُفظ كتمييز حر", "No readable text under the highlight, so it was kept as a free highlight"))
+                return
+            }
+            var after = before
+            after.strokes.remove(at: k)
+            s.setInk(pid, after, record: false)
+            if let top = s.undoStack.popLast() { s.undoStack.append(.both(top, .ink(page: pid, before: before, after: after))) }
+        }
+    }
+
+    // ---------- فهرس الملف ----------
+
+    /// يقرأ فهرس الملف الأصلي مرة لكل ترتيب للصفحات: قراءته تمر على الملف كله، فتجري خارج الخيط الرئيسي.
+    func loadFileOutline() {
+        guard let doc = pdf, outlineVersion != pagesVersion else { return }
+        outlineVersion = pagesVersion
+        let v = pagesVersion
+        // تغييرات لم تُحفظ في الملف بعد: من النسخة المفتوحة
+        if pdfDirty { fileOutline = Repository.outline(of: doc); return }
+        let url = repo.pdfURL(id)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let got = PDFDocument(url: url).map { Repository.outline(of: $0) } ?? []
+            DispatchQueue.main.async { if let s = self, s.outlineVersion == v { s.fileOutline = got } }
+        }
+    }
 }
 
 /// يجمع نتائج البحث في نص الملف (PDFDocument.beginFindString) ويسلّمها عند انتهائه.
 final class FindCollector: NSObject, PDFDocumentDelegate {
     private var found: [PDFSelection] = []
     private let lock = NSLock()
-    var onEnd: (([PDFSelection]) -> Void)?
+    private var last = Date()
+    private var every = 0.2
+    /// ما وُجد منذ آخر مرة، وهل انتهى البحث.
+    var onPart: (([PDFSelection], Bool) -> Void)?
 
     func didMatchString(_ instance: PDFSelection) {
-        lock.lock(); found.append(instance); lock.unlock()
+        lock.lock()
+        found.append(instance)
+        let due = -last.timeIntervalSinceNow > every
+        var part: [PDFSelection] = []
+        if due { part = found; found = []; last = Date(); every = min(2, every * 1.6) }
+        lock.unlock()
+        if due { onPart?(part, false) }
     }
 
     func documentDidEndDocumentFind(_ notification: Notification) {
         lock.lock(); let all = found; found = []; lock.unlock()
-        onEnd?(all)
+        onPart?(all, true)
     }
 }
 

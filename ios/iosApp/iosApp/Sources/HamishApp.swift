@@ -72,10 +72,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
 struct RootView: View {
     /// التنقل بين التبويبات: القديم يختفي بسرعة ثم يظهر الجديد، فلا يتداخل نصّا المستندين.
-    static let tabSwitch = AnyTransition.asymmetric(
-        insertion: .opacity.animation(.easeOut(duration: 0.16).delay(0.09)),
-        removal: .opacity.animation(.easeIn(duration: 0.09))
-    )
+    /// الشاشة السابقة تبقى كاملة حتى تغطيها الجديدة، فلا يظهر ما خلفهما. ready: للجديدة صورة جاهزة فتظهر فورًا.
+    static func tabSwitch(ready: Bool) -> AnyTransition {
+        .asymmetric(
+            insertion: .opacity.animation(ready ? .easeOut(duration: 0.08) : .easeOut(duration: 0.14).delay(0.1)),
+            removal: .opacity.animation(.linear(duration: 0.01).delay(ready ? 0.1 : 0.26))
+        )
+    }
     @EnvironmentObject var app: AppController
     /// مظهر الجهاز (حين يكون المظهر «تلقائي» لا نفرض لونًا، فيصل هنا مظهر الجهاز نفسه).
     @Environment(\.colorScheme) private var deviceScheme
@@ -106,7 +109,7 @@ struct RootView: View {
                         if let sid = app.splitId, sid != id, let second = app.tabs.first(where: { $0.id == sid }), !app.focusMode {
                             SplitReaders(first: active, second: second)
                         } else {
-                            ReaderScreen(session: active).id(active.id).transition(Self.tabSwitch)
+                            ReaderScreen(session: active).id(active.id).transition(Self.tabSwitch(ready: PagePictures.shared.get(active) != nil))
                         }
                     } else {
                         LibraryScreen()
@@ -114,7 +117,7 @@ struct RootView: View {
                             .overlay { FloatingTimerWindow(atBottom: true) }
                             // والتسجيل كذلك: يُنهى من أي مكان
                             .overlay { FloatingRecordingWindow(atBottom: true) }
-                            .transition(Self.tabSwitch)
+                            .transition(Self.tabSwitch(ready: false))
                     }
                 }
                 .animation(.easeOut(duration: 0.16), value: app.activeId)
@@ -190,7 +193,7 @@ private struct TabBar: View {
                         ForEach(Array(app.tabs.enumerated()), id: \.element.id) { i, s in
                             let prevActive = i == 0 ? libraryActive : app.activeId == app.tabs[i - 1].id
                             if !prevActive && app.activeId != s.id { TabSeparator() }
-                            TabItem(title: s.title, active: app.activeId == s.id, home: false, activeBg: activeBg, fixedWidth: tabW, onClose: { app.closeTab(s.id) }) { app.activate(s.id) }
+                            TabItem(title: s.title, active: app.activeId == s.id, home: false, activeBg: activeBg, fixedWidth: tabW, onClose: { app.closeTab(s.id, wait: false) }) { app.activate(s.id) }
                                 .id(s.id)
                                 .contextMenu {
                                     if i > 0 { Button(L("تحريك يمينًا", "Move left")) { app.moveTab(from: i, to: i - 1) } }
@@ -200,7 +203,7 @@ private struct TabBar: View {
                                             if Premium.shared.require(.split) { app.openSplit(s.id) }
                                         }
                                     }
-                                    Button(role: .destructive) { app.closeTab(s.id) } label: { Text(L("إغلاق التبويب", "Close tab")) }
+                                    Button(role: .destructive) { app.closeTab(s.id, wait: false) } label: { Text(L("إغلاق التبويب", "Close tab")) }
                                 }
                         }
                     }

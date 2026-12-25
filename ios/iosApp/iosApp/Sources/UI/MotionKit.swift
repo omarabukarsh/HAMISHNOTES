@@ -33,6 +33,7 @@ private final class TouchOriginRecognizer: UIGestureRecognizer, UIGestureRecogni
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         if let t = touches.first, let v = view { TouchOrigin.record(t.location(in: v)) }
+        PageReader.noteTouch()
         if touches.contains(where: { $0.type == .pencil }) {
             PalmGuard.notePencil()
             // قلم Apple على هذا الجهاز: زر «الإصبع يكتب» لم يعد لازمًا في شريط الأدوات

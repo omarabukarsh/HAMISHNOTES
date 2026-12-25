@@ -28,11 +28,11 @@ struct ReaderSearchBar: View {
                 }
                 .onKeyPress(.escape) { s.closeSearch(); return .handled }
             Text(status).font(Fonts.sans(13)).foregroundColor(Palette.barMuted).lineLimit(1).fixedSize().monospacedDigit()
-            if s.ocrRunning {
+            if s.ocrRunning || s.searchReading {
                 // الصفحات الممسوحة تُقرأ الآن، ونتائجها تظهر تباعًا
                 ProgressView().controlSize(.small).tint(Palette.barMuted)
                     .accessibilityLabel(L("جارٍ قراءة الصفحات", "Reading pages"))
-            } else if !s.searchQuery.isEmpty && s.readPagesCount() < s.pageCount {
+            } else if !s.searchQuery.isEmpty && !s.searchBusy && s.nextUnread() != nil {
                 Button { if Premium.shared.require(.ocr) { s.startOcr() } } label: {
                     Text(L("قراءة الكل", "Read all")).font(Fonts.sans(13, .bold)).foregroundColor(Palette.gold).lineLimit(1).fixedSize()
                 }
@@ -63,7 +63,7 @@ struct ReaderSearchBar: View {
     private var status: String {
         let s = session
         if s.searchQuery.trimmingCharacters(in: .whitespaces).isEmpty { return "" }
-        if s.searchHits.isEmpty { return s.searchBusy ? "…" : L("لا نتائج", "No results") }
+        if s.searchHits.isEmpty { return s.searchBusy || s.searchReading ? "…" : L("لا نتائج", "No results") }
         return L("\(s.searchIndex + 1) من \(s.searchHits.count)", "\(s.searchIndex + 1) of \(s.searchHits.count)")
     }
 

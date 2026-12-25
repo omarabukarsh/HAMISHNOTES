@@ -20,8 +20,19 @@ struct PDFReaderView: UIViewRepresentable {
         v.backgroundColor = UIColor(Palette.readerDesk)
         v.pageOverlayViewProvider = context.coordinator
         v.isInMarkupMode = true
-        v.document = session.pdf
-        context.coordinator.attach(host)
+        let c = context.coordinator, s = session
+        host.build = { [weak host] in
+            guard let host else { return }
+            host.pdfView.document = s.pdf
+            c.attach(host)
+        }
+        if let p = PagePictures.shared.get(s) {
+            // صورة ما كان ظاهرًا تظهر فورًا؛ والعارض الحي يُبنى بعد أن يتوقف النقر بين التبويبات
+            host.showCover(p)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak host] in host?.buildNow() }
+        } else {
+            host.buildNow()
+        }
         return host
     }
 
@@ -63,10 +74,55 @@ final class ReaderHostView: UIView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    /// بناء العارض الحي (مرة واحدة).
+    var build: (() -> Void)?
+    /// صورة آخر ما ظهر، فوق العارض حتى يُرسم.
+    private(set) var cover: UIImageView?
+    private var coverSize = CGSize.zero
+
+    func showCover(_ p: PagePicture) {
+        let v = UIImageView(image: p.image)
+        v.accessibilityIdentifier = "page-cover"
+        addSubview(v)
+        cover = v
+        coverSize = p.place.size
+    }
+
+    func buildNow() {
+        guard let b = build else { return }
+        build = nil
+        b()
+        guard cover != nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.dropCover(animated: true) }
+    }
+
+    func dropCover(animated: Bool = false) {
+        guard let v = cover else { return }
+        cover = nil
+        guard animated else { v.removeFromSuperview(); return }
+        UIView.animate(withDuration: 0.12, animations: { v.alpha = 0 }) { _ in v.removeFromSuperview() }
+    }
+
+    /// أول لمسة: الصفحة الحية هي التي تستجيب.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if event?.type == .touches, cover != nil {
+            buildNow()
+            dropCover()
+        }
+        return super.hitTest(point, with: event)
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         pdfView.frame = bounds
         night.frame = bounds
+        if let v = cover, bounds.width > 0 {
+            // تغيّر حجم العارض (دوران، درج): الصورة لم تعد تطابقه
+            if abs(coverSize.width - bounds.width) < 1 && abs(coverSize.height - bounds.height) < 1 { v.frame = bounds } else {
+                buildNow()
+                dropCover()
+            }
+        }
         // سقف للتكبير (5× عرض الصفحة) حتى لا تتجاوز طبقة الحبر الذاكرة المعقولة
         let fit = pdfView.scaleFactorForSizeToFit
         if fit > 0, abs(pdfView.maxScaleFactor - fit * 5) > 0.001 {
@@ -97,6 +153,7 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
 
     func attach(_ h: ReaderHostView) {
         host = h
+        shownNav = session.hitNav
         let v = h.pdfView
         NotificationCenter.default.publisher(for: .PDFViewPageChanged, object: v)
             .sink { [weak self] _ in self?.pageChanged() }.store(in: &bag)
@@ -115,6 +172,7 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
             o.demoLaser(pts)
         }
         session.fitHook = { [weak self] in self?.fit() }
+        session.captureHook = { [weak self] in self?.capture() }
         session.reloadHook = { [weak self] in self?.reload() }
         session.applyInkHook = { [weak self] pid, d in self?.overlays[pid]?.setDrawing(d) }
         session.visibleCenterHook = { [weak self] i in self?.visibleCenter(i) }
@@ -166,8 +224,8 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
         session.$inlineEditId.combineLatest(session.$selectedBox, session.$selectedNote).dropFirst().receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.overlays.values.forEach { $0.reloadItems() } }.store(in: &bag)
         // نتائج البحث مظللة في الصفحة، والنتيجة الحالية محددة
-        session.$searchHits.combineLatest(session.$searchIndex).receive(on: RunLoop.main)
-            .sink { [weak self] hits, idx in
+        session.$searchHits.combineLatest(session.$searchIndex, session.$hitNav).receive(on: RunLoop.main)
+            .sink { [weak self] hits, idx, nav in
                 guard let self = self, let v = self.pdfView else { return }
                 let sels = hits.compactMap { $0.sel }
                 sels.forEach { $0.color = UIColor(argb: 0xFFFFEB3B).withAlphaComponent(0.6) }
@@ -176,8 +234,11 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
                 self.overlays.values.forEach { $0.showSearch(hits, current: idx) }
                 if hits.indices.contains(idx), let sel = hits[idx].sel {
                     sel.color = UIColor(argb: 0xFFFFAB40)
-                    v.setCurrentSelection(sel, animate: true)
-                    v.go(to: sel)
+                    // نتائج أُضيفت أثناء البحث لا تعيد الصفحة إلى النتيجة الحالية
+                    let move = nav != self.shownNav
+                    self.shownNav = nav
+                    v.setCurrentSelection(sel, animate: move)
+                    if move { v.go(to: sel) }
                 } else {
                     v.clearSelection()
                 }
@@ -298,6 +359,7 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
 
     /// ظهر العارض على صفحته الأولى المطلوبة. قبل ذلك يبلّغ PDFKit عن الصفحة الأولى دائمًا فتضيع آخر صفحة.
     private var placed = false
+    private var shownNav = 0
 
     private func place(_ tries: Int) {
         guard let v = pdfView else { return }
@@ -306,7 +368,35 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
             return
         }
         go(session.currentPage, animated: false)
+        restore(v)
         placed = true
+    }
+
+    /// المكان الذي كان ظاهرًا قبل مغادرة التبويب.
+    private func restore(_ v: PDFView) {
+        guard let p = session.place, p.page == session.currentPage, let sv = PDFCoordinator.scrollView(in: v),
+              abs(p.size.width - v.bounds.width) < 1, abs(p.size.height - v.bounds.height) < 1 else { return }
+        if let k = p.scale {
+            v.autoScales = false
+            v.scaleFactor = k
+        }
+        v.layoutIfNeeded()
+        let back = { if sv.contentSize.height > 1 { sv.setContentOffset(p.offset, animated: false) } }
+        back()
+        DispatchQueue.main.async { [weak self] in if self?.session.place == p { back() } }
+    }
+
+    /// صورة العارض الآن ومكانه. nil: لم يُرسم بعد، فصورته السابقة ما زالت صحيحة.
+    private func capture() -> (UIImage, ReaderPlace)? {
+        guard placed, let h = host, h.window != nil, h.cover == nil, h.bounds.width > 1, let sv = PDFCoordinator.scrollView(in: h.pdfView) else { return nil }
+        let v = h.pdfView
+        let f = UIGraphicsImageRendererFormat()
+        f.scale = min(2, h.traitCollection.displayScale)
+        f.opaque = true
+        var ok = false
+        let img = UIGraphicsImageRenderer(size: h.bounds.size, format: f).image { _ in ok = h.drawHierarchy(in: h.bounds, afterScreenUpdates: false) }
+        guard ok else { return nil }
+        return (img, ReaderPlace(page: session.currentPage, size: h.bounds.size, scale: v.autoScales ? nil : v.scaleFactor, offset: sv.contentOffset))
     }
 
     private func pageChanged() {
@@ -331,6 +421,7 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
     private func noteScroll() {
         PageOverlayView.scrollBusy = true
         RichState.busy(0.8)
+        PageReader.noteScroll()
         idleWork?.cancel()
         let w = DispatchWorkItem { [weak self] in
             PageOverlayView.scrollBusy = false

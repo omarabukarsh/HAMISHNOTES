@@ -356,7 +356,7 @@ struct PagesDrawer: View {
     private var outline: some View {
         let s = session
         let list = s.data.outline
-        let orig: [OutlineEntry] = s.pdf.map { Repository.outline(of: $0) } ?? []
+        let orig: [OutlineEntry] = s.fileOutline ?? []
         let sig: ([OutlineEntry]) -> [String] = { $0.map { "\($0.title)|\($0.level)|\($0.page)" } }
         let changed = !orig.isEmpty && sig(orig) != sig(list)
         return VStack(spacing: 0) {
@@ -368,6 +368,7 @@ struct PagesDrawer: View {
                 }
             }
         }
+        .task(id: s.pagesVersion) { s.loadFileOutline() }
     }
 
     private func outlineList(_ s: DocSession, _ list: [OutlineEntry]) -> some View {

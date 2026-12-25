@@ -11,7 +11,31 @@ import UIKit
 final class Repository {
     static let shared = Repository()
     /// طابور الكتابة على القرص (الحبر والبيانات) حتى لا تتوقف الواجهة أثناء الحفظ.
-    static let io = DispatchQueue(label: "hamish.io", qos: .utility)
+    static let io: DispatchQueue = {
+        let q = DispatchQueue(label: "hamish.io", qos: .utility)
+        q.setSpecific(key: ioKey, value: true)
+        return q
+    }()
+    private static let ioKey = DispatchSpecificKey<Bool>()
+    private static let lock = NSLock()
+    private static var pending: [String: Int] = [:]
+
+    /// كتابة لمستند لا تُنتظَر. من يقرأ ملفاته بعدها ينتظرها وحده (settle).
+    static func later(_ id: String, _ job: @escaping () -> Void) {
+        lock.lock(); pending[id, default: 0] += 1; lock.unlock()
+        io.async {
+            job()
+            lock.lock()
+            if let n = pending[id], n > 1 { pending[id] = n - 1 } else { pending[id] = nil }
+            lock.unlock()
+        }
+    }
+
+    /// ما طُلبت كتابته لهذا المستند صار على القرص.
+    static func settle(_ id: String) {
+        lock.lock(); let busy = pending[id] != nil; lock.unlock()
+        if busy && DispatchQueue.getSpecific(key: ioKey) != true { io.sync {} }
+    }
 
     let root: URL
     private let fm = FileManager.default
@@ -176,9 +200,10 @@ final class Repository {
         case unreadable
     }
 
-    private func dataURL(_ id: String) -> URL { dir(id).appendingPathComponent("data.json") }
+    func dataURL(_ id: String) -> URL { dir(id).appendingPathComponent("data.json") }
 
     func loadDataChecked(_ id: String) -> (DocData, DataState) {
+        Repository.settle(id)
         let url = dataURL(id)
         let exists = fm.fileExists(atPath: url.path)
         if let d = try? Data(contentsOf: url) {
@@ -468,6 +493,7 @@ final class Repository {
 
     func duplicate(_ e: DocEntry, newName: String) -> DocEntry? {
         let id = UUID().uuidString
+        Repository.settle(e.id)
         do { try fm.copyItem(at: dir(e.id), to: dir(id)) } catch { return nil }
         var n = e
         n.id = id
@@ -479,6 +505,8 @@ final class Repository {
     }
 
     func delete(_ id: String) {
+        Repository.settle(id)
+        LastPage.drop(id)
         try? fm.removeItem(at: dir(id))
         invalidateThumb(id)
         ThumbStore.removeAll(id)

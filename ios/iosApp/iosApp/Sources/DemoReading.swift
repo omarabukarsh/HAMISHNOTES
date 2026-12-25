@@ -92,6 +92,19 @@ extension Demo {
             c.library.append(n)
             c.openDocument(n.id)
             if let s = c.tabs.first(where: { $0.id == n.id }) { after(1.5) { shapeTools(parts[0], s) } }
+        // تبويبات كثيرة منها ملف كبير: الانتقال بينها (testTabs)
+        case "tabs":
+            for i in 1...4 {
+                guard let n = c.repo.createNote(name: "Note \(i)", choice: PaperChoice(kind: "lined", color: 0xFFFFFFFF, size: "a4", landscape: false), folder: "") else { return true }
+                c.library.append(n)
+                c.openDocument(n.id, activate: false)
+                if let s = c.tabs.first(where: { $0.id == n.id }), let pid = s.pageId(0) {
+                    s.setInk(pid, InkDrawing(strokes: (0..<14).map { r in
+                        InkStroke(points: (0...60).map { CGPoint(x: 60 + CGFloat($0) * 8, y: 90 + CGFloat(r * 45) + 10 * sin(CGFloat($0 * i) / 3)) }, color: [0xFF1255C4, 0xFFC62828, 0xFF2E7D32, 0xFF111111][i - 1], width: 3, tool: .ballpoint)
+                    }), record: false)
+                }
+            }
+            c.openDocument(e.id)
         case "translate":
             TranslateEngine.current = DemoTranslator()
             c.translateTo = "ar"

@@ -1290,17 +1290,19 @@ final class AppController: ObservableObject {
                 say(.error, L("تعذّر فتح «\(e.name)»", "Couldn’t open “\(e.name)”"))
                 return
             }
+            // (لاحقًا: تُفتح المستندات السابقة أثناء إنشاء AppController نفسه)
+            DispatchQueue.main.async { [weak s] in s?.warmText() }
             if !openAsTabs, let cur = activeId, let i = tabs.firstIndex(where: { $0.id == cur }) {
                 tabs[i].finishInlineEdit()
+                tabs[i].takePicture()
                 tabs[i].flush()
+                tabs[i].keepPicture()
+                tabs[i].closed()
                 tabs[i] = s
             } else {
                 tabs.append(s)
             }
         }
-        // القراءة المحسّنة للملخصات تبدأ في الخلفية دون انتظار المستخدم
-        // (لاحقًا: تُفتح المستندات السابقة أثناء إنشاء AppController نفسه)
-        DispatchQueue.main.async { [weak self] in self?.tabs.first { $0.id == id }?.startRich() }
         update(id) { $0.lastOpened = nowMs() }
         if activate { self.activate(id) }
         saveSession()
@@ -1345,17 +1347,23 @@ final class AppController: ObservableObject {
     }
 
     func activate(_ id: String?) {
-        if let cur = activeId { tabs.first { $0.id == cur }?.flush() }
+        if id != activeId {
+            for s in tabs where s.id == activeId || s.id == splitId { s.takePicture() }
+        }
+        if let cur = activeId { tabs.first { $0.id == cur }?.leave() }
         withAnimation(Motion.enter) { activeId = id }
         // الرجوع إلى المكتبة يُنهي وضع التركيز ووضع القراءة فقط
         if id == nil { focusMode = false; readOnly = false }
         prefs.set(id, forKey: "active_tab")
     }
 
-    func closeTab(_ id: String) {
+    /// wait = false: من شريط التبويبات، فلا تتوقف الواجهة حتى يُكتب كل شيء (من يقرأ الملف بعدها ينتظره وحده).
+    func closeTab(_ id: String, wait: Bool = true) {
         guard let i = tabs.firstIndex(where: { $0.id == id }) else { return }
         tabs[i].finishInlineEdit()
-        tabs[i].flush()
+        tabs[i].takePicture()
+        tabs[i].flush(wait: wait)
+        tabs[i].keepPicture()
         tabs[i].closed()
         tabs.remove(at: i)
         if splitId == id { splitId = nil }
@@ -1560,16 +1568,19 @@ final class AppController: ObservableObject {
 
     func todayKey() -> String { Self.dayKey() }
 
-    func noteInteraction() { lastInteraction = nowMs() }
+    func noteInteraction() { lastInteraction = nowMs(); PageReader.noteTouch() }
 
     func setVisible(_ v: Bool, save: Bool = false) {
         visible = v
+        if PageReader.visible != v { PageReader.visible = v }
         if save { flush() }
     }
 
     /// حفظ خفيف عند «غير نشط» (انظر DocSession.quickSave).
     func quickSave() {
+        for s in tabs where s.id == activeId || s.id == splitId { s.takePicture() }
         tabs.forEach { $0.quickSave() }
+        for s in tabs where s.id == activeId || s.id == splitId { s.keepPicture() }
     }
 
     private func startReadTimer() {
@@ -2067,6 +2078,7 @@ final class AppController: ObservableObject {
         update(id) { $0.locked = true }
         unlocked.remove(id)
         closeTab(id)
+        Repository.io.async { LastPage.drop(id) }
         message(L("قُفل المستند: يحتاج رمزك أو بصمتك لفتحه", "Document locked: needs your PIN or fingerprint to open"))
     }
 

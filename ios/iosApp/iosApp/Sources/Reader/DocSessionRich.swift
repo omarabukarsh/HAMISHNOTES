@@ -136,7 +136,6 @@ extension DocSession {
         guard let i0 = index(of: pid), let page = pdf?.page(at: i0) else { return }
         if unread(i0) && Premium.shared.active {
             await withCheckedContinuation { c in quietOcr(pid, page) { c.resume() } }
-            if let ws = ocr[pid] { ocrDone(pid, ws) }
         }
         guard let i = index(of: pid), let key = richKey(i), !rich.store.has(key), !rich.failed.contains(key) else { return }
         let all = words(i)
@@ -155,13 +154,13 @@ extension DocSession {
         if let j = index(of: pid), richKey(j) == key { upgradeMarks(pid) }
     }
 
-    /// يقرأ كل صفحات المستند قراءة محسّنة ويحفظها، بدءًا بالصفحة المفتوحة وجارتيها. تكمل من حيث توقفت،
+    /// القراءة المحسّنة حين يُحتاج إليها: الملخص مفتوح، فتُقرأ الصفحة المفتوحة وجارتاها ثم الصفحات التي فيها تمييز
+    /// (والتمييز الجديد يقرأ صفحته وحدها: noteWaiting). تتوقف بإغلاق الملخص وتكمل من حيث توقفت،
     /// وتنتظر أثناء الكتابة والتمرير، وعند انخفاض البطارية أو ارتفاع الحرارة.
     func startRich() {
-        guard !isMap, pdf != nil, rich.job == nil, AppController.shared.summariesOn else { return }
+        guard summaryOpen, !isMap, pdf != nil, rich.job == nil, AppController.shared.summariesOn else { return }
         rich.job = Task(priority: .utility) { @MainActor [weak self] in
-            // الفتح والتمرير الأول أهم
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            try? await Task.sleep(nanoseconds: 300_000_000)
             var seen: Set<String> = []
             while !Task.isCancelled, let s = self, s.richOpen {
                 if s.richMustWait {
@@ -170,7 +169,7 @@ extension DocSession {
                 }
                 let n = s.data.pages.count, cur = s.currentPage
                 var next: Int?
-                for i in [cur, cur + 1, cur - 1] + Array(0..<n) where i >= 0 && i < n {
+                for i in [cur, cur + 1, cur - 1] + Set(s.data.marks.filter { $0.inSummary }.compactMap { s.index(of: $0.page) }).sorted() where i >= 0 && i < n {
                     let pid = s.data.pages[i].id
                     // أول نظرة إلى صفحة تستخرج كلماتها: تُوزَّع كي لا تتأخر الواجهة
                     if seen.insert(pid).inserted { await Task.yield(); try? await Task.sleep(nanoseconds: 4_000_000) }
@@ -187,17 +186,18 @@ extension DocSession {
             guard let s = self else { return }
             s.rich.running = false
             if !Task.isCancelled { s.rich.job = nil }
-            if s.richOpen && !Task.isCancelled && !s.data.pages.contains(where: { s.handPending($0.id) }) {
+            // لا تُستخرج كلمات صفحات لم يحتجها أحد لمجرد التنظيف
+            if s.richOpen && !Task.isCancelled && s.data.pages.allSatisfy({ s.rich.keys[$0.id] != nil }) && !s.data.pages.contains(where: { s.handPending($0.id) }) {
                 let used = s.data.pages.indices.compactMap { s.richKey($0) }
                 if used.count == s.data.pages.count { s.rich.store.keepOnly(Set(used)) }
             }
         }
     }
 
-    private var richOpen: Bool { AppController.shared.tabs.contains { $0 === self } && AppController.shared.summariesOn }
+    private var richOpen: Bool { summaryOpen && AppController.shared.tabs.contains { $0 === self } && AppController.shared.summariesOn }
 
     @MainActor private var richMustWait: Bool {
-        if Date() < RichState.quietAt || RichReader.deviceBusy { return true }
+        if Date() < RichState.quietAt || -PageReader.touched.timeIntervalSinceNow < 1.2 || RichReader.deviceBusy { return true }
         let app = AppController.shared
         guard let open = app.tabs.first(where: { $0.id == app.activeId }), open !== self else { return false }
         return open.rich.running

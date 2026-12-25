@@ -112,7 +112,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
     @objc private func onDemoHold(_ n: Notification) {
         guard n.object as? String == pageId, let pts = n.userInfo?["pts"] as? [CGPoint] else { return }
         if let lift = n.userInfo?["rub"] as? Bool { canvas.demoStroke(pts.map { ($0, 0.5) }, lift: lift); return }
-        showHoldPreview(pts.map { CGPoint(x: $0.x * k, y: $0.y * k) })
+        showHoldPreview(pts)
     }
     private let laser = LaserView()
     private let shapes = ShapeCaptureView()

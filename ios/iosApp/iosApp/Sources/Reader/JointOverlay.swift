@@ -139,5 +139,17 @@ final class JointOverlay: UIView {
         for l in labels.dropFirst(angles.count) { l.isHidden = true }
         arcs.strokeColor = UIColor(argb: darkPaper ? 0xFFA9B2C1 : 0xFF667085).cgColor
         arcs.path = all
+        // قوس زاوية قريبة لا يمر تحت رقم زاوية أخرى
+        let shown = labels.prefix(angles.count).filter { !$0.isHidden }
+        guard !shown.isEmpty else { arcs.mask = nil; return }
+        let open = CGMutablePath()
+        open.addRect(bounds.insetBy(dx: -50, dy: -50))
+        var boxes: CGPath = CGMutablePath()
+        for l in shown { boxes = boxes.union(CGPath(rect: l.frame.insetBy(dx: -1, dy: 1), transform: nil)) }
+        open.addPath(boxes)
+        let mask = (arcs.mask as? CAShapeLayer) ?? CAShapeLayer()
+        mask.fillRule = .evenOdd
+        mask.path = open
+        arcs.mask = mask
     }
 }

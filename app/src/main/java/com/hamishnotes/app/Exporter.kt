@@ -305,6 +305,7 @@ object Exporter {
             // الكتابة اليدوية (الهايلايتر أولاً، ثم مربعات النص، ثم بقية الكتابة)
             // قلم الرصاص: صور شفافة بحبيباته (الخطوط المتتالية المتقاربة في صورة واحدة)
             val pencil = ArrayList<Ink>()
+            val density = ink.filter { it.isPencil() }.takeIf { it.size > 1 }?.let { PencilDensity.of(pencilBox(it), PENCIL_W) }
             fun flushPencil() {
                 if (pencil.isEmpty()) return
                 val box = pencilBox(pencil)
@@ -314,7 +315,7 @@ object Exporter {
                 try {
                     val pc = Canvas(bmp)
                     pc.translate(-box.left, -box.top)
-                    pencil.forEach { drawInk(pc, it, PENCIL_W) }
+                    pencil.forEach { drawInk(pc, it, PENCIL_W, density) }
                     val img = com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(doc, bmp)
                     cs.drawImage(img, px(box.left / PENCIL_W), py((box.top + ih) / PENCIL_W), iw / PENCIL_W * w, ih / PENCIL_W * w)
                 } finally {
@@ -454,7 +455,8 @@ object Exporter {
         // الهايلايتر وملء الأشكال تحت النص والكتابة
         ink.forEach { if (it.inUnderlay()) drawUnder(c, it, w) }
         drawTexts(c, texts, w)
-        ink.forEach { if (it.inOverlay()) drawInk(c, it, w) }
+        val density = PencilDensity.forStrokes(c, ink, w)
+        ink.forEach { if (it.inOverlay()) drawInk(c, it, w, density) }
         // الملاحظات اللاصقة فوق الصفحة
         notes.forEach { n ->
             val nw = if (n.collapsed) NOTE_COLLAPSED else n.w
@@ -462,7 +464,8 @@ object Exporter {
             c.drawRect(n.x * w, n.y * w, (n.x + nw) * w, (n.y + nh) * w, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = n.color })
             val ni = n.pageInk()
             ni.forEach { if (it.inUnderlay()) drawUnder(c, it, w) }
-            ni.forEach { if (it.inOverlay()) drawInk(c, it, w) }
+            val noteDensity = PencilDensity.forStrokes(c, ni, w)
+            ni.forEach { if (it.inOverlay()) drawInk(c, it, w, noteDensity) }
             n.textBox()?.let { drawTexts(c, listOf(it), w) }
         }
         // الأشرطة اللاصقة المغطّية فوق كل شيء
@@ -524,7 +527,7 @@ object Exporter {
         return RectF(kotlin.math.floor(b.left), kotlin.math.floor(b.top), kotlin.math.ceil(b.right), kotlin.math.ceil(b.bottom))
     }
 
-    private fun drawInk(c: Canvas, s: Ink, w: Float) {
+    private fun drawInk(c: Canvas, s: Ink, w: Float, density: PencilDensity? = null) {
         val pts = s.pts
         if (pts.isEmpty()) return
         if (s.fill) {
@@ -545,7 +548,7 @@ object Exporter {
             return
         }
         if (s.tool == Tool.PENCIL) {
-            PencilInk.draw(c, pts, s.color.toArgb(), s.width, w, style = s.style, sharp = s.shape)
+            PencilInk.draw(c, pts, s.color.toArgb(), s.width, w, style = s.style, sharp = s.shape, density = density)
             return
         }
         val p = Paint(Paint.ANTI_ALIAS_FLAG)

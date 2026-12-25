@@ -30,6 +30,14 @@ final class FixesTests: XCTestCase {
         XCTAssertGreaterThan(both.count, 2)
     }
 
+    /// المستقيم سهم من البداية، و«بدون» المختارة بعد ذلك تبقى.
+    @MainActor func testStraightArrowStartsWithHead() {
+        XCTAssertEqual(AppController.arrowEnd(saved: nil, old: nil), .open)
+        XCTAssertEqual(AppController.arrowEnd(saved: nil, old: ArrowHead.none.rawValue), .open)
+        XCTAssertEqual(AppController.arrowEnd(saved: nil, old: ArrowHead.closed.rawValue), .closed)
+        XCTAssertEqual(AppController.arrowEnd(saved: ArrowHead.none.rawValue, old: ArrowHead.closed.rawValue), ArrowHead.none)
+    }
+
     /// الرأس المغلق: الخط يتوقف عند قاعدته فيبقى الطرف حادًا.
     func testClosedHeadShaftStopsAtBase() {
         let paths = shapeView(.line, end: .closed).styledPaths(CGPoint(x: 50, y: 50), CGPoint(x: 400, y: 50))

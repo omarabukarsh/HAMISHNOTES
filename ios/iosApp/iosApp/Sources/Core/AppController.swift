@@ -141,7 +141,13 @@ final class AppController: ObservableObject {
     @Published var shapeFill = false { didSet { prefs.set(shapeFill, forKey: "shape_fill") } }
     @Published var shapeFillAlpha: Double = 0.2 { didSet { prefs.set(shapeFillAlpha, forKey: "shape_fill_a") } }
     @Published var arrowStart: ArrowHead = .none { didSet { prefs.set(arrowStart.rawValue, forKey: "arrow_s") } }
-    @Published var arrowEnd: ArrowHead = .none { didSet { prefs.set(arrowEnd.rawValue, forKey: "arrow_e") } }
+    @Published var arrowEnd: ArrowHead = .open { didSet { prefs.set(arrowEnd.rawValue, forKey: "arrow_end") } }
+    /// السهم المستقيم يبدأ برأس مفتوح كأيقونته. «بدون» القديمة (arrow_e) كانت البداية لا اختيارًا؛ والمختارة بعدها تبقى.
+    static func arrowEnd(saved: String?, old: String?) -> ArrowHead {
+        if let h = saved.flatMap(ArrowHead.init(rawValue:)) { return h }
+        let h = old.flatMap(ArrowHead.init(rawValue:)) ?? .open
+        return h == .none ? .open : h
+    }
     @Published var shapeColor: UInt32 = 0xFF000000 { didSet { prefs.set(Int(shapeColor), forKey: "shape_color") } }
     @Published var drawAndHold = true { didSet { prefs.set(drawAndHold, forKey: "draw_hold") } }
     /// نمط خط الأقلام (متصل، متقطع، منقّط).
@@ -325,7 +331,7 @@ final class AppController: ObservableObject {
         shapeFill = p.bool(forKey: "shape_fill")
         shapeFillAlpha = min(1, max(0.1, p.object(forKey: "shape_fill_a") as? Double ?? 0.2))
         arrowStart = ArrowHead(rawValue: p.string(forKey: "arrow_s") ?? "") ?? .none
-        arrowEnd = ArrowHead(rawValue: p.string(forKey: "arrow_e") ?? "") ?? .none
+        arrowEnd = AppController.arrowEnd(saved: p.string(forKey: "arrow_end"), old: p.string(forKey: "arrow_e"))
         shapeColor = UInt32(truncatingIfNeeded: p.object(forKey: "shape_color") as? Int ?? 0xFF000000)
         drawAndHold = p.object(forKey: "draw_hold") as? Bool ?? true
         stickyStyle = p.integer(forKey: "sticky_style")

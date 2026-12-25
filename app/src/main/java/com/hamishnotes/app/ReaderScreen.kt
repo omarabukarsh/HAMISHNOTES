@@ -2170,9 +2170,19 @@ private suspend fun AwaitPointerEventScope.dragLasso(
     val bb = session.lassoBounds() ?: return false
     val nx = down.position.x / w
     val ny = down.position.y / w
-    val onHandle = hypot(nx - bb[2], ny - bb[3]) < 0.035f
+    // مقبض التدوير أولًا (خارج الإطار عادةً)، ثم الأركان الأربعة، ثم التحريك
+    val hPage = size.height / w
+    val knob = rotateKnob(bb, ROTATE_GAP.toPx() / w, 10.dp.toPx() / w, hPage)
+    val turning = session.lassoSel?.strokes?.isNotEmpty() == true && hypot(nx - knob.x, ny - knob.y) < 18.dp.toPx() / w
+    val corner = if (turning) -1 else frameCornerAt(bb, nx, ny)
+    val onHandle = corner >= 0
     val inside = nx >= bb[0] && nx <= bb[2] && ny >= bb[1] && ny <= bb[3]
-    if (!onHandle && !inside) return false
+    if (!turning && !onHandle && !inside) return false
+    // التكبير حول الركن المقابل، والتدوير حول وسط الإطار
+    val pivot = if (onHandle) frameCorner(bb, (corner + 2) % 4) else Offset(bb[0], bb[1])
+    val mid = Offset((bb[0] + bb[2]) / 2f, (bb[1] + bb[3]) / 2f)
+    fun turnOf(p: Offset) = kotlin.math.atan2(p.y / w - mid.y, p.x / w - mid.x)
+    var rotT = 0f
     down.consume()
     session.beginEdit()
     var last = down.position
@@ -2180,7 +2190,7 @@ private suspend fun AwaitPointerEventScope.dragLasso(
     var dxT = 0f
     var dyT = 0f
     var kT = 1f
-    session.lassoPreview = DocSession.LassoPreview(0f, 0f, 1f, bb[0], bb[1])
+    session.lassoPreview = DocSession.LassoPreview(0f, 0f, 1f, pivot.x, pivot.y)
     var moved = false
     try {
         while (true) {
@@ -2197,10 +2207,15 @@ private suspend fun AwaitPointerEventScope.dragLasso(
                 // أثناء السحب يختفي الشريط، ويبقى مخفيًا بعد الإفلات
                 session.barHidden = true
             }
-            if (onHandle) {
-                // تكبير حول الزاوية العليا: نسبة بُعد القلم الجديد إلى القديم عن الزاوية
-                val px = bb[0] * w
-                val py = bb[1] * w
+            if (turning) {
+                val d = Joints.angleOf(turnOf(last), turnOf(ch.position))
+                rotT += d
+                session.lassoTurnObjects(d, mid.x, mid.y)
+                session.lassoPreview = DocSession.LassoPreview(0f, 0f, 1f, mid.x, mid.y, rotT, bb)
+            } else if (onHandle) {
+                // تكبير حول الركن المقابل: نسبة بُعد القلم الجديد إلى القديم عنه
+                val px = pivot.x * w
+                val py = pivot.y * w
                 val d0 = hypot(last.x - px, last.y - py)
                 val d1 = hypot(ch.position.x - px, ch.position.y - py)
                 if (d0 > 4f) {
@@ -2209,8 +2224,8 @@ private suspend fun AwaitPointerEventScope.dragLasso(
                     val size = if (cur != null) (cur[2] - cur[0]) else 1f
                     if (!(k < 1f && size < 0.03f)) {
                         kT *= k
-                        session.lassoMoveObjects(0f, 0f, k, bb[0], bb[1])
-                        session.lassoPreview = DocSession.LassoPreview(0f, 0f, kT, bb[0], bb[1])
+                        session.lassoMoveObjects(0f, 0f, k, pivot.x, pivot.y)
+                        session.lassoPreview = DocSession.LassoPreview(0f, 0f, kT, pivot.x, pivot.y)
                     }
                 }
             } else {
@@ -2624,7 +2639,16 @@ internal fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
         s.selection?.let { sel -> s.selectionBounds()?.let { r -> AnchoredBar(s, sel.page, r, visible = !s.selecting) { SelectionBar(s) } } }
         s.lassoSel?.let { sel ->
             // أثناء سحب التحديد يختفي الشريط، ويعود فوقه عند الإفلات
-            s.lassoRect()?.let { r -> AnchoredBar(s, sel.page, r, visible = !s.barHidden) { LassoBar(s) } }
+            s.lassoRect()?.let { box ->
+                // الشريط يترك مكانًا لمقبض التدوير
+                val pw = s.pageWindowRects[sel.page]?.width ?: 0f
+                val r = if (sel.strokes.isEmpty() || pw <= 0f) box else with(LocalDensity.current) {
+                    val k = rotateKnob(floatArrayOf(box.left, box.top, box.right, box.bottom), ROTATE_GAP.toPx() / pw, 10.dp.toPx() / pw, s.pageWindowRects[sel.page]!!.height / pw)
+                    val pad = 10.dp.toPx() / pw
+                    androidx.compose.ui.geometry.Rect(box.left, minOf(box.top, k.y - pad), box.right, maxOf(box.bottom, k.y + pad))
+                }
+                AnchoredBar(s, sel.page, r, visible = !s.barHidden) { LassoBar(s) }
+            }
         }
         // تحديد ليس فيه خط يد ولا عناصر: صورة من الصفحة
         s.lassoArea?.takeIf { s.lassoSel == null }?.let { a -> AnchoredBar(s, a.page, a.rect()) { AreaBar(s) } }
@@ -3108,8 +3132,14 @@ private fun PageView(
     // أثناء سحب التحديد: خطوطه تُرسم متحركة فوق الصفحة، فتُخفى من صورة الصفحة
     val dragging = session.lassoPreview != null && session.lassoSel?.page == index
     val dragSel = if (dragging) session.lassoSel else null
-    val layerStrokes = remember(strokes, dragSel) {
-        if (dragSel == null) strokes else {
+    /** أداة الأشكال: رأسا السهم أثناء الرسم، والشكل الذي سيشير إليه، والخط المتصل الجاري، وخط يُسحب طرفه (يُخفى من الصورة). */
+    val liveHeads = remember { ArrayList<Ink>() }
+    val arrowTarget = remember { arrayOfNulls<Ink>(1) }
+    val liveJoint = remember { arrayOfNulls<Ink>(1) }
+    var movedJoint by remember { mutableStateOf<Ink?>(null) }
+    val layerStrokes = remember(strokes, dragSel, movedJoint) {
+        val gone = movedJoint
+        if (dragSel == null) (if (gone == null) strokes else strokes.filter { it !== gone }) else {
             val picked = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Ink, Boolean>()).apply { addAll(dragSel.strokes) }
             strokes.filter { it !in picked }
         }
@@ -3785,14 +3815,40 @@ private fun PageView(
                             ) {
                                 down.consume()
                                 val kind = PenPrefs.shapeKind
-                                val sw = Sizes.width(Tool.BALLPOINT, PenPrefs.shapeSize)
+                                val start = Pt(down.position.x / w, down.position.y / w, 0.5f)
+                                val joints = if (kind == ShapeKind.JOINT) Joints.lines(strokesNow) else emptyList()
+                                val joinReach = JOIN_REACH.toPx() / w
+                                // دائرة طرف حر: يُسحب الطرف نفسه، وإلا فخط جديد
+                                val grabbed = if (kind == ShapeKind.JOINT) grabJoint(joints, start.x, start.y, w, size.height.toFloat()) else null
+                                val rest = if (grabbed == null) joints else joints.filter { it !== grabbed.ink }
+                                val shiftX = if (grabbed == null) 0f else grabbed.pt.x - start.x
+                                val shiftY = if (grabbed == null) 0f else grabbed.pt.y - start.y
+                                val headed = kind == ShapeKind.LINE || kind == ShapeKind.ELBOW || kind == ShapeKind.CURVE
+                                val headStart = if (headed) PenPrefs.arrowStart else ArrowHead.NONE
+                                val headEnd = if (headed) PenPrefs.arrowEnd else ArrowHead.NONE
+                                val sw = grabbed?.ink?.width ?: Sizes.width(Tool.BALLPOINT, PenPrefs.shapeSize)
+                                val sCol = grabbed?.ink?.color ?: Color(PenPrefs.shapeColor)
+                                val sStyle = grabbed?.ink?.style ?: PenPrefs.shapeStyle
                                 live.tool = Tool.BALLPOINT
-                                live.color = Color(PenPrefs.shapeColor)
+                                live.color = sCol
                                 live.width = sw
-                                live.style = PenPrefs.shapeStyle
+                                live.style = sStyle
                                 live.sharp = true
-                                val a = Pt(down.position.x / w, down.position.y / w, 0.5f)
-                                var bEnd = a
+                                val a = grabbed?.other ?: Joints.nearestEnd(rest, start.x, start.y, joinReach)?.let { Pt(it.x, it.y, 0.5f) } ?: start
+                                var bEnd = grabbed?.pt ?: a
+                                /** أجزاء الشكل الجاهزة: الخط ثم رؤوس الأسهم (مثلث الرأس المغلق مملوء ومتصل دائمًا). */
+                                fun shapeInks(t: Long): List<Ink> {
+                                    val fillIt = PenPrefs.shapeFill && kind.closed()
+                                    return ShapeBuilder.build(kind, a, bEnd, PenPrefs.shapeRounded, headStart, headEnd, sw).mapIndexed { pi, pts ->
+                                        val closedHead = pi > 0 && isClosedShape(pts)
+                                        Ink(
+                                            pts, sCol, sw, Tool.BALLPOINT, t, if (pi > 0) LineStyle.SOLID else sStyle, true,
+                                            shapeFill = (fillIt && pi == 0) || closedHead,
+                                            fillAlpha = if (closedHead) 1f else PenPrefs.shapeFillAlpha,
+                                            joint = kind == ShapeKind.JOINT
+                                        )
+                                    }
+                                }
                                 if (session.selection != null) session.selection = null
                                 livePts.clear()
                                 try {
@@ -3800,38 +3856,45 @@ private fun PageView(
                                         val e = awaitPointerEvent()
                                         val ch = e.changes.firstOrNull { it.id == id } ?: break
                                         if (!ch.pressed) { ch.consume(); break }
-                                        bEnd = Pt(ch.position.x / w, ch.position.y / w, 0.5f)
-                                        val parts = ShapeBuilder.build(kind, a, bEnd, PenPrefs.shapeRounded, ArrowHead.NONE, ArrowHead.NONE, sw)
+                                        // لمسة على الدائرة بلا سحب لا تغيّر الخط
+                                        if (grabbed != null && movedJoint == null && (ch.position - down.position).getDistance() < viewConfiguration.touchSlop) {
+                                            ch.consume()
+                                            continue
+                                        }
+                                        val at = Pt(ch.position.x / w + shiftX, ch.position.y / w + shiftY, 0.5f)
+                                        val aim = if (kind == ShapeKind.LINE && headEnd != ArrowHead.NONE) ArrowSnap.find(strokesNow, a, at, sw) else null
+                                        arrowTarget[0] = aim?.target
+                                        bEnd = aim?.tip ?: if (kind == ShapeKind.JOINT) Joints.place(rest, a, at, joinReach) else at
+                                        if (grabbed != null && movedJoint == null) movedJoint = grabbed.ink
+                                        val parts = shapeInks(0L)
                                         livePts.clear()
-                                        livePts.addAll(parts.first())
+                                        livePts.addAll(parts.first().pts)
+                                        liveHeads.clear()
+                                        liveHeads.addAll(parts.drop(1))
+                                        if (kind == ShapeKind.JOINT) liveJoint[0] = parts.first()
                                         tick++
                                         ch.consume()
                                     }
                                 } finally {
                                     livePts.clear()
                                     live.sharp = false
+                                    liveHeads.clear()
+                                    arrowTarget[0] = null
+                                    liveJoint[0] = null
                                     tick++
-                                    if (hypot(bEnd.x - a.x, bEnd.y - a.y) > 0.004f) {
-                                        val parts = ShapeBuilder.build(kind, a, bEnd, PenPrefs.shapeRounded, PenPrefs.arrowStart, PenPrefs.arrowEnd, sw)
+                                    val long = hypot(bEnd.x - a.x, bEnd.y - a.y) > 0.004f
+                                    if (long && grabbed == null) {
                                         session.beginEdit()
-                                        val now = System.currentTimeMillis()
-                                        // الملء للشكل المغلق نفسه فقط (لا لرؤوس الأسهم)
-                                        val fillIt = PenPrefs.shapeFill && kind.closed()
-                                        parts.forEachIndexed { pi, pts ->
-                                            // رأس السهم المغلق: مثلث مملوء بلون الخط (ومتصل دائماً، لا متقطع)
-                                            val closedHead = pi > 0 && isClosedShape(pts)
-                                            session.addInk(
-                                                index,
-                                                Ink(
-                                                    pts, Color(PenPrefs.shapeColor), sw, Tool.BALLPOINT, now,
-                                                    if (pi > 0) LineStyle.SOLID else PenPrefs.shapeStyle, true,
-                                                    shapeFill = (fillIt && pi == 0) || closedHead,
-                                                    fillAlpha = if (closedHead) 1f else PenPrefs.shapeFillAlpha
-                                                )
-                                            )
-                                        }
+                                        shapeInks(System.currentTimeMillis()).forEach { pendingInk.add(it); session.addInk(index, it) }
+                                        session.endEdit()
+                                    } else if (long && grabbed != null && movedJoint != null) {
+                                        val made = grabbed.ink.copy(pts = if (grabbed.first) listOf(bEnd, a) else listOf(a, bEnd))
+                                        session.beginEdit()
+                                        pendingInk.add(made)
+                                        session.replaceInk(index, grabbed.ink, made)
                                         session.endEdit()
                                     }
+                                    movedJoint = null
                                 }
                                 continue
                             }
@@ -3888,6 +3951,9 @@ private fun PageView(
                             var snappedLive: List<Pt>? = null
                             /** آخر توقف جُرّب عنده التعرف على الشكل (مرة واحدة لكل توقف، لا مع كل حدث). */
                             var snapTriedAt = -1L
+                            /** بعد التحول: الشكل كما تحوّل وموضع القلم عند بدء تغيير حجمه. */
+                            var snapBase: List<Pt> = emptyList()
+                            var snapPen: Offset? = null
                             fun trySnapLive() {
                                 if (snappedLive != null || erasing || !live.tool.isPen() || !PenPrefs.drawAndHold) return
                                 if (System.currentTimeMillis() - lastMoveAt < 450L || livePts.size < 3) return
@@ -3895,6 +3961,7 @@ private fun PageView(
                                 snapTriedAt = lastMoveAt
                                 val shape = ShapeRecognizer.recognize(livePts.toList()) ?: return
                                 snappedLive = shape
+                                snapBase = shape
                                 livePts.clear()
                                 livePts.addAll(shape)
                                 live.hasPred = false
@@ -3932,7 +3999,16 @@ private fun PageView(
                                     AppController.lastInkAt = System.currentTimeMillis()
                                     val pr = pressureAt(ch)
                                     if (snappedLive != null) {
-                                        // بعد التحول إلى شكل: لا تُضاف نقاط حتى رفع القلم
+                                        // بعد التحول إلى شكل: تحريك القلم قبل رفعه يغيّر حجمه (بعد حركة واضحة، لا ارتعاش اليد)
+                                        val pen = Offset(ch.position.x / w, ch.position.y / w)
+                                        val from = snapPen
+                                        if (from != null) {
+                                            val next = HoldResize.apply(snapBase, from, pen)
+                                            snappedLive = next
+                                            livePts.clear()
+                                            livePts.addAll(next)
+                                            tick++
+                                        } else if (hypot(ch.position.x - lastMoveX, ch.position.y - lastMoveY) > viewConfiguration.touchSlop) snapPen = pen
                                         ch.consume()
                                         continue
                                     }
@@ -4423,6 +4499,7 @@ private fun PageView(
                         ?: makeDragSnap(ls, w, night, this, layoutDirection).also { dragSnap[0] = it }
                     withTransform({
                         translate(pv.dx * w, pv.dy * w)
+                        rotate(Math.toDegrees(pv.rot.toDouble()).toFloat(), Offset(pv.px * w, pv.py * w))
                         scale(pv.k, pv.k, Offset(pv.px * w, pv.py * w))
                     }) {
                         if (snap != null) drawImage(snap.img, Offset(snap.left, snap.top))
@@ -4438,6 +4515,13 @@ private fun PageView(
                     liveRaster.draw(this, livePts, lc, live.width, live.tool, visRect.value, liveGen[0])
                 } else {
                     drawInk(livePts, lc, live.width, live.tool, if (live.sharp) null else extra, style = live.style, sharp = live.sharp)
+                }
+                arrowTarget[0]?.let { drawArrowTarget(it) }
+                if (liveHeads.isNotEmpty()) drawStack(liveHeads, { if (night) nightOf(it.color) else it.color })
+                if (PenPrefs.shapeActive && PenPrefs.shapeKind == ShapeKind.JOINT && !lassoNow && !AppController.readOnly) {
+                    val lj = liveJoint[0]
+                    val shown = Joints.lines(strokesNow).filter { it !== movedJoint }
+                    drawJoints(if (lj != null) shown + lj else shown, busy = lj != null, night = night)
                 }
             }
 
@@ -4462,12 +4546,28 @@ private fun PageView(
             if (session.lassoSel?.page == index) {
                 session.lassoBounds()?.let { bb ->
                     val w = size.width
-                    drawRect(
-                        ThemeState.scheme.strong, Offset(bb[0] * w, bb[1] * w), Size((bb[2] - bb[0]) * w, (bb[3] - bb[1]) * w),
-                        style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f)))
-                    )
-                    drawCircle(ThemeState.scheme.deep, 10.dp.toPx(), Offset(bb[2] * w, bb[3] * w))
-                    drawCircle(Color.White, 4.dp.toPx(), Offset(bb[2] * w, bb[3] * w))
+                    val pv = session.lassoPreview
+                    withTransform({ if (pv != null && pv.rot != 0f) rotate(Math.toDegrees(pv.rot.toDouble()).toFloat(), Offset(pv.px * w, pv.py * w)) }) {
+                        drawRect(
+                            ThemeState.scheme.strong, Offset(bb[0] * w, bb[1] * w), Size((bb[2] - bb[0]) * w, (bb[3] - bb[1]) * w),
+                            style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f)))
+                        )
+                        // مقبض التدوير: للكتابة والأشكال (الصور ومربعات النص وحدها لا تدور)
+                        if (session.lassoSel?.strokes?.isNotEmpty() == true) {
+                            val k = rotateKnob(bb, ROTATE_GAP.toPx() / w, 10.dp.toPx() / w, size.height / w) * w
+                            val edge = if (k.y > bb[3] * w) bb[3] * w else bb[1] * w
+                            drawLine(ThemeState.scheme.strong, Offset(k.x, edge), k, 1.5.dp.toPx())
+                            drawCircle(ThemeState.scheme.deep, 11.dp.toPx(), k)
+                            val r = 5.dp.toPx()
+                            drawArc(Color.White, -60f, 290f, false, Offset(k.x - r, k.y - r), Size(2 * r, 2 * r), style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round))
+                            drawCircle(Color.White, 1.8.dp.toPx(), Offset(k.x + r * 0.5f, k.y - r * 0.87f))
+                        }
+                        for (i in 0..3) {
+                            val c = frameCorner(bb, i) * w
+                            drawCircle(ThemeState.scheme.deep, 9.dp.toPx(), c)
+                            drawCircle(Color.White, 3.6.dp.toPx(), c)
+                        }
+                    }
                 }
             }
             // نافذة الكتابة المكبّرة: إطار المنطقة على الصفحة

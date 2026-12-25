@@ -12,10 +12,10 @@ object LineStyle {
 }
 
 /** أشكال أداة «الأشكال». */
-enum class ShapeKind { LINE, ELBOW, CURVE, RECT, CIRCLE, TRIANGLE, DIAMOND, ELLIPSE }
+enum class ShapeKind { LINE, JOINT, ELBOW, CURVE, RECT, CIRCLE, TRIANGLE, DIAMOND, ELLIPSE }
 
 /** شكل مغلق (له داخل يمكن ملؤه). */
-fun ShapeKind.closed(): Boolean = this != ShapeKind.LINE && this != ShapeKind.ELBOW && this != ShapeKind.CURVE
+fun ShapeKind.closed(): Boolean = this != ShapeKind.LINE && this != ShapeKind.JOINT && this != ShapeKind.ELBOW && this != ShapeKind.CURVE
 
 /** رأس السهم في طرف الخط. */
 enum class ArrowHead { NONE, OPEN, CLOSED }
@@ -100,7 +100,9 @@ data class Ink(
     val fillAlpha: Float = SHAPE_FILL_ALPHA,
     /** للحروف المحوّلة: الكلمة التي ينتمي إليها الحرف ورقمها (لقراءة الصفحة والتمييز والبحث). */
     val word: String = "",
-    val wid: Long = 0L
+    val wid: Long = 0L,
+    /** خط من أداة «خطوط متصلة»: تلتصق أطرافه بمثيلاته. */
+    val joint: Boolean = false
 )
 
 /** صورة مضافة فوق صفحة. x و y الزاوية العليا اليسرى، w العرض، aspect = العرض ÷ الارتفاع. */

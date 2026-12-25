@@ -35,13 +35,24 @@ sealed interface SessionStatus {
 
 /** يمسح كل خط تلمسه الممحاة كاملًا. يعيد القائمة نفسها إن لم يتغير شيء. */
 fun eraseStrokes(list: List<Ink>, at: Offset, radius: Float, canErase: (Ink) -> Boolean = { true }): List<Ink> {
-    val next = list.filterNot { s ->
-        canErase(s) && if (s.fill) InkFill.hit(s.pts, at.x, at.y, radius, s.width)
-        else s.pts.any { hypot(it.x - at.x, it.y - at.y) < radius } ||
-            // شكل مملوء: لمس داخله يمسحه أيضاً
-            (s.shapeFill && InkFill.winding(at.x, at.y, listOf(s.pts)) != 0)
+    var changed = false
+    val out = ArrayList<Ink>(list.size)
+    for (s in list) {
+        val hit = canErase(s) && when {
+            s.fill -> InkFill.hit(s.pts, at.x, at.y, radius, s.width)
+            // الشكل: خطه كله، لا رؤوسه فقط
+            s.shape -> outlineDist(s.pts, at.x, at.y) < radius
+            else -> s.pts.any { hypot(it.x - at.x, it.y - at.y) < radius }
+        }
+        val inside = !hit && canErase(s) && s.shapeFill && InkFill.winding(at.x, at.y, listOf(s.pts)) != 0
+        when {
+            hit || (inside && s.isArrowHead()) -> changed = true
+            // داخل شكل مملوء: يزول الملء كله ويبقى الخط الخارجي
+            inside -> { changed = true; out.add(s.copy(shapeFill = false)) }
+            else -> out.add(s)
+        }
     }
-    return if (next.size == list.size) list else next
+    return if (changed) out else list
 }
 
 /**
@@ -87,7 +98,12 @@ fun eraseStrokesArea(list: List<Ink>, at: Offset, radius: Float, canErase: (Ink)
             dense.add(b)
         }
         if (dense.none { inside(it) }) {
-            out.add(s); continue
+            // داخل شكل مملوء دون لمس خطه: يزول الملء كله ويبقى الخط الخارجي
+            if (s.shapeFill && !s.isArrowHead() && InkFill.winding(at.x, at.y, listOf(s.pts)) != 0) {
+                changed = true
+                out.add(s.copy(shapeFill = false))
+            } else out.add(s)
+            continue
         }
         changed = true
         var cur = ArrayList<Pt>()
@@ -775,9 +791,17 @@ class DocSession(entry: DocEntry) {
 
     /**
      * تحريك/تكبير التحديد أثناء السحب: يُعرض فقط (طبقة فوق الصفحة)، والخطوط تُعدَّل مرة واحدة عند الرفع.
-     * x' = px + (x - px)·k + dx.
+     * x' = px + (x - px)·k + dx، أو تدوير بزاوية rot (راديان) حول (px, py).
      */
-    class LassoPreview(val dx: Float, val dy: Float, val k: Float, val px: Float, val py: Float) {
+    class LassoPreview(
+        val dx: Float, val dy: Float, val k: Float, val px: Float, val py: Float,
+        val rot: Float = 0f,
+        /** أثناء التدوير: الإطار كما كان قبله (يُرسم مائلًا). */
+        val frame: FloatArray? = null
+    ) {
+        private val c = kotlin.math.cos(rot)
+        private val s = kotlin.math.sin(rot)
+        fun turn(x: Float, y: Float, p: Float) = Pt(px + (x - px) * c - (y - py) * s, py + (x - px) * s + (y - py) * c, p)
         fun x(v: Float) = px + (v - px) * k + dx
         fun y(v: Float) = py + (v - py) * k + dy
     }
@@ -790,6 +814,7 @@ class DocSession(entry: DocEntry) {
     /** المستطيل المحيط بالتحديد (l, t, r, b) بإحداثيات الصفحة. */
     fun lassoBounds(): FloatArray? {
         val sel = lassoSel ?: return null
+        lassoPreview?.frame?.let { return it }
         if (strokeBoxOf !== sel) {
             var l = Float.MAX_VALUE; var t = Float.MAX_VALUE; var r = -Float.MAX_VALUE; var b = -Float.MAX_VALUE
             for (s in sel.strokes) for (p in s.pts) {
@@ -857,8 +882,10 @@ class DocSession(entry: DocEntry) {
     fun lassoCommitPreview(): List<Ink> {
         val pv = lassoPreview ?: return emptyList()
         lassoPreview = null
-        if (pv.dx == 0f && pv.dy == 0f && pv.k == 1f) return emptyList()
+        if (pv.dx == 0f && pv.dy == 0f && pv.k == 1f && pv.rot == 0f) return emptyList()
         lassoReplace { s ->
+            // الحرف المائل: خط سطره لم يعد نسبةً من ارتفاعه
+            if (pv.rot != 0f) s.copy(pts = s.pts.map { p -> pv.turn(p.x, p.y, p.p) }, lineF = -1f, emF = 0f) else
             s.copy(pts = s.pts.map { p -> Pt(pv.x(p.x), pv.y(p.y), p.p) }, width = s.width * pv.k)
         }
         return lassoSel?.strokes ?: emptyList()
@@ -883,6 +910,27 @@ class DocSession(entry: DocEntry) {
                 ) else tb
             })
         }
+    }
+
+    /** أثناء التدوير: الصور ومربعات النص تدور أماكنها حول المركز وتبقى قائمة. */
+    fun lassoTurnObjects(rot: Float, px: Float, py: Float) {
+        val sel = lassoSel ?: return
+        lassoArea = null
+        val t = LassoPreview(0f, 0f, 1f, px, py, rot)
+        if (sel.imageIds.isNotEmpty()) images = images + (sel.page to (images[sel.page] ?: emptyList()).map { im ->
+            if (im.id !in sel.imageIds) im else {
+                val hw = im.w / 2f; val hh = im.w / im.aspect / 2f
+                val c = t.turn(im.x + hw, im.y + hh, 0f)
+                im.copy(x = c.x - hw, y = c.y - hh)
+            }
+        })
+        if (sel.textIds.isNotEmpty()) texts = texts + (sel.page to (texts[sel.page] ?: emptyList()).map { tb ->
+            if (tb.id !in sel.textIds) tb else {
+                val hw = tb.w / 2f; val hh = textHeightOf(tb) / 2f
+                val c = t.turn(tb.x + hw, tb.y + hh, 0f)
+                tb.copy(x = c.x - hw, y = c.y - hh)
+            }
+        })
     }
 
     fun lassoRecolor(color: Color) {
@@ -990,6 +1038,12 @@ class DocSession(entry: DocEntry) {
 
     fun addInk(page: Int, ink: Ink) {
         annotations = annotations + (page to ((annotations[page] ?: emptyList()) + ink))
+    }
+
+    /** يستبدل خطًا بآخر في مكانه (يُلف بـ beginEdit/endEdit). */
+    fun replaceInk(page: Int, old: Ink, new: Ink) {
+        val list = annotations[page] ?: return
+        if (list.any { it === old }) annotations = annotations + (page to list.map { if (it === old) new else it })
     }
 
     fun eraseAt(page: Int, at: Offset, radius: Float) {

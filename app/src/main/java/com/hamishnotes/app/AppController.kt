@@ -1570,6 +1570,39 @@ object AppController {
     fun toggleResumeLast() { resumeLast = !resumeLast; prefs.edit().putBoolean("resume_last", resumeLast).apply() }
     fun toggleOpenAsTabs() { openAsTabs = !openAsTabs; prefs.edit().putBoolean("open_as_tabs", openAsTabs).apply() }
 
+    /** المستند الذي اكتمل ظهوره (بعد زوال غطاء الانتقال)، ومتى ضُغط تبويبه. */
+    @Volatile var shownTab: String? = null
+    private var activatedAt = 0L
+    private var switchSave: Job? = null
+
+    /** ضغطة على التبويب المفتوح تفتح قائمته، إلا إن كانت تكرارًا للضغطة التي فتحته أو لم يكتمل ظهوره. */
+    fun tabTapOpensMenu(id: String, now: Long = System.currentTimeMillis()): Boolean =
+        activeId == id && shownTab == id && now - activatedAt > TAB_MENU_AFTER_MS
+
+    /** ما أجّله التنقل بين التبويبات يُكتب الآن (الخروج من التطبيق). */
+    fun flushSwitch() {
+        val j = switchSave ?: return
+        j.cancel()
+        switchSave = null
+        saveLibrary()
+        saveSession()
+    }
+
+    /** الحفظ بعد أن يتوقف التنقل: كل ضغطة تؤجله. */
+    private fun saveSwitchSoon() {
+        switchSave?.cancel()
+        switchSave = scope.launch {
+            delay(SWITCH_SAVE_MS)
+            switchSave = null
+            tabs.forEach { if (it.id != activeId && it.id != splitId) it.releaseText() }
+            saveLibrary()
+            saveSession()
+        }
+    }
+
+    private const val SWITCH_SAVE_MS = 800L
+    private const val TAB_MENU_AFTER_MS = 700L
+
     fun activate(id: String?) {
         if (id != null && tabs.none { it.id == id }) return
         if (id == null || id == splitId) splitId = null
@@ -1577,12 +1610,11 @@ object AppController {
         // المستند الذي كنت تقرؤه للتو، والذي تنتقل إليه، يصيران «آخر ما فُتح» (أعلى «الأحدث»)
         val now = System.currentTimeMillis()
         activeId?.let { old -> updateEntry(old) { it.copy(lastOpened = now) } }
-        if (activeId != id) tabs.firstOrNull { it.id == activeId }?.releaseText()
         if (id != null) updateEntry(id) { it.copy(lastOpened = now + 1) }
+        if (activeId != id) activatedAt = now
         activeId = id
         noteInteraction()
-        saveLibrary()
-        saveSession()
+        saveSwitchSoon()
     }
 
     /** يحرّك تبويبًا إلى موضع جديد (السحب في شريط التبويبات). الحفظ عند انتهاء السحب. */
@@ -1598,6 +1630,7 @@ object AppController {
     fun closeOtherTabs(id: String) {
         tabs.map { it.id }.filter { it != id }.forEach { closeTab(it) }
         activate(id)
+        flushSwitch()
     }
 
     /** مستند مقفل لم يُفتح قفله الآن. */
@@ -1607,6 +1640,9 @@ object AppController {
         val idx = tabs.indexOfFirst { it.id == id }
         if (idx < 0) return
         val s = tabs[idx]
+        // يُحفظ كل شيء في آخر هذه الدالة
+        switchSave?.cancel()
+        switchSave = null
         recordPage(id)
         tabs.removeAt(idx)
         TabPictures.drop(s)
@@ -1628,6 +1664,8 @@ object AppController {
     }
 
     fun flush() {
+        switchSave?.cancel()
+        switchSave = null
         tabs.forEach { it.flushPersist() }
         tabs.forEach { recordPage(it.id) }
         saveLibrary()

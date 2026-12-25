@@ -291,6 +291,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     override fun onPause() {
         super.onPause()
         AppController.setVisible(false)
+        AppController.flushSwitch()
         PenInput.flush()
     }
 
@@ -350,7 +351,7 @@ fun MyNotesApp() {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 // الانتقال بين المكتبة والمستندات وبين التبويبات: القديم يبقى حتى يجهز الجديد (ScreenSwitch.kt)
                 val active = c.tabs.firstOrNull { it.id == c.activeId }
-                ScreenHost(Screen(active, active?.let { a -> c.tabs.firstOrNull { it.id == c.splitId && it.id != a.id } })) { sc ->
+                ScreenHost(Screen(active, active?.let { a -> c.tabs.firstOrNull { it.id == c.splitId && it.id != a.id } }), onShown = { c.shownTab = it.first?.id }) { sc ->
                     val first = sc.first
                     val second = sc.second
                     if (first == null) LibraryScreen()
@@ -451,7 +452,7 @@ private fun TabBar() {
                     home = false,
                     activeBg = activeBg,
                     // نقرة على التبويب المفتوح تفتح قائمته
-                    onClick = { if (c.activeId == s.id) tabMenu = true else c.activate(s.id) },
+                    onClick = { if (c.activeId != s.id) c.activate(s.id) else if (c.tabTapOpensMenu(s.id)) tabMenu = true },
                     onClose = { c.closeTab(s.id) },
                     fixedWidth = tabW,
                     modifier = Modifier

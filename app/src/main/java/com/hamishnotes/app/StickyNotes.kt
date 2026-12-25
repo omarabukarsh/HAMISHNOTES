@@ -160,7 +160,7 @@ fun StickyBar() {
         Box(
             Modifier.onGloballyPositioned { TrayDrag.barRect = it.boundsInWindow() }
                 .shadow(6.dp, pill).background(if (cancelHere) Palette.Danger.copy(alpha = 0.08f).compositeOver(Palette.BarBg) else Palette.BarBg, pill)
-                .border(if (cancelHere) 2.dp else 1.dp, if (cancelHere) Palette.Danger else Palette.BarLine, pill).clip(pill).blockTouches()
+                .border(if (cancelHere) 2.dp else 1.dp, if (cancelHere) Palette.Danger else Palette.BarLine, pill).clip(pill).overCover(pill).blockTouches()
         ) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp, vertical = 4.dp),

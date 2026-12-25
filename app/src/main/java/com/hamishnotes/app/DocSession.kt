@@ -15,6 +15,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -264,12 +265,7 @@ class DocSession(entry: DocEntry) {
         pendingQuery = null
         searchOpen = true
         val page = pendingPage
-        fun go() {
-            runSearch(q, navigate = false)
-            val i = hits.indexOfFirst { it.page >= page }
-            hitIndex = if (i >= 0) i else 0
-            if (hits.isNotEmpty()) hitNav++
-        }
+        fun go() = runSearch(q, navigate = false, fromPage = page)
         val loading = loadAllText()
         if (loading == null) {
             go()
@@ -482,6 +478,10 @@ class DocSession(entry: DocEntry) {
     var searchOpen by mutableStateOf(false)
     var searchQuery by mutableStateOf("")
     var hits by mutableStateOf<List<SearchHit>>(emptyList())
+        private set
+    /** النتائج نفسها حسب الصفحة، فلا تصفّي كل صفحة ظاهرة آلاف النتائج. */
+    var hitsByPage by mutableStateOf<Map<Int, List<SearchHit>>>(emptyMap())
+        private set
     var hitIndex by mutableStateOf(0)
     var hitNav by mutableStateOf(0)
 
@@ -797,7 +797,7 @@ class DocSession(entry: DocEntry) {
 
     /** ينتهي البحث حين لا تبقى صفحة لم تُقرأ. */
     internal fun checkSearching() {
-        if ((searching || readAll) && ocrLoad == null && nextUnread() == null) {
+        if ((searching || readAll) && ocrLoad == null && scanJob?.isActive != true && nextUnread() == null) {
             searching = false
             readAll = false
         }
@@ -808,7 +808,7 @@ class DocSession(entry: DocEntry) {
         unreadable.clear()
         loadAllText()
         readAll = true
-        if (searchOpen && searchQuery.isNotBlank()) searching = true
+        if (searchOpen && searchQuery.isNotBlank() && !searchWaiting) searching = true
         BackgroundReader.wake()
     }
 
@@ -1490,7 +1490,8 @@ class DocSession(entry: DocEntry) {
         selectedImageId = null
         selectedTextId = null
         selectedNoteId = null
-        if (searchOpen && searchQuery.isNotBlank()) runSearch(searchQuery, navigate = false) else hits = emptyList()
+        clearHits()
+        if (searchOpen && searchQuery.isNotBlank() && !searchWaiting) runSearch(searchQuery, navigate = false)
 
         val pagesSnap = doc.pages
         val data = DocData(annotations, images, marks, texts, summaryEdits, customCards, starred, bookmarks, notes, tapes)
@@ -2372,74 +2373,141 @@ class DocSession(entry: DocEntry) {
     private var tokens: List<String> = emptyList()
     /** بحث لم يجد شيئًا بعد: أول نتيجة تظهر يُنتقل إليها، ما لم يتحرك المستخدم. 0 = لا انتقال. */
     private var seekSince = 0L
+    /** حرف واحد فقط: ينتظر البحث قليلًا قبل أن يبدأ (أو حتى حرف آخر، أو زر البحث). */
+    var searchWaiting by mutableStateOf(false)
+        private set
+    private var waitJob: Job? = null
+    private var scanJob: Job? = null
+    /** صفحات تنتظر البحث فيها. */
+    private val toScan = LinkedHashSet<Int>()
 
-    private fun hitsIn(page: Int): List<SearchHit> {
-        val words = ocr[page]?.words ?: return emptyList()
-        val out = ArrayList<SearchHit>()
-        var i = 0
-        while (i + tokens.size <= words.size) {
-            if (tokens.indices.all { words[i + it].text.contains(tokens[it], ignoreCase = true) }) {
-                out.add(SearchHit(page, i, i + tokens.size - 1))
-                i += tokens.size
-            } else {
-                i++
-            }
+    /** نتائج البحث الجديد تحل محل السابقة، ثم تُضاف صفحات يصل نصها. الحساب كله خارج مسار الشاشة. */
+    private fun scan(pages: Collection<Int>, base: Map<Int, List<SearchHit>>, first: (() -> Unit)?) {
+        toScan.addAll(pages)
+        val words = tokens
+        scanJob = AppController.scope.launch {
+            var have = base
+            var then = first
+            do {
+                val part = toScan.map { it to ocr[it] }
+                toScan.clear()
+                val before = have
+                val (map, list) = withContext(Dispatchers.Default) {
+                    val out = java.util.TreeMap(before)
+                    for ((p, o) in part) {
+                        ensureActive()
+                        val h = if (o == null) emptyList() else findWords(p, o.words, words)
+                        if (h.isEmpty()) out.remove(p) else out[p] = h
+                    }
+                    out to ArrayList<SearchHit>(out.values.sumOf { it.size }).also { l -> out.values.forEach(l::addAll) }
+                }
+                if (disposed || !searchOpen) return@launch
+                have = map
+                val cur = hits.getOrNull(hitIndex)
+                hitsByPage = map
+                hits = list
+                if (then != null) {
+                    then()
+                    then = null
+                } else if (cur == null) hitIndex = 0
+                else hitIndex = list.binarySearch(cur, compareBy({ it.page }, { it.start })).coerceAtLeast(0)
+                if (seekSince > 0L && list.isNotEmpty()) {
+                    if (lastScrollAt <= seekSince) hitNav++
+                    seekSince = 0L
+                }
+            } while (toScan.isNotEmpty())
+            scanJob = null
+            checkSearching()
         }
-        return out
     }
 
     /** نتائج صفحات وصل نصها للتو، دون إعادة البحث في غيرها. النتيجة الحالية تبقى هي نفسها. */
     private fun addHits(pages: Collection<Int>) {
-        if (!searchOpen || tokens.isEmpty() || pages.isEmpty()) return
-        val set = pages.toHashSet()
-        val new = set.flatMap { hitsIn(it) }
-        if (new.isEmpty() && hits.none { it.page in set }) return
-        val cur = hits.getOrNull(hitIndex)
-        hits = (hits.filter { it.page !in set } + new).sortedWith(compareBy({ it.page }, { it.start }))
-        hitIndex = if (cur == null) 0 else hits.indexOfFirst { it.page == cur.page && it.start == cur.start }.coerceAtLeast(0)
-        if (seekSince > 0L && hits.isNotEmpty()) {
-            if (lastScrollAt <= seekSince) hitNav++
-            seekSince = 0L
+        if (!searchOpen || tokens.isEmpty() || searchWaiting || pages.isEmpty()) return
+        if (scanJob?.isActive == true) toScan.addAll(pages) else scan(pages, hitsByPage, null)
+    }
+
+    private fun stopSearch() {
+        waitJob?.cancel()
+        waitJob = null
+        scanJob?.cancel()
+        scanJob = null
+        toScan.clear()
+        searchWaiting = false
+        seekSince = 0L
+    }
+
+    private fun clearHits() {
+        hits = emptyList()
+        hitsByPage = emptyMap()
+    }
+
+    private fun wordsOf(q: String) = q.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+
+    /** ما يكتبه المستخدم: الحرف الأول وحده ينتظر، وما بعده يُبحث عنه مباشرة. */
+    fun typeSearch(q: String) {
+        val now = wordsOf(q)
+        if (now.isNotEmpty() && now == tokens) { searchQuery = q; return }
+        if (now.size != 1 || now[0].codePointCount(0, now[0].length) != 1) { runSearch(q); return }
+        stopSearch()
+        searchQuery = q
+        tokens = now
+        clearHits()
+        hitIndex = 0
+        searching = false
+        searchWaiting = true
+        waitJob = AppController.scope.launch {
+            delay(FIRST_LETTER_WAIT)
+            waitJob = null
+            if (!disposed && searchOpen) runSearch(searchQuery)
         }
     }
 
-    /** نتائج ما قُرئ تظهر فورًا، ونتائج الباقي تُضاف تباعًا وهو يُقرأ ([searching]). */
-    fun runSearch(q: String, navigate: Boolean = true) {
+    /**
+     * نتائج ما قُرئ أولًا، ونتائج الباقي تُضاف تباعًا وهو يُقرأ ([searching]).
+     * [fromPage]: الانتقال إلى أول نتيجة من هذه الصفحة.
+     */
+    fun runSearch(q: String, navigate: Boolean = true, fromPage: Int = -1) {
+        stopSearch()
         searchQuery = q
-        tokens = q.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
-        seekSince = 0L
+        tokens = wordsOf(q)
         if (tokens.isEmpty()) {
-            hits = emptyList()
+            clearHits()
             hitIndex = 0
             searching = false
             return
         }
-        hits = ocr.keys.sorted().flatMap { hitsIn(it) }
-        if (loadAllText() != null || nextUnread() != null) {
-            searching = true
-            BackgroundReader.wake()
+        searching = true
+        scan(ocr.keys.toList(), emptyMap()) {
+            if (fromPage >= 0) {
+                hitIndex = hits.indexOfFirst { it.page >= fromPage }.coerceAtLeast(0)
+                if (hits.isNotEmpty()) hitNav++
+            } else if (navigate) {
+                hitIndex = 0
+                hitNav++
+                if (hits.isEmpty()) seekSince = System.currentTimeMillis()
+            } else if (hitIndex >= hits.size) {
+                hitIndex = 0
+            }
         }
-        if (navigate) {
-            hitIndex = 0
-            hitNav++
-            if (hits.isEmpty()) seekSince = System.currentTimeMillis()
-        } else if (hitIndex >= hits.size) {
-            hitIndex = 0
-        }
+        if (loadAllText() != null || nextUnread() != null) BackgroundReader.wake()
     }
 
     fun stepHit(delta: Int) {
+        // زر البحث أو Enter أثناء انتظار الحرف الأول: يبدأ الآن
+        if (searchWaiting) { runSearch(searchQuery); return }
         if (hits.isEmpty()) return
         hitIndex = (hitIndex + delta + hits.size) % hits.size
         hitNav++
     }
 
     fun closeSearch() {
+        stopSearch()
         searchOpen = false
         searchQuery = ""
         tokens = emptyList()
         searching = false
-        hits = emptyList()
+        clearHits()
         hitIndex = 0
     }
 
@@ -2508,4 +2576,20 @@ class DocSession(entry: DocEntry) {
             doc?.close()
         }
     }
+}
+
+/** انتظار البحث بعد الحرف الأول وحده: موجود في أغلب الكلمات، ونادرًا ما يكون هو المطلوب. */
+internal const val FIRST_LETTER_WAIT = 5_000L
+
+/** مواضع [tokens] متتالية في كلمات الصفحة. */
+internal fun findWords(page: Int, words: List<OcrWord>, tokens: List<String>): List<SearchHit> {
+    val out = ArrayList<SearchHit>()
+    var i = 0
+    while (i + tokens.size <= words.size) {
+        if (tokens.indices.all { words[i + it].text.contains(tokens[it], ignoreCase = true) }) {
+            out.add(SearchHit(page, i, i + tokens.size - 1))
+            i += tokens.size
+        } else i++
+    }
+    return out
 }

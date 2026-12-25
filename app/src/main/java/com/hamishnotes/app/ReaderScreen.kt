@@ -88,6 +88,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -2077,7 +2078,7 @@ private fun ReaderSearchBar(s: DocSession) {
             }
             BasicTextField(
                 value = s.searchQuery,
-                onValueChange = { s.runSearch(it) },
+                onValueChange = { s.typeSearch(it) },
                 singleLine = true,
                 textStyle = TextStyle(color = Palette.BarFg, fontSize = 15.sp),
                 cursorBrush = SolidColor(Palette.BarAccent),
@@ -2096,7 +2097,7 @@ private fun ReaderSearchBar(s: DocSession) {
         }
         Text(
             when {
-                s.searchQuery.isBlank() -> ""
+                s.searchQuery.isBlank() || s.searchWaiting -> ""
                 s.hits.isEmpty() -> if (s.searching) L("جارٍ البحث…", "Searching…") else L("لا نتائج", "No results")
                 else -> L("${s.hitIndex + 1} من ${s.hits.size}", "{1} of {2}", s.hitIndex + 1, s.hits.size)
             },
@@ -2107,7 +2108,7 @@ private fun ReaderSearchBar(s: DocSession) {
             Modifier.size(14.dp).semantics { contentDescription = L("جارٍ البحث…", "Searching…") }, color = Palette.BarAccent, strokeWidth = 2.dp
         )
         // صفحات تعذرت قراءتها: «قراءة الكل» يعيد المحاولة
-        else if (s.ocr.size < total && s.searchQuery.isNotBlank()) {
+        else if (s.ocr.size < total && s.searchQuery.isNotBlank() && !s.searchWaiting) {
             TextButton(onClick = { s.readEverything() }) { Text(L("قراءة الكل", "Read all"), fontSize = 13.sp, color = Palette.BarAccent, maxLines = 1) }
         }
         SearchRoundButton(L("السابق", "Previous"), onClick = { s.stepHit(-1) }) { ChevronGlyph(Palette.BarFg, up = true) }
@@ -2130,7 +2131,7 @@ private fun SearchRoundButton(description: String, onClick: () -> Unit, content:
 
 /** علامات نتائج البحث على حافة الشاشة: مكان كل نتيجة في المستند، والحالية أغمق. الضغط ينقل إليها. */
 @Composable
-private fun BoxScope.SearchHitRail(s: DocSession) {
+internal fun BoxScope.SearchHitRail(s: DocSession) {
     val count = s.shownPdf?.count ?: 0
     if (!s.searchOpen || s.hits.isEmpty() || count <= 0) return
     val pdf = s.shownPdf ?: return
@@ -2138,23 +2139,40 @@ private fun BoxScope.SearchHitRail(s: DocSession) {
         val t = s.ocr[h.page]?.words?.getOrNull(h.start)?.t ?: 0f
         return ((h.page + (t * pdf.ratio(h.page)).coerceIn(0f, 1f)) / count).coerceIn(0f, 1f)
     }
-    BoxWithConstraints(
-        Modifier.align(androidx.compose.ui.AbsoluteAlignment.CenterRight).fillMaxHeight().width(14.dp)
-            .padding(vertical = 12.dp)
-    ) {
-        val hpx = constraints.maxHeight.toFloat()
-        val d = LocalDensity.current
-        Box(Modifier.fillMaxSize().padding(horizontal = 3.dp).clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.06f)))
-        s.hits.forEachIndexed { i, h ->
-            val cur = i == s.hitIndex
-            val mh = if (cur) 6.dp else 4.dp
-            val y = with(d) { (pos(h) * hpx).toDp() - mh / 2 }
-            Box(
-                Modifier.offset(y = y.coerceAtLeast(0.dp)).fillMaxWidth().height(mh).padding(horizontal = 2.dp)
-                    .clip(RoundedCornerShape(2.dp)).background(if (cur) Color(0xFFEA580C) else Color(0xFFF59E0B))
-                    .clickable { s.hitIndex = i; s.hitNav++ }
-            )
+    val hits = s.hits
+    var height by remember { mutableIntStateOf(0) }
+    // صف واحد من البكسلات لكل علامة مهما كثرت النتائج، والأماكن تُحسب خارج مسار الشاشة
+    val rows by produceState(IntArray(0), hits, height, count) {
+        value = if (height <= 0) IntArray(0) else withContext(Dispatchers.Default) {
+            val first = IntArray(height + 1) { -1 }
+            hits.forEachIndexed { i, h ->
+                if (i % 512 == 0) ensureActive()
+                val y = (pos(h) * height).toInt()
+                if (first[y] < 0) first[y] = i
+            }
+            first
         }
+    }
+    Canvas(
+        Modifier.align(androidx.compose.ui.AbsoluteAlignment.CenterRight).fillMaxHeight().width(14.dp)
+            .padding(vertical = 12.dp).onSizeChanged { height = it.height }
+            .pointerInput(s) {
+                detectTapGestures { at ->
+                    // أقرب علامة إلى الإصبع
+                    val y = at.y.toInt()
+                    val near = rows.indices.filter { rows[it] >= 0 }.minByOrNull { abs(it - y) } ?: return@detectTapGestures
+                    if (abs(near - y) <= 12.dp.toPx() && rows[near] < s.hits.size) { s.hitIndex = rows[near]; s.hitNav++ }
+                }
+            }
+    ) {
+        val side = 3.dp.toPx()
+        drawRoundRect(Color.Black.copy(alpha = 0.06f), Offset(side, 0f), Size(size.width - 2 * side, size.height), androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
+        fun mark(y: Float, h: Float, c: Color) {
+            val x = 2.dp.toPx()
+            drawRoundRect(c, Offset(x, (y - h / 2).coerceAtLeast(0f)), Size(size.width - 2 * x, h), androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+        }
+        for (y in rows.indices) if (rows[y] >= 0) mark(y.toFloat(), 4.dp.toPx(), Color(0xFFF59E0B))
+        hits.getOrNull(s.hitIndex)?.let { mark(pos(it) * size.height, 6.dp.toPx(), Color(0xFFEA580C)) }
     }
 }
 
@@ -3212,7 +3230,7 @@ private fun PageView(
     // حالات التمييز والتحديد
     val sel = session.selection?.takeIf { it.page == index }
     val words = session.ocr[index]?.words
-    val pageHits = session.hits.filter { it.page == index }
+    val pageHits = session.hitsByPage[index] ?: emptyList()
     val curHit = session.hits.getOrNull(session.hitIndex)
     val selImg = session.selectedImageId?.let { id -> pageImages.firstOrNull { it.id == id } }
     val pageMarks = session.marks[index] ?: emptyList()

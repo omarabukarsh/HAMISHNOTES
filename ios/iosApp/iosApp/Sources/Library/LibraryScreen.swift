@@ -177,6 +177,8 @@ struct LibraryScreen: View {
                         }
                         .padding(.horizontal, 28).padding(.vertical, 4)
                     }
+                    // ثابت عند التمرير: تحت صف «بطاقات المادة»، أو تحت العنوان
+                    if wide { SideRule(margin: 28).padding(.top, app.libraryFolder == nil ? 0 : 6).padding(.bottom, app.libraryFolder == nil ? 12 : 8) }
                     if app.importing { ProgressView().progressViewStyle(.linear).tint(Lib.accent).frame(height: 2) }
                     content(wide)
                 }
@@ -525,7 +527,7 @@ private struct Spine: View {
                 }
             }
             .padding(.leading, 4)
-            Spacer().frame(height: 22)
+            SideRule(margin: 8).padding(.top, 14).padding(.bottom, 10)
             Group {
             SpineItem(label: L("الأحدث", "Recent"), icon: "ph_recent", count: nil, selected: noFolder && app.libraryFilter == .recent) {
                 app.libraryFolder = nil; app.libraryFilter = .recent
@@ -541,6 +543,7 @@ private struct Spine: View {
             SpineItem(label: L("كل البطاقات", "All cards"), icon: "ph_cards", count: nil, selected: false, tint: CardTeal) { app.openDeck = "*" }
             SpineItem(label: L("الإعدادات", "Settings"), icon: "ph_sliders", count: nil, selected: false) { app.settingsOpen = true }
             }
+            SideRule(margin: 8).padding(.top, 10)
 
             // قائمة المواد تتمرر وحدها؛ حين يبقى تحتها مواد يتلاشى أسفلها تدريجيًا ليعرف المستخدم أن هناك المزيد
             ScrollView(showsIndicators: false) {
@@ -573,7 +576,55 @@ private struct Spine: View {
         .padding(.horizontal, 16).padding(.vertical, 22)
         .frame(width: 248 * Fonts.base)
         .frame(maxHeight: .infinity)
-        .background(Lib.side.ignoresSafeArea())
+        .background(SideEdge().ignoresSafeArea())
+    }
+}
+
+/// خط فاصل أفقي في المكتبة.
+private struct SideRule: View {
+    @Environment(\.colorScheme) private var themeTick // يعيد الرسم عند تغيير الثيم
+    var margin: CGFloat
+    var body: some View { Rectangle().fill(Lib.rule).frame(height: 1).padding(.horizontal, margin) }
+}
+
+/// خلفية القائمة الجانبية: زاويتها العليا من جهة الصفحة مستديرة، وخط يتبعها ثم ينزل بين القائمة والصفحة.
+/// تنعكس مع اتجاه الواجهة.
+private struct SideEdge: View {
+    @Environment(\.colorScheme) private var themeTick // يعيد الرسم عند تغيير الثيم
+    static let radius: CGFloat = 22
+    /// ما يسبق الحافة من الخط الأفقي، وما يظهر منه بالتدريج.
+    static let lead: CGFloat = 47, fade: CGFloat = 14
+
+    /// الحد الأيمن للقائمة (والأيسر في الواجهة من اليمين)، أو القائمة كلها ممتلئة.
+    private struct Edge: Shape {
+        var filled = false
+        var layoutDirectionBehavior: LayoutDirectionBehavior { .mirrors }
+        func path(in r: CGRect) -> Path {
+            let inset: CGFloat = filled ? 0 : 0.5
+            let x = r.maxX - inset, y = r.minY + inset, k = SideEdge.radius - inset
+            var p = Path()
+            p.move(to: CGPoint(x: x - k, y: y))
+            p.addArc(center: CGPoint(x: x - k, y: y + k), radius: k, startAngle: .degrees(-90), endAngle: .degrees(0), clockwise: false)
+            p.addLine(to: CGPoint(x: x, y: r.maxY))
+            if filled {
+                p.addLine(to: CGPoint(x: r.minX, y: r.maxY))
+                p.addLine(to: CGPoint(x: r.minX, y: r.minY))
+                p.closeSubpath()
+            }
+            return p
+        }
+    }
+
+    var body: some View {
+        let flat = SideEdge.lead - SideEdge.radius
+        ZStack(alignment: .topTrailing) {
+            Lib.bg
+            Edge(filled: true).fill(Lib.side)
+            Edge().stroke(Lib.rule, lineWidth: 1)
+            LinearGradient(stops: [.init(color: Lib.rule.opacity(0), location: 0), .init(color: Lib.rule, location: SideEdge.fade / flat)], startPoint: .leading, endPoint: .trailing)
+                .frame(width: flat, height: 1)
+                .padding(.trailing, SideEdge.radius)
+        }
     }
 }
 
@@ -602,7 +653,7 @@ struct SpineItem: View {
             }
             .padding(.horizontal, 12).padding(.vertical, 6)
             .frame(minHeight: 46)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(selected ? Lib.accentSoft : Color.clear))
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(selected ? Lib.sideSelected : Color.clear))
             .contentShape(Rectangle())
             .animation(Motion.enter, value: selected)
         }

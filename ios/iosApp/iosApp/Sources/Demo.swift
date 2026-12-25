@@ -368,8 +368,9 @@ enum Demo {
             "nested", "libsearch", "movedoc", "toast", "coversheet", "newnote", "sharesubject", "importcards", "importcards-preview",
             "shareparts", "sharefolder", "subjectimport", "subjectdamaged", "undodoc", "undosubject", "deletesubject", "importcards-wrapped", "newcard",
             "foldermenu", "sectionmenu", "cardschoice", "looseonly", "lockset", "lockopen", "lockopen-ok", "lockchange",
-            "anim-settings", "anim-stats", "anim-compose", "docmenu", "toolbarcustom", "widgets-home", "widgets-home-dark"].contains(screen) || screen.hasPrefix("cards-") { c.activate(nil) }
+            "libfav", "librecent", "anim-settings", "anim-stats", "anim-compose", "docmenu", "toolbarcustom", "widgets-home", "widgets-home-dark"].contains(screen) || screen.hasPrefix("cards-") { c.activate(nil) }
         if screen == "library" { return }
+        if screen == "libfav" || screen == "librecent" { c.libraryFolder = nil; c.libraryFilter = screen == "libfav" ? .favorites : .recent; return }
         if screen == "compose" { c.openCompose(demoCompose()); return }
         // كأن إصبعًا نقر الزر: تخرج النافذة منه وتعود إليه (أماكن الأزرار في iPad Pro 13 بالعرض)
         if screen == "anim-settings" { loop(open: { TouchOrigin.record(CGPoint(x: 89, y: 418)); c.settingsOpen = true }, close: { c.settingsOpen = false }); return }

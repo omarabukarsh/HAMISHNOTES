@@ -151,6 +151,10 @@ enum Lib {
     static var text: Color { L ? Scheme.textPri : Color(hex: 0xFFF2F2F2) }
     static var muted: Color { L ? Scheme.textSec : Color(hex: 0xFF9A9A9A) }
     static var line: Color { L ? Scheme.line : Color(hex: 0xFF262626) }
+    /// خطوط الفصل في المكتبة: أفتح من line ليلًا حتى تظهر على الأسود.
+    static var rule: Color { L ? Scheme.line : Color(hex: 0xFF404046) }
+    /// العنصر المختار في القائمة الجانبية: أغمق قليلًا من لون القائمة نفسها.
+    static var sideSelected: Color { L ? Color(hex: ColorMath.lerp(Scheme.hex.soft, 0xFF1265DB, 0.125)) : accentSoft }
     static var accent: Color { L ? Color(hex: 0xFF1265DB) : Color(hex: 0xFF4D8EF5) }
     static var accentDeep: Color { L ? Scheme.strong : Color(hex: 0xFF7FB0FF) }
     static var accentSoft: Color { L ? Scheme.soft : Color(hex: 0xFF12264A) }

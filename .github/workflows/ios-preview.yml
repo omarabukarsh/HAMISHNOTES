@@ -239,6 +239,13 @@ jobs:
           WAIT=110 shot 153-read-scan-diagram read-4 -hamishDark
           WAIT=110 shot 154-read-scan-formula read-5 -hamishLight
           WAIT=60 shot 155-summary-pdf readpdf-0 -hamishLight
+          # زاوية القائمة الجانبية وخطوط المكتبة
+          shot 280-lines-recent librecent -hamishEnglish -hamishLight
+          shot 281-lines-recent-dark librecent -hamishEnglish -hamishDark
+          shot 282-lines-subject nested -hamishEnglish -hamishLight
+          shot 283-lines-subject-dark nested -hamishEnglish -hamishDark
+          shot 284-lines-favorites-ar libfav -hamishLight
+          shot 285-lines-subject-ar-dark nested -hamishDark
           # لغات الواجهة
           n=200
           for l in id de es fr pt-BR tr en ar; do

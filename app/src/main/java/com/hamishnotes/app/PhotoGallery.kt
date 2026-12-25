@@ -192,7 +192,7 @@ fun PhotoGalleryDialog(multi: Boolean, title: String, onPicked: (List<Uri>) -> U
                     TextButton(onClick = { filePicker.launch(arrayOf("image/*")) }) { Text(L("من الملفات", "From files"), color = Palette.TextSecondary) }
                     if (multi) {
                         Text(
-                            L("إضافة ${picked.size}", "Add ${picked.size}"), fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                            L("إضافة ${picked.size}", "Add {1}", picked.size), fontSize = 14.sp, fontWeight = FontWeight.Bold,
                             color = Color.White.copy(alpha = if (picked.isEmpty()) 0.6f else 1f),
                             modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Palette.Navy.copy(alpha = if (picked.isEmpty()) 0.4f else 1f))
                                 .clickable(enabled = picked.isNotEmpty()) { onPicked(picked); close() }

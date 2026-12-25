@@ -90,8 +90,8 @@ class I18nTest {
             assertEquals("$file: ${a[1]}", slots(key).size, a.size - 2)
             for ((c, t) in tables) if (key !in t) missing.add("$c: $key")
         }
-        assertEquals("$missing", codes.size * 2, missing.size)
-        assertTrue("$missing", missing.all { it.endsWith("We updated our Privacy Policy and Terms") || it.endsWith("means you accept it.") })
+        // لا نافذة لتنبيه تحديث السياسات في هذا الفرع، فلا نص مستثنى من الترجمة
+        assertTrue("$missing", missing.isEmpty())
     }
 
     @Test fun variablesSurviveTranslation() {

@@ -195,4 +195,23 @@ final class LibrarySearchPortTests: XCTestCase {
         XCTAssertNil(row("b", 70))
         XCTAssertNil(row("b", 500))
     }
+
+    /// خط القائمة يلتف حول تبويب المكتبة خطًا واحدًا، بلا حد بين التبويب والقائمة.
+    func testLibraryOutline() {
+        let r = CGRect(x: 0, y: 0, width: 280, height: 900)
+        let p = LibraryOutline(tab: 110).path(in: r)
+        var starts = 0
+        p.forEach { if case .move = $0 { starts += 1 } }
+        XCTAssertEqual(starts, 1, "الخط مقطوع")
+        let line = p.strokedPath(StrokeStyle(lineWidth: 2))
+        // أعلى التبويب وجانباه، وأعلى القائمة، وجانبها، وأنصاف الأقواس
+        for q in [CGPoint(x: 89, y: -39.7), CGPoint(x: 34.3, y: -20), CGPoint(x: 143.7, y: -20), CGPoint(x: 200, y: 0.3), CGPoint(x: 279.7, y: 400),
+                  CGPoint(x: 258 + 21.7 * 0.7071, y: 22 - 21.7 * 0.7071), CGPoint(x: 0.3, y: 6.7)] {
+            XCTAssertTrue(line.contains(q), "\(q)")
+        }
+        // قاعدة التبويب وحافة الشاشة بلا خط
+        for x in stride(from: CGFloat(24), through: 154, by: 5) { XCTAssertFalse(line.contains(CGPoint(x: x, y: 3)), "\(x)") }
+        for y in stride(from: CGFloat(40), through: 860, by: 60) { XCTAssertFalse(line.contains(CGPoint(x: 0.5, y: y)), "\(y)") }
+        XCTAssertTrue(p.contains(CGPoint(x: 89, y: 0)))
+    }
 }

@@ -171,6 +171,15 @@ struct RootView: View {
 
 // ---------------------------------------------------------------- شريط التبويبات
 
+/// تبويب «المكتبة»: مقاسه ومكانه، ليلتف حوله خط القائمة الجانبية.
+final class HomeTab: ObservableObject {
+    static let shared = HomeTab()
+    static let leading: CGFloat = 34
+    static let height: CGFloat = 40
+    static let radius: CGFloat = 18
+    @Published var width: CGFloat = 0
+}
+
 private struct TabBar: View {
     @EnvironmentObject var app: AppController
     @State private var avail: CGFloat = 800
@@ -187,6 +196,7 @@ private struct TabBar: View {
         let tabW = n == 0 ? 0 : min(240, max(170, (avail - 36 - CGFloat(n)) / CGFloat(n)))
         HStack(alignment: .bottom, spacing: 0) {
             TabItem(title: L("المكتبة", "Library"), active: libraryActive, home: true, activeBg: activeBg, onClose: nil) { app.activate(nil) }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { HomeTab.shared.width = $0 }
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .bottom, spacing: 0) {
@@ -227,7 +237,7 @@ private struct TabBar: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { avail = $0 }
         }
         // قبل «المكتبة» مكان نصف قوس القائمة (15.5) ثم زاوية التبويب (18)
-        .padding(.leading, 34).padding(.trailing, 26).padding(.top, 8)
+        .padding(.leading, HomeTab.leading).padding(.trailing, 26).padding(.top, 8)
         .background(railBg, ignoresSafeAreaEdges: [])
     }
 }
@@ -299,7 +309,7 @@ private struct TabItem: View {
                 if onClose != nil { Spacer().frame(width: 32) }
             }
             .padding(.leading, 14).padding(.trailing, onClose == nil ? 16 : 4)
-            .frame(width: fixedWidth, height: 40)
+            .frame(width: fixedWidth, height: HomeTab.height)
             .contentShape(Rectangle())
         }
         // أثر النقر: إضاءة ناعمة داخل شكل التبويب تتلاشى (بدل حدود حادة)
@@ -313,8 +323,8 @@ private struct TabItem: View {
         .background(
             ZStack {
                 if active {
-                    TabFillets(r: 18).fill(activeBg)
-                    UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: 18, style: .continuous).fill(activeBg)
+                    TabFillets(r: HomeTab.radius).fill(activeBg)
+                    UnevenRoundedRectangle(topLeadingRadius: HomeTab.radius, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: HomeTab.radius, style: .continuous).fill(activeBg)
                 }
             }
         )

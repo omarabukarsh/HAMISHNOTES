@@ -634,7 +634,8 @@ private struct SideRule: View {
 
 /// شكل المكتبة: القائمة الجانبية والصفحة تحت الشريط الأزرق بانحناء واحد في كل الزوايا.
 /// ما يلامس حافة الشاشة يظهر منه نصف القوس فقط، كأن بقيته خارجها. اتجاه التطبيق ثابت (القائمة يسارًا) في كل اللغات.
-private struct LibraryFrame: View {
+struct LibraryFrame: View {
+    @ObservedObject private var tab = HomeTab.shared
     @Environment(\.colorScheme) private var themeTick // يعيد الرسم عند تغيير الثيم
     static let radius: CGFloat = 22
     /// ما ينزله الشريط الأزرق فوق الصفحة.
@@ -711,12 +712,54 @@ private struct LibraryFrame: View {
             }
             ZStack {
                 Side(bar: bar).fill(Lib.side)
-                Line(top: false).stroke(Lib.rule, lineWidth: 1)
-                Line(top: true).stroke(LinearGradient(colors: [Lib.rule.opacity(0), Lib.rule], startPoint: UnitPoint(x: 1 - R / side, y: 0),
-                                                      endPoint: UnitPoint(x: 1 - meetX / side, y: 0)), lineWidth: 1)
+                if bar {
+                    // خط واحد: حول تبويب المكتبة، ثم فوق القائمة إلى زاويتها ونزولًا. نصفه الخارجي مقصوص فيبقى داخل الحافة
+                    let edge = LibraryOutline(tab: tab.width)
+                    edge.stroke(Lib.rule, lineWidth: 2).clipShape(edge)
+                } else {
+                    Line(top: false).stroke(Lib.rule, lineWidth: 1)
+                    Line(top: true).stroke(LinearGradient(colors: [Lib.rule.opacity(0), Lib.rule], startPoint: UnitPoint(x: 1 - R / side, y: 0),
+                                                          endPoint: UnitPoint(x: 1 - meetX / side, y: 0)), lineWidth: 1)
+                }
             }
             .frame(width: side)
         }
+        .allowsHitTesting(false)
+    }
+}
+
+/// حد القائمة الجانبية وتبويب «المكتبة» فوقها شكلًا واحدًا متصلًا (التبويب فوق حدود المستطيل).
+/// ما يلامس حافة الشاشة يكمل خارجها، فلا يظهر خط على الحافة نفسها.
+struct LibraryOutline: Shape {
+    let tab: CGFloat
+
+    func path(in r: CGRect) -> Path {
+        let R = LibraryFrame.radius, h = LibraryFrame.half, out: CGFloat = 20
+        var side = Path()
+        side.move(to: CGPoint(x: r.minX - out, y: r.minY + LibraryFrame.depth + out))
+        side.addArc(center: CGPoint(x: r.minX + h, y: r.minY + R), radius: R, startAngle: .degrees(225), endAngle: .degrees(270), clockwise: false)
+        side.addArc(center: CGPoint(x: r.maxX - R, y: r.minY + R), radius: R, startAngle: .degrees(-90), endAngle: .degrees(0), clockwise: false)
+        side.addArc(center: CGPoint(x: r.maxX - R, y: r.maxY - h), radius: R, startAngle: .degrees(0), endAngle: .degrees(45), clockwise: false)
+        side.addLine(to: CGPoint(x: r.maxX - R + h - out, y: r.maxY + out))
+        side.addLine(to: CGPoint(x: r.minX - out, y: r.maxY + out))
+        side.closeSubpath()
+        guard tab > 0 else { return side }
+
+        // التبويب ينزل داخل القائمة قليلًا، فلا يبقى حد بينهما
+        let t = HomeTab.radius, deep: CGFloat = 10
+        let a = r.minX + HomeTab.leading, b = a + tab, y = r.minY
+        let head = UnevenRoundedRectangle(topLeadingRadius: t, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: t, style: .continuous)
+            .path(in: CGRect(x: a, y: y - HomeTab.height, width: tab, height: HomeTab.height + deep))
+        // القدمان المنحنيتان
+        var feet = Path()
+        feet.move(to: CGPoint(x: a - t, y: y))
+        feet.addArc(center: CGPoint(x: a - t, y: y - t), radius: t, startAngle: .degrees(90), endAngle: .degrees(0), clockwise: true)
+        feet.addLine(to: CGPoint(x: b, y: y - t))
+        feet.addArc(center: CGPoint(x: b + t, y: y - t), radius: t, startAngle: .degrees(180), endAngle: .degrees(90), clockwise: true)
+        feet.addLine(to: CGPoint(x: b + t, y: y + deep))
+        feet.addLine(to: CGPoint(x: a - t, y: y + deep))
+        feet.closeSubpath()
+        return side.union(feet).union(head)
     }
 }
 

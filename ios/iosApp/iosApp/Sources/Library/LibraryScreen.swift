@@ -705,7 +705,7 @@ struct ExamBadge: View {
         let soon = Self.soon(days)
         Text(days == 0 ? L("اليوم", "Today") : L("\(days) ي", "\(days)d"))
             .font(Fonts.sans(12, .bold)).foregroundColor(soon ? Lib.examSoonText : Lib.examFarText).lineLimit(1).fixedSize()
-            .padding(.horizontal, 7).padding(.vertical, 4)
+            .padding(.horizontal, 6).padding(.vertical, 4)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(soon ? Lib.examSoon : Lib.examFar))
             .accessibilityLabel(examLabel(days))
     }
@@ -729,9 +729,14 @@ struct SpineItem: View {
             HStack(spacing: 12) {
                 if folderIcon { SmallFolderIcon(section: sectionIcon) } else { PhIcon(icon, tint, 20) }
                 Text(label).font(Fonts.sans(15, selected ? .bold : .regular)).foregroundColor(Lib.text).lineLimit(1)
-                Spacer(minLength: 0)
-                if let d = examDays { ExamBadge(days: d) }
-                if let c = count { Text("\(c)").font(Fonts.sans(13)).foregroundColor(Lib.muted) }
+                    .minimumScaleFactor(examDays == nil ? 1 : 0.85)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 7) {
+                    if let d = examDays { ExamBadge(days: d) }
+                    if let c = count { Text("\(c)").font(Fonts.sans(13)).foregroundColor(Lib.muted) }
+                }
+                .fixedSize()
+                .padding(.leading, -6)
             }
             .padding(.horizontal, 12).padding(.vertical, 6)
             .frame(minHeight: 46)
@@ -1046,9 +1051,9 @@ private struct SelectionBar: View {
     private func action(_ label: String, _ enabled: Bool, _ a: @escaping () -> Void, danger: Bool = false, gold: Bool = false) -> some View {
         Button(action: a) {
             Text(label).font(Fonts.sans(14, .medium))
-                .foregroundColor(gold ? Palette.navy : !enabled ? .white.opacity(0.4) : danger ? Color(hex: 0xFFFF8A80) : .white)
+                .foregroundColor(gold ? Color(hex: 0xFF1265DB) : !enabled ? .white.opacity(0.4) : danger ? Color(hex: 0xFFFF8A80) : .white)
                 .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 14).fill(gold ? Palette.gold : Color.white.opacity(enabled ? 0.12 : 0.05)))
+                .background(RoundedRectangle(cornerRadius: 14).fill(gold ? Color.white : Color.white.opacity(enabled ? 0.12 : 0.05)))
         }
         .disabled(!enabled)
     }

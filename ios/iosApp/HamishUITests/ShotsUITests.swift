@@ -462,7 +462,7 @@ final class ShotsUITests: XCTestCase {
             save("300-library" + tag)
             select.tap()
             sleep(1)
-            for n in ar ? ["ملاحظات المحاضرة", "المضادات الحيوية"] : ["Lecture notes", "Antibiotics"] {
+            for n in ["Lecture notes", "Antibiotics"] {
                 a.staticTexts.matching(NSPredicate(format: "label == %@", n)).firstMatch.tap()
             }
             sleep(1)

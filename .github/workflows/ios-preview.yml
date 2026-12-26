@@ -350,6 +350,7 @@ jobs:
               -only-testing:HamishUITests/ShotsUITests/$1 CODE_SIGNING_ALLOWED=NO > "$1.log" 2>&1 || bad=1
             cp "$1.log" "$GITHUB_WORKSPACE/shots/"
             grep -E "error:|Test Case|TEST (SUCCEEDED|FAILED)" "$1.log" || true
+            xcrun simctl spawn "$UDID" log show --last 12m --predicate 'process == "Hamish" AND eventMessage CONTAINS "TRAY-DRAG"' --style compact > "$GITHUB_WORKSPACE/shots/$1-app.log" 2>&1 || true
           }
           S=" ${{ inputs.shots }} "
           if [[ "$S" == *" 170 "* ]]; then ui testAudioMarks; fi

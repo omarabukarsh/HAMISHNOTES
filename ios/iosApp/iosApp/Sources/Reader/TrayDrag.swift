@@ -76,12 +76,23 @@ struct TrayDragInstaller: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
+            guard window != nil else { return }
+            install()
+            // تبديل التبويب ينشئ ScrollView جديدًا، وقد لا يكتمل وضعه في هذه اللحظة: يُعاد بعدها
+            for d in [0, 0.1, 0.4] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in self?.install() } }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
             install()
         }
 
         func install() {
             var s = superview
             while let v = s, !(v is UIScrollView) { s = v.superview }
+            #if DEBUG
+            if window != nil, !(s is UIScrollView) { NSLog("TRAY-DRAG no scroll view yet") }
+            #endif
             guard let sv = s as? UIScrollView,
                   !(sv.gestureRecognizers ?? []).contains(where: { $0 is TraySidewaysPan }) else { return }
             let pan = TraySidewaysPan()
@@ -112,6 +123,10 @@ final class TraySidewaysPan: UIPanGestureRecognizer, UIGestureRecognizerDelegate
     func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
         guard let v = view else { return false }
         let t = translation(in: v)
+        #if DEBUG
+        NSLog("TRAY-DRAG begin? dx %.1f dy %.1f start %@ item %d marks %d", t.x, t.y, NSCoder.string(for: startPoint),
+              TrayDrag.shared.item(at: startPoint) != nil ? 1 : 0, TrayDrag.shared.marks.allObjects.count)
+        #endif
         guard abs(t.x) > abs(t.y) * 1.2 else { return false }
         let start = startPoint
         guard v.convert(v.bounds, to: nil).contains(start) else { return false }

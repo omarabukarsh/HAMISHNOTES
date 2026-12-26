@@ -173,4 +173,42 @@ final class StickerArtTests: XCTestCase {
         // بلا اسم ظاهر: لا قص
         XCTAssertNotEqual(at(try render(flat, nil, low), 130, 178), at(try render(flat, nil, nil), 130, 178))
     }
+
+    /// بعد كل تبديل تبويب يبقى سحب الملصق مركبًا على الدرج، ويُعرف الملصق تحت الإصبع.
+    @MainActor func testTrayDragAfterSwitchingTabs() throws {
+        final class Tab: ObservableObject { @Published var id = "study" }
+        struct Tray: View {
+            @ObservedObject var tab: Tab
+            var body: some View {
+                ScrollView {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4)) {
+                        ForEach(StickerArt.groups.first { $0.id == tab.id }?.keys ?? [], id: \.self) { k in
+                            Button {} label: { Color.red.frame(width: 56, height: 56) }.trayDraggable(.sticker(k))
+                        }
+                    }
+                    .background(TrayDragInstaller())
+                }
+                .id(tab.id)
+            }
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let w = UIWindow(windowScene: scene)
+        w.frame = CGRect(x: 0, y: 0, width: 290, height: 400)
+        let tab = Tab()
+        w.rootViewController = UIHostingController(rootView: Tray(tab: tab))
+        w.isHidden = false
+        defer { w.isHidden = true }
+        func scrolls(_ v: UIView) -> [UIScrollView] { (v as? UIScrollView).map { [$0] } ?? v.subviews.flatMap(scrolls) }
+        for id in ["study", "animals", "landscapes", "flowers", "landscapes"] {
+            tab.id = id
+            RunLoop.main.run(until: Date() + 0.7)
+            let l = scrolls(w)
+            XCTAssertEqual(l.count, 1, id)
+            XCTAssertTrue(l.allSatisfy { ($0.gestureRecognizers ?? []).contains { $0 is TraySidewaysPan } }, "\(id) بلا سحب")
+            let sv = try XCTUnwrap(l.first)
+            let p = sv.convert(CGPoint(x: 36, y: 28), to: nil)
+            guard case .sticker(let k)? = TrayDrag.shared.item(at: p)?.payload else { XCTFail("\(id) لا ملصق تحت الإصبع"); continue }
+            XCTAssertEqual(k, StickerArt.groups.first { $0.id == id }?.keys.first)
+        }
+    }
 }

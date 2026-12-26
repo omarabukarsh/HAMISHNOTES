@@ -1,5 +1,8 @@
 package com.hamishnotes.app
 
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.geometry.Offset
 
 import androidx.compose.animation.togetherWith
@@ -409,10 +412,10 @@ private fun TabBar() {
     // فوق المكتبة وقائمتها الثابتة: قاعدة تبويبها تنتهي حيث يبدأ منحنى القائمة عند حافة الشاشة
     var barW by remember { mutableIntStateOf(0) }
     val density0 = androidx.compose.ui.platform.LocalDensity.current
-    val homeFoot = { if (with(density0) { barW.toDp() } >= LIBRARY_WIDE) 26.dp - FRAME_EDGE else TAB_R }
+    val framed = { with(density0) { barW.toDp() } >= LIBRARY_WIDE }
     Row(
         Modifier.fillMaxWidth().onSizeChanged { barW = it.width }.background(railBg)
-            .padding(start = if (phone) 6.dp else 26.dp, end = if (phone) 6.dp else 26.dp, top = 8.dp),
+            .padding(start = if (phone) 6.dp else LibraryTab.X, end = if (phone) 6.dp else 26.dp, top = 8.dp),
         verticalAlignment = Alignment.Bottom
     ) {
         // «المكتبة» ثابتة في البداية؛ تبويبات المستندات بعدها تتقاسم العرض ثم تثبت وتُسحب
@@ -424,7 +427,25 @@ private fun TabBar() {
             onClick = { c.activate(null) },
             onClose = null,
             iconOnly = phone && c.tabs.isNotEmpty(),
-            startFoot = homeFoot
+            startFoot = { if (framed()) LibraryTab.FOOT else TAB_R },
+            // فوق تلاشي بقية التبويبات، كي لا يقطع قاعدته وخطها
+            modifier = Modifier.zIndex(if (libraryActive) 1f else 0f)
+                .onSizeChanged { LibraryTab.width = it.width }
+                .drawWithContent {
+                    drawContent()
+                    // جزء خط إطار المكتبة الذي يلتف حول التبويب
+                    if (libraryActive && framed()) {
+                        val x0 = LibraryTab.X.roundToPx().toFloat()
+                        val line = libraryLine(LibraryTab.width, size.height * 4)
+                        scale(if (layoutDirection == LayoutDirection.Rtl) -1f else 1f, 1f) {
+                            clipRect(left = -x0, right = size.width + TAB_R.toPx() * 2) {
+                                translate(-x0, size.height) {
+                                    drawPath(line, Lib.divider, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+                                }
+                            }
+                        }
+                    }
+                }
         )
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f)) {
         val n = c.tabs.size
@@ -620,7 +641,7 @@ private fun TabSeparator() {
     Box(Modifier.padding(bottom = 10.dp).width(1.dp).height(16.dp).background(Palette.TextSecondary.copy(alpha = 0.25f)))
 }
 
-private val TAB_R = 18.dp
+internal val TAB_R = 18.dp
 
 /**
  * تبويب كتبويبات المستندات: غير النشط نص فقط بلا خلفية، والنشط بلون ما تحته
@@ -656,7 +677,7 @@ private fun TabItem(
     val fgMuted = if (darkBg) Color(0xFFB4BFD0) else Palette.TextSecondary
     Column(if (fixedWidth != null) modifier.width(fixedWidth) else modifier.width(IntrinsicSize.Max)) {
         Row(
-            Modifier.height(40.dp)
+            Modifier.height(LibraryTab.H)
                 .drawBehind {
                     if (!active) return@drawBehind
                     // زاويتان مقعّرتان عند التقاء التبويب بالبطاقة

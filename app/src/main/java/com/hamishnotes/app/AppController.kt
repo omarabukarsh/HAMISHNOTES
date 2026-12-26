@@ -1528,7 +1528,8 @@ object AppController {
             // «المتابعة من حيث توقفت»: إن أُطفئ يبدأ التطبيق من المكتبة
             val ids = if (!resumeLast) emptyList() else (prefs.getString("open", "") ?: "").split(",").filter { it.isNotBlank() }
             val active = prefs.getString("active", null)
-            ids.forEach { id ->
+            // بلا تبويبات: المستند الظاهر وحده
+            ids.filter { openAsTabs || it == active }.forEach { id ->
                 // المستندات المقفلة لا تُفتح تلقائيًا بعد إعادة تشغيل التطبيق
                 library.firstOrNull { it.id == id && !it.locked }?.let { openSession(it, activate = false, restoring = true) }
             }
@@ -1601,11 +1602,19 @@ object AppController {
         if (id == activeId) return
         if (tabs.none { it.id == id }) openSession(entry, activate = false)
         splitId = id
+        closeHidden()
         updateEntry(id) { it.copy(lastOpened = System.currentTimeMillis()) }
     }
 
     fun closeSplit() {
         splitId = null
+        closeHidden()
+    }
+
+    /** بلا تبويبات لا طريق إلى مستند غير ظاهر إلا المكتبة: يُحفظ ويُغلق، ويبقى المستند [keep]. */
+    private fun closeHidden(keep: String? = activeId) {
+        if (openAsTabs) return
+        tabs.map { it.id }.filter { it != keep && it != splitId }.forEach { closeTab(it) }
     }
 
     /** إعدادات المستندات. */
@@ -1614,7 +1623,13 @@ object AppController {
     var openAsTabs by mutableStateOf(true)
         private set
     fun toggleResumeLast() { resumeLast = !resumeLast; prefs.edit().putBoolean("resume_last", resumeLast).apply() }
-    fun toggleOpenAsTabs() { openAsTabs = !openAsTabs; prefs.edit().putBoolean("open_as_tabs", openAsTabs).apply() }
+    fun toggleOpenAsTabs() {
+        openAsTabs = !openAsTabs
+        prefs.edit().putBoolean("open_as_tabs", openAsTabs).apply()
+        closeHidden()
+    }
+    /** شريط التبويبات ظاهر (في غير وضع التركيز). */
+    val tabStrip: Boolean get() = openAsTabs && tabs.isNotEmpty()
 
     /** المستند الذي اكتمل ظهوره (بعد زوال غطاء الانتقال)، ومتى ضُغط تبويبه. */
     @Volatile var shownTab: String? = null
@@ -1655,11 +1670,13 @@ object AppController {
         recordPage(activeId)
         // المستند الذي كنت تقرؤه للتو، والذي تنتقل إليه، يصيران «آخر ما فُتح» (أعلى «الأحدث»)
         val now = System.currentTimeMillis()
+        val keep = id ?: activeId
         activeId?.let { old -> updateEntry(old) { it.copy(lastOpened = now) } }
         if (id != null) updateEntry(id) { it.copy(lastOpened = now + 1) }
         if (activeId != id) activatedAt = now
         activeId = id
         noteInteraction()
+        closeHidden(keep)
         saveSwitchSoon()
     }
 

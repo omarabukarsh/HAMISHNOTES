@@ -335,7 +335,7 @@ class DocSession(entry: DocEntry) {
         val info = listState.layoutInfo
         val vis = info.visibleItemsInfo
         if (vis.isEmpty()) return listState.firstVisibleItemIndex
-        val top = info.viewportStartOffset
+        val top = info.viewportStartOffset + topInset
         val bottom = info.viewportEndOffset
         return vis.maxByOrNull { minOf(it.offset + it.size, bottom) - maxOf(it.offset, top) }?.index
             ?: listState.firstVisibleItemIndex
@@ -356,7 +356,7 @@ class DocSession(entry: DocEntry) {
         val info = listState.layoutInfo
         val item = info.visibleItemsInfo.firstOrNull { v -> v.index == page } ?: return Offset(0.5f, pageH / 2f)
         if (item.size <= 0) return Offset(0.5f, pageH / 2f)
-        val top = maxOf(item.offset, info.viewportStartOffset)
+        val top = maxOf(item.offset, info.viewportStartOffset + topInset)
         val bottom = minOf(item.offset + item.size, info.viewportEndOffset)
         val cy = ((top + bottom) / 2f - item.offset) / item.size * pageH
         return Offset(0.5f, cy.coerceIn(0f, pageH))
@@ -366,7 +366,9 @@ class DocSession(entry: DocEntry) {
     val pageWindowRects = HashMap<Int, androidx.compose.ui.geometry.Rect>()
     /** يزيد كلما تحركت صفحة في النافذة (تمرير، تكبير): الأشرطة فوق العناصر تعيد تموضعها فقط حينها. */
     var pageRectsVersion by androidx.compose.runtime.mutableIntStateOf(0)
-    /** الجزء الظاهر من قائمة الصفحات في النافذة (للتمرير التلقائي أثناء سحب عنصر إليها). */
+    /** ما يغطيه شريط الأدوات العائم من أعلى قائمة الصفحات. */
+    var topInset = 0
+    /** الجزء الظاهر من قائمة الصفحات في النافذة، تحت شريط الأدوات (للتمرير التلقائي أثناء سحب عنصر إليها). */
     var pagesViewport = androidx.compose.ui.geometry.Rect.Zero
 
     /** الصفحة التي تقع تحت نقطة في النافذة، وموضعها داخل الصفحة بوحدات عرض الصفحة. */

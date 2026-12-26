@@ -233,12 +233,16 @@ internal object PagesTop {
     private val prefs by lazy { AppController.appContext.getSharedPreferences("hamish_ui", android.content.Context.MODE_PRIVATE) }
     private val seen = HashMap<Int, Float>()
 
-    fun get(widthDp: Int): Float = seen.getOrPut(widthDp) { prefs.getFloat("pages_top_$widthDp", 0f) }
+    /** مع شريط التبويبات مكان، وبلا تبويبات مكان آخر. */
+    private fun key(widthDp: Int) = if (FloatBar.on) -widthDp else widthDp
+
+    fun get(widthDp: Int): Float = key(widthDp).let { k -> seen.getOrPut(k) { prefs.getFloat("pages_top_$k", 0f) } }
 
     fun set(widthDp: Int, top: Float) {
         if (get(widthDp) == top) return
-        seen[widthDp] = top
-        prefs.edit().putFloat("pages_top_$widthDp", top).apply()
+        val k = key(widthDp)
+        seen[k] = top
+        prefs.edit().putFloat("pages_top_$k", top).apply()
     }
 }
 
@@ -302,7 +306,7 @@ internal fun OpeningPage(s: DocSession, doc: PdfDoc?) {
                 }
             }
             if (pic != null) drawPicture(pic, Offset(pad, bar + pad), pageW)
-            if (bar > 0f) drawRect(rail, size = androidx.compose.ui.geometry.Size(size.width, bar))
+            if (FloatBar.on) { if (!AppController.focusMode) drawFloatBar(bar) } else if (bar > 0f) drawRect(rail, size = androidx.compose.ui.geometry.Size(size.width, bar))
         }
         if (pic == null) CircularProgressIndicator(Modifier.align(Alignment.BottomCenter).padding(24.dp).size(28.dp), strokeWidth = 3.dp)
     }
@@ -370,13 +374,17 @@ private fun ReaderContent(s: DocSession) {
     LaunchedEffect(s) {
         s.listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) s.activePage = -1 }
     }
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().background(Palette.ReaderDesk)) {
-            if (!c.focusMode) {
+    // بلا تبويبات: الشريط عائم فوق الصفحات، والصفحات تمتد خلفه
+    val float = FloatBar.on
+    val screen = androidx.compose.ui.platform.LocalDensity.current
+    val inset = if (float && !c.focusMode) FloatBar.height(screen.density) else 0
+    // مع شريط التصدير تنزل الأشرطة الأخرى تحته، ولا تتحرك الصفحة
+    var topGroup by remember { mutableIntStateOf(0) }
+    val topBars: @Composable () -> Unit = {
               // حجم أشرطة الأدوات (من الإعدادات): كثافة مكبّرة/مصغّرة لهذه الأشرطة فقط
               val baseDensity = androidx.compose.ui.platform.LocalDensity.current
               // المظهر الفاتح: الشريط العلوي (تبويبات + أدوات) على لون واحد ينتهي أسفل شريط الأدوات مباشرة
-              Box(Modifier.fillMaxWidth().background(Palette.ChromeRail)) {
+              Box(if (float) Modifier.fillMaxWidth().onSizeChanged { FloatBar.measured(it.height) } else Modifier.fillMaxWidth().background(Palette.ChromeRail)) {
               androidx.compose.runtime.CompositionLocalProvider(
                   androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
                       baseDensity.density * UiPrefs.toolbarScale, baseDensity.fontScale
@@ -386,9 +394,13 @@ private fun ReaderContent(s: DocSession) {
               }
               }
                 c.exporting?.let { ExportStatusBar(it) }
-            }
+    }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().background(Palette.ReaderDesk)) {
+            if (!c.focusMode && !float) topBars()
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                PageArea(s, pdf, exportSummary)
+                PageArea(s, pdf, inset, exportSummary)
+                Box(Modifier.fillMaxSize().padding(top = with(screen) { (if (inset > 0) maxOf(inset, topGroup) else 0).toDp() })) {
                 // الأشرطة العائمة فوق الصفحة (دالة مستقلة: تحريكها لا يعيد بناء الصفحات)
                 // البحث يظهر حتى في وضع القراءة والتركيز
                 if ((!c.focusMode && !c.readOnly) || s.searchOpen) FloatingBars(s, pdf.count, Modifier.align(Alignment.TopCenter))
@@ -415,6 +427,8 @@ private fun ReaderContent(s: DocSession) {
                 ZoomPill(s, bottom = if (phone && !c.focusMode && !c.readOnly) 92.dp else 16.dp)
                 // علامات نتائج البحث على حافة الشاشة
                 SearchHitRail(s)
+                }
+                if (float && !c.focusMode) Column(Modifier.fillMaxWidth().onSizeChanged { topGroup = it.height }) { topBars() }
             }
             // نافذة الكتابة المكبّرة
             if (s.zoomBox != null && !c.focusMode) ZoomPanel(s, pdf)
@@ -941,7 +955,9 @@ private fun CenteredBar(
     modifier: Modifier,
     start: @Composable () -> Unit,
     center: @Composable () -> Unit,
-    end: @Composable () -> Unit
+    end: @Composable () -> Unit,
+    /** إن ضاق نصف العرض عن الوسط ينزاح إلى الطرف الأوسع بدل أن يُمرَّر. */
+    shift: Boolean = false
 ) {
     androidx.compose.ui.layout.Layout(contents = listOf(start, center, end), modifier = modifier) { (sm, cm, em), cons ->
         val w = cons.maxWidth
@@ -952,13 +968,16 @@ private fun CenteredBar(
         val epW = ep.maxOfOrNull { it.width } ?: 0
         val gap = 4.dp.roundToPx()
         val side = maxOf(spW, epW)
-        val cw = (w - 2 * side - 2 * gap).coerceAtLeast(0)
+        val cw = (w - (if (shift) spW + epW else 2 * side) - 2 * gap).coerceAtLeast(0)
         val cp = cm.map { it.measure(loose.copy(maxWidth = cw)) }
         val h = maxOf(sp.maxOfOrNull { it.height } ?: 0, ep.maxOfOrNull { it.height } ?: 0, cp.maxOfOrNull { it.height } ?: 0)
         layout(w, h) {
             sp.forEach { it.placeRelative(0, (h - it.height) / 2) }
             ep.forEach { it.placeRelative(w - it.width, (h - it.height) / 2) }
-            cp.forEach { it.placeRelative((w - it.width) / 2, (h - it.height) / 2) }
+            cp.forEach {
+                val mid = (w - it.width) / 2
+                it.placeRelative(if (shift) minOf(mid, w - epW - gap - it.width).coerceAtLeast(spW + gap) else mid, (h - it.height) / 2)
+            }
         }
     }
 }
@@ -994,13 +1013,17 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
     // زر اليد يظهر فقط إن لم يُعرف قلم في الجهاز (لا محوّل قلم، ولم يلمس قلم الشاشة من قبل)
     val penKnown = remember { PenInput.hasStylusHardware() } || PenInput.pens.isNotEmpty()
     val insertKeys = listOf("image", "stickers", "text", "sticky", "link", "split", "record", "zoomwin", "addpage", "search", "export")
-    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
+    val float = FloatBar.on
+    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = if (float) FloatBar.TOP else 0.dp, bottom = if (float) 0.dp else 8.dp)) {
         Row(
-            Modifier.fillMaxWidth().background(Palette.ChromeBg, ToolbarShape).padding(horizontal = 2.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().then(
+                if (float) Modifier.shadow(8.dp, ToolbarShape, clip = false, ambientColor = Palette.Ink, spotColor = Palette.Ink).overCover(ToolbarShape).blockTouches() else Modifier
+            ).background(Palette.ChromeBg, ToolbarShape).padding(horizontal = 2.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val fitAll = UiPrefs.toolbarScale < 0.9f
             if (phone) {
+            if (float) { FloatLibraryButton(label = false); ToolbarSep() }
             // زر درج الصفحات
             ChromeBtn(selected = s.drawerOpen, selectedBg = Palette.ChromeChip, onClick = { s.drawerOpen = !s.drawerOpen }) {
                 PagesGlyph(chromeTint(s.drawerOpen))
@@ -1072,9 +1095,14 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
             // الجهاز اللوحي: الطرف الأيسر (الصفحات، العلامة، المؤقت، العين) والأيمن (الملاءمة، ⋮، الملخصات)،
             // وأدوات الكتابة في منتصف الشريط تمامًا، و«⌄» دائمًا آخرها.
             CenteredBar(
-                Modifier.weight(1f),
+                Modifier.weight(1f), shift = float,
                 start = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (float) {
+                            // الاسم حيث يتسع العرض، وإلا فالأيقونة وحدها كي لا تضيق أدوات الكتابة
+                            FloatLibraryButton(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 900 && c.splitId == null)
+                            ToolbarSep()
+                        }
         // زر درج الصفحات
                         ChromeBtn(selected = s.drawerOpen, selectedBg = Palette.ChromeChip, onClick = { s.drawerOpen = !s.drawerOpen }) {
                             PagesGlyph(chromeTint(s.drawerOpen))
@@ -2399,7 +2427,9 @@ internal fun Modifier.zoomAndPan(
 }
 
 @Composable
-internal fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
+internal fun PageArea(s: DocSession, pdf: PdfDoc, inset: Int = 0, onExportSummary: () -> Unit) {
+    // ما يغطيه الشريط العائم من أعلى الصفحات (بلا تبويبات)، والصفحات تمتد خلفه
+    s.topInset = inset
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
@@ -2436,6 +2466,8 @@ internal fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
     ) {
         val vw = constraints.maxWidth.toFloat()
         val vh = constraints.maxHeight.toFloat()
+        val top = inset.toFloat()
+        val below = Modifier.padding(top = with(density) { inset.toDp() })
         val pad = with(density) { 12.dp.toPx() }
         val gap = with(density) { 14.dp.toPx() }
 
@@ -2445,7 +2477,7 @@ internal fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
             if (n <= 0) return
             val z = zoomSpot(
                 n, pdf::ratio, s.scale, s.panX, s.listState.firstVisibleItemIndex.coerceIn(0, n - 1),
-                s.listState.firstVisibleItemScrollOffset, vw, pad, gap, rIn, prev, now, MIN_SCALE, 4f
+                s.listState.firstVisibleItemScrollOffset, vw, pad, gap, rIn, prev - Offset(0f, top), now - Offset(0f, top), MIN_SCALE, 4f
             )
             s.scale = z.scale
             s.panX = z.pan
@@ -2488,21 +2520,21 @@ internal fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
         )
         SideEffect {
             s.zoomHook = { f ->
-                val center = Offset(vw / 2f, vh / 2f)
+                val center = Offset(vw / 2f, (vh + top) / 2f)
                 applyZoom(f, center, center)
             }
             s.fitHook = {
                 val page = s.listState.firstVisibleItemIndex.coerceIn(0, maxOf(0, pdf.count - 1))
-                val fit = (((vh - 2f * pad) * pdf.ratio(page) + 2f * pad) / vw).coerceIn(MIN_SCALE, 1f)
+                val fit = (((vh - top - 2f * pad) * pdf.ratio(page) + 2f * pad) / vw).coerceIn(MIN_SCALE, 1f)
                 val target = if (abs(s.scale - fit) < 0.02f) 1f else fit
-                val center = Offset(vw / 2f, vh / 2f)
+                val center = Offset(vw / 2f, (vh + top) / 2f)
                 applyZoom(target / s.scale, center, center)
                 scope.launch { s.listState.scrollToItem(page) }
             }
             s.jumpHook = { m ->
-                val top = if (m.image?.gone == true) 0f else m.top
+                val at = if (m.image?.gone == true) 0f else m.top
                 val pageW = vw * s.scale - 2f * pad
-                val off = (top * pageW - vh / 3f).toInt().coerceAtLeast(0)
+                val off = (at * pageW - (vh - top) / 3f).toInt().coerceAtLeast(0)
                 scope.launch { s.listState.animateScrollToItem(m.page, off) }
             }
         }
@@ -2550,9 +2582,9 @@ internal fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
         // الانتقال إلى نتيجة البحث (عند التنقل فقط، لا عند تقدّم القراءة في الخلفية)
         LaunchedEffect(s.hitNav) {
             val h = s.hits.getOrNull(s.hitIndex) ?: return@LaunchedEffect
-            val top = s.ocr[h.page]?.words?.getOrNull(h.start)?.t ?: 0f
+            val at = s.ocr[h.page]?.words?.getOrNull(h.start)?.t ?: 0f
             val pageW = vw * s.scale - 2f * pad
-            val off = (top * pageW - vh / 3f).toInt().coerceAtLeast(0)
+            val off = (at * pageW - (vh - top) / 3f).toInt().coerceAtLeast(0)
             s.listState.animateScrollToItem(h.page, off)
         }
 
@@ -2590,7 +2622,7 @@ internal fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
             LazyColumn(
                 state = s.listState,
                 modifier = Modifier.onGloballyPositioned {
-                    s.pagesViewport = it.boundsInWindow()
+                    s.pagesViewport = it.boundsInWindow().run { copy(top = minOf(this.top + inset, bottom)) }
                     if (s.id == AppController.activeId) PagesTop.set(screenDp, s.pagesViewport.top)
                 }.graphicsLayer {
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
@@ -2607,7 +2639,7 @@ internal fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
                     }
                 },
                 contentPadding = PaddingValues(
-                    start = 12.dp, top = 12.dp, end = 12.dp,
+                    start = 12.dp, top = with(density) { inset.toDp() } + 12.dp, end = 12.dp,
                     bottom = if (isPhoneWidth() && !AppController.focusMode && !AppController.readOnly) PHONE_DOCK_SPACE else 12.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -2629,10 +2661,13 @@ internal fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
             }
         }
 
+        // خلف الشريط العائم تتلاشى الصفحة إلى لون المكتب
+        if (inset > 0) Canvas(Modifier.fillMaxWidth().height(with(density) { inset.toDp() })) { drawTopFade(size.height) }
+
         // الدرجان ينزلقان من حافتيهما عند الفتح
         AnimatedVisibility(
             visible = s.drawerOpen,
-            modifier = Modifier.align(Alignment.CenterStart).onGloballyPositioned { lc ->
+            modifier = Modifier.align(Alignment.CenterStart).then(below).onGloballyPositioned { lc ->
                 areaCoords[0]?.let { a -> if (a.isAttached && lc.isAttached) drawerRects["pages"] = a.localBoundingBoxOf(lc, false) }
             },
             enter = Motion.drawerEnter(fromStart = true),
@@ -2642,7 +2677,7 @@ internal fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
         }
         AnimatedVisibility(
             visible = s.summaryOpen && UiPrefs.summariesOn,
-            modifier = Modifier.align(Alignment.CenterEnd).onGloballyPositioned { lc ->
+            modifier = Modifier.align(Alignment.CenterEnd).then(below).onGloballyPositioned { lc ->
                 areaCoords[0]?.let { a -> if (a.isAttached && lc.isAttached) drawerRects["summary"] = a.localBoundingBoxOf(lc, false) }
             },
             enter = Motion.drawerEnter(fromStart = false),
@@ -2657,7 +2692,7 @@ internal fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
         // درج خيارات الصفحة على اليمين
         AnimatedVisibility(
             visible = s.pageMenuOpen,
-            modifier = Modifier.align(Alignment.CenterEnd),
+            modifier = Modifier.align(Alignment.CenterEnd).then(below),
             enter = Motion.drawerEnter(fromStart = false),
             exit = Motion.drawerExit(toStart = false)
         ) {
@@ -2666,7 +2701,7 @@ internal fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
 
         // شريط التمرير بالصفحات على الحافة
         LaunchedEffect(s.summaryOpen) { if (s.summaryOpen) s.startRich() }
-        if (!s.summaryOpen) PageScrubber(s, pdf, Modifier.align(Alignment.TopEnd).padding(vertical = 10.dp))
+        if (!s.summaryOpen) PageScrubber(s, pdf, Modifier.align(Alignment.TopEnd).then(below).padding(vertical = 10.dp))
 
         // أشرطة العنصر المحدد: فوق العنصر مباشرة (وتحته إن لم يتسع فوقه)
         s.selection?.let { sel -> s.selectionBounds()?.let { r -> AnchoredBar(s, sel.page, r, visible = !s.selecting) { SelectionBar(s) } } }

@@ -341,7 +341,10 @@ fun MyNotesApp() {
     PolicyUpdateNotice()
 
     Box(
-        Modifier.fillMaxSize().background(systemBarColor(ThemeState.light)).systemBarsPadding().background(Palette.Background)
+        // بلا تبويبات: الساعة والبطارية على لون مكتب المستند، فلا شريط ملوّن فوق شريط الأدوات العائم
+        Modifier.fillMaxSize().background(
+            if (FloatBar.on && c.tabs.any { it.id == c.activeId && !it.isMap }) Palette.ReaderDesk else systemBarColor(ThemeState.light)
+        ).systemBarsPadding().background(Palette.Background)
             // أي لمسة تعني أن المستخدم حاضر (لعداد القراءة)، دون التأثير على اللمس نفسه
             .pointerInput(Unit) {
                 awaitPointerEventScope {
@@ -353,7 +356,7 @@ fun MyNotesApp() {
             }
     ) {
         Column(Modifier.fillMaxSize()) {
-            if (c.tabs.isNotEmpty() && !(c.focusMode && c.activeId != null)) TabBar()
+            if (c.tabStrip && !(c.focusMode && c.activeId != null)) TabBar()
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 // الانتقال بين المكتبة والمستندات وبين التبويبات: القديم يبقى حتى يجهز الجديد (ScreenSwitch.kt)
                 val active = c.tabs.firstOrNull { it.id == c.activeId }

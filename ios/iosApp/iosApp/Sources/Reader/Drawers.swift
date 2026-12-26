@@ -674,21 +674,40 @@ private struct ClearItemsSheet: View {
 // ---------------------------------------------------------------- درج الملصقات والصور
 
 /// أماكن زرَّي الصور والملصقات على الشاشة: تُفتح النافذة تحت زرها وتخرج منه وتعود إليه.
-enum TrayAnchors {
-    static var rects: [String: CGRect] = [:]
+final class TrayAnchors: ObservableObject {
+    static let shared = TrayAnchors()
+    @Published private var rects: [String: CGRect] = [:]
+
+    /// button: "photos" أو "stickers" أو "arrow" (سهم شريط الإدراج).
+    func set(_ doc: String, _ button: String, _ r: CGRect) {
+        let k = doc + "." + button
+        if rects[k] != r { rects[k] = r }
+    }
+
+    /// الزر الذي تحته النافذة. زرها غير ظاهر (أُخفي من الإعدادات، أو لم يُرسم بعد): السهم، وتحته شريط الإدراج فتنزل النافذة عنه.
+    func rect(_ doc: String, _ mode: String) -> CGRect? {
+        if AppController.shared.toolVisible(mode == "photos" ? "image" : "stickers"), let r = rects[doc + "." + mode] { return r }
+        return rects[doc + ".arrow"].map { CGRect(x: $0.minX, y: $0.minY, width: $0.width, height: $0.height + 66) }
+    }
 }
 
-/// النافذة تحت زرها: وسطها على الزر، داخل الشاشة بهامش 12. بلا زر معروف: أعلى اليمين (كما في أندرويد).
+/// النافذة تحت زرها: وسطها على الزر، داخل الشاشة بهامش 12. بلا زر معروف: وسط الشاشة.
 struct TrayPlacement: ViewModifier {
-    let anchor: CGRect?
+    @ObservedObject private var anchors = TrayAnchors.shared
+    let doc: String
+    let mode: String
+
+    init(doc: String, mode: String) { self.doc = doc; self.mode = mode }
+
     @Environment(\.layoutDirection) private var dir
 
     func body(content: Content) -> some View {
         GeometryReader { g in
             let f = g.frame(in: .global)
+            let anchor = anchors.rect(doc, mode)
             let w = 290 * Fonts.base
             let margin: CGFloat = 12
-            let ax = anchor.map { $0.midX - f.minX } ?? (g.size.width - margin - w / 2)
+            let ax = anchor.map { $0.midX - f.minX } ?? g.size.width / 2
             let x = min(max(ax - w / 2, margin), max(margin, g.size.width - w - margin))
             let y = anchor.map { max(margin, $0.maxY - f.minY + 8) } ?? margin
             content
@@ -737,7 +756,8 @@ struct SideTray: View {
             HStack {
                 Text(mode == "photos" ? L("الصور", "Photos") : L("الملصقات", "Stickers")).font(Fonts.display(17)).foregroundColor(Palette.navy)
                 Spacer()
-                Button { s.trayMode = nil } label: { PhIcon("ph_close", Palette.textSecondary, 16).frame(width: 30, height: 30) }
+                Button { s.trayMode = nil } label: { PhIcon("ph_close", Palette.textSecondary, 16, L("إغلاق", "Close")).frame(width: 30, height: 30) }
+                    .accessibilityIdentifier("tray-close")
             }
             if mode == "photos" {
                 PhotosPicker(selection: $picks, maxSelectionCount: 10, matching: .images) {

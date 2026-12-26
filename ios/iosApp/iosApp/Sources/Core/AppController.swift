@@ -232,7 +232,17 @@ final class AppController: ObservableObject {
 
     // ---------- المستندات ----------
     @Published var resumeLast = true { didSet { prefs.set(resumeLast, forKey: "resume_last") } }
-    @Published var openAsTabs = true { didSet { prefs.set(openAsTabs, forKey: "open_as_tabs") } }
+    @Published var openAsTabs = true {
+        didSet {
+            prefs.set(openAsTabs, forKey: "open_as_tabs")
+            // بلا تبويبات: يبقى آخر مستند استُخدم، وتُغلق البقية بعد حفظها
+            if oldValue && !openAsTabs {
+                keepOnly(activeId ?? tabs.max { (entry($0.id)?.lastOpened ?? 0) < (entry($1.id)?.lastOpened ?? 0) }?.id)
+            }
+        }
+    }
+    /// شريط التبويبات ظاهر فوق الشاشات (يختفي حين يوقف المستخدم «فتح المستندات في تبويبات»).
+    var tabBarShown: Bool { openAsTabs && !tabs.isEmpty }
     /// تصدير مستندات بالاسم نفسه: 0 اسأل كل مرة، 1 أبقِ الجميع بترقيم الاسم، 2 صدّر الأول فقط.
     @Published var exportSameName = 0 { didSet { prefs.set(exportSameName, forKey: "export_same_name") } }
     @Published var penDoubleTapEnabled = true { didSet { prefs.set(penDoubleTapEnabled, forKey: "pen_dbl") } }
@@ -376,7 +386,7 @@ final class AppController: ObservableObject {
         summaryByColor = p.bool(forKey: "sum_by_color")
         colorLabels = p.dictionary(forKey: "color_labels") as? [String: String] ?? [:]
         resumeLast = p.object(forKey: "resume_last") as? Bool ?? true
-        openAsTabs = p.object(forKey: "open_as_tabs") as? Bool ?? true
+        openAsTabs = p.object(forKey: "open_as_tabs") == nil || p.bool(forKey: "open_as_tabs")
         exportSameName = min(2, max(0, p.integer(forKey: "export_same_name")))
         penDoubleTapEnabled = p.object(forKey: "pen_dbl") as? Bool ?? true
         fingerUndo = p.object(forKey: "finger_undo") as? Bool ?? true
@@ -439,7 +449,9 @@ final class AppController: ObservableObject {
             }
         }
         // المستندات التي كانت مفتوحة
-        if resumeLast, let open = p.stringArray(forKey: "open_tabs") {
+        if resumeLast, var open = p.stringArray(forKey: "open_tabs") {
+            // بلا تبويبات: مستند واحد
+            if !openAsTabs, let one = p.string(forKey: "active_tab") ?? open.last { open = [one] }
             for id in open where library.contains(where: { $0.id == id && !$0.locked }) { openDocument(id, activate: false) }
             if let a = p.string(forKey: "active_tab"), tabs.contains(where: { $0.id == a }) { activeId = a }
         }
@@ -1362,19 +1374,14 @@ final class AppController: ObservableObject {
             }
             // (لاحقًا: تُفتح المستندات السابقة أثناء إنشاء AppController نفسه)
             DispatchQueue.main.async { [weak s] in s?.warmText() }
-            if !openAsTabs, let cur = activeId, let i = tabs.firstIndex(where: { $0.id == cur }) {
-                tabs[i].finishInlineEdit()
-                tabs[i].takePicture()
-                tabs[i].flush()
-                tabs[i].keepPicture()
-                tabs[i].closed()
-                tabs[i] = s
-            } else {
-                tabs.append(s)
-            }
+            tabs.append(s)
         }
         update(id) { $0.lastOpened = nowMs() }
-        if activate { self.activate(id) }
+        if activate {
+            self.activate(id)
+            // بلا تبويبات: الجديد يحل محل المفتوح
+            if !openAsTabs { keepOnly(id) }
+        }
         saveSession()
     }
 
@@ -1453,9 +1460,18 @@ final class AppController: ObservableObject {
     func openSplit(_ id: String) {
         openDocument(id, activate: false)
         withAnimation(Motion.enter) { splitId = id }
+        if !openAsTabs { keepOnly(activeId) }
     }
 
-    func closeSplit() { withAnimation(Motion.enter) { splitId = nil } }
+    func closeSplit() {
+        withAnimation(Motion.enter) { splitId = nil }
+        if !openAsTabs { keepOnly(activeId) }
+    }
+
+    /// يغلق كل المستندات المفتوحة إلا هذا وما يُعرض بجانبه.
+    private func keepOnly(_ id: String?) {
+        for t in tabs.map({ $0.id }) where t != id && t != splitId { closeTab(t, wait: false) }
+    }
 
     private func saveSession() {
         prefs.set(tabs.map { $0.id }, forKey: "open_tabs")

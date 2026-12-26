@@ -6,11 +6,14 @@ import Combine
 struct PDFReaderView: UIViewRepresentable {
     @ObservedObject var session: DocSession
     @EnvironmentObject var app: AppController
+    /// ما يغطيه شريط الأدوات العائم من أعلى العارض (بلا تبويبات): الصفحة تمر تحته ولا تبدأ خلفه.
+    var topInset: CGFloat = 0
 
     func makeCoordinator() -> PDFCoordinator { PDFCoordinator(session) }
 
     func makeUIView(context: Context) -> ReaderHostView {
         let host = ReaderHostView()
+        host.topInset = topInset
         let v = host.pdfView
         v.displayMode = .singlePageContinuous
         v.displayDirection = .vertical
@@ -39,6 +42,7 @@ struct PDFReaderView: UIViewRepresentable {
     func updateUIView(_ host: ReaderHostView, context: Context) {
         host.pdfView.backgroundColor = Self.desk(UIColor(Palette.readerDesk), night: app.nightPages)
         host.night.isHidden = !app.nightPages
+        host.topInset = topInset
         context.coordinator.setNight(app.nightPages)
         context.coordinator.refreshTools()
     }
@@ -73,6 +77,23 @@ final class ReaderHostView: UIView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    /// هامش أعلى المحتوى. صفر: لا نلمس هوامش العارض.
+    var topInset: CGFloat = 0 { didSet { if topInset != oldValue { applyInset() } } }
+    private var ownInset: CGFloat = 0
+
+    /// يضع الهامش، ويعيده إن غيّره PDFKit. وما كان على أول المستند يبقى على أوله.
+    func applyInset() {
+        guard topInset > 0 || ownInset > 0, let sv = PDFCoordinator.scrollView(in: pdfView) else { return }
+        let now = sv.contentInset.top
+        let want = now == ownInset ? topInset : max(now, topInset)
+        ownInset = want
+        guard now != want else { return }
+        let atTop = sv.contentOffset.y <= 1 - sv.adjustedContentInset.top
+        sv.contentInset.top = want
+        sv.verticalScrollIndicatorInsets.top = want
+        if atTop { sv.contentOffset.y = -sv.adjustedContentInset.top }
+    }
 
     /// بناء العارض الحي (مرة واحدة).
     var build: (() -> Void)?
@@ -115,6 +136,7 @@ final class ReaderHostView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         pdfView.frame = bounds
+        applyInset()
         night.frame = bounds
         if let v = cover, bounds.width > 0 {
             // تغيّر حجم العارض (دوران، درج): الصورة لم تعد تطابقه
@@ -179,12 +201,14 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
         session.anchorHook = { [weak self] a in self?.windowRect(a) }
         session.viewportHook = { [weak self] in
             guard let v = self?.pdfView else { return nil }
-            return v.convert(v.bounds, to: nil)
+            return v.convert(self?.clear ?? v.bounds, to: nil)
         }
         // الأشرطة فوق العناصر تتبعها مع التمرير والتكبير
         DispatchQueue.main.async { [weak self] in
             guard let self, let v = self.pdfView, let sv = PDFCoordinator.scrollView(in: v) else { return }
             sv.publisher(for: \.contentOffset).sink { [weak self] _ in self?.session.geo.tick &+= 1; self?.noteScroll() }.store(in: &self.bag)
+            self.host?.applyInset()
+            sv.publisher(for: \.contentInset).sink { [weak self] _ in self?.host?.applyInset() }.store(in: &self.bag)
         }
         session.scrubHook = { [weak self] f in self?.scrub(f) }
         session.trayDropHook = { [weak self] wp, done in
@@ -192,7 +216,7 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
             var hit: (Int, CGPoint)? = nil
             if let wp {
                 let p = v.convert(wp, from: nil)
-                if v.bounds.contains(p) { hit = self.pagePoint(p) }
+                if self.clear.contains(p) { hit = self.pagePoint(p) }
             }
             self.highlightDrop(done ? nil : hit.flatMap { self.session.pageId($0.0) })
             return hit
@@ -236,7 +260,13 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
                     let move = nav != self.shownNav
                     self.shownNav = nav
                     v.setCurrentSelection(sel, animate: move)
-                    if move { v.go(to: sel) }
+                    if move {
+                        v.go(to: sel)
+                        if self.inset > 0, let pg = sel.pages.first {
+                            let top = v.convert(sel.bounds(for: pg), from: pg).minY, room = self.inset + 70
+                            if top < room { self.scroll(by: top - room) }
+                        }
+                    }
                 } else {
                     v.clearSelection()
                 }
@@ -329,7 +359,7 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
     func visibleCenter(_ i: Int) -> CGPoint? {
         guard let v = pdfView, let page = v.document?.page(at: i) else { return nil }
         let r = v.convert(page.bounds(for: v.displayBox), from: page)
-        let vis = r.intersection(v.bounds)
+        let vis = r.intersection(clear)
         guard !vis.isNull, r.height > 1 else { return nil }
         let size = session.pageSize(i)
         return CGPoint(x: size.width / 2, y: (vis.midY - r.minY) / r.height * size.height)
@@ -487,6 +517,24 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
     private func go(_ i: Int, animated: Bool = true) {
         guard let v = pdfView, let p = v.document?.page(at: i) else { return }
         v.go(to: p)
+        // PDFKit يضع أعلى الصفحة على أعلى العارض: تنزل تحت الشريط العائم
+        guard inset > 0 else { return }
+        v.layoutIfNeeded()
+        scroll(by: v.convert(p.bounds(for: v.displayBox), from: p).minY - inset - 10)
+    }
+
+    /// ما يغطيه الشريط العائم من أعلى العارض، والباقي الظاهر منه.
+    private var inset: CGFloat { host?.topInset ?? 0 }
+    private var clear: CGRect {
+        guard let b = pdfView?.bounds else { return .zero }
+        return CGRect(x: b.minX, y: b.minY + inset, width: b.width, height: max(0, b.height - inset))
+    }
+
+    private func scroll(by dy: CGFloat) {
+        guard let v = pdfView, let sv = PDFCoordinator.scrollView(in: v) else { return }
+        let minY = -sv.adjustedContentInset.top
+        let maxY = max(minY, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
+        sv.setContentOffset(CGPoint(x: sv.contentOffset.x, y: min(max(sv.contentOffset.y + dy, minY), maxY)), animated: false)
     }
 
     private func zoom(_ f: CGFloat) {
@@ -506,9 +554,9 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
         } else {
             v.autoScales = false
             let b = p.bounds(for: v.displayBox)
-            let k = min(v.bounds.width / b.width, (v.bounds.height - 20) / b.height)
+            let k = min(v.bounds.width / b.width, (clear.height - 20) / b.height)
             v.scaleFactor = k
-            v.go(to: p)
+            if let i = v.document?.index(for: p) { go(i) }
         }
         scaleChanged()
     }

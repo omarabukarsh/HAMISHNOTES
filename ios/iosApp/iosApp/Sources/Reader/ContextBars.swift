@@ -319,7 +319,7 @@ struct PasteBar: View {
             if clipboard.clip != nil {
                 CtxBtn(label: L("لصق", "Paste"), primary: true) { session.pasteAt = nil; session.pasteClip(point.page, at: point.at) }
             }
-            CtxBtn(label: L("صورة", "Image")) { session.pasteAt = nil; session.trayMode = "photos" }
+            CtxBtn(label: L("صورة", "Image")) { session.pasteAt = nil; session.openTray("photos") }
             CtxBtn(label: L("مربع نص", "Text box")) {
                 session.pasteAt = nil
                 guard let pid = session.pageId(point.page) else { return }

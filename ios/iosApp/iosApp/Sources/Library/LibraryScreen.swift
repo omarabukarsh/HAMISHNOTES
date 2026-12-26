@@ -127,11 +127,11 @@ struct LibraryScreen: View {
                 if app.activeId == nil { LibraryKeyCommands() }
                 if wide { Spine(sheet: $sheet) }
                 page(wide)
-                    .padding(.top, wide && !app.tabs.isEmpty ? LibraryFrame.drop : 0)
+                    .padding(.top, wide && app.tabBarShown ? LibraryFrame.drop : 0)
             }
             .background {
                 Group {
-                    if wide { LibraryFrame(side: Spine.width, bar: !app.tabs.isEmpty) } else { Lib.bg }
+                    if wide { LibraryFrame(side: Spine.width, bar: app.tabBarShown) } else { Lib.bg }
                 }
                 .ignoresSafeArea()
             }

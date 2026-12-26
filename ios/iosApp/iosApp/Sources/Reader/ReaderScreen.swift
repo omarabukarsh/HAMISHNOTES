@@ -49,6 +49,14 @@ private struct ReaderContent: View {
     @State private var drawerShift: CGFloat = 0
     @State private var drawerPad: CGFloat = 0
     @State private var drawerToken = 0
+    /// ارتفاع شريط الأدوات وهو عائم فوق الصفحة (آخر قياس: فلا يتغير مقاس العارض بعد أول رسم).
+    @State private var barH = ReaderContent.lastBar
+    private static var lastBar: CGFloat = 66
+
+    /// بلا تبويبات: الشريط عائم والصفحة تمر تحته.
+    private var floating: Bool { !app.openAsTabs }
+    private var under: CGFloat { floating && !app.focusMode ? barH : 0 }
+
     /// نافذة تسجيل المحاضرة (زرها في شريط الإدراج، وعدّادها في شريط الأدوات).
 
     /// شريط الأقلام الثاني مطلوب الآن (يظهر ما لم يكن شريط الإدراج مفتوحًا).
@@ -98,7 +106,21 @@ private struct ReaderContent: View {
                         .scaleEffect(app.toolbarScale, anchor: .top)
                         // خلف بطاقة الأدوات وحولها: نفس كحلي شريط الحالة والتبويبات (مثل أندرويد)
                         .frame(maxWidth: .infinity)
-                        .background(Palette.chromeRail.ignoresSafeArea(edges: .horizontal))
+                        .background(alignment: .top) {
+                            if floating {
+                                // الصفحة تتلاشى تحت الساعة والبطارية
+                                LinearGradient(colors: [Palette.readerDesk, Palette.readerDesk.opacity(0)], startPoint: .top, endPoint: .bottom)
+                                    .frame(height: 14).allowsHitTesting(false)
+                            } else {
+                                Palette.chromeRail.ignoresSafeArea(edges: .horizontal)
+                            }
+                        }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                            guard h > 1, h != barH else { return }
+                            barH = h
+                            Self.lastBar = h
+                        }
+                        .zIndex(2)
                     if s.ocrRunning {
                         VStack(spacing: 0) {
                             Text(L("جارٍ قراءة النص… \(s.ocrProgress) / \(s.pageCount)", "Reading text… \(s.ocrProgress) / \(s.pageCount)"))
@@ -107,15 +129,17 @@ private struct ReaderContent: View {
                             ProgressView(value: Double(s.ocrProgress), total: Double(max(1, s.pageCount))).tint(Palette.goldDeep)
                         }
                         .background(Palette.goldSoft)
+                        .zIndex(1)
                     }
                 }
                 ZStack {
                     // على الشاشة العريضة: المستند ينزاح بجانب درج الصفحات بدل أن يُغطّى (انظر drawerMoved)
-                    PDFReaderView(session: s)
+                    PDFReaderView(session: s, topInset: under)
                         .padding(.leading, drawerPad)
                         .offset(x: drawerShift)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .clipped()
+                        .padding(.top, -under)
                         .onChange(of: s.drawerOpen) { _, open in drawerMoved(open) }
                         .onAppear { if s.drawerOpen { drawerPad = drawerSpace } }
                     #if DEBUG
@@ -146,8 +170,8 @@ private struct ReaderContent: View {
                     .animation(Motion.enter, value: s.pageMenuOpen)
                     // نافذة الصور والملصقات تخرج من فتحة عند زرها وتنثني عائدة إليها (مثل نوافذ الشريط)
                     // تخرج من زرها (أسفل وسطه)، وإن لم يُعرف مكانه فمن مكان اللمسة
-                    let photosFrom = TrayAnchors.rects["photos"].map { CGPoint(x: $0.midX, y: $0.maxY) } ?? trayOrigins.point("photos", shown: s.trayMode == "photos")
-                    let stickersFrom = TrayAnchors.rects["stickers"].map { CGPoint(x: $0.midX, y: $0.maxY) } ?? trayOrigins.point("stickers", shown: s.trayMode == "stickers")
+                    let photosFrom = TrayAnchors.shared.rect(s.id, "photos").map { CGPoint(x: $0.midX, y: $0.maxY) } ?? trayOrigins.point("photos", shown: s.trayMode == "photos")
+                    let stickersFrom = TrayAnchors.shared.rect(s.id, "stickers").map { CGPoint(x: $0.midX, y: $0.maxY) } ?? trayOrigins.point("stickers", shown: s.trayMode == "stickers")
                     // النافذة وحدها هي التي تنثني (لا الشاشة كلها)، ومكانها تحت زرها (trayPlacement في أندرويد)
                     ZStack {
                         if let mode = s.trayMode {
@@ -155,7 +179,7 @@ private struct ReaderContent: View {
                                 .transition(.edgeTray(mode == "photos" ? photosFrom : stickersFrom))
                         }
                     }
-                    .modifier(TrayPlacement(anchor: TrayAnchors.rects[s.trayMode ?? lastTray]))
+                    .modifier(TrayPlacement(doc: s.id, mode: s.trayMode ?? lastTray))
                     .animation(Motion.enter, value: s.trayMode)
                     .onChange(of: s.trayMode) { _, m in if let m { lastTray = m } }
                     let undoShown = !app.focusMode && app.toolVisible("undo") && !s.drawerOpen
@@ -404,6 +428,8 @@ private struct ReaderTopBar: View {
     @State private var settingsFor: String? = nil
     @State private var lassoMenu = false
     @State private var autoFont = false
+    /// عرض البطاقة: على الضيقة زر المكتبة أيقونة بلا اسم
+    @State private var cardWidth = UIScreen.main.bounds.width
 
     var body: some View {
         // بطاقة الأدوات (B6) على الجهاز اللوحي (مثل أندرويد):
@@ -436,8 +462,10 @@ private struct ReaderTopBar: View {
             endGroup
         }
         .padding(.horizontal, 2).padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: Chrome.toolbarRadius, style: .continuous).fill(Palette.chromeBg))
-        .padding(.horizontal, 12).padding(.bottom, 8)
+        .background(RoundedRectangle(cornerRadius: Chrome.toolbarRadius, style: .continuous).fill(Palette.chromeBg)
+            .shadow(color: .black.opacity(app.openAsTabs ? 0 : 0.24), radius: 7, y: 3))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cardWidth = $0 }
+        .padding(.horizontal, 12).padding(.top, app.openAsTabs ? 0 : 4).padding(.bottom, app.openAsTabs ? 8 : 4)
         // أداة من اليسار: الدرج ومربع النص المفتوح يُغلقان (النص والملاحظة أطفأهما AppController)
         .onChange(of: app.leftToolPick) { _, _ in
             if s.trayMode != nil { s.trayMode = nil }
@@ -448,6 +476,20 @@ private struct ReaderTopBar: View {
     /// الطرف الأول: درج الصفحات، ثم العلامة والمؤقت والقراءة فقط.
     private var startGroup: some View {
         HStack(spacing: 0) {
+            // بلا تبويبات: العودة إلى المكتبة من هنا
+            if !app.openAsTabs && s.id == app.activeId {
+                Button { app.activate(nil) } label: {
+                    HStack(spacing: 7) {
+                        PhIcon("ph_books_fill", Palette.chromeFg, 20)
+                        if cardWidth >= 1000 { Text(L("المكتبة", "Library")).font(Fonts.sans(14, .bold)).foregroundColor(Palette.chromeFg).lineLimit(1).fixedSize() }
+                    }
+                    .padding(.horizontal, 12).frame(minWidth: 48).frame(height: 48).contentShape(Rectangle())
+                }
+                .buttonStyle(PressScale())
+                .accessibilityLabel(L("المكتبة", "Library"))
+                .accessibilityIdentifier("reader-library")
+                ToolbarSep()
+            }
             chromeButton(on: s.drawerOpen, bg: Palette.chromeChip) { s.drawerOpen.toggle() } content: {
                 PhIcon(s.drawerOpen ? "ph_pages_fill" : "ph_pages", chromeTint(s.drawerOpen), 24)
             }
@@ -603,6 +645,7 @@ private struct ReaderTopBar: View {
             TBtn(selected: s.insertBarOpen, toggle: true, action: {
                 withAnimation(Motion.enter) { s.toggleInsert() }
             }) { PhIcon(s.insertBarOpen ? "ph_caret_up" : "ph_caret_down", Palette.chromeFg, 20, L("أدوات الإدراج", "Insert tools")) }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { TrayAnchors.shared.set(s.id, "arrow", $0) }
         }
     }
     /// «⋮» خيارات الصفحة والإعدادات: ثابت دائمًا في آخر الشريط.
@@ -780,13 +823,13 @@ private struct InsertBar: View {
                 TBtn(selected: s.trayMode == "photos", action: { openTray("photos") }) {
                     PhIcon("ph_image", barTint(s.trayMode == "photos"), 22, L("صورة", "Image"))
                 }
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { TrayAnchors.rects["photos"] = $0 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { TrayAnchors.shared.set(s.id, "photos", $0) }
             }
             if v("stickers") {
                 TBtn(selected: s.trayMode == "stickers", action: { openTray("stickers") }) {
                     PhIcon("ph_sticker", barTint(s.trayMode == "stickers"), 22, L("ملصقات", "Stickers"))
                 }
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { TrayAnchors.rects["stickers"] = $0 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { TrayAnchors.shared.set(s.id, "stickers", $0) }
             }
             if v("text") {
                 // نقرة تفعّل أداة النص، ونقرة ثانية (أو أثناء الكتابة في مربع) تفتح نافذة مربع النص

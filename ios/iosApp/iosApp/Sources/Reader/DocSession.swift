@@ -71,6 +71,11 @@ final class DocSession: ObservableObject, Identifiable {
     /// آخر كلمة بُحث عنها: خانة البحث لا تعيد البحث نفسه (فلا تقفز النتائج بعد فتح نتيجة من المكتبة).
     private(set) var lastSearched = ""
     @Published var trayMode: String? = nil      // "stickers" أو "photos"
+    /// يفتح نافذة الصور أو الملصقات من أي مكان: شريط الإدراج يظهر معها لتكون تحت زرها.
+    func openTray(_ mode: String) {
+        insertBarOpen = true
+        trayMode = mode
+    }
     @Published var mapOpen = false
     /// نصوص من الملخصات تُوضع الآن في الخريطة (تفتح الخريطة لاختيار مكانها).
     @Published var mapPlacing: [String]? = nil

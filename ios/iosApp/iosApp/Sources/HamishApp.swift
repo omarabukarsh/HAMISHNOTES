@@ -103,7 +103,7 @@ struct RootView: View {
             ImportProgressOverlay()
                 .zIndex(10)
             VStack(spacing: 0) {
-                if !app.tabs.isEmpty && !(app.focusMode && app.activeId != nil) { TabBar() }
+                if app.tabBarShown && !(app.focusMode && app.activeId != nil) { TabBar() }
                 ZStack {
                     if let id = app.activeId, let active = app.tabs.first(where: { $0.id == id }) {
                         if let sid = app.splitId, sid != id, let second = app.tabs.first(where: { $0.id == sid }), !app.focusMode {
@@ -125,10 +125,14 @@ struct RootView: View {
             .background {
                 // شريط التبويبات أزرق داكن في المظهرين، أما نص شريط الحالة فيتبع المظهر (داكن في الفاتح):
                 // في الفاتح تبقى المنطقة خلف شريط الحالة فاتحة (لون الدرج كما في أندرويد) كي تُقرأ الساعة والبطارية
-                let base = app.tabs.isEmpty ? Lib.bg : Palette.tabRail
+                // بلا تبويبات: لا أزرق في الأعلى، بل لون ما تحته (المكتبة، أو ما حول الصفحة، أو رأس الخريطة)
+                let bar = app.tabBarShown
+                let open = app.tabs.first { $0.id == app.activeId }
+                let plain = open == nil ? Lib.bg : (open?.isMap == true ? Palette.surface : Palette.readerDesk)
+                let base = bar ? Palette.tabRail : plain
                 GeometryReader { g in
                     VStack(spacing: 0) {
-                        (ThemeState.light ? (app.tabs.isEmpty ? Lib.bg : Scheme.drawer) : base).frame(height: g.safeAreaInsets.top)
+                        (ThemeState.light && bar ? Scheme.drawer : base).frame(height: g.safeAreaInsets.top)
                         base
                     }
                     .ignoresSafeArea()

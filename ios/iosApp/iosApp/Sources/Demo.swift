@@ -533,7 +533,7 @@ enum Demo {
             case "menu": s.pageMenuOpen = true
             case "penbar": c.selectTool(.fountain); c.penBarOpen = true
             case "highlighter": c.toolbarStyle = .classic; c.selectTool(.highlighter)
-            case "stickers": s.trayMode = "stickers"
+            case "stickers": s.openTray("stickers")
             case "map": s.mapOpen = true
             case "mapmulti": MindMapView.demoMultiSelect = true; s.mapOpen = true
             case "summaryjump":
@@ -563,7 +563,7 @@ enum Demo {
                     s.textSel = pg.selection(for: NSRange(location: min(30, n / 4), length: min(220, n / 2)))
                 }
             case "night": c.nightPages = true
-            case "photos": s.trayMode = "photos"
+            case "photos": s.openTray("photos")
             case "tapemenu":
                 c.tapeActive = true
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { c.tapeMenuOpen = true }
@@ -577,7 +577,7 @@ enum Demo {
                 let pg = s.currentPage
                 let sz = s.pageSize(pg)
                 loop(open: { s.pasteAt = PastePoint(page: pg, at: CGPoint(x: sz.width * 0.5, y: sz.height * 0.06)) }, close: { s.pasteAt = nil })
-            case "anim-stickers": loop(open: { s.trayMode = "stickers" }, close: { s.trayMode = nil })
+            case "anim-stickers": loop(open: { s.openTray("stickers") }, close: { s.trayMode = nil })
             case "anim-tape":
                 c.tapeActive = true
                 loop(open: { c.tapeMenuOpen = true }, close: { c.tapeMenuOpen = false })

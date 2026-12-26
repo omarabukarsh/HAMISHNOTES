@@ -664,12 +664,12 @@ final class ShotsUITests: XCTestCase {
             let placed = a.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Sticker added'")).firstMatch
             let from = el(a, "tray-sticker-" + (tag.isEmpty ? "volcano" : "winter")).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             held("334-page-dragging" + tag) {
-                from.press(forDuration: 0.05, thenDragTo: a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: tag.isEmpty ? 0.6 : 0.75)), withVelocity: 300, thenHoldForDuration: 5)
+                from.press(forDuration: 0.05, thenDragTo: a.coordinate(withNormalizedOffset: CGVector(dx: 0.78, dy: tag.isEmpty ? 0.6 : 0.75)), withVelocity: 300, thenHoldForDuration: 5)
             }
             XCTAssertTrue(placed.waitForExistence(timeout: 3), "السحب من الدرج لم يضع الملصق \(tag)")
             save("329-page-placed" + tag)
             // اتجاهات وسرعات أخرى: كل سحب جانبي يضع ملصقًا، والسحب العمودي يمرر الدرج فقط
-            for (k, dx, dy, v) in [("oasis", 0.3, 0.45, 150), ("peaks", 0.45, 0.35, 600), ("lighthouse", 0.2, 0.7, 1000)] as [(String, CGFloat, CGFloat, CGFloat)] {
+            for (k, dx, dy, v) in [("oasis", 0.72, 0.45, 150), ("peaks", 0.85, 0.35, 600), ("lighthouse", 0.8, 0.7, 1000)] as [(String, CGFloat, CGFloat, CGFloat)] {
                 sleep(4)
                 XCTAssertFalse(placed.exists)
                 el(a, "tray-sticker-" + k).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
@@ -709,6 +709,50 @@ final class ShotsUITests: XCTestCase {
         open(a, "decor")
         save("330-newnote-ar")
         a.terminate()
+    }
+
+    /// بلا تبويبات: شريط الأدوات عائم وفيه زر المكتبة، ونافذتا الملصقات والصور تحت زرهما.
+    func testNoTabs() {
+        func el(_ a: XCUIApplication, _ id: String) -> XCUIElement { a.descendants(matching: .any).matching(identifier: id).firstMatch }
+        for (mode, tag) in [("-hamishLight", ""), ("-hamishDark", "-dark")] {
+            let a = launch("penbar", ["-hamishEnglish", mode, "-open_as_tabs", "NO"])
+            let home = el(a, "reader-library")
+            XCTAssertTrue(home.waitForExistence(timeout: 25), "زر المكتبة غير موجود")
+            sleep(5)
+            XCTAssertFalse(a.buttons["Close tab"].firstMatch.exists, "شريط التبويبات ظاهر")
+            save("360-notabs" + tag)
+            // صفحة أخرى: أعلاها تحت الشريط لا خلفه
+            a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).press(forDuration: 0.05, thenDragTo: a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)), withVelocity: 400, thenHoldForDuration: 0.3)
+            sleep(2)
+            save("361-notabs-scrolled" + tag)
+            a.buttons["Insert tools"].firstMatch.tap()
+            sleep(1)
+            for (b, id, n) in [("Stickers", "sticker-tab-medical", "362-stickers"), ("Image", "", "363-photos")] {
+                let button = a.buttons[b].firstMatch
+                XCTAssertTrue(button.waitForExistence(timeout: 4), "لا زر \(b)")
+                button.tap()
+                sleep(2)
+                save(n + tag)
+                let close = el(a, "tray-close")
+                XCTAssertTrue(close.exists, "النافذة لم تُفتح \(b)")
+                let mid = close.frame.maxX + 12 - 145
+                XCTAssertEqual(mid, button.frame.midX, accuracy: 40, "النافذة ليست تحت زرها \(b)")
+                XCTAssertGreaterThan(close.frame.minY, button.frame.maxY, "النافذة فوق زرها \(b)")
+                if !id.isEmpty { XCTAssertTrue(el(a, id).exists) }
+                close.tap()
+                sleep(1)
+            }
+            home.tap()
+            XCTAssertTrue(el(a, "order-side-Pharmacology").waitForExistence(timeout: 8), "المكتبة لم تُفتح")
+            sleep(2)
+            XCTAssertFalse(a.buttons["Close tab"].firstMatch.exists, "شريط التبويبات ظاهر في المكتبة")
+            save("364-library" + tag)
+            a.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'demo'")).firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+            XCTAssertTrue(home.waitForExistence(timeout: 8), "المستند لم يُفتح من المكتبة")
+            sleep(2)
+            save("365-back" + tag)
+            a.terminate()
+        }
     }
 
     /// البنود 5–8: تكبير الملصق وتدويره على الصفحة، و⋮ للمجلدات، وتحديدها بالضغط المطوّل والتمرير، ومشاركة كل موضوع في ملف.
@@ -804,7 +848,7 @@ final class ShotsUITests: XCTestCase {
             a.terminate()
 
             // الملصق على الصفحة: يوضع بنقرة، ثم يُكبَّر من الزاوية ويُدوَّر من المقبض
-            a = launch("stickers", args)
+            a = launch("stickers", args + ["-hamishPage"])
             let page = el(a, "page-area")
             XCTAssertTrue(el(a, "sticker-tab-flowers").waitForExistence(timeout: 25))
             sleep(4)
@@ -813,7 +857,7 @@ final class ShotsUITests: XCTestCase {
             el(a, "tray-sticker-heart").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             sleep(1)
             let W = page.frame.width
-            let c = CGPoint(x: max(page.frame.minX, 0) + min(W, a.frame.width) * 0.45, y: a.frame.height * 0.5)
+            let c = CGPoint(x: max(page.frame.minX, 0) + min(W, a.frame.width) * 0.75, y: a.frame.height * 0.5)
             at(a, c.x, c.y).tap()
             sleep(2)
             save("350-frame" + tag)

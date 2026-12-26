@@ -560,6 +560,26 @@ final class ShotsUITests: XCTestCase {
             save("320-cover-medical" + tag)
             open(a, "flowers")
             if tag.isEmpty { el(a, "sticker-tile-rose").tap(); el(a, "sticker-tile-daisy").tap() }
+            if !tag.isEmpty {
+                // آخر ما استُخدم أولًا، ثم حذف وتراجع وحذف
+                let d = el(a, "sticker-tile-daisy").frame, r = el(a, "sticker-tile-rose").frame
+                XCTAssertTrue(d.minY == r.minY && d.minX < r.minX, "الترتيب لا يتبع آخر استخدام")
+                func remove(_ shot: String?) {
+                    el(a, "sticker-tile-lotus").press(forDuration: 1)
+                    XCTAssertTrue(a.buttons["Delete"].firstMatch.waitForExistence(timeout: 4), "لا أمر حذف")
+                    sleep(1)
+                    if let shot { save(shot) }
+                    a.buttons["Delete"].firstMatch.tap()
+                    sleep(1)
+                    XCTAssertFalse(el(a, "sticker-tile-lotus").exists, "لم يُحذف")
+                }
+                remove("331-sticker-delete")
+                save("332-sticker-undo")
+                a.buttons["Undo"].firstMatch.tap()
+                sleep(1)
+                XCTAssertTrue(el(a, "sticker-tile-lotus").exists, "التراجع لا يعيده")
+                remove(nil)
+            }
             save("321-cover-flowers" + tag)
             open(a, "landscapes")
             if tag.isEmpty { el(a, "sticker-tile-oasis").tap() }
@@ -587,6 +607,16 @@ final class ShotsUITests: XCTestCase {
             }
             XCTAssertTrue(el(a, "tray-sticker-lighthouse").waitForExistence(timeout: 5), "الدرج لا يعود إلى آخر مجموعة")
             save("328-page-landscapes" + tag)
+            if !tag.isEmpty {
+                // المحذوف في الغلاف محذوف هنا، والاستعادة تعيده
+                open(a, "flowers")
+                XCTAssertFalse(el(a, "tray-sticker-lotus").exists, "الحذف غير مشترك")
+                save("333-page-restore")
+                el(a, "sticker-restore").tap()
+                sleep(1)
+                XCTAssertTrue(el(a, "tray-sticker-lotus").exists, "الاستعادة لا تعيده")
+                open(a, "landscapes")
+            }
             // سحب بالإصبع من الدرج إلى الصفحة
             let from = el(a, "tray-sticker-" + (tag.isEmpty ? "volcano" : "winter")).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             from.press(forDuration: 0.05, thenDragTo: a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: tag.isEmpty ? 0.6 : 0.75)), withVelocity: 300, thenHoldForDuration: 0.3)

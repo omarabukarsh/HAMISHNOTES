@@ -113,6 +113,9 @@ struct CoverPaperSheet: View {
     @State private var stickerPick: PhotosPickerItem? = nil
     /// مجموعة الملصقات المعروضة
     @State private var stickerTab = "medical"
+    @ObservedObject private var stickerPrefs = StickerPrefs.shared
+    /// ترتيب الاستخدام لحظة فتح النافذة
+    @State private var stickerOrder = StickerPrefs.shared.recent
     @State private var busy = false
     /// الملصق المحدد على المعاينة.
     @State private var selected: UUID? = nil
@@ -134,6 +137,7 @@ struct CoverPaperSheet: View {
         .environment(\.layoutDirection, .leftToRight)
         .onAppear(perform: start)
         .onDisappear(perform: cleanup)
+        .overlay { UndoBarHost(inDialog: true) }
         .onChange(of: draft.spec.labelled) { _, _ in withAnimation(Motion.enter) { draft.settle() } }
         .onChange(of: imagePick) { _, item in load(item) { img in
             guard let n = CoverFiles.saveImage(img) else { return false }
@@ -581,7 +585,9 @@ struct CoverPaperSheet: View {
                     .buttonStyle(.plain)
                 }
             }
-            StickerTabs(tabs: StickerArt.groups, selection: $stickerTab).padding(.bottom, 8)
+            let groups = stickerPrefs.visible(StickerArt.groups, order: stickerOrder)
+            let shown = groups.first { $0.id == stickerTab } ?? groups.first
+            StickerTabs(tabs: groups, selection: Binding(get: { shown?.id ?? "" }, set: { stickerTab = $0 })).padding(.bottom, 8)
             group {
                 let count = Dictionary(draft.stickers.map { ($0.key, 1) }, uniquingKeysWith: +)
                 let own = count.keys.filter { $0.hasPrefix(CoverFiles.stickerImg) }.sorted()
@@ -595,19 +601,28 @@ struct CoverPaperSheet: View {
                         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.navySoft))
                     }
                     .buttonStyle(.plain)
-                    ForEach(own + (StickerArt.groups.first { $0.id == stickerTab }?.keys ?? []), id: \.self) { stickerTile($0, count[$0] ?? 0) }
+                    // بلغ الحد: تُحذف واحدة من الغلاف أولًا
+                    .disabled(full)
+                    ForEach(own + (shown?.keys ?? []), id: \.self) { stickerTile($0, count[$0] ?? 0, full) }
                 }
                 .padding(12)
-                // بلغ الحد: تُحذف واحدة من الغلاف أولًا
-                .disabled(full)
                 .opacity(full ? 0.5 : 1)
             }
+            HStack(spacing: 12) {
+                Text(L("اضغط مطوّلًا على ملصق لحذفه", "Long-press a sticker to delete it")).font(Fonts.sans(12)).foregroundColor(Palette.textSecondary)
+                Spacer(minLength: 0)
+                RestoreStickersButton()
+            }
+            .padding(.horizontal, 4).padding(.top, 6).frame(minHeight: 36)
         }
     }
 
     /// كل ضغطة تضيف نسخة إلى الغلاف، والرقم عدد نسخه.
-    private func stickerTile(_ st: String, _ n: Int) -> some View {
-        Button { withAnimation(Motion.enter) { selected = draft.addSticker(st) } } label: {
+    private func stickerTile(_ st: String, _ n: Int, _ full: Bool) -> some View {
+        Button {
+            withAnimation(Motion.enter) { selected = draft.addSticker(st) }
+            StickerPrefs.shared.use(st)
+        } label: {
             StickerIcon(key: st, size: 34)
                 .frame(maxWidth: .infinity).frame(height: 62)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(n > 0 ? Palette.goldSoft : .clear))
@@ -621,8 +636,21 @@ struct CoverPaperSheet: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(full)
         .accessibilityIdentifier("sticker-tile-" + st)
         .accessibilityValue("\(n)")
+        .contextMenu {
+            Button(role: .destructive) { deleteSticker(st) } label: { Label(L("حذف", "Delete"), systemImage: "trash") }
+        }
+    }
+
+    /// الجاهز يُحذف من القوائم. وصورة المستخدم لا مكان لها إلا هذا الغلاف، فتُزال نسخها منه.
+    private func deleteSticker(_ st: String) {
+        guard st.hasPrefix(CoverFiles.stickerImg) else { StickerPrefs.shared.deleteWithUndo(st); return }
+        let before = draft.stickers
+        withAnimation(Motion.enter) { draft.stickers.removeAll { $0.key == st }; selected = nil }
+        UndoBar.shared.show(L("حُذف الملصق", "Sticker deleted"), L("يمكنك التراجع خلال 10 ثوانٍ", "You can undo it for 10 seconds"),
+                            onUndo: { draft.stickers = before })
     }
 
     // ---------- الورق

@@ -794,6 +794,7 @@ final class DocSession: ObservableObject, Identifiable {
             aspect = img.size.width / max(1, img.size.height)
             width = aspect > 1.5 ? 0.26 : 0.16
         }
+        StickerPrefs.shared.use(key)
         let item = placed(file: "sticker:" + key, page: p, pid: pid, width: width, aspect: aspect, at: point, index: 0)
         upsertImage(item)
         selectedImage = item.id

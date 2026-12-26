@@ -78,4 +78,44 @@ final class StickerArtTests: XCTestCase {
         print("STICKERS 104 @192: \(Int(ms)) ms")
         XCTAssertLessThan(ms, 5000)
     }
+
+    private func freshPrefs() -> (UserDefaults, StickerPrefs) {
+        let name = "sticker-tests"
+        let d = UserDefaults(suiteName: name)!
+        d.removePersistentDomain(forName: name)
+        return (d, StickerPrefs(d))
+    }
+
+    /// الأحدث استخدامًا أولًا في مجموعته، والباقي بترتيبه، والتبويبات في أماكنها، ويبقى بعد الإغلاق.
+    func testOrderByLastUse() {
+        let (d, p) = freshPrefs()
+        let opened = p.recent
+        p.use("daisy"); p.use("cat"); p.use("poppy"); p.use("daisy"); p.use("img:x.png")
+        XCTAssertEqual(p.recent, ["daisy", "poppy", "cat"])
+        func keys(_ q: StickerPrefs, _ id: String, _ order: [String]) -> [String] { q.visible(StickerArt.groups, order: order).first { $0.id == id }?.keys ?? [] }
+        // النافذة المفتوحة لا يتبدل ترتيبها
+        XCTAssertEqual(keys(p, "flowers", opened).first, "rose")
+        let again = StickerPrefs(d)
+        XCTAssertEqual(keys(again, "flowers", again.recent).prefix(4), ["daisy", "poppy", "rose", "hibiscus"])
+        XCTAssertEqual(keys(again, "flowers", again.recent).count, 12)
+        XCTAssertEqual(again.visible(StickerArt.groups, order: again.recent).map { $0.id }, StickerArt.groups.map { $0.id })
+        for i in 0..<300 { p.use("k\(i)") }
+        XCTAssertEqual(p.recent.count, StickerPrefs.limit)
+    }
+
+    /// الحذف من القوائم فقط: ما وُضع يبقى يظهر، والمجموعة الفارغة تختفي، والاستعادة تعيد الكل.
+    func testDeleteAndRestore() {
+        let (d, p) = freshPrefs()
+        p.hide("rose")
+        XCTAssertFalse(p.visible(StickerArt.groups, order: []).flatMap { $0.keys }.contains("rose"))
+        let item = ImageItem(id: "i", file: "sticker:rose", page: "p", x: 0, y: 0, w: 100, aspect: 1)
+        XCTAssertNotNil(DocSession.image(docId: "none", item: item))
+        for k in StickerArt.study { p.hide(k) }
+        let again = StickerPrefs(d)
+        XCTAssertFalse(again.visible(StickerArt.groups, order: []).contains { $0.id == "study" })
+        again.show("rose")
+        XCTAssertTrue(again.visible(StickerArt.groups, order: []).flatMap { $0.keys }.contains("rose"))
+        again.restoreAll()
+        XCTAssertEqual(StickerPrefs(d).visible(StickerArt.groups, order: []).flatMap { $0.keys }.count, 104)
+    }
 }

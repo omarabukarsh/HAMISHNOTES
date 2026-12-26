@@ -710,13 +710,25 @@ struct SideTray: View {
     @State private var picks: [PhotosPickerItem] = []
     @State private var importing = false
     @State private var stickerPick: [PhotosPickerItem] = []
-    @State private var deleteSticker: String? = nil
+    @ObservedObject private var prefs = StickerPrefs.shared
+    /// ترتيب الاستخدام لحظة فتح الدرج
+    @State private var recent = StickerPrefs.shared.recent
     /// آخر مجموعة فُتحت
     @AppStorage("sticker_tab") private var tab = "medical"
 
     private var stickerTabs: [StickerArt.Group] {
-        let mine = store.mine.isEmpty ? [] : [StickerArt.Group(id: "mine", title: L("ملصقاتي", "My stickers"), keys: store.mine)]
-        return mine + StickerCategories
+        let mine = store.mine.isEmpty ? [] : [StickerArt.Group(id: "mine", title: L("ملصقاتي", "My stickers"), keys: store.mine.map { "mine:" + $0 })]
+        return prefs.visible(mine + StickerCategories, order: recent)
+    }
+
+    @ViewBuilder private func trayIcon(_ k: String) -> some View {
+        if k.hasPrefix("mine:") {
+            if let img = UIImage(contentsOfFile: Repository.shared.stickersDir.appendingPathComponent(String(k.dropFirst(5))).path) {
+                Image(uiImage: img).resizable().scaledToFit().frame(width: 48, height: 48)
+            }
+        } else {
+            StickerIcon(key: k, size: 44)
+        }
     }
 
     var body: some View {
@@ -739,39 +751,25 @@ struct SideTray: View {
             } else {
                 // ملصقاتي أولًا، ثم المجموعات الجاهزة: تبويب لكل مجموعة
                 let cats = stickerTabs
-                let open = cats.contains { $0.id == tab } ? tab : "medical"
+                let open = cats.contains { $0.id == tab } ? tab : cats.first?.id ?? ""
                 StickerTabs(tabs: cats, selection: Binding(get: { open }, set: { tab = $0 }))
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-                            if open == "mine" {
-                                ForEach(cats[0].keys, id: \.self) { f in
-                                    Button { place(.sticker("mine:" + f)) } label: {
-                                        Group {
-                                            if let img = UIImage(contentsOfFile: Repository.shared.stickersDir.appendingPathComponent(f).path) {
-                                                Image(uiImage: img).resizable().scaledToFit()
-                                            }
-                                        }
-                                        .frame(width: 48, height: 48).frame(width: 56, height: 56)
+                            ForEach(cats.first { $0.id == open }?.keys ?? [], id: \.self) { k in
+                                Button { place(.sticker(k)) } label: {
+                                    trayIcon(k).frame(width: 56, height: 56)
                                         .background(RoundedRectangle(cornerRadius: 12).fill(Palette.surface))
-                                    }
-                                    .trayDraggable("mine:" + f, .sticker("mine:" + f))
-                                    .contextMenu { Button(role: .destructive) { deleteSticker = f } label: { Text(L("حذف", "Delete")) } }
                                 }
-                            } else {
-                                ForEach(cats.first { $0.id == open }?.keys ?? [], id: \.self) { k in
-                                    Button { place(.sticker(k)) } label: {
-                                        StickerIcon(key: k, size: 44).frame(width: 56, height: 56)
-                                            .background(RoundedRectangle(cornerRadius: 12).fill(Palette.surface))
-                                    }
-                                    .trayDraggable(open + ":" + k, .sticker(k))
-                                    .accessibilityIdentifier("tray-sticker-" + k)
+                                .trayDraggable(open + ":" + k, .sticker(k))
+                                .accessibilityIdentifier("tray-sticker-" + k)
+                                .contextMenu {
+                                    Button(role: .destructive) { prefs.deleteWithUndo(k) } label: { Label(L("حذف", "Delete"), systemImage: "trash") }
                                 }
                             }
                         }
-                        if open == "mine" {
-                            Text(L("اضغط مطوّلًا على ملصق لحذفه", "Long-press a sticker to delete it")).font(Fonts.sans(11)).foregroundColor(Palette.textSecondary)
-                        }
+                        Text(L("اضغط مطوّلًا على ملصق لحذفه", "Long-press a sticker to delete it")).font(Fonts.sans(11)).foregroundColor(Palette.textSecondary)
+                        RestoreStickersButton()
                     }
                     .background(TrayDragInstaller())
                 }
@@ -792,10 +790,10 @@ struct SideTray: View {
         .background(RoundedRectangle(cornerRadius: 22).fill(Palette.drawerBg))
         .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
         .onAppear { TrayDrag.shared.session = session }
-        .alert(L("حذف الملصق؟", "Delete sticker?"), isPresented: Binding(get: { deleteSticker != nil }, set: { if !$0 { deleteSticker = nil } })) {
-            Button(L("حذف", "Delete"), role: .destructive) { if let f = deleteSticker { StickerStore.shared.delete(f) }; deleteSticker = nil }
-            Button(L("إلغاء", "Cancel"), role: .cancel) { deleteSticker = nil }
-        } message: { Text(L("يُزال من «ملصقاتي». النسخ الموضوعة على الصفحات تبقى.", "It is removed from “My stickers”. Copies already on pages stay.")) }
+        .onChange(of: store.mine.count) { was, now in
+            // ملصق جديد: أول «ملصقاتي» فورًا
+            if now > was, let f = store.mine.first { recent.insert("mine:" + f, at: 0); tab = "mine" }
+        }
         .onChange(of: picks) { _, items in
             let n = items.count
             for (i, it) in items.enumerated() {
@@ -876,14 +874,10 @@ final class StickerStore: ObservableObject {
         let name = UUID().uuidString + ".png"
         if let d = out.pngData() {
             try? d.write(to: Repository.shared.stickersDir.appendingPathComponent(name))
+            StickerPrefs.shared.use("mine:" + name)
             mine.insert(name, at: 0)
             AppController.shared.say(.done, L("أُضيف إلى «ملصقاتي»", "Added to “My stickers”"))
         }
-    }
-
-    func delete(_ f: String) {
-        try? FileManager.default.removeItem(at: Repository.shared.stickersDir.appendingPathComponent(f))
-        mine.removeAll { $0 == f }
     }
 }
 

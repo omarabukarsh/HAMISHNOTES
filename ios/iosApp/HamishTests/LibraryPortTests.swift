@@ -97,7 +97,7 @@ final class LibraryPortTests: XCTestCase {
         XCTAssertEqual(AppController.moveMessage(total: 3, moved: 3, folder: "Bio/Lab"), "نُقل 3 مستندات إلى «Bio › Lab»")
         XCTAssertEqual(AppController.moveMessage(total: 3, moved: 2, folder: "Bio"), "نُقل مستندان إلى «Bio» · 1 كانت فيه من قبل")
         XCTAssertEqual(AppController.moveMessage(total: 2, moved: 0, folder: "Bio"), "المستندات في «Bio» من قبل")
-        XCTAssertEqual(AppController.moveMessage(total: 12, moved: 12, folder: ""), "أُزيل 12 مستندًا من المادة")
+        XCTAssertEqual(AppController.moveMessage(total: 12, moved: 12, folder: ""), "أُزيل 12 مستندًا من الموضوع")
         I18n.lang = .en
         XCTAssertEqual(AppController.moveMessage(total: 3, moved: 2, folder: "Bio"), "2 documents moved to “Bio” · 1 was already there")
         I18n.lang = .ar

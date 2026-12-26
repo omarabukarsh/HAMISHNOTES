@@ -16,11 +16,11 @@ final class LanguageTests: XCTestCase {
     }
 
     func testPluralWords() {
-        func t(_ n: Int) -> String { L("-", "\(n) {1|document|documents} removed from their subject") }
+        func t(_ n: Int) -> String { L("-", "\(n) {1|document|documents} removed from their topic") }
         I18n.lang = .en
-        XCTAssertEqual([t(1), t(2)], ["1 document removed from their subject", "2 documents removed from their subject"])
+        XCTAssertEqual([t(1), t(2)], ["1 document removed from their topic", "2 documents removed from their topic"])
         I18n.lang = .de
-        XCTAssertEqual([t(1), t(2)], ["1 Dokument aus dem Fach entfernt", "2 Dokumente aus dem Fach entfernt"])
+        XCTAssertEqual([t(1), t(2)], ["1 Dokument aus dem Thema entfernt", "2 Dokumente aus dem Thema entfernt"])
         XCTAssertEqual(I18n.fill("{1|jour|jours}", ["0"], zeroIsOne: true), "jour")
         // كلمة إنجليزية واحدة بمعنيين
         XCTAssertEqual(L("قانوني", "Legal"), "Rechtliches")

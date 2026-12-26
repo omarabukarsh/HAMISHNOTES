@@ -6,36 +6,22 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.net.Uri
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Surface
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,10 +32,9 @@ import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -67,8 +52,64 @@ object StickerStore {
     private lateinit var app: Context
     val mine = mutableStateListOf<File>()
 
+    // ---------------------------------------------------------------- الترتيب والحذف من القوائم
+
+    /** ما استُعمل أو أُضيف، الأحدث أولًا (مشترك بين الغلاف والصفحة). */
+    private val recent = ArrayList<String>()
+    /** ما حذفه المستخدم من القوائم. ما يستعمله من دفاتر وصفحات يبقى، ويمكن استعادته. */
+    val hidden = mutableStateListOf<String>()
+    /** يزيد عند صنع ملصق جديد: القائمة المفتوحة تعيد ترتيبها ليظهر أولًا. */
+    var added by mutableIntStateOf(0)
+        private set
+
+    fun idOf(f: File) = CoverImages.STICKER_MINE + f.name
+
+    private fun prefs() = app.getSharedPreferences("stickers", Context.MODE_PRIVATE)
+    private fun read(key: String): List<String> = try {
+        val a = org.json.JSONArray(prefs().getString(key, "[]"))
+        List(a.length()) { a.getString(it) }
+    } catch (t: Throwable) {
+        emptyList()
+    }
+
+    fun used(id: String) {
+        if (!::app.isInitialized || id.startsWith(CoverImages.STICKER_IMG) || recent.firstOrNull() == id) return
+        recent.remove(id)
+        recent.add(0, id)
+        while (recent.size > 300) recent.removeAt(recent.lastIndex)
+        prefs().edit().putString("recent", org.json.JSONArray(recent).toString()).apply()
+    }
+
+    /** ترتيب القائمة وقت فتحها: لا يتغير تحت إصبع المستخدم وهو يختار. */
+    fun ranks(): Map<String, Int> = recent.withIndex().associate { (i, id) -> id to i }
+
+    /** المعروض من [list]: بلا المحذوف، وآخر ما استُعمل أولًا ثم الباقي بترتيبه. */
+    fun <T> shown(list: List<T>, ranks: Map<String, Int>, id: (T) -> String): List<T> =
+        list.filter { id(it) !in hidden }.sortedBy { ranks[id(it)] ?: Int.MAX_VALUE }
+
+    private fun saveHidden() { prefs().edit().putString("hidden", org.json.JSONArray(hidden.toList()).toString()).apply() }
+
+    /** يحذف الملصق من القوائم مع لوحة «تراجع». */
+    fun hide(id: String) {
+        if (id in hidden) return
+        hidden.add(id)
+        saveHidden()
+        UndoBar.show(
+            L("حُذف الملصق", "Sticker deleted"),
+            L("ما وضعته منه على الأغلفة والصفحات يبقى", "It stays on the covers and pages that use it"),
+            onUndo = { hidden.remove(id); saveHidden() }
+        )
+    }
+
+    fun restoreAll() {
+        hidden.clear()
+        saveHidden()
+    }
+
     fun init(ctx: Context) {
         app = ctx.applicationContext
+        recent.clear(); recent.addAll(read("recent"))
+        hidden.clear(); hidden.addAll(read("hidden"))
         mine.clear()
         dir().listFiles { f -> f.name.endsWith(".png") }?.sortedByDescending { it.lastModified() }?.let { mine.addAll(it) }
     }
@@ -81,12 +122,9 @@ object StickerStore {
         val f = File(dir(), UUID.randomUUID().toString() + ".png")
         f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         mine.add(0, f)
+        used(idOf(f))
+        added++
         return f
-    }
-
-    fun delete(f: File) {
-        f.delete()
-        mine.remove(f)
     }
 
     /** ملصق من صورة: مربع من وسطها بحواف مستديرة. */
@@ -169,7 +207,10 @@ object StickerStore {
     // ---------------------------------------------------------------- الملصقات الجاهزة
 
     /** ملصق جاهز: c: رسم غلاف، e: إيموجي، t: شارة نصية. */
-    class Builtin(val kind: Char, val value: String, val color: Long = 0xFF1B365D)
+    class Builtin(val kind: Char, val value: String, val color: Long = 0xFF1B365D, name: String = value) {
+        /** اسم ثابت لا تغيّره لغة التطبيق؛ والمرسوم باسمه نفسه على الغلاف. */
+        val id = if (kind == 'c') value else "$kind:$name"
+    }
 
     /** المرسومة أولًا، تبويب لكل مجموعة («دراسة» بعدها إيموجيها)، ثم الشارات والإيموجي. */
     val categories: List<Pair<String, List<Builtin>>> get() {
@@ -179,11 +220,11 @@ object StickerStore {
                 if (g.id == "study") emoji("📚 ✏️ 📝 📌 📎 🗂️ ⏰ 💡 ❓ ✅ ❌ ⚠️ 🎯 🔖 🧠 📊 📅 🏆 ⭐ 🔥") else emptyList()
         } + listOf(
             L("تنبيهات", "Labels") to listOf(
-                Builtin('t', L("مهم", "Important"), 0xFFD9467A), Builtin('t', L("امتحان", "Exam"), 0xFF2F6FDB),
-                Builtin('t', L("راجع", "Review"), 0xFFE08A1E), Builtin('t', L("سؤال", "Question"), 0xFF6D4AC2),
-                Builtin('t', L("تعريف", "Definition"), 0xFF0F766E), Builtin('t', L("قاعدة", "Rule"), 0xFF1B365D),
-                Builtin('t', L("مثال", "Example"), 0xFF2E9D6B), Builtin('t', L("ملاحظة", "Note"), 0xFF8C6A1F),
-                Builtin('t', L("احفظ", "Memorize"), 0xFFB4232A), Builtin('t', "✓ " + L("تم", "Done"), 0xFF1F7A4D),
+                Builtin('t', L("مهم", "Important"), 0xFFD9467A, "Important"), Builtin('t', L("امتحان", "Exam"), 0xFF2F6FDB, "Exam"),
+                Builtin('t', L("راجع", "Review"), 0xFFE08A1E, "Review"), Builtin('t', L("سؤال", "Question"), 0xFF6D4AC2, "Question"),
+                Builtin('t', L("تعريف", "Definition"), 0xFF0F766E, "Definition"), Builtin('t', L("قاعدة", "Rule"), 0xFF1B365D, "Rule"),
+                Builtin('t', L("مثال", "Example"), 0xFF2E9D6B, "Example"), Builtin('t', L("ملاحظة", "Note"), 0xFF8C6A1F, "Note"),
+                Builtin('t', L("احفظ", "Memorize"), 0xFFB4232A, "Memorize"), Builtin('t', "✓ " + L("تم", "Done"), 0xFF1F7A4D, "Done"),
                 Builtin('t', "!!", 0xFFB4232A), Builtin('t', "?", 0xFF6D4AC2)
             ),
             L("علوم", "Science") to emoji("🧪 🧬 🦠 🔬 🫀 🫁 🦷 🦴 💊 💉 🩺 ⚗️ 🌡️ 🧫 🩸 👁️ 🦴 ⚛️ 🧲 🌍"),
@@ -245,7 +286,7 @@ object StickerStore {
             }
             val w = if (bmp.width > bmp.height * 1.5f) 0.26f else 0.16f
             AppController.insertImage(s, Uri.fromFile(f), page, width = w, quiet = true, at = at, onDone = onDone)
-            AppController.say(MsgKind.TIP, L("أُضيف الملصق. اسحبه لتحريكه، ومن زاويته لتغيير حجمه", "Sticker added. Drag to move, drag its corner to resize"))
+            AppController.say(MsgKind.TIP, L("أُضيف الملصق. اسحبه لتحريكه، ومن زواياه لتكبيره، ومن المقبض تحته لتدويره", "Sticker added. Drag to move, corners to resize, the round handle to turn"))
         }
     }
 
@@ -262,112 +303,33 @@ object StickerStore {
 internal fun rememberBuiltin(b: StickerStore.Builtin): ImageBitmap? =
     if (b.kind == 'c') rememberStickerArt(b.value, 64.dp) else remember(b) { StickerStore.render(b, 200)?.asImageBitmap() }
 
-/** أداة الملصقات: «ملصقاتي» والملصقات الجاهزة. */
-@OptIn(ExperimentalFoundationApi::class)
+/** قائمة الضغط المطوّل على ملصق: حذفه من القوائم. */
 @Composable
-fun StickerDialog(s: DocSession, onDismiss: () -> Unit) {
-    val cats = remember(I18n.lang) { StickerStore.categories }
-    var tab by remember { mutableStateOf(if (StickerStore.mine.isNotEmpty()) -1 else 0) }
-    var fromPhoto by remember { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf<File?>(null) }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(0.94f).height(560.dp), shape = RoundedCornerShape(22.dp), color = Palette.Background) {
-            Column(Modifier.padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(L("الملصقات", "Stickers"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Palette.NavyText, modifier = Modifier.weight(1f))
-                    TextButton(onClick = onDismiss) { Text(L("إغلاق", "Close")) }
-                }
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    ChoiceChip("★ " + L("ملصقاتي", "My stickers") + " ${StickerStore.mine.size}", tab == -1) { tab = -1 }
-                    cats.forEachIndexed { i, (name, _) -> ChoiceChip(name, tab == i) { tab = i } }
-                }
-                if (tab == -1) {
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(92.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        item { AddTile("＋\n" + L("من صورة", "From photo")) { fromPhoto = true } }
-                        item {
-                            AddTile("＋\n" + L("من رسمي", "From my drawing")) {
-                                AppController.say(MsgKind.TIP, 
-                                    L("حدّد رسمك بأداة التحديد الحر، ثم اضغط «☺ حفظ كملصق»", "Select your drawing with the lasso, then tap “☺ Save as sticker”")
-                                )
-                                onDismiss()
-                            }
-                        }
-                        items(StickerStore.mine.toList(), key = { it.name }) { f ->
-                            val img by produceState<ImageBitmap?>(null, f) {
-                                value = withContext(Dispatchers.IO) { android.graphics.BitmapFactory.decodeFile(f.path)?.asImageBitmap() }
-                            }
-                            Tile(onClick = { StickerStore.place(s, f); onDismiss() }, onLong = { deleting = f }) {
-                                img?.let { Image(it, null, Modifier.fillMaxSize().padding(8.dp)) }
-                            }
-                        }
-                    }
-                    Text(
-                        L("اضغط مطوّلًا على ملصق لحذفه", "Long-press a sticker to delete it"),
-                        fontSize = 11.sp, color = Palette.TextSecondary
-                    )
-                } else {
-                    val list = cats.getOrNull(tab)?.second ?: emptyList()
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(if (list.firstOrNull()?.kind == 't') 120.dp else 76.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        items(list) { b ->
-                            val img = rememberBuiltin(b)
-                            Tile(onClick = { StickerStore.place(s, b); onDismiss() }) {
-                                img?.let { Image(it, null, Modifier.fillMaxSize().padding(8.dp)) }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+internal fun StickerMenu(open: Boolean, id: String, onDismiss: () -> Unit) {
+    DropdownMenu(
+        expanded = open, onDismissRequest = onDismiss, containerColor = Lib.card,
+        shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Lib.line), shadowElevation = 10.dp
+    ) {
+        FolderMenuRow(R.drawable.ph_trash, L("حذف الملصق", "Delete sticker"), danger = true) { onDismiss(); StickerStore.hide(id) }
     }
-    // أداة اختيار الصور في Android (دون إذن للوصول إلى صور الجهاز)
-    val pickPhoto = rememberPhotoPicker(multi = false) { it.firstOrNull()?.let { u -> StickerStore.addFromUri(u) } }
-    LaunchedEffect(fromPhoto) {
-        if (fromPhoto) {
-            fromPhoto = false
-            pickPhoto()
-        }
-    }
-    deleting?.let { f ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text(L("حذف الملصق؟", "Delete sticker?")) },
-            text = { Text(L("يُحذف من «ملصقاتي». ما وضعته منه على الصفحات يبقى.", "It is removed from “My stickers”. Copies already on pages stay.")) },
-            confirmButton = { TextButton(onClick = { StickerStore.delete(f); deleting = null }) { Text(L("حذف", "Delete"), color = Palette.Danger) } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text(L("إلغاء", "Cancel")) } }
+}
+
+/** «استعادة الملصقات المحذوفة»: يظهر في نافذة الملصقات ما دام فيها محذوف. */
+@Composable
+internal fun RestoreStickers(modifier: Modifier = Modifier) {
+    val n = StickerStore.hidden.size
+    if (n == 0) return
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier.fillMaxWidth().clip(shape).border(1.dp, Lib.line, shape).clickable { StickerStore.restoreAll() }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+    ) {
+        PhIcon(R.drawable.ph_undo, Lib.accentDeep, 15.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            L("استعادة الملصقات المحذوفة ($n)", "Restore deleted stickers ({1})", n),
+            fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Lib.accentDeep, maxLines = 1, overflow = TextOverflow.Ellipsis
         )
     }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun Tile(onClick: () -> Unit, onLong: (() -> Unit)? = null, content: @Composable () -> Unit) {
-    Box(
-        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)).background(androidx.compose.ui.graphics.Color.White)
-            .border(1.dp, Palette.Divider, RoundedCornerShape(12.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLong),
-        contentAlignment = Alignment.Center
-    ) { content() }
-}
-
-@Composable
-private fun AddTile(label: String, onClick: () -> Unit) {
-    Box(
-        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)).background(Palette.GoldSoft)
-            .border(1.5.dp, Palette.Gold, RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) { Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.GoldDeep, textAlign = TextAlign.Center) }
 }

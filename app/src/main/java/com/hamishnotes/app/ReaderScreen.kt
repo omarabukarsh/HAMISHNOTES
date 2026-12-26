@@ -131,6 +131,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEvent
@@ -2689,7 +2690,15 @@ internal fun PageArea(s: DocSession, pdf: PdfDoc, onExportSummary: () -> Unit) {
         }
         s.selectedImageId?.let { id ->
             s.images.entries.firstNotNullOfOrNull { (p, l) -> l.firstOrNull { it.id == id }?.let { p to it } }?.let { (p, im) ->
-                AnchoredBar(s, p, androidx.compose.ui.geometry.Rect(im.x, im.y, im.x + im.w, im.y + im.w / im.aspect), visible = !s.barHidden) { ImageBar(s) }
+                // الشريط لا يغطي مقبض التدوير
+                val pw = s.pageWindowRects[p]?.width?.takeIf { it > 0f } ?: 1000f
+                val stem = with(LocalDensity.current) { ImageFrame.STEM.toPx() / pw }
+                val knob = ImageFrame.turnKnob(im, ImageFrame.turnUp(im, 1f / (s.pdf?.ratio(p) ?: 0.707f), stem), stem)
+                val b = im.bounds()
+                AnchoredBar(
+                    s, p, androidx.compose.ui.geometry.Rect(b.left, minOf(b.top, knob.y - stem / 2f), b.right, maxOf(b.bottom, knob.y + stem / 2f)),
+                    visible = !s.barHidden
+                ) { ImageBar(s) }
             }
         }
         if (s.inlineEditId == null) s.selectedTextId?.let { id ->
@@ -2843,7 +2852,11 @@ private fun ImageBar(s: DocSession) {
     fun resize(k: Float) {
         val id = s.selectedImageId ?: return
         s.beginEdit()
-        s.updateImage(id) { it.copy(w = (it.w * k).coerceIn(0.05f, 1.5f)) }
+        s.updateImage(id) {
+            val n = it.copy(w = (it.w * k).coerceIn(0.05f, 1.5f))
+            // المائلة تبقى في مكانها
+            if (it.rot == 0f) n else n.copy(x = it.center.x - n.w / 2f, y = it.center.y - n.h / 2f)
+        }
         s.endEdit()
     }
     CtxBar {
@@ -3261,6 +3274,8 @@ private fun PageView(
     val pageHits = session.hitsByPage[index] ?: emptyList()
     val curHit = session.hits.getOrNull(session.hitIndex)
     val selImg = session.selectedImageId?.let { id -> pageImages.firstOrNull { it.id == id } }
+    /** جهة مقبض التدوير أثناء تدويره: ثابتة حتى يُرفع الإصبع. */
+    val knobUp = remember { mutableStateOf<Boolean?>(null) }
     val pageMarks = session.marks[index] ?: emptyList()
     val pageTexts = session.texts[index] ?: emptyList()
     val textsNow by rememberUpdatedState(pageTexts)
@@ -3284,7 +3299,7 @@ private fun PageView(
             }
             .shadow(6.dp, paper)
             .background(if (night) nightOf(paperColor) else paperColor)
-            .then(if (TrayDrag.overPage == index) Modifier.border(3.dp, Color(0xFF16A34A), paper) else Modifier)
+            .then(if (TrayDrag.overPage == index && TrayDrag.payload?.isSticker != true) Modifier.border(3.dp, Color(0xFF16A34A), paper) else Modifier)
     ) {
         val b = bmp
         if (b != null) {
@@ -3344,7 +3359,7 @@ private fun PageView(
             val w = size.width
             for (item in pageImages) {
                 val bm = bitmaps[item.file] ?: continue
-                drawImage(
+                rotate(item.rot, item.center * w) { drawImage(
                     image = bm,
                     srcOffset = IntOffset.Zero,
                     srcSize = IntSize(bm.width, bm.height),
@@ -3353,7 +3368,7 @@ private fun PageView(
                         (item.w * w).roundToInt().coerceAtLeast(1),
                         (item.w / item.aspect * w).roundToInt().coerceAtLeast(1)
                     )
-                )
+                ) }
             }
         }
 
@@ -3398,13 +3413,8 @@ private fun PageView(
                 }
             }
             if (selImg != null) {
-                val x = selImg.x * w
-                val y = selImg.y * w
-                val ww = selImg.w * w
-                val hh = selImg.w / selImg.aspect * w
-                drawRect(Palette.Navy, Offset(x, y), Size(ww, hh), style = Stroke(width = 2.dp.toPx()))
-                drawCircle(Palette.Navy, 10.dp.toPx(), Offset(x + ww, y + hh))
-                drawCircle(Color.White, 4.dp.toPx(), Offset(x + ww, y + hh))
+                val up = knobUp.value ?: ImageFrame.turnUp(selImg, 1f / ratio, ImageFrame.STEM.toPx() / w)
+                with(ImageFrame) { drawImageFrame(selImg, w, up) }
             }
         }
 
@@ -4387,12 +4397,14 @@ private fun PageView(
                         val selId = session.selectedImageId
                         val selItem = if (selId != null) imagesNow.firstOrNull { it.id == selId } else null
                         if (selItem != null) {
-                            val ih = selItem.w / selItem.aspect
-                            val onHandle = hypot(nx - (selItem.x + selItem.w), ny - (selItem.y + ih)) < 0.04f
-                            val inside = nx >= selItem.x && nx <= selItem.x + selItem.w &&
-                                ny >= selItem.y && ny <= selItem.y + ih
-                            if (onHandle || inside) {
+                            val at0 = Offset(nx, ny)
+                            val stem = ImageFrame.STEM.toPx() / w
+                            val up = ImageFrame.turnUp(selItem, 1f / ratio, stem)
+                            // الزوايا الأربع تكبّر، والمقبض تحت الإطار يدوّر، وما بينها يحرّك
+                            val grip = ImageFrame.hit(selItem, at0, up, stem)
+                            if (grip >= 0 || selItem.holds(nx, ny)) {
                                 down.consume()
+                                if (grip == 4) knobUp.value = up
                                 session.beginEdit()
                                 var last = down.position
                                 var imgMoved = false
@@ -4414,9 +4426,11 @@ private fun PageView(
                                         val dx = (ch.position.x - last.x) / w
                                         val dy = (ch.position.y - last.y) / w
                                         last = ch.position
-                                        if (onHandle) {
+                                        if (grip >= 0) {
+                                            val p = Offset(ch.position.x / w, ch.position.y / w)
                                             session.updateImage(selItem.id) {
-                                                it.copy(w = (it.w + dx).coerceIn(0.05f, 1.5f))
+                                                if (grip == 4) ImageFrame.turn(selItem, at0, p)
+                                                else ImageFrame.resize(selItem, grip, p - (at0 - ImageFrame.corner(selItem, grip)))
                                             }
                                         } else {
                                             session.updateImage(selItem.id) {
@@ -4426,6 +4440,7 @@ private fun PageView(
                                         ch.consume()
                                     }
                                 } finally {
+                                    knobUp.value = null
                                     session.endEdit()
                                 }
                                 return@awaitEachGesture
@@ -4502,10 +4517,7 @@ private fun PageView(
                                     return@awaitEachGesture
                                 }
                                 if (session.selectedTextId != null) session.selectedTextId = null
-                                val hit = imagesNow.lastOrNull {
-                                    nx >= it.x && nx <= it.x + it.w &&
-                                        ny >= it.y && ny <= it.y + it.w / it.aspect
-                                }
+                                val hit = imagesNow.lastOrNull { it.holds(nx, ny) }
                                 if (hit != null) {
                                     session.selectedImageId = hit.id
                                     session.selection = null

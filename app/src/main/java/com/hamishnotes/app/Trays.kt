@@ -89,6 +89,8 @@ sealed class TrayPayload {
     class Photo(val uri: Uri) : TrayPayload()
     /** ملاحظة لاصقة تُسحب من شريط ألوانها. */
     class Sticky(val color: Int) : TrayPayload()
+
+    val isSticker get() = this is BuiltinSticker || this is MySticker
 }
 
 /** حالة السحب من الدرج: العنصر وموضع الإصبع في النافذة وصورته المصغّرة. */
@@ -176,8 +178,8 @@ private object TrayPrefs {
 /** يضع العنصر على الصفحة عند نقطة الإسقاط (وسطه عندها)، ثم onDone بعد إضافته فعلاً. */
 private fun placePayload(s: DocSession, p: TrayPayload, page: Int, at: Offset, onDone: () -> Unit) {
     when (p) {
-        is TrayPayload.BuiltinSticker -> StickerStore.place(s, p.b, page, at, onDone)
-        is TrayPayload.MySticker -> StickerStore.place(s, p.f, page, at, onDone)
+        is TrayPayload.BuiltinSticker -> { StickerStore.used(p.b.id); StickerStore.place(s, p.b, page, at, onDone) }
+        is TrayPayload.MySticker -> { StickerStore.used(StickerStore.idOf(p.f)); StickerStore.place(s, p.f, page, at, onDone) }
         is TrayPayload.Photo -> AppController.insertImage(s, p.uri, page, width = 0.45f, at = at, onDone = onDone)
         is TrayPayload.Sticky -> {
             val pageH = 1f / (s.pdf?.ratio(page) ?: 0.707f)
@@ -204,7 +206,7 @@ enum class DragAxis { Horizontal, Vertical }
 
 /**
  * سحب عنصر إلى الصفحة: السحب في اتجاه axis يُخرجه فوراً تحت الإصبع، أو ضغطة مطوّلة ثم سحب في أي اتجاه.
- * يتحرك مع الإصبع، والإفلات على أي صفحة يضعه هناك. ضغطة مطوّلة دون سحب = onLongStill.
+ * يتحرك مع الإصبع، والإفلات على أي صفحة يضعه هناك. مع onHold: الضغطة المطوّلة تفتح القائمة، والعنصر يخرج عند أول حركة بعدها.
  * يوضع بعد clickable في سلسلة المعدِّلات حتى لا تُحسب نهاية السحب نقرة.
  */
 @Composable
@@ -214,11 +216,15 @@ fun Modifier.dragToPage(
     image: ImageBitmap?,
     axis: DragAxis = DragAxis.Horizontal,
     onStart: () -> Unit = {},
+    /** ضغطة مطوّلة (قائمة العنصر): true عند اكتمالها والإصبع ما زال على الشاشة، وfalse إن بدأ السحب بعدها. */
+    onHold: ((Boolean) -> Unit)? = null,
+    /** ضغطة مطوّلة ثم رفع دون سحب. */
     onLongStill: (() -> Unit)? = null
 ): Modifier {
     val haptic = LocalHapticFeedback.current
     // الصورة تصل بعد أول رسم (تُحمَّل في الخلفية): السحب يأخذ الحالية
     val img by androidx.compose.runtime.rememberUpdatedState(image)
+    val hold by androidx.compose.runtime.rememberUpdatedState(onHold)
     val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
     if (s == null) return this
     return this.onGloballyPositioned { coords[0] = it }
@@ -245,7 +251,21 @@ fun Modifier.dragToPage(
                     val left = longAt - System.currentTimeMillis()
                     val ev = if (left > 0) withTimeoutOrNull(left) { awaitPointerEvent() } else null
                     if (ev == null) {
-                        begin(last)
+                        val h = hold
+                        if (h == null) { begin(last); break }
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        h(true)
+                        while (!started) {
+                            val e = awaitPointerEvent()
+                            val c2 = e.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                            c2.consume()
+                            if (!c2.pressed) return@awaitEachGesture
+                            if ((c2.position - down.position).getDistance() > slop) {
+                                h(false)
+                                begin(c2.position)
+                                moved = true
+                            }
+                        }
                         break
                     }
                     val ch = ev.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
@@ -539,13 +559,15 @@ fun BoxScope.TrayDragGhost(s: DocSession) {
 
     val green = Color(0xFF16A34A)
     val stickyColor = (p as? TrayPayload.Sticky)?.let { Color(it.color) }
+    val bare = p.isSticker
     val shape = RoundedCornerShape(if (onPage) 4.dp else 12.dp)
     Box(
         Modifier.align(AbsoluteAlignment.TopLeft)
             .absoluteOffset { IntOffset(left.roundToInt(), top.roundToInt()) }
             .size(with(density) { gw.toDp() }, with(density) { gh.toDp() })
             .testTag("trayGhost")
-            .graphicsLayer { alpha = if (dragging != null) 0.9f else 1f }
+            // الملصق وحده تحت الإصبع: بلا ظل ولا بطاقة ولا إطار
+            .then(if (bare) Modifier else Modifier.graphicsLayer { alpha = if (dragging != null) 0.9f else 1f }
             .shadow(if (dragging != null) 10.dp else 0.dp, shape)
             .clip(shape)
             .background(stickyColor ?: if (onPage) Color.Transparent else if (p is TrayPayload.Photo) Palette.SoftFill else Color.White.copy(alpha = 0.85f))
@@ -560,7 +582,7 @@ fun BoxScope.TrayDragGhost(s: DocSession) {
                         )
                     )
                 } else Modifier.border(2.dp, Palette.NavyText, shape)
-            ),
+            )),
         contentAlignment = Alignment.Center
     ) {
         if (thumb != null && stickyColor == null) {
@@ -579,7 +601,7 @@ fun BoxScope.TrayDragGhost(s: DocSession) {
 
 /**
  * مربع في الدرج: نقرة = اختياره ثم نقرة على الصفحة تضعه، وضغطة مطوّلة ثم سحب = إسقاط على الصفحة.
- * ضغطة مطوّلة دون سحب = onLongStill (مثل حذف ملصق من «ملصقاتي»).
+ * sticker: معرّف الملصق؛ الضغطة المطوّلة تفتح قائمته (حذفه).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -588,8 +610,10 @@ private fun TrayTile(
     payload: TrayPayload,
     img: ImageBitmap?,
     photo: Boolean = false,
+    sticker: String? = null,
     onLongStill: (() -> Unit)? = null
 ) {
+    var menu by remember(payload) { mutableStateOf(false) }
     val armed = TrayDrag.armed === payload
     val shape = RoundedCornerShape(if (photo) 8.dp else 12.dp)
     Box(
@@ -605,9 +629,10 @@ private fun TrayTile(
             )
             .graphicsLayer { alpha = if (TrayDrag.payload === payload) 0.35f else 1f }
             .combinedClickable(onClick = { TrayDrag.arm(payload, img) })
-            .dragToPage(s, payload, img, onLongStill = onLongStill),
+            .dragToPage(s, payload, img, onHold = if (sticker != null) ({ menu = it }) else null, onLongStill = onLongStill),
         contentAlignment = Alignment.Center
     ) {
+        if (sticker != null && menu) StickerMenu(true, sticker) { menu = false }
         img?.let {
             Image(
                 it, null,
@@ -631,22 +656,28 @@ private fun TrayAddTile(label: String, onClick: () -> Unit) {
 @Composable
 private fun StickerTrayContent(s: DocSession) {
     val cats = remember(I18n.lang) { StickerStore.categories }
-    var tab by remember { mutableStateOf(if (StickerStore.mine.isNotEmpty()) -1 else 0) }
-    var deleting by remember { mutableStateOf<File?>(null) }
+    // الترتيب وقت فتح النافذة: لا يتغير أثناء الاختيار
+    val ranks = remember(StickerStore.added) { StickerStore.ranks() }
+    val lists = cats.map { (name, list) -> name to StickerStore.shown(list, ranks) { it.id } }
+    val mine = StickerStore.shown(StickerStore.mine.toList(), ranks, StickerStore::idOf)
+    var picked by remember { mutableStateOf(if (mine.isNotEmpty()) -1 else lists.indexOfFirst { it.second.isNotEmpty() }) }
+    // تبويب حُذفت كل ملصقاته يختفي حتى تُستعاد
+    val tab = if (picked >= 0 && lists.getOrNull(picked)?.second.isNullOrEmpty()) lists.indexOfFirst { it.second.isNotEmpty() } else picked
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        ChoiceChip("★ " + L("ملصقاتي", "Mine"), tab == -1) { tab = -1 }
-        cats.forEachIndexed { i, (name, _) -> ChoiceChip(name, tab == i) { tab = i } }
+        ChoiceChip("★ " + L("ملصقاتي", "Mine"), tab == -1) { picked = -1 }
+        lists.forEachIndexed { i, (name, l) -> if (l.isNotEmpty()) ChoiceChip(name, tab == i) { picked = i } }
     }
+    Column(Modifier.fillMaxSize()) {
     if (tab == -1) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(62.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = PaddingValues(bottom = 8.dp),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.weight(1f).fillMaxWidth()
         ) {
             item { TrayAddTile("＋\n" + L("من صورة", "Photo")) { s.trayMode = "stickerPhoto" } }
             item {
@@ -656,38 +687,31 @@ private fun StickerTrayContent(s: DocSession) {
                     )
                 }
             }
-            items(StickerStore.mine.toList(), key = { it.name }) { f ->
+            items(mine, key = { it.name }) { f ->
                 val img by produceState<ImageBitmap?>(null, f) {
                     value = withContext(Dispatchers.IO) { android.graphics.BitmapFactory.decodeFile(f.path)?.asImageBitmap() }
                 }
                 val payload = remember(f) { TrayPayload.MySticker(f) }
-                TrayTile(s, payload, img, onLongStill = { deleting = f })
+                TrayTile(s, payload, img, sticker = StickerStore.idOf(f))
             }
         }
     } else {
-        val list = cats.getOrNull(tab)?.second ?: emptyList()
+        val list = lists[tab].second
         LazyVerticalGrid(
             columns = GridCells.Adaptive(if (list.firstOrNull()?.kind == 't') 96.dp else 56.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = PaddingValues(bottom = 8.dp),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.weight(1f).fillMaxWidth()
         ) {
-            items(list) { b ->
+            items(list, key = { it.id }) { b ->
                 val img = rememberBuiltin(b)
                 val payload = remember(b) { TrayPayload.BuiltinSticker(b) }
-                TrayTile(s, payload, img)
+                TrayTile(s, payload, img, sticker = b.id)
             }
         }
     }
-    deleting?.let { f ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text(L("حذف الملصق؟", "Delete sticker?")) },
-            text = { Text(L("يُحذف من «ملصقاتي». ما وضعته منه على الصفحات يبقى.", "It is removed from “My stickers”. Copies already on pages stay.")) },
-            confirmButton = { TextButton(onClick = { StickerStore.delete(f); deleting = null }) { Text(L("حذف", "Delete"), color = Palette.Danger) } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text(L("إلغاء", "Cancel")) } }
-        )
+    RestoreStickers(Modifier.padding(bottom = 4.dp))
     }
 }
 

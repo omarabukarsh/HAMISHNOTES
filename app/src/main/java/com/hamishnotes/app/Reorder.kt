@@ -43,8 +43,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/** اتجاه السحب: قائمة رأسية، صف أفقي، أو بلاطات تلتف على أسطر. */
-enum class ReorderAxis { VERTICAL, HORIZONTAL, FLOW }
+/** اتجاه السحب: قائمة رأسية أو صف أفقي. */
+enum class ReorderAxis { VERTICAL, HORIZONTAL }
 
 /** يضع أسماء [order] بترتيبها في الأماكن التي تشغلها داخل [all]، وما ليس فيها يبقى مكانه. */
 internal fun applyOrder(all: List<String>, order: List<String>): List<String> {
@@ -71,7 +71,7 @@ class ReorderState internal constructor(private val scope: CoroutineScope, val a
     /** العنصر المرفوع الآن (يبقى حتى يستقر في مكانه بعد الإفلات). */
     var active by mutableStateOf<String?>(null)
         private set
-    /** إصبع على عنصر: القائمة تُفتح عند رفعه، لا أثناء الضغط. */
+    /** إصبع على عنصر: القائمة يفتحها [reorderHandle]، لا زر الضغط المطوّل في العنصر. */
     internal var touching = false
 
     private var order: List<String> = emptyList()
@@ -269,10 +269,11 @@ fun Modifier.reorderSlot(s: ReorderState, key: String): Modifier {
 }
 
 /**
- * مقبض السحب: ضغط مطوّل ثم حركة = ترتيب. ضغط مطوّل ثم رفع دون حركة = [onHold] (قائمة العنصر).
+ * مقبض السحب: ضغط مطوّل ثم حركة = ترتيب. [onHold]: true عند اكتمال الضغط والإصبع ما زال على الشاشة
+ * (تُفتح قائمة العنصر وتبقى بعد رفعه)، وfalse إن بدأ السحب بعدها (تُغلق).
  * التمرير والنقر يبقيان كما هما، لأن اللمس لا يُؤخذ قبل اكتمال الضغط المطوّل.
  */
-fun Modifier.reorderHandle(s: ReorderState, key: String, onHold: (() -> Unit)? = null): Modifier = composed {
+fun Modifier.reorderHandle(s: ReorderState, key: String, onHold: ((Boolean) -> Unit)? = null): Modifier = composed {
     val hold by rememberUpdatedState(onHold)
     val haptic = LocalHapticFeedback.current
     val own = remember { arrayOfNulls<LayoutCoordinates>(1) }
@@ -300,7 +301,9 @@ fun Modifier.reorderHandle(s: ReorderState, key: String, onHold: (() -> Unit)? =
                     true
                 }
                 if (early != null) return@awaitEachGesture
+                // مع القائمة: الاهتزاز من زر الضغط المطوّل في العنصر نفسه
                 if (hold == null) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                hold?.invoke(true)
                 val from = inBox(down.position)
                 while (true) {
                     val ev = awaitPointerEvent(PointerEventPass.Initial)
@@ -310,12 +313,13 @@ fun Modifier.reorderHandle(s: ReorderState, key: String, onHold: (() -> Unit)? =
                     if (up && ch.isConsumed) break
                     if (!up && !dragging && s.keys.size > 1 && from != null && (ch.position - down.position).getDistance() > slop) {
                         dragging = s.begin(key, from)
+                        if (dragging) hold?.invoke(false)
                     }
                     if (dragging) inBox(ch.position)?.let { s.move(it, edge) }
                     ev.changes.forEach { it.consume() }
                     if (up) {
                         done = true
-                        if (dragging) s.drop() else hold?.invoke()
+                        if (dragging) s.drop()
                         break
                     }
                 }

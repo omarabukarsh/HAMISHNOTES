@@ -595,6 +595,7 @@ private fun NewNoteDialog(
                         ) { body() }
                     }
                 }
+                UndoBarHost(Modifier.align(Alignment.BottomCenter), bottom = 76.dp, inDialog = true)
             }
         }
     }

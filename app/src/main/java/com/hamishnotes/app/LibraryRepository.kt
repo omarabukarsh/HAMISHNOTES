@@ -514,7 +514,8 @@ class LibraryRepository(context: Context) {
                                 x = o.getDouble("x").toFloat(),
                                 y = o.getDouble("y").toFloat(),
                                 w = o.getDouble("w").toFloat(),
-                                aspect = o.getDouble("a").toFloat()
+                                aspect = o.getDouble("a").toFloat(),
+                                rot = o.optDouble("r", 0.0).toFloat()
                             )
                         )
                     } catch (e: Throwable) {
@@ -720,6 +721,7 @@ class LibraryRepository(context: Context) {
                             .put("y", im.y.toDouble())
                             .put("w", im.w.toDouble())
                             .put("a", im.aspect.toDouble())
+                            .apply { if (im.rot != 0f) put("r", im.rot.toDouble()) }
                     )
                 }
             }

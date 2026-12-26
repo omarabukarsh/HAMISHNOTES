@@ -113,7 +113,9 @@ data class ImageItem(
     val x: Float,
     val y: Float,
     val w: Float,
-    val aspect: Float
+    val aspect: Float,
+    /** الدوران حول وسط الصورة بالدرجات، باتجاه عقارب الساعة. */
+    val rot: Float = 0f
 )
 
 /** مستطيل بإحداثيات نسبية لعرض الصفحة. */

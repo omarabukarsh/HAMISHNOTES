@@ -48,6 +48,8 @@ internal object SelectionDockState {
 internal fun SelectionDock(
     visible: Boolean,
     enabled: Boolean,
+    /** لا مواضيع في المحدد: «مفضلة» و«نسخة» للمستندات فقط. */
+    docsOnly: Boolean,
     onShare: () -> Unit,
     onFavorite: () -> Unit,
     onMove: () -> Unit,
@@ -78,9 +80,9 @@ internal fun SelectionDock(
         ) {
             val cell = Modifier.weight(1f)
             SelAction(R.drawable.ph_export, L("مشاركة", "Share"), enabled, onShare, modifier = cell)
-            SelAction(R.drawable.ph_star, L("مفضلة", "Favorite"), enabled, onFavorite, modifier = cell)
+            SelAction(R.drawable.ph_star, L("مفضلة", "Favorite"), enabled && docsOnly, onFavorite, modifier = cell)
             SelAction(R.drawable.ph_folder, L("نقل", "Move"), enabled, onMove, modifier = cell)
-            SelAction(R.drawable.ph_copy, L("نسخة", "Duplicate"), enabled, onDuplicate, modifier = cell)
+            SelAction(R.drawable.ph_copy, L("نسخة", "Duplicate"), enabled && docsOnly, onDuplicate, modifier = cell)
             Box(Modifier.padding(horizontal = 2.dp).width(1.dp).height(34.dp).background(DlgColors.border))
             SelAction(R.drawable.ph_trash, L("حذف", "Delete"), enabled, onDelete, danger = true, modifier = cell)
         }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -62,18 +63,26 @@ import androidx.compose.foundation.verticalScroll
 
 /** غلاف المستند في المكتبة: التصميم واللون المختاران، مع الملصق أو القفل وشارة النوع. */
 @Composable
-fun NotebookCover(entry: DocEntry, modifier: Modifier = Modifier, compact: Boolean = false, fallback: androidx.compose.ui.graphics.ImageBitmap? = null) {
+fun NotebookCover(entry: DocEntry, modifier: Modifier = Modifier, compact: Boolean = false, fallback: androidx.compose.ui.graphics.ImageBitmap? = null,
+    /** طبقة ملصقات بديلة (معاينة المحرر أثناء التحريك). */
+    stickerLayer: (@Composable () -> Unit)? = null
+) {
     val locked = entry.locked && entry.id !in AppController.unlocked
     BoxWithConstraints(modifier) {
         val w = maxWidth
         val k = 1f
-        CoverArt(entry.coverSpec(), entry.name, Modifier.fillMaxWidth(), fallback)
         // مركز وجه الغلاف: الهامش يمينه وأسفله للظل
         val sh = Covers.M / Covers.BOX_W
         val dx = -w * sh / 2f
         val dy = -w * sh / 2f
         // «بملصق»: الاسم في الأعلى، فينزل الرسم إلى وسط المساحة التي تحته
         val labelTop = StickerSet.labelOnTop(entry.coverStyle, entry.coverKind)
+        // الترتيب: الغلاف، ثم الملصقات، ثم الاسم فوقها
+        CoverArt(
+            entry.coverSpec(), entry.name, Modifier.fillMaxWidth(), fallback,
+            under = stickerLayer ?: if (locked || entry.isMap || entry.stickers.isEmpty()) null
+            else ({ CoverStickerLayer(entry.stickers, labelTop, w, Modifier.fillMaxSize()) })
+        )
         val down = if (labelTop) w * (41f / Covers.BOX_W) else 0.dp
         Box(Modifier.matchParentSize()) {
             when {
@@ -82,7 +91,6 @@ fun NotebookCover(entry: DocEntry, modifier: Modifier = Modifier, compact: Boole
                     modifier = Modifier.align(Alignment.Center).offset(x = dx + 6.dp, y = dy + down)
                 )
                 locked -> PhIcon(R.drawable.ph_lock, Color.White, if (compact) 22.dp else 36.dp, modifier = Modifier.align(Alignment.Center).offset(x = dx + 6.dp, y = dy + down))
-                entry.stickers.isNotEmpty() -> CoverStickerLayer(entry.stickers, labelTop, w, Modifier.matchParentSize())
             }
             val badge: Pair<String, Color>? = when {
                 entry.isMap -> L("خريطة", "Map") to Color(0xFF1E2A44)
@@ -101,20 +109,35 @@ fun NotebookCover(entry: DocEntry, modifier: Modifier = Modifier, compact: Boole
 }
 
 /**
- * مجلد مادة: رسم مجلد أزرق، والاسم وعدد المستندات تحته.
- * section = true: مجلد قسم داخل المادة (أفتح بإطار أزرق). sections: عدد أقسام المادة (يُذكر تحتها).
+ * مجلد مادة: رسم مجلد أزرق، وتحته الاسم وزر خياراته (وفي الصغير عدد المستندات معه).
+ * section = true: مجلد داخل المادة (أفتح بإطار أزرق).
+ * أثناء التحديد: الدائرة ([onToggle]) تحدد المجلد كاملًا وبقية البطاقة تفتحه، و[inside] عدد المحدد بداخله.
  */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun FolderTile(
     name: String, count: Int, selected: Boolean, modifier: Modifier = Modifier,
-    section: Boolean = false, sections: Int = 0, pagesLeft: Int? = null,
-    onLongClick: (() -> Unit)? = null, small: Boolean = false, onClick: () -> Unit
+    section: Boolean = false, small: Boolean = false,
+    selecting: Boolean = false, picked: Boolean = false, inside: Int = 0, onToggle: () -> Unit = {},
+    menu: @Composable (Boolean, () -> Unit) -> Unit = { _, _ -> },
+    onClick: () -> Unit
 ) {
+    @Composable
+    fun Dots() {
+        var open by remember(name) { mutableStateOf(false) }
+        Box {
+            Box(
+                // في الصغير: مساحة اللمس أكبر من مكانه، فلا يبتعد السطر عن الاسم
+                (if (small) Modifier.size(20.dp, 18.dp).requiredSize(34.dp, 30.dp) else Modifier.size(32.dp)).clip(RoundedCornerShape(8.dp)).clickable { open = true },
+                contentAlignment = Alignment.Center
+            ) { PhIcon(R.drawable.ph_more, Lib.muted, if (small) 15.dp else 19.dp, L("خيارات المجلد", "Folder options")) }
+            menu(open) { open = false }
+        }
+    }
+    Box(modifier.pressScale(0.95f)) {
     Column(
-        modifier.pressScale(0.95f).clip(RoundedCornerShape(14.dp))
-            .background(if (selected) Lib.accentSoft else Color.Transparent)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(8.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(if (selected || picked) Lib.accentSoft else Color.Transparent)
+            .clickable(onClick = onClick).padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = if (small) 5.dp else 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Canvas(Modifier.fillMaxWidth().aspectRatio(1.3f)) {
@@ -152,9 +175,26 @@ fun FolderTile(
                 drawRoundRect(Color.White.copy(alpha = 0.85f), Offset(20f * sx, 72f * sy), Size(34f * sx, 6f * sy), CornerRadius(3f * sy))
             }
         }
-        Spacer(Modifier.height(if (small) 3.dp else 6.dp))
-        Text(name, fontSize = if (small) 12.sp else 15.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (small) Text(L("$count مستند", "{1} {1|doc|docs}", count), fontSize = 10.sp, color = Lib.muted, maxLines = 1)
+        Spacer(Modifier.height(if (small) 3.dp else 2.dp))
+        if (small) {
+            Text(name, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    L("$count مستند", "{1} {1|doc|docs}", count), fontSize = 10.sp, lineHeight = 13.sp, color = Lib.muted, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).padding(start = 4.dp)
+                )
+                Dots()
+            }
+        } else Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false).padding(start = 10.dp)
+            )
+            Dots()
+        }
+    }
+    FolderMark(selecting, picked, if (small) 22.dp else 26.dp, Modifier.align(Alignment.TopStart).padding(start = 5.dp, top = 4.dp), onToggle)
+    FolderBadge(inside, Modifier.align(Alignment.TopEnd).padding(end = 5.dp, top = 4.dp))
     }
 }
 

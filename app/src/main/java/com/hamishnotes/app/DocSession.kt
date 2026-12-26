@@ -958,7 +958,7 @@ class DocSession(entry: DocEntry) {
             if (x0 < l) l = x0; if (x1 > r) r = x1
             if (y0 < t) t = y0; if (y1 > b) b = y1
         }
-        (images[sel.page] ?: emptyList()).filter { it.id in sel.imageIds }.forEach { box(it.x, it.y, it.x + it.w, it.y + it.w / it.aspect) }
+        (images[sel.page] ?: emptyList()).filter { it.id in sel.imageIds }.forEach { val r = it.bounds(); box(r.left, r.top, r.right, r.bottom) }
         (texts[sel.page] ?: emptyList()).filter { it.id in sel.textIds }.forEach { box(it.x, it.y, it.x + it.w, it.y + textHeightOf(it)) }
         if (l > r) return null
         val pad = 0.008f
@@ -1097,7 +1097,7 @@ class DocSession(entry: DocEntry) {
     fun hitsSelected(page: Int, x: Float, y: Float): Boolean {
         fun inR(l: Float, t: Float, r: Float, b: Float) = x >= l - 0.01f && x <= r + 0.01f && y >= t - 0.01f && y <= b + 0.01f
         lassoSel?.takeIf { it.page == page }?.let { lassoRect()?.let { r -> if (inR(r.left, r.top, r.right, r.bottom)) return true } }
-        selectedImageId?.let { id -> images[page]?.firstOrNull { it.id == id }?.let { if (inR(it.x, it.y, it.x + it.w, it.y + it.w / it.aspect)) return true } }
+        selectedImageId?.let { id -> images[page]?.firstOrNull { it.id == id }?.let { if (it.holds(x, y, 0.01f)) return true } }
         selectedTextId?.let { id -> texts[page]?.firstOrNull { it.id == id }?.let { if (inR(it.x, it.y, it.x + it.w, it.y + textHeightOf(it))) return true } }
         selectedNoteId?.let { id -> notes[page]?.firstOrNull { it.id == id }?.let { if (inR(it.x, it.y, it.x + it.w, it.y + it.h)) return true } }
         return false
@@ -1115,7 +1115,7 @@ class DocSession(entry: DocEntry) {
         var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
         fun add(x: Float, y: Float) { minX = minOf(minX, x); minY = minOf(minY, y); maxX = maxOf(maxX, x); maxY = maxOf(maxY, y) }
         clip.strokes.forEach { s -> s.pts.forEach { add(it.x, it.y) } }
-        clip.images.forEach { add(it.x, it.y); add(it.x + it.w, it.y + it.w / it.aspect) }
+        clip.images.forEach { val r = it.bounds(); add(r.left, r.top); add(r.right, r.bottom) }
         clip.texts.forEach { add(it.x, it.y); add(it.x + it.w, it.y + textHeightOf(it)) }
         clip.notes.forEach { add(it.x, it.y); add(it.x + it.w, it.y + it.h) }
         if (minX > maxX) return

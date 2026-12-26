@@ -73,7 +73,7 @@ final class CoverPaperTests: XCTestCase {
     func testAddUpToLimitAndSave() throws {
         var d = CoverDraft(CoverSpec(style: 12))
         for i in 0..<CoverSticker.limit {
-            XCTAssertNotNil(d.addSticker(CoverStickers[i % 5]))
+            XCTAssertNotNil(d.addSticker(StickerArt.medical[i % 5]))
             XCTAssertFalse(d.stickers[i].frame.intersects(CoverSticker.label), "\(i)")
         }
         XCTAssertNil(d.addSticker("star"))

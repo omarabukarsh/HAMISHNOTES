@@ -538,4 +538,67 @@ final class ShotsUITests: XCTestCase {
         save("310-newnote-ar")
         a.terminate()
     }
+
+    /// الملصقات المرسومة: تبويبات الغلاف وإضافة من مجموعتين وحفظها، ثم درج الصفحة ووضع ملصق منه.
+    func testStickers() {
+        func el(_ a: XCUIApplication, _ id: String) -> XCUIElement { a.descendants(matching: .any).matching(identifier: id).firstMatch }
+        /// يختار التبويب، ويمرر صف التبويبات إن لم يكن ظاهرًا
+        func open(_ a: XCUIApplication, _ id: String) {
+            let t = el(a, "sticker-tab-" + id)
+            let row = a.scrollViews.containing(NSPredicate(format: "identifier BEGINSWITH 'sticker-tab-'")).allElementsBoundByIndex.last ?? a
+            XCTAssertTrue(t.waitForExistence(timeout: 5), "لا تبويب \(id)")
+            for _ in 0..<8 where !t.isHittable { row.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).press(forDuration: 0.05, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5))) }
+            t.tap()
+            sleep(1)
+        }
+        for (mode, tag) in [("-hamishLight", ""), ("-hamishDark", "-dark")] {
+            var a = launch("coversheet", ["-hamishEnglish", mode])
+            XCTAssertTrue(el(a, "cover-sticker-0").waitForExistence(timeout: 25))
+            sleep(3)
+            a.buttons["Label"].firstMatch.swipeUp()
+            sleep(1)
+            save("320-cover-medical" + tag)
+            open(a, "flowers")
+            if tag.isEmpty { el(a, "sticker-tile-rose").tap(); el(a, "sticker-tile-daisy").tap() }
+            save("321-cover-flowers" + tag)
+            open(a, "landscapes")
+            if tag.isEmpty { el(a, "sticker-tile-oasis").tap() }
+            save("322-cover-landscapes" + tag)
+            open(a, "mascot")
+            if tag.isEmpty { el(a, "sticker-tile-me_hello").tap() }
+            sleep(1)
+            save("323-cover-mascot" + tag)
+            XCTAssertTrue(el(a, "cover-sticker-4").exists, "لم تُضف أو لم تُحفظ")
+            a.buttons["Save"].firstMatch.tap()
+            sleep(3)
+            save("324-library" + tag)
+            a.terminate()
+
+            a = launch("stickers", ["-hamishEnglish", mode])
+            XCTAssertTrue(el(a, "sticker-tab-medical").waitForExistence(timeout: 25))
+            sleep(3)
+            if tag.isEmpty {
+                save("325-page-medical")
+                open(a, "study")
+                save("326-page-study")
+                open(a, "animals")
+                save("327-page-animals")
+                open(a, "landscapes")
+            }
+            XCTAssertTrue(el(a, "tray-sticker-lighthouse").waitForExistence(timeout: 5), "الدرج لا يعود إلى آخر مجموعة")
+            save("328-page-landscapes" + tag)
+            // سحب بالإصبع من الدرج إلى الصفحة
+            let from = el(a, "tray-sticker-" + (tag.isEmpty ? "volcano" : "winter")).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            from.press(forDuration: 0.05, thenDragTo: a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: tag.isEmpty ? 0.6 : 0.75)), withVelocity: 300, thenHoldForDuration: 0.3)
+            sleep(2)
+            save("329-page-placed" + tag)
+            a.terminate()
+        }
+        let a = launch("newnote", ["-hamishLight"])
+        XCTAssertTrue(el(a, "sticker-tab-medical").waitForExistence(timeout: 25))
+        a.scrollViews.containing(NSPredicate(format: "identifier BEGINSWITH 'sticker-tile-'")).firstMatch.swipeUp()
+        open(a, "decor")
+        save("330-newnote-ar")
+        a.terminate()
+    }
 }

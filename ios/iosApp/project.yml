@@ -37,6 +37,10 @@ targets:
       - path: Resources/drawable-nodpi
         type: folder
         buildPhase: resources
+      # الملصقات المرسومة للأغلفة والصفحات
+      - path: Resources/stickers
+        type: folder
+        buildPhase: resources
       - path: Resources/licenses
         type: folder
         buildPhase: resources

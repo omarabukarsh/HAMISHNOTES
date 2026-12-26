@@ -126,7 +126,10 @@ enum Exporter {
         }
         c.restoreGState()
         for im in data.images where im.page == pid {
-            image(docId, im)?.draw(in: CGRect(x: im.x, y: im.y, width: im.w, height: im.w / max(0.01, im.aspect)))
+            let r = CGRect(x: im.x, y: im.y, width: im.w, height: im.w / max(0.01, im.aspect))
+            // الملصق المرسوم يُكتب خطوطًا في الملف، فيبقى حادًا عند التكبير والطباعة
+            if im.file.hasPrefix("sticker:"), StickerArt.draw(String(im.file.dropFirst(8)), in: c, rect: r) { continue }
+            image(docId, im)?.draw(in: r)
         }
         for n in data.notes where n.page == pid {
             let r = n.collapsed ? CGRect(x: n.x, y: n.y, width: 18, height: 18) : CGRect(x: n.x, y: n.y, width: n.w, height: n.h)

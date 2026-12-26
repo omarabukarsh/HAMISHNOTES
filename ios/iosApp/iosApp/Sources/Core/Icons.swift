@@ -83,8 +83,8 @@ struct StickerIcon: View {
             } else {
                 Color.clear.frame(width: size, height: size)
             }
-        } else if UIImage(named: "st_" + key) != nil {
-            Image("st_" + key).resizable().scaledToFit().frame(width: size, height: size)
+        } else if StickerArt.has(key) {
+            StickerArtView(key: key, size: size)
         } else if let img = badgeImage(key) {
             Image(uiImage: img).resizable().scaledToFit().frame(width: size * 1.25, height: size)
         } else {
@@ -92,11 +92,6 @@ struct StickerIcon: View {
         }
     }
 }
-
-let CoverStickers: [String] = [
-    "pill", "ribbon", "brain", "heart", "lungs", "dna", "germ", "tooth", "bone", "syringe",
-    "microscope", "flask", "book", "pencil", "star", "leaf", "bolt", "target", "trophy", "globe"
-]
 
 let CoverColors: [UInt32] = [
     0xFF2F4B7C, 0xFF1F6F6B, 0xFF7A3E48, 0xFF5B4B8A, 0xFF8A5A2B,
@@ -128,11 +123,14 @@ func badgeImage(_ key: String) -> UIImage? {
     }
 }
 
-/// أقسام الملصقات الجاهزة (نفس StickerStore.categories في أندرويد).
-var StickerCategories: [(String, [String])] {
-    [
-        (L("طب", "Medical"), CoverStickers),
-        (L("تنبيهات", "Labels"), [
+/// أقسام درج ملصقات الصفحة: المجموعات المرسومة (والدراسة تتبعها رموزها)، ثم التنبيهات والرموز.
+var StickerCategories: [StickerArt.Group] {
+    func emoji(_ s: String) -> [String] { s.split(separator: " ").map(String.init) }
+    let drawn = StickerArt.groups.map { g in
+        g.id == "study" ? StickerArt.Group(id: g.id, title: g.title, keys: g.keys + emoji("📚 ✏️ 📝 📌 📎 🗂️ ⏰ 💡 ❓ ✅ ❌ ⚠️ 🎯 🔖 🧠 📊 📅 🏆 ⭐ 🔥")) : g
+    }
+    return drawn + [
+        StickerArt.Group(id: "labels", title: L("تنبيهات", "Labels"), keys: [
             badgeKey(L("مهم", "Important"), 0xFFD9467A), badgeKey(L("امتحان", "Exam"), 0xFF2F6FDB),
             badgeKey(L("راجع", "Review"), 0xFFE08A1E), badgeKey(L("سؤال", "Question"), 0xFF6D4AC2),
             badgeKey(L("تعريف", "Definition"), 0xFF0F766E), badgeKey(L("قاعدة", "Rule"), 0xFF1B365D),
@@ -140,8 +138,7 @@ var StickerCategories: [(String, [String])] {
             badgeKey(L("احفظ", "Memorize"), 0xFFB4232A), badgeKey("✓ " + L("تم", "Done"), 0xFF1F7A4D),
             badgeKey("!!", 0xFFB4232A), badgeKey("?", 0xFF6D4AC2)
         ]),
-        (L("دراسة", "Study"), "📚 ✏️ 📝 📌 📎 🗂️ ⏰ 💡 ❓ ✅ ❌ ⚠️ 🎯 🔖 🧠 📊 📅 🏆 ⭐ 🔥".split(separator: " ").map(String.init)),
-        (L("علوم", "Science"), "🧪 🧬 🦠 🔬 🫀 🫁 🦷 🦴 💊 💉 🩺 ⚗️ 🌡️ 🧫 🩸 👁️ ⚛️ 🧲 🌍".split(separator: " ").map(String.init)),
-        (L("وجوه", "Faces"), "😀 😅 😴 🤯 🥳 😎 🤔 😭 😍 🙃 👍 👏 🙏 💪 ❤️ 💯".split(separator: " ").map(String.init))
+        StickerArt.Group(id: "science", title: L("علوم", "Science"), keys: emoji("🧪 🧬 🦠 🔬 🫀 🫁 🦷 🦴 💊 💉 🩺 ⚗️ 🌡️ 🧫 🩸 👁️ ⚛️ 🧲 🌍")),
+        StickerArt.Group(id: "faces", title: L("وجوه", "Faces"), keys: emoji("😀 😅 😴 🤯 🥳 😎 🤔 😭 😍 🙃 👍 👏 🙏 💪 ❤️ 💯"))
     ]
 }

@@ -711,6 +711,13 @@ struct SideTray: View {
     @State private var importing = false
     @State private var stickerPick: [PhotosPickerItem] = []
     @State private var deleteSticker: String? = nil
+    /// آخر مجموعة فُتحت
+    @AppStorage("sticker_tab") private var tab = "medical"
+
+    private var stickerTabs: [StickerArt.Group] {
+        let mine = store.mine.isEmpty ? [] : [StickerArt.Group(id: "mine", title: L("ملصقاتي", "My stickers"), keys: store.mine)]
+        return mine + StickerCategories
+    }
 
     var body: some View {
         let s = session
@@ -730,13 +737,15 @@ struct SideTray: View {
                 Text(L("انقر للإضافة · اسحب جانبًا للوضع", "Tap to add · drag sideways to place"))
                     .font(Fonts.sans(12)).foregroundColor(Palette.textSecondary)
             } else {
+                // ملصقاتي أولًا، ثم المجموعات الجاهزة: تبويب لكل مجموعة
+                let cats = stickerTabs
+                let open = cats.contains { $0.id == tab } ? tab : "medical"
+                StickerTabs(tabs: cats, selection: Binding(get: { open }, set: { tab = $0 }))
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
-                        // ملصقاتي أولًا، ثم الأقسام الجاهزة (كما في أندرويد)
-                        if !store.mine.isEmpty {
-                            Text(L("ملصقاتي", "My stickers")).font(Fonts.sans(13, .bold)).foregroundColor(Palette.navy)
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-                                ForEach(store.mine, id: \.self) { f in
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                            if open == "mine" {
+                                ForEach(cats[0].keys, id: \.self) { f in
                                     Button { place(.sticker("mine:" + f)) } label: {
                                         Group {
                                             if let img = UIImage(contentsOfFile: Repository.shared.stickersDir.appendingPathComponent(f).path) {
@@ -749,24 +758,24 @@ struct SideTray: View {
                                     .trayDraggable("mine:" + f, .sticker("mine:" + f))
                                     .contextMenu { Button(role: .destructive) { deleteSticker = f } label: { Text(L("حذف", "Delete")) } }
                                 }
-                            }
-                            Text(L("اضغط مطوّلًا على ملصق لحذفه", "Long-press a sticker to delete it")).font(Fonts.sans(11)).foregroundColor(Palette.textSecondary)
-                        }
-                        ForEach(Array(StickerCategories.enumerated()), id: \.offset) { ci, cat in
-                            Text(cat.0).font(Fonts.sans(13, .bold)).foregroundColor(Palette.navy).padding(.top, 4)
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-                                ForEach(cat.1, id: \.self) { k in
+                            } else {
+                                ForEach(cats.first { $0.id == open }?.keys ?? [], id: \.self) { k in
                                     Button { place(.sticker(k)) } label: {
-                                        StickerIcon(key: k, size: 40).frame(width: 56, height: 56)
+                                        StickerIcon(key: k, size: 44).frame(width: 56, height: 56)
                                             .background(RoundedRectangle(cornerRadius: 12).fill(Palette.surface))
                                     }
-                                    .trayDraggable("c\(ci):" + k, .sticker(k))
+                                    .trayDraggable(open + ":" + k, .sticker(k))
+                                    .accessibilityIdentifier("tray-sticker-" + k)
                                 }
                             }
+                        }
+                        if open == "mine" {
+                            Text(L("اضغط مطوّلًا على ملصق لحذفه", "Long-press a sticker to delete it")).font(Fonts.sans(11)).foregroundColor(Palette.textSecondary)
                         }
                     }
                     .background(TrayDragInstaller())
                 }
+                .id(open)
                 Text(L("انقر الملصق ثم انقر مكانه في الصفحة، أو اسحبه جانبًا إلى الصفحة", "Tap a sticker, then tap its place on the page; or drag it sideways onto the page"))
                     .font(Fonts.sans(12)).foregroundColor(Palette.textSecondary)
                 Text(L("من رسمي: حدد رسمك بأداة التحديد الحر ثم اضغط «☺ ملصق»", "From my drawing: select your drawing with the lasso, then tap “☺ Sticker”"))

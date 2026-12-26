@@ -111,6 +111,8 @@ struct CoverPaperSheet: View {
     @State private var created: Set<String> = []
     @State private var imagePick: PhotosPickerItem? = nil
     @State private var stickerPick: PhotosPickerItem? = nil
+    /// مجموعة الملصقات المعروضة
+    @State private var stickerTab = "medical"
     @State private var busy = false
     /// الملصق المحدد على المعاينة.
     @State private var selected: UUID? = nil
@@ -159,6 +161,7 @@ struct CoverPaperSheet: View {
             name = L("ملاحظة جديدة", "New note")
         }
         custom = Color(hex: choice.color)
+        stickerTab = draft.stickers.compactMap { StickerArt.group(of: $0.key) }.first ?? "medical"
     }
 
     private func cleanup() {
@@ -578,6 +581,7 @@ struct CoverPaperSheet: View {
                     .buttonStyle(.plain)
                 }
             }
+            StickerTabs(tabs: StickerArt.groups, selection: $stickerTab).padding(.bottom, 8)
             group {
                 let count = Dictionary(draft.stickers.map { ($0.key, 1) }, uniquingKeysWith: +)
                 let own = count.keys.filter { $0.hasPrefix(CoverFiles.stickerImg) }.sorted()
@@ -591,7 +595,7 @@ struct CoverPaperSheet: View {
                         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.navySoft))
                     }
                     .buttonStyle(.plain)
-                    ForEach(own + CoverStickers, id: \.self) { stickerTile($0, count[$0] ?? 0) }
+                    ForEach(own + (StickerArt.groups.first { $0.id == stickerTab }?.keys ?? []), id: \.self) { stickerTile($0, count[$0] ?? 0) }
                 }
                 .padding(12)
                 // بلغ الحد: تُحذف واحدة من الغلاف أولًا

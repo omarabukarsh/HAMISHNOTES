@@ -823,7 +823,7 @@ final class DocSession: ObservableObject, Identifiable {
                 guard Repository.safeName(name) else { return nil }
                 return UIImage(contentsOfFile: repo.stickersDir.appendingPathComponent(name).path)
             }
-            return UIImage(named: "st_" + key) ?? badgeImage(key) ?? emojiImage(key)
+            return StickerArt.image(key) ?? badgeImage(key) ?? emojiImage(key)
         }
         guard Repository.safeName(item.file) else { return nil }
         return UIImage(contentsOfFile: repo.mediaDir(docId).appendingPathComponent(item.file).path)

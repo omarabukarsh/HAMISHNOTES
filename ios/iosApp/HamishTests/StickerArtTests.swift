@@ -1,0 +1,81 @@
+import XCTest
+@testable import Hamish
+
+final class StickerArtTests: XCTestCase {
+    func testEverySticker() throws {
+        let all = StickerArt.groups.flatMap { $0.keys }
+        XCTAssertEqual(all.count, 104)
+        XCTAssertEqual(Set(all).count, 104, "مفتاح مكرر")
+        XCTAssertEqual(StickerArt.groups.count, 13)
+        let files = try FileManager.default.contentsOfDirectory(atPath: Bundle.main.bundlePath + "/stickers").filter { $0.hasSuffix(".txt") }
+        XCTAssertEqual(Set(files.map { String($0.dropLast(4)) }), Set(all), "الملفات والمفاتيح مختلفة")
+        for k in all {
+            // كل سطر في الملف قطعة مقروءة: لا يسقط شيء من الرسم
+            let text = try String(contentsOf: XCTUnwrap(Bundle.main.url(forResource: k, withExtension: "txt", subdirectory: "stickers")), encoding: .utf8)
+            let p = StickerArt.pieces(k)
+            XCTAssertEqual(p.count, text.split(separator: "\n").count, k)
+            XCTAssertTrue(p.allSatisfy { $0.fill != nil || $0.stroke != nil }, k)
+            let box = p.reduce(CGRect.null) { $0.union($1.path.boundingBoxOfPath) }
+            XCTAssertTrue(CGRect(x: -2, y: -2, width: 104, height: 104).contains(box), "\(k) \(box)")
+            let img = try XCTUnwrap(StickerArt.image(k, 96), k)
+            XCTAssertGreaterThan(filled(img), 0.12, "\(k) فارغ")
+        }
+    }
+
+    /// نسبة ما رُسم فعلًا من الصورة.
+    private func filled(_ img: UIImage) -> Double {
+        guard let g = img.cgImage else { return 0 }
+        let n = 48
+        var px = [UInt8](repeating: 0, count: n * n * 4)
+        let c = CGContext(data: &px, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: CGColorSpaceCreateDeviceRGB(),
+                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        c?.draw(g, in: CGRect(x: 0, y: 0, width: n, height: n))
+        return Double(stride(from: 3, to: px.count, by: 4).filter { px[$0] > 128 }.count) / Double(n * n)
+    }
+
+    func testPathAndColors() throws {
+        let p = try XCTUnwrap(StickerArt.outline("M10,20.5 L-3.25,40 Q1,2 3,4 C1,1 2,2 5,6.75 Z"))
+        XCTAssertEqual(p.boundingBoxOfPath.minX, -3.25, accuracy: 0.001)
+        XCTAssertEqual(p.boundingBoxOfPath.maxY, 40, accuracy: 0.001)
+        XCTAssertNil(StickerArt.outline("M1,2 L3"))
+        XCTAssertNil(StickerArt.outline("M1,2 A3,4 5 6"))
+        XCTAssertNil(StickerArt.outline("L1,2"))
+        XCTAssertNil(StickerArt.color("-"))
+        XCTAssertEqual(try XCTUnwrap(StickerArt.color("1E2A4424")).alpha, 36 / 255, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(StickerArt.color("FF0000")).components?.first, 1)
+    }
+
+    /// دفتر محفوظ بمفتاح من العشرين القديمة: يظهر رسمه الجديد على الغلاف وعلى الصفحة.
+    func testOldKeysStillShow() throws {
+        let old = ["pill", "ribbon", "brain", "heart", "lungs", "dna", "germ", "tooth", "bone", "syringe",
+                   "microscope", "flask", "book", "pencil", "star", "leaf", "bolt", "target", "trophy", "globe"]
+        XCTAssertEqual(StickerArt.medical, old)
+        for k in old {
+            var spec = CoverSpec()
+            spec.sticker = k
+            XCTAssertEqual(spec.allStickers.map { $0.key }, [k])
+            let item = ImageItem(id: "i", file: "sticker:" + k, page: "p", x: 0, y: 0, w: 100, aspect: 1)
+            XCTAssertEqual(DocSession.image(docId: "none", item: item)?.size.width, 1024, k)
+        }
+    }
+
+    func testCategories() {
+        let cats = StickerCategories
+        XCTAssertEqual(cats.prefix(13).map { $0.id }, StickerArt.groups.map { $0.id })
+        XCTAssertEqual(Set(cats.map { $0.id }).count, cats.count)
+        XCTAssertEqual(Set(cats.map { $0.title }).count, cats.count, "تبويبان بالاسم نفسه")
+        let study = cats.first { $0.id == "study" }?.keys ?? []
+        XCTAssertEqual(Array(study.prefix(6)), StickerArt.study)
+        XCTAssertTrue(study.contains("📚"))
+        for c in cats { XCTAssertEqual(Set(c.keys).count, c.keys.count, c.id) }
+    }
+
+    /// رسم أكبر مجموعة أول مرة لا يوقف الواجهة طويلًا (وهو خارج الخيط الرئيسي أصلًا).
+    func testSpeed() {
+        let t = CFAbsoluteTimeGetCurrent()
+        for k in StickerArt.groups.flatMap({ $0.keys }) { _ = StickerArt.image(k, 192) }
+        let ms = (CFAbsoluteTimeGetCurrent() - t) * 1000
+        print("STICKERS 104 @192: \(Int(ms)) ms")
+        XCTAssertLessThan(ms, 5000)
+    }
+}

@@ -117,6 +117,8 @@ struct CoverArt: View {
     let spec: CoverSpec
     let title: String?
     var fallback: UIImage? = nil
+    /// ملصقات تُرسم فوق الغلاف وخلف الاسم (ولوحته في غلاف «بملصق»)
+    var stickers: [CoverSticker] = []
 
     var body: some View {
         let st = Covers.style(spec.style)
@@ -136,6 +138,10 @@ struct CoverArt: View {
                     } else {
                         CoverDraw.cover(ctx, spec.kind != Covers.kindDesign ? Covers.style(Covers.defaultStyle) : st, fill, s)
                     }
+                }
+                if !stickers.isEmpty {
+                    CoverStickersLayer(list: stickers, w: g.size.width)
+                    if spec.labelled { Canvas { ctx, size in CoverDraw.plate(ctx, size.width / Covers.boxW) }.allowsHitTesting(false) }
                 }
                 if let t = title, !t.trimmingCharacters(in: .whitespaces).isEmpty,
                    kind == Covers.kindDesign || (kind == Covers.kindImage && spec.flags & Covers.fTitle != 0) {
@@ -340,14 +346,17 @@ enum CoverDraw {
         ctx.stroke(f, with: .color(.black.opacity(0.12)), lineWidth: s)
     }
 
+    /// لوحة الاسم في غلاف «بملصق».
+    static func plate(_ ctx: GraphicsContext, _ s: CGFloat) {
+        ctx.fill(Path(roundedRect: CGRect(x: 34 * s, y: 34 * s, width: 112 * s, height: 48 * s), cornerRadius: 5 * s),
+                 with: .color(Color(hex: 0xFFF7F3EA)))
+        ctx.stroke(Path(roundedRect: CGRect(x: 38 * s, y: 38 * s, width: 104 * s, height: 40 * s), cornerRadius: 3 * s),
+                   with: .color(.black.opacity(0.13)), lineWidth: 0.8 * s)
+    }
+
     private static func flatDeco(_ ctx: GraphicsContext, _ st: Covers.Style, _ fill: Color, _ dark: Color, _ w: CGFloat, _ h: CGFloat, _ s: CGFloat) {
-        let sw = 16 * s
         switch st.deco {
-        case .label:
-            ctx.fill(Path(roundedRect: CGRect(x: sw + 18 * s, y: 34 * s, width: w - sw - 36 * s, height: 48 * s), cornerRadius: 5 * s),
-                     with: .color(Color(hex: 0xFFF7F3EA)))
-            ctx.stroke(Path(roundedRect: CGRect(x: sw + 22 * s, y: 38 * s, width: w - sw - 44 * s, height: 40 * s), cornerRadius: 3 * s),
-                       with: .color(.black.opacity(0.13)), lineWidth: 0.8 * s)
+        case .label: plate(ctx, s)
         case .band:
             let x = w - 22 * s
             ctx.fill(Path(CGRect(x: x, y: 0, width: 7 * s, height: h)), with: .color(dark.darker(0.8)))

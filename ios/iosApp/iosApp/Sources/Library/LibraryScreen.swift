@@ -1529,8 +1529,8 @@ struct NotebookCover: View {
             // مركز وجه الغلاف: الهامش يمينه وأسفله للظل
             let dx = -w * (Covers.m / Covers.boxW) / 2
             ZStack {
-                CoverArt(spec: entry.coverSpec, title: compact ? nil : entry.name, fallback: fallback)
-                if !entry.isMap && !locked && !entry.sticker.isEmpty { CoverStickersLayer(list: entry.coverSpec.allStickers, w: w) }
+                CoverArt(spec: entry.coverSpec, title: compact ? nil : entry.name, fallback: fallback,
+                         stickers: entry.isMap || locked ? [] : entry.coverSpec.allStickers)
                 Group {
                     if entry.isMap && !locked {
                         PhIcon("ph_mindmap", .white.opacity(0.92), compact ? 18 : 44)

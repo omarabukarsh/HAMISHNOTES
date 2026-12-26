@@ -135,4 +135,33 @@ final class StickerArtTests: XCTestCase {
             XCTAssertEqual(px[3], 0, "\(k): ركن الصورة ليس شفافًا")
         }
     }
+
+    /// الملصق خلف الاسم: لوحة غلاف «بملصق» فوقه، والاسم يظهر فوقه في الأغلفة الأخرى.
+    @MainActor func testStickerBehindTitle() throws {
+        for b in [96, 192, 384, 768, 1024] { _ = StickerArt.image("sun", b) }
+        let label = try XCTUnwrap(Covers.styles.first { $0.deco == .label }).id
+        func render(_ style: Int, _ title: String?, _ s: CoverSticker?) throws -> [UInt8] {
+            let spec = CoverSpec(style: style, color: 0xFF1F6F6B)
+            let r = ImageRenderer(content: CoverArt(spec: spec, title: title, stickers: s.map { [$0] } ?? []).frame(width: 340, height: 340 / Covers.aspect))
+            r.scale = 1
+            let img = try XCTUnwrap(r.cgImage)
+            var px = [UInt8](repeating: 0, count: img.width * img.height * 4)
+            let c = CGContext(data: &px, width: img.width, height: img.height, bitsPerComponent: 8, bytesPerRow: img.width * 4,
+                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            c?.draw(img, in: CGRect(x: 0, y: 0, width: img.width, height: img.height))
+            return px
+        }
+        let u = 340 / Covers.boxW
+        func at(_ px: [UInt8], _ x: CGFloat, _ y: CGFloat) -> [Int] { let i = (Int(y * u) * 340 + Int(x * u)) * 4; return px[i..<i + 3].map { Int($0) } }
+        // ملصق كبير مركزه وسط لوحة الاسم
+        let big = CoverSticker(key: "sun", x: 90 / CoverSticker.faceW, y: 58 / CoverSticker.faceH, size: 0.9)
+        let plain = try render(label, nil, nil), under = try render(label, nil, big)
+        XCTAssertEqual(at(under, 60, 50), at(plain, 60, 50), "الملصق فوق لوحة الاسم")
+        XCTAssertNotEqual(at(under, 90, 100), at(plain, 90, 100), "الملصق لا يظهر خارج اللوحة")
+        // غلاف بلا لوحة: الاسم الأبيض فوق ملصق يغطي مكانه
+        let low = CoverSticker(key: "sun", x: 100 / CoverSticker.faceW, y: 178 / CoverSticker.faceH, size: 0.9)
+        let flat = try XCTUnwrap(Covers.styles.first { $0.deco == .none && $0.spine == .flat }).id
+        let a = try render(flat, nil, low), b = try render(flat, "Pharmacology", low)
+        XCTAssertGreaterThan(zip(a, b).filter { $0 != $1 }.count, 200, "الاسم مختفٍ خلف الملصق")
+    }
 }

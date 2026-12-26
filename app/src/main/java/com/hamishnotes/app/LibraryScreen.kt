@@ -1603,6 +1603,8 @@ private fun ResumeRow(resume: DocEntry?, wide: Boolean, sel: LibrarySelection) {
     val spots = remember { FolderSpots() }
     // بدون «تابع من حيث توقفت» (كل المستندات): كل المواد بحجم صغير، وتلتف على أسطر
     if (resume == null) {
+        // FlowRow في هذا الإصدار من Compose لا يعيد ترتيب بلاطاته إن تغيّر ترتيبها وحده
+        key(order) {
         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
         androidx.compose.foundation.layout.FlowRow(
             Modifier.fillMaxWidth().dragToSelectFolders(spots, order, sel, null, wrap = true),
@@ -1610,6 +1612,7 @@ private fun ResumeRow(resume: DocEntry?, wide: Boolean, sel: LibrarySelection) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             order.forEach { f -> key(f) { PageFolderTile(f, sel, spots, Modifier.width(if (wide) 150.dp else 120.dp)) } }
+        }
         }
         return
     }

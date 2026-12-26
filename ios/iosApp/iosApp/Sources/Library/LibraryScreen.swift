@@ -118,51 +118,16 @@ struct LibraryScreen: View {
         }
     }
 
-    var body: some View {
+    /// القائمة الجانبية والصفحة.
+    private var screen: some View {
         GeometryReader { g in
             let wide = g.size.width >= 840
             HStack(spacing: 0) {
                 // اختصارات لوحة المفاتيح (حجمها صفر)
                 if app.activeId == nil { LibraryKeyCommands() }
                 if wide { Spine(sheet: $sheet) }
-                VStack(spacing: 0) {
-                    Group {
-                        if sel.on {
-                            SelectionTopBar(count: sel.count, allSelected: sel.allSelected, onAll: { sel.toggleAll() }, onDone: { sel.end() })
-                                .transition(.headerSwap)
-                        } else {
-                            header(wide)
-                                .transition(.headerSwap)
-                        }
-                    }
-                    .animation(Motion.enter, value: sel.on)
-                    if !wide { FilterRow() }
-                    if let f = app.libraryFolder {
-                        // المجلد يتبع بطاقات مادته وموعد امتحانها (زر صغير بجانب «بطاقات المادة» بدل البطاقة الكبيرة)
-                        HStack {
-                            Button { app.openDeck = subjectOf(f) } label: {
-                                HStack(spacing: 6) {
-                                    PhIcon("ph_cards", .white, 17)
-                                    Text(L("بطاقات الموضوع", "Topic cards")).font(Fonts.sans(14, .bold)).foregroundColor(.white)
-                                }
-                                .padding(.horizontal, 16).padding(.vertical, 9)
-                                .background(Capsule().fill(CardTeal))
-                            }
-                            .buttonStyle(PressScale())
-                            ExamDateButton(subject: subjectOf(f)) { sheet = .exam(subjectOf(f)) }
-                            Spacer()
-                        }
-                        .padding(.horizontal, 28).padding(.vertical, 4)
-                    }
-                    // ثابت عند التمرير: تحت صف «بطاقات المادة»، أو تحت العنوان
-                    if wide { SideRule(margin: 28).padding(.top, app.libraryFolder == nil ? 0 : 6).padding(.bottom, app.libraryFolder == nil ? 12 : 8) }
-                    if app.importing { ProgressView().progressViewStyle(.linear).tint(Lib.accent).frame(height: 2) }
-                    content(wide)
-                        .safeAreaInset(edge: .bottom, spacing: 0) {
-                            if sel.on { selectionActions.transition(.move(edge: .bottom).combined(with: .opacity)) }
-                        }
-                }
-                .padding(.top, wide && !app.tabs.isEmpty ? LibraryFrame.drop : 0)
+                page(wide)
+                    .padding(.top, wide && !app.tabs.isEmpty ? LibraryFrame.drop : 0)
             }
             .background {
                 Group {
@@ -174,8 +139,60 @@ struct LibraryScreen: View {
         .background(Lib.bg.ignoresSafeArea())
         .environmentObject(drag)
         .environmentObject(sel)
-        .onChange(of: app.folders + app.sections) { _, l in sel.prune(docs: Set(app.library.map { $0.id }), folders: Set(l)) }
-        .onChange(of: app.library.count) { _, _ in sel.prune(docs: Set(app.library.map { $0.id }), folders: Set(app.folders + app.sections)) }
+        .onChange(of: app.folders) { _, _ in prune() }
+        .onChange(of: app.sections) { _, _ in prune() }
+        .onChange(of: app.library.count) { _, _ in prune() }
+    }
+
+    private func prune() { sel.prune(docs: Set(app.library.map { $0.id }), folders: Set(app.folders + app.sections)) }
+
+    private func page(_ wide: Bool) -> some View {
+        VStack(spacing: 0) {
+            topBar(wide)
+            if !wide { FilterRow() }
+            if let f = app.libraryFolder {
+                // المجلد يتبع بطاقات مادته وموعد امتحانها (زر صغير بجانب «بطاقات المادة» بدل البطاقة الكبيرة)
+                HStack {
+                    Button { app.openDeck = subjectOf(f) } label: {
+                        HStack(spacing: 6) {
+                            PhIcon("ph_cards", .white, 17)
+                            Text(L("بطاقات الموضوع", "Topic cards")).font(Fonts.sans(14, .bold)).foregroundColor(.white)
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 9)
+                        .background(Capsule().fill(CardTeal))
+                    }
+                    .buttonStyle(PressScale())
+                    ExamDateButton(subject: subjectOf(f)) { sheet = .exam(subjectOf(f)) }
+                    Spacer()
+                }
+                .padding(.horizontal, 28).padding(.vertical, 4)
+            }
+            // ثابت عند التمرير: تحت صف «بطاقات المادة»، أو تحت العنوان
+            if wide { SideRule(margin: 28).padding(.top, app.libraryFolder == nil ? 0 : 6).padding(.bottom, app.libraryFolder == nil ? 12 : 8) }
+            if app.importing { ProgressView().progressViewStyle(.linear).tint(Lib.accent).frame(height: 2) }
+            content(wide)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if sel.on { selectionActions.transition(.move(edge: .bottom).combined(with: .opacity)) }
+                }
+        }
+    }
+
+    /// العنوان والأزرار، أو شريط التحديد مكانهما.
+    private func topBar(_ wide: Bool) -> some View {
+        Group {
+            if sel.on {
+                SelectionTopBar(count: sel.count, allSelected: sel.allSelected, onAll: { sel.toggleAll() }, onDone: { sel.end() })
+                    .transition(.headerSwap)
+            } else {
+                header(wide)
+                    .transition(.headerSwap)
+            }
+        }
+        .animation(Motion.enter, value: sel.on)
+    }
+
+    var body: some View {
+        screen
         .fullScreenCover(isPresented: $searchOpen, onDismiss: { searchSeed = "" }) { LibrarySearchPage(initial: searchSeed).environmentObject(app) }
         .onAppear(perform: takeRequests)
         .onChange(of: app.librarySearchRequest) { _, _ in takeRequests() }

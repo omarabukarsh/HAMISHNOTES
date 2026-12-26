@@ -155,6 +155,8 @@ struct ImageItem: Codable, Identifiable, Equatable {
 }
 
 extension ImageItem {
+    private enum CodingKeys: String, CodingKey { case id, file, page, x, y, w, aspect, rot }
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)

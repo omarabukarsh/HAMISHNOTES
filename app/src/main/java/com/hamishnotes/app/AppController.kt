@@ -263,7 +263,7 @@ object AppController {
         val sub = '/' in name
         deleteFolder(name)
         UndoBar.show(
-            if (sub) L("حُذف المجلد «${leafOf(name)}»", "Deleted folder “{1}”", leafOf(name)) else L("حُذفت المادة «$name»", "Deleted subject “{1}”", name),
+            if (sub) L("حُذف المجلد «${leafOf(name)}»", "Deleted folder “{1}”", leafOf(name)) else L("حُذف الموضوع «$name»", "Deleted topic “{1}”", name),
             if (sub) L("مستنداته رجعت إلى «${folderLabel(parentOf(name))}»", "Its documents moved to “{1}”", folderLabel(parentOf(name)))
             else L("مستنداتها باقية في «كل المستندات»", "Its documents stay in All documents"),
             onUndo = restore
@@ -290,7 +290,7 @@ object AppController {
         deleteFolder(name)
         val n = docs.size
         UndoBar.show(
-            L("حُذفت المادة «$name» وكل ما بداخلها", "Deleted “{1}” and everything in it", name),
+            L("حُذف الموضوع «$name» وكل ما بداخله", "Deleted “{1}” and everything in it", name),
             L("${docsAr(n)} و${removedLoose.size} بطاقة بلا ملف", "{1} {1|document|documents}, {2} cards without a file", n, removedLoose.size),
             onUndo = {
                 pendingDocs.removeAll { p -> p.id in ids }
@@ -350,7 +350,7 @@ object AppController {
         if (newParent.isNotEmpty() && newParent !in expandedSubjects) expandedSubjects.add(newParent)
         saveFolders()
         saveLibrary()
-        say(MsgKind.DONE, L("نُقل المجلد إلى «${if (newParent.isEmpty()) L("المواد", "Subjects") else folderLabel(newParent)}»", "Folder moved to “{1}”", if (newParent.isEmpty()) L("المواد", "Subjects") else folderLabel(newParent)))
+        say(MsgKind.DONE, L("نُقل المجلد إلى «${if (newParent.isEmpty()) L("المواضيع", "Topics") else folderLabel(newParent)}»", "Folder moved to “{1}”", if (newParent.isEmpty()) L("المواضيع", "Topics") else folderLabel(newParent)))
     }
 
     /** ينقل مستندًا واحدًا. */
@@ -375,11 +375,11 @@ object AppController {
         if (moved > 0) saveLibrary()
         val label = folderLabel(folder)
         val text = when {
-            moved == 0 && folder.isEmpty() -> L("المستندات بلا مادة من قبل", "Already without a subject")
+            moved == 0 && folder.isEmpty() -> L("المستندات بلا موضوع من قبل", "Already without a topic")
             moved == 0 -> L("المستندات في «$label» من قبل", "Already in “{1}”", label)
-            ids.size == 1 && folder.isEmpty() -> L("أُزيل المستند من المادة", "Document removed from the subject")
+            ids.size == 1 && folder.isEmpty() -> L("أُزيل المستند من الموضوع", "Document removed from the topic")
             ids.size == 1 -> L("نُقل المستند إلى «$label»", "Document moved to “{1}”", label)
-            folder.isEmpty() -> L("أُزيل ${docsAr(moved)} من المادة", "{1} {1|document|documents} removed from their subject", moved)
+            folder.isEmpty() -> L("أُزيل ${docsAr(moved)} من الموضوع", "{1} {1|document|documents} removed from their topic", moved)
             else -> L("${movedAr(moved)} إلى «$label»", "{1} {1|document|documents} moved to “{2}”", moved, label)
         } + if (moved > 0 && skipped > 0) L(" · $skipped كانت فيه من قبل", " · {1} {1|was|were} already there", skipped) else ""
         if (moved == 0) { say(MsgKind.DONE, text); return }
@@ -1797,7 +1797,7 @@ object AppController {
         if (docs.isEmpty()) return
         // الملخص يُقرأ من الملفات المحفوظة: ما لم يُحفظ بعد من المستندات المفتوحة يُكتب أولًا
         tabs.forEach { it.flushPersist() }
-        exporting = L("جارٍ حفظ ملخص المادة…", "Saving subject summary…")
+        exporting = L("جارٍ حفظ ملخص الموضوع…", "Saving topic summary…")
         scope.launch {
             try {
                 val pages = withContext(Dispatchers.IO) {
@@ -1808,11 +1808,11 @@ object AppController {
                         if (blocks.isEmpty()) null else Exporter.Section(e.name, e.id, blocks)
                     }
                     if (sections.isEmpty()) 0
-                    else Exporter.exportSummarySections(context.applicationContext, L("ملخص مادة: $folder", "Subject summary: {1}", folder), sections, uri)
+                    else Exporter.exportSummarySections(context.applicationContext, L("ملخص موضوع: $folder", "Topic summary: {1}", folder), sections, uri)
                 }
-                say(MsgKind.ERROR, if (pages == 0) L("لا توجد ملخصات في مستندات هذه المادة", "No summaries in this subject’s documents") else L("تم حفظ ملخص المادة ($pages صفحة)", "Subject summary saved ({1} pages)", pages))
+                say(MsgKind.ERROR, if (pages == 0) L("لا توجد ملخصات في مستندات هذا الموضوع", "No summaries in this topic’s documents") else L("تم حفظ ملخص الموضوع ($pages صفحة)", "Topic summary saved ({1} pages)", pages))
             } catch (t: Throwable) {
-                say(MsgKind.ERROR, L("تعذر حفظ ملخص المادة", "Could not save the subject summary"))
+                say(MsgKind.ERROR, L("تعذر حفظ ملخص الموضوع", "Could not save the topic summary"))
             } finally {
                 exporting = null
             }
@@ -2246,7 +2246,7 @@ object AppController {
         scope.launch {
             try {
                 val (pw, ph) = choice.points()
-                val own = withContext(Dispatchers.IO) { cover.copy(sticker = CoverImages.ownSticker(cover.sticker, copyOwn = true)) }
+                val own = withContext(Dispatchers.IO) { cover.copy(stickers = StickerSet.own(cover.stickers, copyOwn = true)) }
                 val e = withContext(Dispatchers.IO) { repo.createNote(name, choice.kind, choice.color, pw, ph) }
                     .withCover(own).copy(paper = Templates.encode(choice))
                 library.add(0, e)
@@ -2433,7 +2433,7 @@ object AppController {
      */
     private fun withChosenCover(e: DocEntry, chosen: CoverSpec?): DocEntry {
         if (chosen == null) return e
-        val spec = chosen.copy(sticker = CoverImages.ownSticker(chosen.sticker, copyOwn = true))
+        val spec = chosen.copy(stickers = StickerSet.own(chosen.stickers, copyOwn = true))
         return try {
             when {
                 spec.kind == Covers.KIND_PAGE -> {
@@ -2697,13 +2697,13 @@ object AppController {
 
     fun setCover(id: String, chosen: CoverSpec) {
         val prev = library.firstOrNull { it.id == id }
-        // ملصق من «ملصقاتي» يُنسخ للمستند، والملصق السابق يُحذف إن لم يعد مستعملًا
-        val cover = if (chosen.sticker == prev?.sticker) chosen else chosen.copy(sticker = CoverImages.ownSticker(chosen.sticker))
-        prev?.sticker?.let { st -> if (st != cover.sticker && library.none { it.id != id && it.sticker == st }) CoverImages.deleteSticker(st) }
+        // ملصق من «ملصقاتي» يُنسخ للمستند، والملصقات السابقة تُحذف صورها إن لم تعد مستعملة
+        val cover = chosen.copy(stickers = StickerSet.own(chosen.stickers))
         val old = prev?.coverImage ?: ""
         // صورة الغلاف السابقة لم تعد مستعملة
         if (old.isNotEmpty() && old != cover.image && library.none { it.id != id && it.coverImage == old }) CoverImages.delete(old)
         updateEntry(id) { it.withCover(cover) }
+        prev?.let { StickerSet.drop(it.stickers, library) }
         saveLibrary()
     }
 
@@ -2754,7 +2754,7 @@ object AppController {
         prefs.edit().remove("pending_delete").apply()
         gone.forEach { e ->
             val keepCover = e.coverImage.isNotEmpty() && list.any { it.coverImage == e.coverImage }
-            if (e.sticker.isNotEmpty() && list.none { it.sticker == e.sticker }) CoverImages.deleteSticker(e.sticker)
+            StickerSet.drop(e.stickers, list)
             runCatching { repo.delete(if (keepCover) e.copy(coverImage = "") else e) }
         }
         if (gone.isNotEmpty()) scope.launch { repo.saveIndex(list.toList()) }
@@ -2793,8 +2793,7 @@ object AppController {
 
     /** الحذف النهائي لملفات مستند خرج من المكتبة. */
     private fun purge(entry: DocEntry) {
-        val sticker = entry.sticker
-        if (sticker.isNotEmpty() && library.none { it.sticker == sticker } && pendingDocs.none { it.sticker == sticker }) CoverImages.deleteSticker(sticker)
+        StickerSet.drop(entry.stickers, library + pendingDocs)
         val shared = entry.coverImage.isNotEmpty() && (library.any { it.coverImage == entry.coverImage } || pendingDocs.any { it.coverImage == entry.coverImage })
         val gone = if (shared) entry.copy(coverImage = "") else entry
         scope.launch { withContext(Dispatchers.IO) { repo.delete(gone) } }
@@ -2806,8 +2805,7 @@ object AppController {
         library.removeAll { it.id == entry.id }
         saveLibrary()
         // ملصق الصورة يُحذف إن لم يعد مستعملًا (النسخة المكررة من المستند تشاركه)
-        val sticker = entry.sticker
-        if (library.none { it.sticker == sticker }) CoverImages.deleteSticker(sticker)
+        StickerSet.drop(entry.stickers, library)
         // نسخ قديمة كانت تشارك صورة الغلاف: لا تُحذف الصورة ما دام مستند آخر يستعملها
         val gone = if (entry.coverImage.isNotEmpty() && library.any { it.coverImage == entry.coverImage }) entry.copy(coverImage = "") else entry
         scope.launch { withContext(Dispatchers.IO) { repo.delete(gone) } }

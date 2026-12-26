@@ -20,6 +20,6 @@
     <string name="wg_review_desc">Ulangi kartu langsung dari layar utama</string>
     <string name="wg_heat">Peta belajar</string>
     <string name="wg_heat_desc">Hari belajar Anda beberapa minggu terakhir</string>
-    <string name="wg_subjects">Mapel bulan ini</string>
-    <string name="wg_subjects_desc">Waktu belajar per mapel bulan ini</string>
+    <string name="wg_subjects">Topik bulan ini</string>
+    <string name="wg_subjects_desc">Waktu belajar per topik bulan ini</string>
 </resources>

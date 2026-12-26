@@ -93,7 +93,7 @@ enum class PremiumFeature(val icon: Int) {
             TRANSLATE -> L("حدد أي نص واحصل عليه فورًا باللغة التي تختارها، على جهازك مباشرة.", "Select any text and get it instantly in the language you choose, right on your device.")
             RECORD -> L("سجّل المحاضرة واسمع ما قيل لحظة كتابة كل سطر.", "Record the lecture and hear what was said as you wrote each line.")
             SPLIT -> L("اعرض الكتاب والملخص جنبًا إلى جنب.", "Show your book and notes side by side.")
-            STATS -> L("مخطط الشهر الكامل وتقرير وقتك في كل مادة.", "The full monthly chart and a report of your time in each subject.")
+            STATS -> L("مخطط الشهر الكامل وتقرير وقتك في كل موضوع.", "The full monthly chart and a report of your time in each topic.")
             CARDS -> L("اصنع بطاقات مراجعة واقلبها للمذاكرة.", "Make review cards and flip them to study.")
             LOCK -> L("اقفل مستنداتك بالرمز أو البصمة.", "Lock your documents with a PIN or fingerprint.")
         }

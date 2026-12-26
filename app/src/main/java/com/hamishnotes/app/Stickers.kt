@@ -195,9 +195,9 @@ private val StickerArt: Map<String, List<StickerPiece>> = mapOf(
 fun StickerIcon(key: String, size: Dp, modifier: Modifier = Modifier) {
     if (CoverImages.isImageSticker(key)) {
         // ملصق من صورة (من «ملصقاتي» أو نسخة الغلاف)
-        val img = androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, key) {
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                CoverImages.stickerFile(key)?.let { CoverImages.decodeFile(it) }?.asImageBitmap()
+        val img = androidx.compose.runtime.produceState(CoverImages.cachedSticker(key), key) {
+            if (value == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                CoverImages.loadSticker(key)
             }
         }
         androidx.compose.foundation.layout.Box(modifier.size(size), contentAlignment = androidx.compose.ui.Alignment.Center) {

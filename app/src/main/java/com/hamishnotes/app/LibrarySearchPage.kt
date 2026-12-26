@@ -135,7 +135,7 @@ fun LibrarySearchPage(onClose: () -> Unit) {
                     Spacer(Modifier.width(10.dp))
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (q.isEmpty()) Text(
-                            L("ابحث باسم الملاحظة أو المادة…", "Search notes and subjects…"),
+                            L("ابحث باسم الملاحظة أو الموضوع…", "Search notes and topics…"),
                             color = Lib.muted, fontSize = 16.sp, maxLines = 1
                         )
                         BasicTextField(
@@ -173,7 +173,7 @@ fun LibrarySearchPage(onClose: () -> Unit) {
                 ) {
                     PhIcon(R.drawable.ph_search, Lib.line, 56.dp)
                     Spacer(Modifier.height(14.dp))
-                    Text(L("اكتب للبحث في كل الملاحظات والمواد", "Type to search all notes and subjects"), color = Lib.muted, fontSize = 16.sp)
+                    Text(L("اكتب للبحث في كل الملاحظات والمواضيع", "Type to search all notes and topics"), color = Lib.muted, fontSize = 16.sp)
                 }
                 return@Column
             }
@@ -193,7 +193,7 @@ fun LibrarySearchPage(onClose: () -> Unit) {
                     )
                 }
                 if (subjects.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) { SearchHeading(L("المواد", "Subjects"), null) }
+                    item(span = { GridItemSpan(maxLineSpan) }) { SearchHeading(L("المواضيع", "Topics"), null) }
                     items(subjects, span = { GridItemSpan(maxLineSpan) }) { f ->
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))

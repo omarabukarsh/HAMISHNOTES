@@ -20,6 +20,6 @@
     <string name="wg_review_desc">Karten direkt auf dem Startbildschirm wiederholen</string>
     <string name="wg_heat">Lernkalender</string>
     <string name="wg_heat_desc">Deine Lerntage der letzten Wochen</string>
-    <string name="wg_subjects">Fächer diesen Monat</string>
-    <string name="wg_subjects_desc">Lernzeit pro Fach diesen Monat</string>
+    <string name="wg_subjects">Themen diesen Monat</string>
+    <string name="wg_subjects_desc">Lernzeit pro Thema diesen Monat</string>
 </resources>

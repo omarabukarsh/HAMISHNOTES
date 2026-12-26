@@ -578,10 +578,10 @@ private fun ReviewSubjectPicker(selected: String, onSelect: (String) -> Unit) {
         ) {
             PhIcon(R.drawable.ph_folder, Lib.accentDeep, 18.dp)
             Spacer(Modifier.width(8.dp))
-            Text(L("المادة:", "Subject:"), fontSize = 13.sp, color = Lib.muted)
+            Text(L("الموضوع:", "Topic:"), fontSize = 13.sp, color = Lib.muted)
             Spacer(Modifier.width(6.dp))
             Text(
-                if (selected.isEmpty()) L("بلا مادة", "No subject") else folderLabel(selected),
+                if (selected.isEmpty()) L("بلا موضوع", "No topic") else folderLabel(selected),
                 fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
             )
@@ -595,7 +595,7 @@ private fun ReviewSubjectPicker(selected: String, onSelect: (String) -> Unit) {
         ) {
             OutlinedTextField(
                 value = query, onValueChange = { query = it }, singleLine = true,
-                placeholder = { Text(L("ابحث عن مادة", "Search subjects"), fontSize = 14.sp) },
+                placeholder = { Text(L("ابحث عن موضوع", "Search topics"), fontSize = 14.sp) },
                 leadingIcon = { PhIcon(R.drawable.ph_search, Lib.muted, 16.dp) },
                 shape = RoundedCornerShape(12.dp),
                 textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, color = Lib.text),
@@ -609,12 +609,12 @@ private fun ReviewSubjectPicker(selected: String, onSelect: (String) -> Unit) {
             val all = c.folderTree()
             val q = query.trim()
             val shown = all.filter { q.isEmpty() || leafOf(it).contains(q, ignoreCase = true) }
-            if (q.isEmpty()) SubjectMenuItem(L("بلا مادة", "No subject"), selected.isEmpty()) { onSelect(""); open = false }
+            if (q.isEmpty()) SubjectMenuItem(L("بلا موضوع", "No topic"), selected.isEmpty()) { onSelect(""); open = false }
             shown.forEach { f ->
                 SubjectMenuItem(if (q.isEmpty()) leafOf(f) else folderLabel(f), selected == f, depth = if (q.isEmpty()) depthOf(f) else 0) { onSelect(f); open = false }
             }
             if (shown.isEmpty() && q.isNotEmpty()) Text(
-                L("لا توجد مادة بهذا الاسم", "No subject with this name"), fontSize = 13.sp, color = Lib.muted,
+                L("لا يوجد موضوع بهذا الاسم", "No topic with this name"), fontSize = 13.sp, color = Lib.muted,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
             )
         }

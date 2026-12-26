@@ -288,8 +288,8 @@ data class DocEntry(
     val locked: Boolean = false,
     /** لون غلاف الدفتر في المكتبة (ARGB)؛ 0 = اللون الافتراضي. */
     val coverColor: Int = 0,
-    /** ملصق على الغلاف (رمز تعبيري)؛ فارغ = بدون. */
-    val sticker: String = "",
+    /** ملصقات الغلاف ومواضعها. */
+    val stickers: List<CoverSticker> = emptyList(),
     /** تصميم الغلاف (Covers.styles)؛ -1 = التصميم الافتراضي. */
     val coverStyle: Int = -1,
     /** مصدر الغلاف (Covers.KIND_*): تصميم، أو صورة، أو صفحة من الـ PDF. */

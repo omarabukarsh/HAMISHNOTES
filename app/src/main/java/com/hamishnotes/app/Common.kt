@@ -92,6 +92,6 @@ fun ReadingTimeBadge(ms: Long, tint: Color = Palette.TextSecondary, fontSize: In
             TimerGlyph(tint, (fontSize + 3).dp)
             androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
         }
-        Text(formatReading(ms), fontSize = fontSize.sp, color = tint)
+        Text(formatReading(ms), fontSize = fontSize.sp, lineHeight = (fontSize + 5).sp, color = tint, maxLines = 1)
     }
 }

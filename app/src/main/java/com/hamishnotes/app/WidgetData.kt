@@ -165,7 +165,7 @@ internal object WidgetData {
             }
         }
         return out.filter { it.value >= 60_000L }.toList()
-            .map { (k, v) -> (k.ifEmpty { L("بدون مادة", "No subject") }) to v }
+            .map { (k, v) -> (k.ifEmpty { L("بدون موضوع", "No topic") }) to v }
             .sortedByDescending { it.second }
     }
 

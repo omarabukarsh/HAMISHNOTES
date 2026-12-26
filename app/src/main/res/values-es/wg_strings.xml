@@ -20,6 +20,6 @@
     <string name="wg_review_desc">Repasa tarjetas desde la pantalla de inicio</string>
     <string name="wg_heat">Mapa de estudio</string>
     <string name="wg_heat_desc">Tus días de estudio de las últimas semanas</string>
-    <string name="wg_subjects">Materias de este mes</string>
-    <string name="wg_subjects_desc">Tiempo de estudio por materia este mes</string>
+    <string name="wg_subjects">Temas de este mes</string>
+    <string name="wg_subjects_desc">Tiempo de estudio por tema este mes</string>
 </resources>

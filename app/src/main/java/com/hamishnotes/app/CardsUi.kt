@@ -93,13 +93,13 @@ fun cardDoc(id: String): DocEntry? = AppController.library.firstOrNull { it.id =
 fun placeLabel(p: CardPlace): String = when (p.kind) {
     CardPlace.ALL -> L("كل البطاقات", "All cards")
     CardPlace.HARD -> L("البطاقات الصعبة في كل مكان", "Hard cards everywhere")
-    CardPlace.FOLDER -> if (p.key.isEmpty()) L("بلا مادة", "No subject") else folderLabel(p.key)
+    CardPlace.FOLDER -> if (p.key.isEmpty()) L("بلا موضوع", "No topic") else folderLabel(p.key)
     else -> cardDoc(p.key)?.let { d -> if (d.folder.isEmpty()) d.name else folderLabel(d.folder) + " › " + d.name } ?: L("ملف", "Document")
 }
 
 /** اسم قصير: آخر جزء فقط. */
 fun placeShort(p: CardPlace): String = when (p.kind) {
-    CardPlace.FOLDER -> if (p.key.isEmpty()) L("بلا مادة", "No subject") else leafOf(p.key)
+    CardPlace.FOLDER -> if (p.key.isEmpty()) L("بلا موضوع", "No topic") else leafOf(p.key)
     CardPlace.DOC -> cardDoc(p.key)?.name ?: L("ملف", "Document")
     else -> placeLabel(p)
 }
@@ -190,9 +190,9 @@ fun CardPlaceMenu(
             row(CardPlace.All, R.drawable.ph_cards, L("كل البطاقات", "All cards"), 0, null)
             row(CardPlace.Hard, R.drawable.ph_star, L("البطاقات الصعبة في كل مكان", "Hard cards everywhere"), 0, null)
         }
-        row(CardPlace.folder(""), R.drawable.ph_cards, L("بلا مادة", "No subject"), 0, null)
+        row(CardPlace.folder(""), R.drawable.ph_cards, L("بلا موضوع", "No topic"), 0, null)
         divider()
-        header(L("المواد", "SUBJECTS"))
+        header(L("المواضيع", "TOPICS"))
         fun toggle(p: String) { open = if (p in open) open - p else open + p }
         @Composable
         fun folder(path: String, depth: Int) {
@@ -293,9 +293,9 @@ fun NewCardDialog(initial: CardPlace, onDismiss: () -> Unit) {
                 L("حفظ في", "SAVE TO"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = DlgColors.sub,
                 modifier = Modifier.padding(top = 16.dp, bottom = 6.dp, start = 2.dp)
             )
-            CardPlaceField(place, L("مادة أو فرع أو ملف", "Subject, folder or document")) { place = it }
+            CardPlaceField(place, L("موضوع أو فرع أو ملف", "Topic, folder or document")) { place = it }
             Text(
-                L("اختر مادة أو فرعًا لتكون من بطاقاته، أو ملفًا لتصبح من بطاقات الملف", "Pick a subject or a folder for its cards, or a document to make it that document’s card"),
+                L("اختر موضوعًا أو فرعًا لتكون من بطاقاته، أو ملفًا لتصبح من بطاقات الملف", "Pick a topic or a folder for its cards, or a document to make it that document’s card"),
                 fontSize = 12.sp, color = DlgColors.sub, modifier = Modifier.padding(top = 8.dp)
             )
             Spacer(Modifier.height(18.dp))

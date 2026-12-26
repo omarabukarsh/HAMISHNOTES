@@ -20,6 +20,6 @@
     <string name="wg_review_desc">Review cards right from the home screen</string>
     <string name="wg_heat">Study map</string>
     <string name="wg_heat_desc">Your study days over the past weeks</string>
-    <string name="wg_subjects">Subjects this month</string>
-    <string name="wg_subjects_desc">Study time per subject this month</string>
+    <string name="wg_subjects">Topics this month</string>
+    <string name="wg_subjects_desc">Study time per topic this month</string>
 </resources>

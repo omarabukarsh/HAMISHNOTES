@@ -111,14 +111,14 @@ data class CoverSpec(
     val image: String = "",
     val flags: Int = Covers.DEFAULT_FLAGS,
     val page: Int = 0,
-    val sticker: String = ""
+    val stickers: List<CoverSticker> = emptyList()
 )
 
-fun DocEntry.coverSpec() = CoverSpec(coverStyle, coverColor, coverKind, coverImage, coverFlags, coverPage, sticker)
+fun DocEntry.coverSpec() = CoverSpec(coverStyle, coverColor, coverKind, coverImage, coverFlags, coverPage, stickers)
 
 fun DocEntry.withCover(c: CoverSpec) = copy(
     coverStyle = c.style, coverColor = c.color, coverKind = c.kind, coverImage = c.image, coverFlags = c.flags, coverPage = c.page,
-    sticker = if (c.kind == Covers.KIND_PAGE) "" else c.sticker
+    stickers = if (c.kind == Covers.KIND_PAGE) emptyList() else c.stickers
 )
 
 private fun Color.darker(f: Float = 0.86f) = Color(red * f, green * f, blue * f, alpha)

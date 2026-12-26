@@ -381,7 +381,7 @@ fun CardImportDialog(initialFolder: String, onDismiss: () -> Unit) {
                     CiTitle(L("${p.cards.size} بطاقة جاهزة", "{1} cards ready", p.cards.size), L("من ", "From ") + source)
                     Text(L("حفظ في", "Save to"), fontSize = 13.sp, color = DlgColors.sub)
                     Spacer(Modifier.height(6.dp))
-                    CardPlaceField(place, L("مادة أو فرع أو ملف", "Subject, folder or document")) { if (it.savable) place = it }
+                    CardPlaceField(place, L("موضوع أو فرع أو ملف", "Topic, folder or document")) { if (it.savable) place = it }
                     Spacer(Modifier.height(12.dp))
                     Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
                         p.cards.take(5).forEach { (f, b) ->

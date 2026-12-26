@@ -20,6 +20,6 @@
     <string name="wg_review_desc">راجع البطاقات من الشاشة الرئيسية مباشرة</string>
     <string name="wg_heat">خريطة الدراسة</string>
     <string name="wg_heat_desc">أيام دراستك في الأسابيع الماضية</string>
-    <string name="wg_subjects">المواد هذا الشهر</string>
-    <string name="wg_subjects_desc">وقت الدراسة لكل مادة هذا الشهر</string>
+    <string name="wg_subjects">المواضيع هذا الشهر</string>
+    <string name="wg_subjects_desc">وقت الدراسة لكل موضوع هذا الشهر</string>
 </resources>

@@ -117,7 +117,7 @@ struct CoverArt: View {
     let spec: CoverSpec
     let title: String?
     var fallback: UIImage? = nil
-    /// ملصقات تُرسم فوق الغلاف وخلف الاسم (ولوحته في غلاف «بملصق»)
+    /// ملصقات تُرسم فوق الغلاف ومقصوصة من مكان الاسم: يظهر هناك الغلاف نفسه بلونه ورسمه، والاسم فوقه
     var stickers: [CoverSticker] = []
 
     var body: some View {
@@ -139,21 +139,37 @@ struct CoverArt: View {
                         CoverDraw.cover(ctx, spec.kind != Covers.kindDesign ? Covers.style(Covers.defaultStyle) : st, fill, s)
                     }
                 }
+                let shown = title.flatMap { t in
+                    !t.trimmingCharacters(in: .whitespaces).isEmpty
+                        && (kind == Covers.kindDesign || (kind == Covers.kindImage && spec.flags & Covers.fTitle != 0)) ? t : nil
+                }
                 if !stickers.isEmpty {
-                    CoverStickersLayer(list: stickers, w: g.size.width)
-                    if spec.labelled { Canvas { ctx, size in CoverDraw.plate(ctx, size.width / Covers.boxW) }.allowsHitTesting(false) }
+                    ZStack(alignment: .topLeading) {
+                        CoverStickersLayer(list: stickers, w: g.size.width)
+                        Group {
+                            if spec.labelled {
+                                RoundedRectangle(cornerRadius: 5 * u)
+                                    .frame(width: CoverSticker.label.width * u, height: CoverSticker.label.height * u)
+                                    .offset(x: CoverSticker.label.minX * u, y: CoverSticker.label.minY * u)
+                            } else if let t = shown {
+                                titleView(t, st: st, kind: kind, lum: lum, u: u, hole: true)
+                            }
+                        }
+                        .blendMode(.destinationOut)
+                        .accessibilityHidden(true)
+                    }
+                    .compositingGroup()
+                    .allowsHitTesting(false)
                 }
-                if let t = title, !t.trimmingCharacters(in: .whitespaces).isEmpty,
-                   kind == Covers.kindDesign || (kind == Covers.kindImage && spec.flags & Covers.fTitle != 0) {
-                    titleView(t, st: st, kind: kind, lum: lum, u: u)
-                }
+                if let t = shown { titleView(t, st: st, kind: kind, lum: lum, u: u) }
             }
         }
         .aspectRatio(Covers.aspect, contentMode: .fit)
         .environment(\.layoutDirection, .leftToRight)
     }
 
-    private func titleView(_ title: String, st: Covers.Style, kind: Int, lum: Double, u: CGFloat) -> some View {
+    /// hole: مكان الاسم (عرضه الظاهر وهامش صغير حوله) بدل الاسم نفسه.
+    private func titleView(_ title: String, st: Covers.Style, kind: Int, lum: Double, u: CGFloat, hole: Bool = false) -> some View {
         let onImage = kind == Covers.kindImage
         let left: CGFloat = onImage ? (spec.flags & Covers.fSpine != 0 ? 34 : 18) : Covers.titleLeft(st)
         let inset: CGFloat = [.frame, .stitch, .band].contains(st.deco) ? 30 : 18
@@ -173,13 +189,16 @@ struct CoverArt: View {
         let w = u * (164 - left - inset - (onLabel ? 12 : 0))
         return Text(title)
             .font(.system(size: max(1, fs), weight: .bold))
-            .foregroundColor(dark ? Color(hex: 0xFF1E2A44) : .white)
+            .foregroundColor(hole ? .clear : dark ? Color(hex: 0xFF1E2A44) : .white)
             .lineLimit(1).truncationMode(.tail)
             .multilineTextAlignment(deco == .diamond || onLabel ? .center : .trailing)
             // الاتجاه للنص وحده: لو شمل الإزاحة لانعكست في العربية وخرج العنوان من الغلاف
             .environment(\.layoutDirection, I18n.english ? .leftToRight : .rightToLeft)
+            .background {
+                if hole { RoundedRectangle(cornerRadius: 5 * u, style: .continuous).fill(.black).padding(.horizontal, -5 * u).padding(.vertical, -2 * u) }
+            }
             .frame(width: max(1, w), alignment: deco == .diamond || onLabel ? .center : .trailing)
-            .shadow(color: onImage ? .black.opacity(0.6) : .clear, radius: 3, y: 1)
+            .shadow(color: onImage && !hole ? .black.opacity(0.6) : .clear, radius: 3, y: 1)
             .offset(x: u * (onLabel ? left + 6 : left), y: u * centerY - fs * 0.62)
     }
 }
@@ -346,17 +365,13 @@ enum CoverDraw {
         ctx.stroke(f, with: .color(.black.opacity(0.12)), lineWidth: s)
     }
 
-    /// لوحة الاسم في غلاف «بملصق».
-    static func plate(_ ctx: GraphicsContext, _ s: CGFloat) {
-        ctx.fill(Path(roundedRect: CGRect(x: 34 * s, y: 34 * s, width: 112 * s, height: 48 * s), cornerRadius: 5 * s),
-                 with: .color(Color(hex: 0xFFF7F3EA)))
-        ctx.stroke(Path(roundedRect: CGRect(x: 38 * s, y: 38 * s, width: 104 * s, height: 40 * s), cornerRadius: 3 * s),
-                   with: .color(.black.opacity(0.13)), lineWidth: 0.8 * s)
-    }
-
     private static func flatDeco(_ ctx: GraphicsContext, _ st: Covers.Style, _ fill: Color, _ dark: Color, _ w: CGFloat, _ h: CGFloat, _ s: CGFloat) {
         switch st.deco {
-        case .label: plate(ctx, s)
+        case .label:
+            ctx.fill(Path(roundedRect: CGRect(x: 34 * s, y: 34 * s, width: 112 * s, height: 48 * s), cornerRadius: 5 * s),
+                     with: .color(Color(hex: 0xFFF7F3EA)))
+            ctx.stroke(Path(roundedRect: CGRect(x: 38 * s, y: 38 * s, width: 104 * s, height: 40 * s), cornerRadius: 3 * s),
+                       with: .color(.black.opacity(0.13)), lineWidth: 0.8 * s)
         case .band:
             let x = w - 22 * s
             ctx.fill(Path(CGRect(x: x, y: 0, width: 7 * s, height: h)), with: .color(dark.darker(0.8)))

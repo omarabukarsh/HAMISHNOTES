@@ -158,10 +158,18 @@ final class StickerArtTests: XCTestCase {
         let plain = try render(label, nil, nil), under = try render(label, nil, big)
         XCTAssertEqual(at(under, 60, 50), at(plain, 60, 50), "الملصق فوق لوحة الاسم")
         XCTAssertNotEqual(at(under, 90, 100), at(plain, 90, 100), "الملصق لا يظهر خارج اللوحة")
-        // غلاف بلا لوحة: الاسم الأبيض فوق ملصق يغطي مكانه
+        // غلاف بلا لوحة: مكان الاسم مقصوص من الملصق، فهو مطابق للغلاف بلا ملصق، والملصق يظهر حوله
         let low = CoverSticker(key: "sun", x: 100 / CoverSticker.faceW, y: 178 / CoverSticker.faceH, size: 0.9)
         let flat = try XCTUnwrap(Covers.styles.first { $0.deco == .none && $0.spine == .flat }).id
-        let a = try render(flat, nil, low), b = try render(flat, "Pharmacology", low)
-        XCTAssertGreaterThan(zip(a, b).filter { $0 != $1 }.count, 200, "الاسم مختفٍ خلف الملصق")
+        let clean = try render(flat, "Pharmacology", nil), cut = try render(flat, "Pharmacology", low)
+        for y in stride(from: 173, through: 183, by: 1) {
+            for x in stride(from: 112, through: 147, by: 1) {
+                let p = at(clean, CGFloat(x), CGFloat(y)), q = at(cut, CGFloat(x), CGFloat(y))
+                XCTAssertTrue(zip(p, q).allSatisfy { abs($0 - $1) <= 3 }, "\(x),\(y): \(p) \(q)")
+            }
+        }
+        XCTAssertNotEqual(at(cut, 100, 155), at(clean, 100, 155), "الملصق لا يظهر فوق الاسم")
+        // بلا اسم ظاهر: لا قص
+        XCTAssertNotEqual(at(try render(flat, nil, low), 130, 178), at(try render(flat, nil, nil), 130, 178))
     }
 }

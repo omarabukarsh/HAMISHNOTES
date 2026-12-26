@@ -1419,6 +1419,7 @@ object AppController {
         CardDeck.init(app)
         FontStore.init(app)
         StickerStore.init(app)
+        StickerArt.init(app)
         AutoFont.init(app)
         TextPrefs.init(app)
         try {

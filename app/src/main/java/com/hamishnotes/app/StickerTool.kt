@@ -170,9 +170,13 @@ object StickerStore {
     /** ملصق جاهز: c: رسم غلاف، e: إيموجي، t: شارة نصية. */
     class Builtin(val kind: Char, val value: String, val color: Long = 0xFF1B365D)
 
-    val categories: List<Pair<String, List<Builtin>>> by lazy {
-        listOf(
-            L("طب", "Medical") to CoverStickers.map { Builtin('c', it) },
+    /** المرسومة أولًا، تبويب لكل مجموعة («دراسة» بعدها إيموجيها)، ثم الشارات والإيموجي. */
+    val categories: List<Pair<String, List<Builtin>>> get() {
+        fun emoji(t: String) = t.split(' ').distinct().map { Builtin('e', it) }
+        return StickerArt.groups.map { g ->
+            g.label() to g.keys.map { Builtin('c', it) } +
+                if (g.id == "study") emoji("📚 ✏️ 📝 📌 📎 🗂️ ⏰ 💡 ❓ ✅ ❌ ⚠️ 🎯 🔖 🧠 📊 📅 🏆 ⭐ 🔥") else emptyList()
+        } + listOf(
             L("تنبيهات", "Labels") to listOf(
                 Builtin('t', L("مهم", "Important"), 0xFFD9467A), Builtin('t', L("امتحان", "Exam"), 0xFF2F6FDB),
                 Builtin('t', L("راجع", "Review"), 0xFFE08A1E), Builtin('t', L("سؤال", "Question"), 0xFF6D4AC2),
@@ -181,14 +185,13 @@ object StickerStore {
                 Builtin('t', L("احفظ", "Memorize"), 0xFFB4232A), Builtin('t', "✓ " + L("تم", "Done"), 0xFF1F7A4D),
                 Builtin('t', "!!", 0xFFB4232A), Builtin('t', "?", 0xFF6D4AC2)
             ),
-            L("دراسة", "Study") to "📚 ✏️ 📝 📌 📎 🗂️ ⏰ 💡 ❓ ✅ ❌ ⚠️ 🎯 🔖 🧠 📊 📅 🏆 ⭐ 🔥".split(' ').map { Builtin('e', it) },
-            L("علوم", "Science") to "🧪 🧬 🦠 🔬 🫀 🫁 🦷 🦴 💊 💉 🩺 ⚗️ 🌡️ 🧫 🩸 👁️ 🦴 ⚛️ 🧲 🌍".split(' ').distinct().map { Builtin('e', it) },
-            L("وجوه", "Faces") to "😀 😅 😴 🤯 🥳 😎 🤔 😭 😍 🙃 👍 👏 🙏 💪 ❤️ 💯".split(' ').map { Builtin('e', it) }
+            L("علوم", "Science") to emoji("🧪 🧬 🦠 🔬 🫀 🫁 🦷 🦴 💊 💉 🩺 ⚗️ 🌡️ 🧫 🩸 👁️ 🦴 ⚛️ 🧲 🌍"),
+            L("وجوه", "Faces") to emoji("😀 😅 😴 🤯 🥳 😎 🤔 😭 😍 🙃 👍 👏 🙏 💪 ❤️ 💯")
         )
     }
 
     fun render(b: Builtin, px: Int = 400): Bitmap? = when (b.kind) {
-        'c' -> coverStickerBitmap(b.value, px)
+        'c' -> StickerArt.draw(b.value, px)
         'e' -> Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888).also { bmp ->
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = px * 0.8f; textAlign = Paint.Align.CENTER }
             val fm = p.fontMetrics
@@ -211,6 +214,17 @@ object StickerStore {
                 val fm = p.fontMetrics
                 c.drawText(b.value, (w - tw) / 2f, h / 2f - (fm.ascent + fm.descent) / 2f, p)
             }
+        }
+    }
+
+    /** ملصق جاهز: يُرسم في الخلفية ثم يوضع على الصفحة. */
+    fun place(
+        s: DocSession, b: Builtin, page: Int = s.currentPage(), at: androidx.compose.ui.geometry.Offset? = s.visibleCenter(page),
+        onDone: (() -> Unit)? = null
+    ) {
+        AppController.scope.launch {
+            val bmp = withContext(Dispatchers.Default) { render(b, if (b.kind == 'c') 600 else 400) }
+            if (bmp == null) onDone?.invoke() else place(s, bmp, page, at, onDone)
         }
     }
 
@@ -242,11 +256,16 @@ object StickerStore {
     }
 }
 
+/** صورة ملصق جاهز في القائمة. */
+@Composable
+internal fun rememberBuiltin(b: StickerStore.Builtin): ImageBitmap? =
+    if (b.kind == 'c') rememberStickerArt(b.value, 64.dp) else remember(b) { StickerStore.render(b, 200)?.asImageBitmap() }
+
 /** أداة الملصقات: «ملصقاتي» والملصقات الجاهزة. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun StickerDialog(s: DocSession, onDismiss: () -> Unit) {
-    val cats = StickerStore.categories
+    val cats = remember(I18n.lang) { StickerStore.categories }
     var tab by remember { mutableStateOf(if (StickerStore.mine.isNotEmpty()) -1 else 0) }
     var fromPhoto by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<File?>(null) }
@@ -302,8 +321,8 @@ fun StickerDialog(s: DocSession, onDismiss: () -> Unit) {
                         modifier = Modifier.fillMaxSize()
                     ) {
                         items(list) { b ->
-                            val img = remember(b) { StickerStore.render(b, 200)?.asImageBitmap() }
-                            Tile(onClick = { StickerStore.render(b, 400)?.let { StickerStore.place(s, it) }; onDismiss() }) {
+                            val img = rememberBuiltin(b)
+                            Tile(onClick = { StickerStore.place(s, b); onDismiss() }) {
                                 img?.let { Image(it, null, Modifier.fillMaxSize().padding(8.dp)) }
                             }
                         }

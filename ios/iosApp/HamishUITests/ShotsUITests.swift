@@ -567,6 +567,13 @@ final class ShotsUITests: XCTestCase {
             sleep(3)
             a.buttons["Label"].firstMatch.swipeUp()
             sleep(1)
+            if tag.isEmpty {
+                // الغلاف قد يحمل 12 من تجربة سابقة: يبدأ فارغًا
+                a.buttons["Remove all"].firstMatch.tap()
+                sleep(1)
+                el(a, "sticker-tile-star").tap()
+                sleep(1)
+            }
             save("320-cover-medical" + tag)
             open(a, "flowers")
             if tag.isEmpty { el(a, "sticker-tile-rose").tap(); el(a, "sticker-tile-daisy").tap() }
@@ -634,14 +641,36 @@ final class ShotsUITests: XCTestCase {
                 open(a, "landscapes")
             }
             // سحب بالإصبع من الدرج إلى الصفحة
+            let placed = a.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Sticker added'")).firstMatch
             let from = el(a, "tray-sticker-" + (tag.isEmpty ? "volcano" : "winter")).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             held("334-page-dragging" + tag) {
                 from.press(forDuration: 0.05, thenDragTo: a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: tag.isEmpty ? 0.6 : 0.75)), withVelocity: 300, thenHoldForDuration: 5)
             }
-            sleep(2)
+            XCTAssertTrue(placed.waitForExistence(timeout: 3), "السحب من الدرج لم يضع الملصق \(tag)")
             save("329-page-placed" + tag)
             a.terminate()
         }
+        // الملصق خلف الاسم: يُسحب إلى مكانه في غلاف بلا لوحة، ثم في غلاف «بملصق»
+        var b = launch("coversheet", ["-hamishEnglish", "-hamishLight"])
+        XCTAssertTrue(el(b, "cover-sticker-0").waitForExistence(timeout: 25))
+        sleep(3)
+        b.buttons["Remove all"].firstMatch.tap()
+        b.buttons["Elastic band"].firstMatch.tap()
+        b.buttons["Label"].firstMatch.swipeUp()
+        el(b, "sticker-tab-medical").tap()
+        el(b, "sticker-tile-heart").tap()
+        sleep(1)
+        let h = el(b, "cover-sticker-0").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        h.press(forDuration: 0.05, thenDragTo: h.withOffset(CGVector(dx: 22, dy: 76)), withVelocity: 100, thenHoldForDuration: 0.3)
+        sleep(1)
+        b.buttons["Save"].firstMatch.tap()
+        sleep(3)
+        save("336-behind-title")
+        b.terminate()
+        b = launch("coversheet", ["-hamishEnglish", "-hamishDark"])
+        sleep(6)
+        save("337-behind-title-preview")
+        b.terminate()
         let a = launch("newnote", ["-hamishLight"])
         XCTAssertTrue(el(a, "sticker-tab-medical").waitForExistence(timeout: 25))
         a.scrollViews.containing(NSPredicate(format: "identifier BEGINSWITH 'sticker-tile-'")).firstMatch.swipeUp()

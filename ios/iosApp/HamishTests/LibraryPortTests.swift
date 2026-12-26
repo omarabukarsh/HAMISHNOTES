@@ -135,15 +135,6 @@ final class LibrarySearchPortTests: XCTestCase {
         XCTAssertEqual(LibrarySearchPage.matchRanges("مُحاضرة محاضرة", "محاضرة").count, 2)
     }
 
-    func testRangeSelection() {
-        let ids = ["a", "b", "c", "d", "e"]
-        XCTAssertEqual(LibraryScreen.rangeIds(ids, 1, 3), ["b", "c", "d"])
-        XCTAssertEqual(LibraryScreen.rangeIds(ids, 3, 1), ["b", "c", "d"])
-        XCTAssertEqual(LibraryScreen.rangeIds(ids, 2, 2), ["c"])
-        XCTAssertEqual(LibraryScreen.rangeIds(ids, 0, 99), ids)
-        XCTAssertEqual(LibraryScreen.rangeIds([], 0, 1), [])
-    }
-
     /// ترتيب القائمة الجانبية وترتيب الصفحة مستقلان، للمواد وللمجلدات داخلها، ويبقيان بعد التسمية والنقل والحذف.
     @MainActor func testReorderFolders() {
         let app = AppController.shared
@@ -195,7 +186,7 @@ final class LibrarySearchPortTests: XCTestCase {
     func testReorderTarget() {
         let l = ["a", "b", "c", "d"]
         let rows = Dictionary(uniqueKeysWithValues: l.enumerated().map { ($1, CGRect(x: 0, y: CGFloat($0) * 50, width: 200, height: 50)) })
-        func row(_ s: String, _ y: CGFloat) -> Int? { SubjectDrag.target(s, in: l, frames: rows, at: CGPoint(x: 900, y: y), rows: true) }
+        func row(_ s: String, _ y: CGFloat) -> Int? { SubjectDrag.target(s, in: l, frames: rows, at: CGPoint(x: 900, y: y)) }
         XCTAssertNil(row("a", 60))
         XCTAssertEqual(row("a", 80), 1)
         XCTAssertEqual(row("a", 190), 3)
@@ -203,13 +194,5 @@ final class LibrarySearchPortTests: XCTestCase {
         XCTAssertEqual(row("d", 110), 2)
         XCTAssertNil(row("b", 70))
         XCTAssertNil(row("b", 500))
-        // صفان: a b / c d
-        let grid = Dictionary(uniqueKeysWithValues: l.enumerated().map { ($1, CGRect(x: CGFloat($0 % 2) * 100, y: CGFloat($0 / 2) * 100, width: 100, height: 100)) })
-        func tile(_ s: String, _ x: CGFloat, _ y: CGFloat) -> Int? { SubjectDrag.target(s, in: l, frames: grid, at: CGPoint(x: x, y: y), rows: false) }
-        XCTAssertNil(tile("a", 120, 50))
-        XCTAssertEqual(tile("a", 170, 50), 1)
-        XCTAssertEqual(tile("a", 20, 150), 2)
-        XCTAssertEqual(tile("d", 90, 20), 0)
-        XCTAssertNil(tile("a", 400, 50))
     }
 }

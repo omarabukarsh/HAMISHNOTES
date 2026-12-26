@@ -117,7 +117,8 @@ enum SubjectPackage {
 
     /// يبني الحزمة في الخلفية ثم يتحقق منها؛ completion برابط الملف المؤقت، أو nil إن أُلغي أو تعذّر.
     /// scope: المادة أو مجلد داخلها. progress(النسبة، اسم المستند الحالي) على الخيط الرئيسي.
-    static func export(_ scope: String, parts: Parts, progress: @escaping (Double, String) -> Void,
+    /// fresh: يمسح ما بقي من مشاركة سابقة (عدة ملفات في مشاركة واحدة: الأول فقط).
+    static func export(_ scope: String, parts: Parts, fresh: Bool = true, progress: @escaping (Double, String) -> Void,
                        cancelled: @escaping () -> Bool, completion: @escaping (URL?) -> Void) {
         app.flush()
         let subject = subjectOf(scope)
@@ -133,9 +134,9 @@ enum SubjectPackage {
         let folder = scope == subject ? "" : rel(subject, scope)
         DispatchQueue.global(qos: .userInitiated).async {
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("share-subject", isDirectory: true)
-            try? FileManager.default.removeItem(at: dir)
+            if fresh { try? FileManager.default.removeItem(at: dir) }
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let url = dir.appendingPathComponent(fileName(scope))
+            let url = freeURL(dir, fileName(scope))
             var failure: String? = nil
             var wasCancelled = false
             do {
@@ -161,6 +162,61 @@ enum SubjectPackage {
                 completion(wasCancelled || failure != nil ? nil : url)
             }
         }
+    }
+
+    /// اسم غير مستعمل في المجلد: «CM341 (2).hamish».
+    static func freeURL(_ dir: URL, _ name: String) -> URL {
+        var u = dir.appendingPathComponent(name)
+        let stem = u.deletingPathExtension().lastPathComponent, x = u.pathExtension
+        var n = 2
+        while FileManager.default.fileExists(atPath: u.path) {
+            u = dir.appendingPathComponent("\(stem) (\(n)).\(x)")
+            n += 1
+        }
+        return u
+    }
+
+    /// ملف لكل مجلد واحدًا بعد واحد، ثم المستندات المحددة وحدها (PDF قابل للتعديل). nil = أُلغي أو تعذّر.
+    static func exportAll(_ scopes: [String], docs: [DocEntry], progress: @escaping (Double, String) -> Void,
+                          cancelled: @escaping () -> Bool, completion: @escaping ([URL]?) -> Void) {
+        let total = Double(max(1, scopes.count + docs.count))
+        var urls: [URL] = []
+        func step(_ i: Int) {
+            if i < scopes.count {
+                let name = leafOf(scopes[i])
+                export(scopes[i], parts: Parts(), fresh: i == 0, progress: { f, _ in progress((Double(i) + f) / total, name) }, cancelled: cancelled) { u in
+                    guard let u else { return completion(nil) }
+                    urls.append(u)
+                    step(i + 1)
+                }
+                return
+            }
+            guard !docs.isEmpty else { return completion(urls) }
+            DispatchQueue.global(qos: .userInitiated).async {
+                var failed = 0
+                let done = urls
+                var more: [URL] = []
+                for (k, d) in docs.enumerated() where !cancelled() {
+                    DispatchQueue.main.async { progress(Double(scopes.count + k) / total, d.name) }
+                    if let u = Exporter.editablePDF(d.id, name: d.name) ?? Exporter.annotatedPDF(d.id, name: d.name) {
+                        // مستندان بالاسم نفسه: لكل ملف اسمه
+                        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("share-subject", isDirectory: true)
+                        let to = freeURL(dir, u.lastPathComponent)
+                        more.append((try? FileManager.default.moveItem(at: u, to: to)) != nil ? to : u)
+                    } else { failed += 1 }
+                }
+                let out = done + more, bad = failed
+                DispatchQueue.main.async {
+                    if cancelled() {
+                        app.say(.tip, L("أُلغيت المشاركة", "Sharing was cancelled"))
+                        return completion(nil)
+                    }
+                    if bad > 0 { app.say(.error, L("تعذر تجهيز \(bad) من الملفات", "Could not prepare \(bad) of the files")) }
+                    completion(out)
+                }
+            }
+        }
+        step(0)
     }
 
     /// سبب مختصر يظهر في رسالة الخطأ.
@@ -309,10 +365,26 @@ enum SubjectPackage {
         return "\(subject) (\(n))"
     }
 
+    /// ملفات مواد وصلت معًا: تُفتح واحدًا بعد واحد، فلا تحل نافذة أحدها محل الآخر.
+    private static var waiting: [URL] = []
+    private static var running = false
+
+    static func nextWaiting() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            guard !running, app.subjectImportPending == nil, !waiting.isEmpty else { return }
+            open(waiting.removeFirst())
+        }
+    }
+
     /// يفتح ملف مادة (من «استيراد» أو «فتح بـ»): نافذة تأكيد إن وُجدت مادة بالاسم نفسه أو بطاقات معها.
     static func open(_ url: URL) {
+        if running || app.subjectImportPending != nil {
+            waiting.append(url)
+            return
+        }
         guard let m = readManifest(url) else {
             app.say(.error, L("هذا الملف ليس موضوعًا من Special notebook، أو تلف أوله", "This file isn’t a Special notebook topic, or its start is damaged"))
+            nextWaiting()
             return
         }
         let subject = subjectName(m)
@@ -327,8 +399,9 @@ enum SubjectPackage {
     }
 
     static func resolve(_ p: Pending, merge: Bool, addCards: Bool) {
+        guard let m = readManifest(p.url) else { app.subjectImportPending = nil; return }
+        running = true
         app.subjectImportPending = nil
-        guard let m = readManifest(p.url) else { return }
         let target = !p.conflict ? p.subject : (merge ? p.subject : freeName(p.subject, taken: app.folders))
         runImport(p.url, m, target: target, merge: merge && p.conflict, addCards: addCards)
     }
@@ -379,9 +452,12 @@ enum SubjectPackage {
                 addFolders()
                 app.say(.done, L("كل الملفات موجودة عندك بالفعل", "All of these files are already in your library"))
             }
+            running = false
+            nextWaiting()
             return
         }
         let title = L("استيراد \(target)", "Importing \(target)")
+        running = true
         app.importCancel = false
         app.importing = true
         app.importProgress = .init(name: metas[wanted[0]]["name"] as? String ?? "", fraction: 0, phase: L("بدء…", "Starting…"),
@@ -397,6 +473,8 @@ enum SubjectPackage {
             DispatchQueue.main.async {
                 app.importing = false
                 app.importProgress = nil
+                running = false
+                nextWaiting()
                 if app.importCancel {
                     r.added.forEach { repo.delete($0.id) }
                     app.say(.tip, L("أُلغي الاستيراد", "Import was cancelled"))

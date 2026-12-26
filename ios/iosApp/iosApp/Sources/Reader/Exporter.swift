@@ -126,7 +126,14 @@ enum Exporter {
         }
         c.restoreGState()
         for im in data.images where im.page == pid {
-            let r = CGRect(x: im.x, y: im.y, width: im.w, height: im.w / max(0.01, im.aspect))
+            let r = im.rect
+            c.saveGState()
+            defer { c.restoreGState() }
+            if im.rot != 0 {
+                c.translateBy(x: r.midX, y: r.midY)
+                c.rotate(by: im.angle)
+                c.translateBy(x: -r.midX, y: -r.midY)
+            }
             // الملصق المرسوم يُكتب خطوطًا في الملف، فيبقى حادًا عند التكبير والطباعة
             if im.file.hasPrefix("sticker:"), StickerArt.draw(String(im.file.dropFirst(8)), in: c, rect: r) { continue }
             image(docId, im)?.draw(in: r)

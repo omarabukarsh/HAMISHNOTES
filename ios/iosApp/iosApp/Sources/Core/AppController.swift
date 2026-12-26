@@ -53,7 +53,9 @@ final class AppController: ObservableObject {
     /// لفتح نافذة من المكتبة: "cover:<id>" أو "newnote".
     @Published var librarySheetRequest: String?
     /// ملف مادة بالاسم نفسه لمادة موجودة: ينتظر «مادة جديدة» أو «دمج».
-    @Published var subjectImportPending: SubjectPackage.Pending?
+    @Published var subjectImportPending: SubjectPackage.Pending? {
+        didSet { if oldValue != nil && subjectImportPending == nil { SubjectPackage.nextWaiting() } }
+    }
 
     // ---------- التبويبات ----------
     @Published var tabs: [DocSession] = []
@@ -791,7 +793,7 @@ final class AppController: ObservableObject {
     }
 
     /// ينقل المجلد بكل ما فيه إلى داخل newParent، أو يجعله مادة مستقلة إن كان newParent = "".
-    func moveFolder(_ path: String, _ newParent: String) {
+    func moveFolder(_ path: String, _ newParent: String, quiet: Bool = false) {
         guard canMoveFolder(path, newParent) else { return }
         let leaf = leafOf(path)
         let dest = newParent.isEmpty ? leaf : newParent + "/" + leaf
@@ -805,8 +807,23 @@ final class AppController: ObservableObject {
         if !newParent.isEmpty && !expandedSubjects.contains(newParent) { expandedSubjects.append(newParent) }
         saveFolders()
         saveLibrary()
+        if quiet { return }
         say(.done, L("نُقل المجلد إلى «\(newParent.isEmpty ? "المواضيع" : folderLabel(newParent))»",
                      "Folder moved to “\(newParent.isEmpty ? "Topics" : folderLabel(newParent))”"))
+    }
+
+    /// ينقل مجلدات ومستندات محددة معًا إلى folder، برسالة واحدة وتراجع واحد.
+    func moveSelection(_ paths: [String], _ ids: [String], _ folder: String) {
+        let restore = folderSnapshot()
+        for p in paths { moveFolder(p, folder, quiet: true) }
+        let set = Set(ids)
+        var lib = library
+        for k in lib.indices where set.contains(lib[k].id) { lib[k].folder = folder }
+        library = lib
+        saveLibrary()
+        guard doneOn else { return }
+        message(L("نُقل المحدد إلى «\(folder.isEmpty ? "المواضيع" : folderLabel(folder))»",
+                  "Selection moved to “\(folder.isEmpty ? "Topics" : folderLabel(folder))”"), action: L("تراجع", "Undo"), restore)
     }
 
     func moveToFolder(_ id: String, _ folder: String) { moveDocs([id], folder) }
@@ -1041,11 +1058,16 @@ final class AppController: ObservableObject {
 
     /// يحذف المادة وكل ما بداخلها: المستندات والخرائط الذهنية (وبطاقاتها معها) والبطاقات بلا ملف.
     /// لا يُحذف شيء نهائيًا قبل انتهاء لوحة التراجع (10 ثوانٍ).
-    func deleteSubjectEverything(_ name: String) {
+    func deleteSubjectEverything(_ name: String) { deleteSelection([name], [], everything: true) }
+
+    /// يحذف مجلدات (وحدها أو بكل ما بداخلها) ومعها مستندات محددة، بتراجع واحد عن الكل.
+    func deleteSelection(_ paths: [String], _ extra: [DocEntry], everything: Bool) {
         let restore = folderSnapshot()
-        let docs = library.filter { inFolder($0.folder, name) }
+        func inside(_ f: String) -> Bool { everything && paths.contains { inFolder(f, $0) } }
+        let picked = Set(extra.map { $0.id })
+        let positions = library.enumerated().filter { picked.contains($0.element.id) || inside($0.element.folder) }.map { ($0.offset, $0.element) }
+        let docs = positions.map { $0.1 }
         let ids = Set(docs.map { $0.id })
-        let positions = library.enumerated().filter { ids.contains($0.element.id) }.map { ($0.offset, $0.element) }
         for e in docs {
             if AudioNotes.shared.recordingDoc == e.id { AudioNotes.shared.stop() }
             closeTab(e.id)
@@ -1053,13 +1075,32 @@ final class AppController: ObservableObject {
         library.removeAll { ids.contains($0.id) }
         pendingDocs.append(contentsOf: docs)
         savePendingIds()
-        let loose = cards.filter { $0.docId == nil && inFolder($0.folder, name) }.count
-        cards.removeAll { ($0.docId.map(ids.contains) ?? false) || ($0.docId == nil && inFolder($0.folder, name)) }
-        deleteFolder(name, deleteCards: true)
+        let loose = cards.filter { $0.docId == nil && inside($0.folder) }.count
+        cards.removeAll { ($0.docId.map(ids.contains) ?? false) || ($0.docId == nil && inside($0.folder)) }
+        for p in paths {
+            // حذف المجلد وحده يرفع ما بداخله إلى الأب؛ ومع كل شيء تُحذف مجلداته الداخلية أيضًا
+            if everything && p.contains("/") {
+                let under = p + "/"
+                if let lf = libraryFolder, lf.hasPrefix(under) { libraryFolder = p }
+                sections.removeAll { $0.hasPrefix(under) }
+                expandedSubjects.removeAll { $0.hasPrefix(under) }
+                pageOrder.removeAll { $0.hasPrefix(under) }
+            }
+            deleteFolder(p, deleteCards: everything)
+        }
+        saveLibrary()
         let n = docs.count
+        let title: String
+        if paths.count == 1 && extra.isEmpty {
+            title = everything ? L("حُذف الموضوع «\(leafOf(paths[0]))» وكل ما بداخله", "Deleted “\(leafOf(paths[0]))” and everything in it")
+                : L("حُذف المجلد «\(leafOf(paths[0]))»", "Deleted folder “\(leafOf(paths[0]))”")
+        } else {
+            title = L("حُذف \(paths.count + extra.count) عناصر", "Deleted \(paths.count + extra.count) items")
+        }
         UndoBar.shared.show(
-            L("حُذف الموضوع «\(name)» وكل ما بداخله", "Deleted “\(name)” and everything in it"),
-            L("\(Self.docsWord(n)) و\(loose) بطاقة بلا ملف", "\(Self.docsWord(n)), \(loose) cards without a file"),
+            title,
+            everything ? L("\(Self.docsWord(n)) و\(loose) بطاقة بلا ملف", "\(Self.docsWord(n)), \(loose) cards without a file")
+                : L("مستندات المجلدات باقية في مكتبتك", "The folders’ documents stay in your library"),
             onUndo: { [weak self] in
                 guard let self else { return }
                 self.pendingDocs.removeAll { ids.contains($0.id) }

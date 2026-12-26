@@ -46,8 +46,11 @@ enum AndroidSchema {
                 guard let d = image(im) else { continue }
                 files.append((name, d))
             }
-            images.append(["id": im.id, "file": name, "page": i, "x": Double(im.x / w(i)), "y": Double(im.y / w(i)),
-                           "w": Double(im.w / w(i)), "a": Double(im.aspect)])
+            var o: [String: Any] = ["id": im.id, "file": name, "page": i, "x": Double(im.x / w(i)), "y": Double(im.y / w(i)),
+                                    "w": Double(im.w / w(i)), "a": Double(im.aspect)]
+            // الدوران بالدرجات، كملصقات الغلاف
+            if im.rot != 0 { o["r"] = Double(im.rot) }
+            images.append(o)
         }
 
         var marks: [[String: Any]] = []
@@ -190,7 +193,8 @@ enum AndroidSchema {
             guard let i = page(o["page"]), let id = o["id"] as? String, let file = o["file"] as? String else { continue }
             data.images.append(ImageItem(id: id, file: safeName(file), page: pages[i].id,
                                          x: CGFloat(AJSON.double(o["x"] ?? 0)) * w(i), y: CGFloat(AJSON.double(o["y"] ?? 0)) * w(i),
-                                         w: CGFloat(AJSON.double(o["w"] ?? 0.3)) * w(i), aspect: max(0.01, CGFloat(AJSON.double(o["a"] ?? 1)))))
+                                         w: CGFloat(AJSON.double(o["w"] ?? 0.3)) * w(i), aspect: max(0.01, CGFloat(AJSON.double(o["a"] ?? 1))),
+                                         rot: ImageItem.snapped(CGFloat(AJSON.double(o["r"] ?? 0)))))
         }
 
         for o in root["marks"] as? [[String: Any]] ?? [] {

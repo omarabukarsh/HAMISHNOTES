@@ -8,6 +8,8 @@ enum LibrarySheet: Identifiable {
     case rename(DocEntry), move([DocEntry]), cover(DocEntry), share([String])
     case newNote, newMap, newCard, importCards, addFolder, renameFolder(String), exam(String), textSearch, scan
     case newSection(String), moveFolder(String), shareSubject(String), cardsChoice
+    case orderFolders(String), deleteCards(String), exported(URL)
+    case moveMany([String], [DocEntry]), deleteMany([String], [DocEntry]), shareMany([String], [DocEntry])
     var id: String {
         switch self {
         case .rename(let e): return "rename" + e.id
@@ -27,6 +29,12 @@ enum LibrarySheet: Identifiable {
         case .moveFolder(let f): return "mf" + f
         case .shareSubject(let f): return "ss" + f
         case .cardsChoice: return "cardsChoice"
+        case .orderFolders(let f): return "order" + f
+        case .deleteCards(let f): return "dc" + f
+        case .exported(let u): return "ex" + u.path
+        case .moveMany(let f, let d): return "mm" + (f + d.map { $0.id }).joined()
+        case .deleteMany(let f, let d): return "dm" + (f + d.map { $0.id }).joined()
+        case .shareMany(let f, let d): return "sm" + (f + d.map { $0.id }).joined()
         }
     }
 }
@@ -40,8 +48,7 @@ struct LibraryScreen: View {
     @State private var sheet: LibrarySheet? = nil
     @State private var importing = false
     @State private var importingSubject = false
-    @State private var selecting = false
-    @State private var selected: Set<String> = []
+    @StateObject private var sel = LibrarySelection()
     @State private var deleteTarget: [DocEntry] = []
     @State private var confirmDelete = false
     /// ملاحظة من الصور: منتقي الصور (بترتيب الاختيار) ثم نافذة المراجعة
@@ -49,41 +56,30 @@ struct LibraryScreen: View {
     @State private var photoPicks: [PhotosPickerItem] = []
     @State private var searchOpen = false
     @State private var searchSeed = ""
-    /// التحديد بالسحب: أماكن البطاقات، والبطاقة التي بدأ منها السحب، والمحدد قبله.
-    @State private var cardFrames: [String: CGRect] = [:]
-    @State private var dragAnchor: Int? = nil
-    @State private var dragBase: Set<String> = []
+    /// التحديد بالسحب الجانبي: قُرِّر اتجاهه، وبدأ فعلًا.
     @State private var dragDecided = false
-
-    private func cardIndex(at p: CGPoint) -> Int? {
-        let list = docs
-        return list.firstIndex { cardFrames[$0.id]?.contains(p) == true }
-    }
+    @State private var dragOn = false
 
     private var rangeDrag: some Gesture {
         DragGesture(minimumDistance: 12, coordinateSpace: .named("libGrid"))
             .onChanged { v in
+                // الضغط المطوّل على مجلد له حركته
+                guard !sel.sweeping else { return }
                 if !dragDecided {
                     dragDecided = true
-                    // يبدأ التحديد بالسحب فقط إن كانت الحركة جانبية (العمودية تبقى للتمرير)
-                    guard abs(v.translation.width) > abs(v.translation.height), let i = cardIndex(at: v.startLocation) else { return }
-                    dragAnchor = i
-                    dragBase = selected
+                    // يبدأ التحديد بالسحب من مستند، وفقط إن كانت الحركة جانبية (العمودية تبقى للتمرير)
+                    guard abs(v.translation.width) > abs(v.translation.height), let i = sel.item(at: v.startLocation), !sel.order[i].isFolder else { return }
+                    dragOn = true
+                    sel.begin(i)
                     UISelectionFeedbackGenerator().selectionChanged()
                 }
-                guard let a = dragAnchor, let j = cardIndex(at: v.location) else { return }
-                let ids = Self.rangeIds(docs.map { $0.id }, a, j)
-                let next = dragBase.union(ids)
-                if next != selected { selected = next; UISelectionFeedbackGenerator().selectionChanged() }
+                if dragOn { sel.sweep(to: v.location) }
             }
-            .onEnded { _ in dragAnchor = nil; dragDecided = false }
-    }
-
-    /// معرّفات المستندات بين موضعين (بأي ترتيب).
-    static func rangeIds(_ ids: [String], _ a: Int, _ b: Int) -> [String] {
-        guard !ids.isEmpty else { return [] }
-        let lo = max(0, min(a, b)), hi = min(ids.count - 1, max(a, b))
-        return lo <= hi ? Array(ids[lo...hi]) : []
+            .onEnded { _ in
+                if dragOn { sel.lift() }
+                dragDecided = false
+                dragOn = false
+            }
     }
 
     private var query: String { app.libraryQuery.trimmingCharacters(in: .whitespaces) }
@@ -131,35 +127,15 @@ struct LibraryScreen: View {
                 if wide { Spine(sheet: $sheet) }
                 VStack(spacing: 0) {
                     Group {
-                        if selecting {
-                            SelectionBar(count: selected.count, allSelected: !docs.isEmpty && docs.allSatisfy { selected.contains($0.id) },
-                                         onSelectAll: {
-                                             if docs.allSatisfy({ selected.contains($0.id) }) { selected.removeAll() }
-                                             else { docs.forEach { selected.insert($0.id) } }
-                                         },
-                                         onShare: { sheet = .share(Array(selected)) },
-                                         onFavorite: {
-                                             let list = app.library.filter { selected.contains($0.id) }
-                                             let allFav = list.allSatisfy { $0.favorite }
-                                             list.filter { $0.favorite == allFav }.forEach { app.toggleFavorite($0.id) }
-                                         },
-                                         onMove: { sheet = .move(app.library.filter { selected.contains($0.id) }) },
-                                         onDuplicate: {
-                                             app.library.filter { selected.contains($0.id) }.forEach { app.duplicate($0) }
-                                             endSelect()
-                                         },
-                                         onDelete: {
-                                             app.deleteDocs(app.library.filter { selected.contains($0.id) })
-                                             endSelect()
-                                         },
-                                         onDone: endSelect)
-                            .transition(.headerSwap)
+                        if sel.on {
+                            SelectionTopBar(count: sel.count, allSelected: sel.allSelected, onAll: { sel.toggleAll() }, onDone: { sel.end() })
+                                .transition(.headerSwap)
                         } else {
                             header(wide)
                                 .transition(.headerSwap)
                         }
                     }
-                    .animation(Motion.enter, value: selecting)
+                    .animation(Motion.enter, value: sel.on)
                     if !wide { FilterRow() }
                     if let f = app.libraryFolder {
                         // المجلد يتبع بطاقات مادته وموعد امتحانها (زر صغير بجانب «بطاقات المادة» بدل البطاقة الكبيرة)
@@ -182,6 +158,9 @@ struct LibraryScreen: View {
                     if wide { SideRule(margin: 28).padding(.top, app.libraryFolder == nil ? 0 : 6).padding(.bottom, app.libraryFolder == nil ? 12 : 8) }
                     if app.importing { ProgressView().progressViewStyle(.linear).tint(Lib.accent).frame(height: 2) }
                     content(wide)
+                        .safeAreaInset(edge: .bottom, spacing: 0) {
+                            if sel.on { selectionActions.transition(.move(edge: .bottom).combined(with: .opacity)) }
+                        }
                 }
                 .padding(.top, wide && !app.tabs.isEmpty ? LibraryFrame.drop : 0)
             }
@@ -194,6 +173,9 @@ struct LibraryScreen: View {
         }
         .background(Lib.bg.ignoresSafeArea())
         .environmentObject(drag)
+        .environmentObject(sel)
+        .onChange(of: app.folders + app.sections) { _, l in sel.prune(docs: Set(app.library.map { $0.id }), folders: Set(l)) }
+        .onChange(of: app.library.count) { _, _ in sel.prune(docs: Set(app.library.map { $0.id }), folders: Set(app.folders + app.sections)) }
         .fullScreenCover(isPresented: $searchOpen, onDismiss: { searchSeed = "" }) { LibrarySearchPage(initial: searchSeed).environmentObject(app) }
         .onAppear(perform: takeRequests)
         .onChange(of: app.librarySearchRequest) { _, _ in takeRequests() }
@@ -306,9 +288,41 @@ struct LibraryScreen: View {
         }
     }
 
-    private func endSelect() {
-        selected.removeAll()
-        withAnimation(Motion.enter) { selecting = false }
+    /// أوامر التحديد. ما هو داخل مجلد محدد يتبع مجلده ولا يُحسب وحده.
+    private var selectionActions: some View {
+        let list = { app.library.filter { sel.docs.contains($0.id) } }
+        let parts = { () -> ([String], [DocEntry]) in
+            let roots = LibrarySelection.roots(sel.folders, tree: app.folderTree())
+            return (roots, LibrarySelection.loose(sel.docs, app.library, roots: roots))
+        }
+        return SelectionActions(docs: sel.docs.count, folders: sel.folders.count, onShare: {
+            let (f, d) = parts()
+            if f.isEmpty { sheet = .share(d.map { $0.id }) }
+            else if f.count == 1 && d.isEmpty { sheet = .shareSubject(f[0]) }
+            else { sheet = .shareMany(f, d) }
+        }, onFavorite: {
+            let l = list()
+            let allFav = l.allSatisfy { $0.favorite }
+            l.filter { $0.favorite == allFav }.forEach { app.toggleFavorite($0.id) }
+        }, onMove: {
+            let (f, d) = parts()
+            sheet = f.isEmpty ? .move(d) : .moveMany(f, d)
+        }, onDuplicate: {
+            list().forEach { app.duplicate($0) }
+            sel.end()
+        }, onDelete: {
+            let (f, d) = parts()
+            if f.isEmpty { app.deleteDocs(d); sel.end() } else { sheet = .deleteMany(f, d) }
+        })
+    }
+
+    /// المجلدات الظاهرة في الصفحة الآن.
+    private func shownFolders(_ wide: Bool) -> [String] {
+        guard query.isEmpty else { return [] }
+        if app.libraryFolder != nil { return openSections }
+        guard wide, !docs.isEmpty || allLoose else { return [] }
+        let l = app.pageSorted(app.folders)
+        return resumeDoc != nil ? Array(l.prefix(3)) : l
     }
 
     // ---------------------------------------------------------------- الترويسة
@@ -327,7 +341,7 @@ struct LibraryScreen: View {
                 if !wide { IconCircleButton(icon: "ph_sliders", label: L("الإعدادات", "Settings")) { app.settingsOpen = true } }
                 // البحث يفتح صفحة كاملة: المواد والملاحظات بالاسم، و«داخل الملاحظات» للنصوص
                 IconCircleButton(icon: "ph_search", label: L("بحث", "Search")) { searchOpen = true }
-                IconCircleButton(icon: "ph_check", label: L("تحديد", "Select")) { withAnimation(Motion.enter) { selecting = true } }
+                IconCircleButton(icon: "ph_check", label: L("تحديد", "Select")) { sel.start() }
                 NewMenuButton(onNewNote: { sheet = .newNote }, onImport: { importingSubject = false; importing = true },
                               onScan: { sheet = .scan }, onNewMap: { sheet = .newMap }, onCards: { sheet = .cardsChoice },
                               onPhotoNote: { photoPicking = true })
@@ -340,8 +354,15 @@ struct LibraryScreen: View {
 
     // ---------------------------------------------------------------- المحتوى
 
+    /// «تابع من حيث توقفت».
+    private var resumeDoc: DocEntry? {
+        app.libraryFilter == .recent && query.isEmpty ? docs.first(where: { $0.lastOpened > 0 }) : nil
+    }
+
     @ViewBuilder
     private func content(_ wide: Bool) -> some View {
+        // ما يظهر الآن بترتيبه: لـ«تحديد الكل» وللتمرير
+        let _ = (sel.order = shownFolders(wide).map { .folder($0) } + docs.map { .doc($0.id) })
         if !app.libraryLoaded {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if app.library.isEmpty {
@@ -356,14 +377,14 @@ struct LibraryScreen: View {
                 .font(Fonts.sans(15)).foregroundColor(Palette.textSecondary).multilineTextAlignment(.center)
                 .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            let resume: DocEntry? = (app.libraryFilter == .recent && query.isEmpty) ? docs.first(where: { $0.lastOpened > 0 }) : nil
+            let resume = resumeDoc
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: (wide ? 176 : 152) * Fonts.base), spacing: 12)], alignment: .leading, spacing: 12) {
                     if resume != nil || (wide && app.libraryFolder == nil && !app.folders.isEmpty && query.isEmpty) {
                         Section {
                             EmptyView()
                         } header: {
-                            ResumeRow(resume: resume, wide: wide)
+                            ResumeRow(resume: resume, wide: wide, sheet: $sheet)
                         }
                     }
                     // داخل المجلد: مجلداته الفرعية، ثم «مجلد جديد»
@@ -371,18 +392,13 @@ struct LibraryScreen: View {
                         Section {
                             EmptyView()
                         } header: {
-                            SectionFolders(subject: f, sections: openSections, wide: wide,
-                                           onAdd: { sheet = .newSection(f) }, onRename: { sheet = .renameFolder($0) },
-                                           onMove: { sheet = .moveFolder($0) })
+                            SectionFolders(subject: f, sections: openSections, wide: wide, sheet: $sheet)
                         }
                     }
                     Section {
                         ForEach(docs) { e in
-                            DocCard(entry: e, selecting: selecting, selected: selected.contains(e.id),
-                                    onToggleSelect: {
-                                        if !selecting { withAnimation(Motion.enter) { selecting = true } }
-                                        if selected.contains(e.id) { selected.remove(e.id) } else { selected.insert(e.id) }
-                                    },
+                            DocCard(entry: e, selecting: sel.on, selected: sel.docs.contains(e.id),
+                                    onToggleSelect: { sel.toggle(.doc(e.id)) },
                                     onOpen: { app.openDocument(e.id) },
                                     onRename: { sheet = .rename(e) },
                                     onMove: { sheet = .move([e]) },
@@ -393,11 +409,8 @@ struct LibraryScreen: View {
                                     },
                                     onDelete: { app.deleteDocs([e]) })
                             // أماكن البطاقات أثناء التحديد (للتحديد بالسحب)
-                            .background {
-                                if selecting {
-                                    GeometryReader { g in Color.clear.preference(key: CardFramesKey.self, value: [e.id: g.frame(in: .named("libGrid"))]) }
-                                }
-                            }
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("libGrid")) } action: { sel.frames[.doc(e.id)] = $0 }
+                            .onDisappear { sel.frames[.doc(e.id)] = nil }
                         }
                     } header: {
                         VStack(alignment: .leading, spacing: 8) {
@@ -424,12 +437,11 @@ struct LibraryScreen: View {
                 .padding(.top, 8)
                 .padding(.bottom, 32)
                 .coordinateSpace(name: "libGrid")
-                .onPreferenceChange(CardFramesKey.self) { cardFrames = $0 }
                 // أثناء التحديد: السحب جانبًا من بطاقة يحدد كل ما بينها وبين البطاقة تحت الإصبع
-                .simultaneousGesture(rangeDrag, including: selecting ? .all : .subviews)
+                .simultaneousGesture(rangeDrag, including: sel.on ? .all : .subviews)
                 .animation(Motion.enter, value: docs.map { $0.id })
             }
-            .scrollDisabled(drag.held != nil)
+            .scrollDisabled(sel.sweeping)
         }
     }
 
@@ -444,7 +456,7 @@ struct LibraryScreen: View {
 
     static func isNameDialog(_ s: LibrarySheet) -> Bool {
         switch s {
-        case .rename, .addFolder, .renameFolder, .newCard, .importCards, .newSection, .shareSubject, .cardsChoice: return true
+        case .rename, .addFolder, .renameFolder, .newCard, .importCards, .newSection, .shareSubject, .cardsChoice, .deleteCards, .deleteMany, .shareMany: return true
         default: return false
         }
     }
@@ -456,7 +468,7 @@ struct LibraryScreen: View {
             case .rename(let e):
                 NameSheet(title: L("إعادة تسمية المستند", "Rename document"), initial: e.name) { app.rename(e.id, $0) }
             case .move(let list):
-                MoveToFolderSheet(entries: list) { endSelect() }
+                MoveToFolderSheet(entries: list) { sel.end() }
             case .cover(let e):
                 CoverPaperSheet(entry: e)
             case .share(let ids):
@@ -486,6 +498,18 @@ struct LibraryScreen: View {
             case .cardsChoice:
                 CardsChoiceSheet(onWrite: { sheet = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { sheet = .newCard } },
                                  onImport: { sheet = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { sheet = .importCards } })
+            case .orderFolders(let f):
+                OrderFoldersSheet(parent: f)
+            case .deleteCards(let f):
+                DeleteCardsSheet(current: .folder(f))
+            case .exported(let u):
+                ShareSheet(items: [u])
+            case .moveMany(let f, let d):
+                MoveSelectionSheet(folders: f, docs: d) { sel.end() }
+            case .deleteMany(let f, let d):
+                DeleteSelectionSheet(folders: f, docs: d) { sel.end() }
+            case .shareMany(let f, let d):
+                ShareTopicsSheet(folders: f, docs: d) { sel.end() }
             case .exam(let f):
                 ExamDateSheet(folder: f)
             case .textSearch:
@@ -562,15 +586,15 @@ private struct Spine: View {
                 ScrollView(showsIndicators: false) {
                     FolderSection(sheet: $sheet)
                         .padding(.bottom, 12)
-                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(SubjectDrag.Place.side)).maxY } action: { subjectsBottom = $0 }
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(SubjectDrag.space)).maxY } action: { subjectsBottom = $0 }
                 }
                 .scrollDisabled(drag.held != nil)
-                .onAppear { drag.scrollTo[.side] = { s in withAnimation(Motion.enter) { proxy.scrollTo(s) } } }
+                .onAppear { drag.scrollTo = { s in withAnimation(Motion.enter) { proxy.scrollTo(s) } } }
             }
-            .coordinateSpace(.named(SubjectDrag.Place.side))
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { subjectsHeight = $0; drag.span[.side] = $0 }
+            .coordinateSpace(.named(SubjectDrag.space))
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { subjectsHeight = $0; drag.span = $0 }
             .overlay {
-                DraggedSubject(place: .side) { s in
+                DraggedSubject { s in
                     SpineItem(label: leafOf(s), icon: "ph_folder", count: app.countIn(s), selected: true, folderIcon: parentOf(s).isEmpty) {}
                         .frame(width: Spine.width - 52)
                 }
@@ -754,15 +778,11 @@ private struct FolderSection: View {
     @EnvironmentObject var app: AppController
     @EnvironmentObject var drag: SubjectDrag
     @Binding var sheet: LibrarySheet?
-    @State private var exportFolder: String? = nil
-    @State private var exportURL: URL? = nil
-    /// مادة لها بطاقات تنتظر اختيار المستخدم: حذف البطاقات معها أو إبقاؤها.
-    @State private var folderToDelete: String? = nil
 
     /// المجلدات الظاهرة في الشجرة: كل مادة، وما بداخل المفتوح منها.
     private var visibleTree: [String] {
         // أثناء السحب يُطوى ما بداخل المسحوب وإخوته
-        let up = drag.moving && drag.place == .side ? drag.held.map { parentOf($0) } : nil
+        let up = drag.moving ? drag.held.map { parentOf($0) } : nil
         return app.folderTree().filter { p in
             if let up, parentOf(p) != up, up.isEmpty || p.hasPrefix(up + "/") { return false }
             var q = parentOf(p)
@@ -776,49 +796,6 @@ private struct FolderSection: View {
 
     /// المجلد الذي قائمته مفتوحة الآن (ضغطة طويلة).
     @State private var menuPath: String? = nil
-    @State private var deleteCardsOf: String? = nil
-
-    private func saveSummary(_ path: String) {
-        app.message(L("جارٍ حفظ ملخص الموضوع…", "Saving topic summary…"))
-        DispatchQueue.main.async {
-            if let u = Exporter.folderSummary(path) { exportURL = u }
-            else { app.say(.error, L("لا توجد ملخصات في مستندات هذا الموضوع", "No summaries in this topic’s documents")) }
-        }
-    }
-
-    @ViewBuilder
-    private func folderMenu(_ path: String) -> some View {
-        let close = { menuPath = nil }
-        if !path.contains("/") {
-            FolderActionMenu(title: path, info: docsCount(app.countIn(path)), infoAlert: app.daysToExam(path).map(examLabel),
-                             quick: [
-                                MenuQuick(icon: "ph_cards", label: L("البطاقات", "Cards")) { app.openDeck = path },
-                                MenuQuick(icon: "ph_export", label: L("مشاركة", "Share")) { sheet = .shareSubject(path) },
-                                MenuQuick(icon: "ph_timer", label: L("الامتحان", "Exam")) { sheet = .exam(path) },
-                                MenuQuick(icon: "ph_pencil", label: L("تسمية", "Rename")) { sheet = .renameFolder(path) },
-                             ], dismiss: close) {
-                FolderMenuRow(icon: "ph_plus", label: L("مجلد جديد بداخلها…", "New folder inside…")) { close(); sheet = .newSection(path) }
-                FolderMenuRow(icon: "ph_summary", label: L("حفظ ملخص الموضوع كاملًا (PDF)", "Save the whole summary (PDF)")) { close(); saveSummary(path) }
-                FolderMenuRow(icon: "ph_folder", label: L("نقل الموضوع إلى مجلد…", "Move into a folder…")) { close(); sheet = .moveFolder(path) }
-                MenuDivider()
-                FolderMenuRow(icon: "ph_cards", label: L("حذف بطاقات الموضوع…", "Delete topic cards…"), danger: true) { close(); deleteCardsOf = path }
-                FolderMenuRow(icon: "ph_trash", label: L("حذف الموضوع…", "Delete topic…"), danger: true) { close(); app.deletingSubject = path }
-            }
-        } else {
-            FolderActionMenu(title: leafOf(path), info: docsCount(app.countIn(path)) + L(" · في \(folderLabel(parentOf(path)))", " · in \(folderLabel(parentOf(path)))"),
-                             quick: [
-                                MenuQuick(icon: "ph_export", label: L("مشاركة", "Share")) { sheet = .shareSubject(path) },
-                                MenuQuick(icon: "ph_pencil", label: L("تسمية", "Rename")) { sheet = .renameFolder(path) },
-                                MenuQuick(icon: "ph_folder", label: L("نقل", "Move")) { sheet = .moveFolder(path) },
-                             ], dismiss: close) {
-                FolderMenuRow(icon: "ph_plus", label: L("مجلد جديد بداخله…", "New folder inside…")) { close(); sheet = .newSection(path) }
-                MenuDivider()
-                FolderMenuRow(icon: "ph_trash", label: L("حذف المجلد", "Delete folder"), danger: true, hint: L("تبقى المستندات", "documents stay")) {
-                    close(); app.deleteFolderWithUndo(path)
-                }
-            }
-        }
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -859,20 +836,14 @@ private struct FolderSection: View {
                         app.libraryFolder = path
                         app.libraryFilter = .all
                     }
-                    .modifier(SubjectReorder(subject: path, place: .side) { menuPath = path })
+                    .modifier(SubjectReorder(subject: path, onHold: { menuPath = path }, onDrag: { menuPath = nil }))
                     .popover(isPresented: Binding(get: { menuPath == path }, set: { if !$0 { menuPath = nil } }), arrowEdge: .leading) {
-                        folderMenu(path).environmentObject(app).presentationCompactAdaptation(.popover)
+                        FolderMenu(path: path, sheet: $sheet, close: { menuPath = nil }).environmentObject(app).presentationCompactAdaptation(.popover)
                     }
                 }
                 .padding(.leading, CGFloat(min(depth, 6)) * 20)
                 .transition(.opacity)
             }
-        }
-        .sheet(item: Binding(get: { exportURL.map { IdURL(url: $0) } }, set: { exportURL = $0?.url })) { u in
-            ShareSheet(items: [u.url])
-        }
-        .dialogSheet(item: Binding(get: { deleteCardsOf.map { IdString(id: $0) } }, set: { deleteCardsOf = $0?.id })) { f in
-            DeleteCardsSheet(current: .folder(f.id)).environmentObject(app)
         }
         .onAppear { openDemoMenu() }
         .onChange(of: app.demoMenuTick) { _, _ in openDemoMenu() }
@@ -1017,78 +988,24 @@ struct NewMenuButton: View {
     }
 }
 
-/// شريط وضع التحديد.
-private struct SelectionBar: View {
-    let count: Int
-    let allSelected: Bool
-    let onSelectAll: () -> Void
-    let onShare: () -> Void
-    let onFavorite: () -> Void
-    let onMove: () -> Void
-    let onDuplicate: () -> Void
-    let onDelete: () -> Void
-    let onDone: () -> Void
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                Text(count == 0 ? L("اختر المستندات", "Choose documents") : L("\(count) محدد", "\(count) selected"))
-                    .font(Fonts.sans(16, .bold)).foregroundColor(.white).padding(.trailing, 10)
-                action(allSelected ? L("إلغاء تحديد الكل", "Deselect all") : L("تحديد الكل", "Select all"), true, onSelectAll)
-                action(L("مشاركة أو حفظ", "Share or save"), count > 0, onShare)
-                action(L("المفضلة", "Favorite"), count > 0, onFavorite)
-                action(L("نقل إلى موضوع", "Move to topic"), count > 0, onMove)
-                action(L("نسخ", "Duplicate"), count > 0, onDuplicate)
-                action(L("حذف", "Delete"), count > 0, onDelete, danger: true)
-                action(L("تم", "Done"), true, onDone, gold: true)
-            }
-            .padding(.horizontal, 14).padding(.vertical, 8)
-        }
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Palette.navy))
-        .padding(.horizontal, 20).padding(.vertical, 14)
-    }
-
-    private func action(_ label: String, _ enabled: Bool, _ a: @escaping () -> Void, danger: Bool = false, gold: Bool = false) -> some View {
-        Button(action: a) {
-            Text(label).font(Fonts.sans(14, .medium))
-                .foregroundColor(gold ? Color(hex: 0xFF1265DB) : !enabled ? .white.opacity(0.4) : danger ? Color(hex: 0xFFFF8A80) : .white)
-                .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 14).fill(gold ? Color.white : Color.white.opacity(enabled ? 0.12 : 0.05)))
-        }
-        .disabled(!enabled)
-    }
-}
-
 // ---------------------------------------------------------------- متابعة القراءة
 
 private struct ResumeRow: View {
     @EnvironmentObject var app: AppController
-    @EnvironmentObject var drag: SubjectDrag
     let resume: DocEntry?
     let wide: Bool
+    @Binding var sheet: LibrarySheet?
     var body: some View {
         if resume == nil {
             // بدون «تابع من حيث توقفت» (كل المستندات): كل المواد بحجم صغير، وتلتف على أسطر
             FlowRow(spacing: 12, lineSpacing: 10) {
                 ForEach(app.pageSorted(app.folders), id: \.self) { f in
-                    tile(f)
-                        .frame(width: (wide ? 150 : 120) * Fonts.base)
-                        .modifier(SubjectReorder(subject: f, place: .tiles))
+                    PageFolder(path: f, sheet: $sheet).frame(width: (wide ? 150 : 120) * Fonts.base)
                 }
             }
-            .coordinateSpace(.named(SubjectDrag.Place.tiles))
-            .overlay { DraggedSubject(place: .tiles) { tile($0).frame(width: (wide ? 150 : 120) * Fonts.base) } }
             .padding(.bottom, 4)
         } else {
             withResume
-        }
-    }
-
-    private func tile(_ f: String) -> some View {
-        FolderTile(name: f, count: app.countIn(f), selected: app.libraryFolder == f, sections: app.sectionsOf(f).count) {
-            guard !drag.swallowTap else { return }
-            app.libraryFolder = f
-            app.libraryFilter = .all
         }
     }
 
@@ -1100,12 +1017,10 @@ private struct ResumeRow: View {
             if wide && !app.folders.isEmpty {
                 WeightedRow(spacing: 8, weights: [1, 1, 1]) {
                     ForEach(Array(app.pageSorted(app.folders).prefix(3)), id: \.self) { f in
-                        tile(f).modifier(SubjectReorder(subject: f, place: .recent))
+                        PageFolder(path: f, sheet: $sheet)
                     }
                     ForEach(0..<max(0, 3 - app.folders.count), id: \.self) { _ in Color.clear.frame(height: 1) }
                 }
-                .coordinateSpace(.named(SubjectDrag.Place.recent))
-                .overlay { DraggedSubject(place: .recent) { tile($0).frame(width: 130 * Fonts.base) } }
             }
         }
         .padding(.bottom, 4)
@@ -1225,32 +1140,56 @@ struct FolderTile: View {
     /// عدد أقسام المادة (يُذكر تحتها).
     var sections = 0
     var pagesLeft: Int? = nil
+    /// أثناء التحديد: محدد أم لا.
+    var checked: Bool? = nil
+    /// المسار (لاختبارات الواجهة).
+    var id = ""
     let action: () -> Void
+    let onMenu: () -> Void
     var body: some View {
         Button(action: action) {
             VStack(spacing: 6) {
                 FolderArt(section: section).aspectRatio(1.3, contentMode: .fit)
+                    .overlay(alignment: .topLeading) { if let c = checked { SelectMark(selected: c).padding(2) } }
                 Text(name).font(Fonts.sans(15, .bold)).foregroundColor(Lib.text).lineLimit(1)
-                Text(subtitle).font(Fonts.sans(12)).foregroundColor(Lib.muted).lineLimit(1)
+                // لا يتسع المكان: العدد وحده بلا الأقسام
+                ViewThatFits(in: .horizontal) {
+                    Text(docsText + extra).lineLimit(1)
+                    Text(docsText).lineLimit(1)
+                }
+                .font(Fonts.sans(12)).foregroundColor(Lib.muted)
+                .padding(.horizontal, 22)
             }
             .padding(8)
-            .background(RoundedRectangle(cornerRadius: 14).fill(selected ? Lib.accentSoft : Color.clear))
+            .frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: 14).fill(selected || checked == true ? Lib.accentSoft : Color.clear))
         }
         .buttonStyle(PressScale())
-        .frame(maxWidth: .infinity)
+        .accessibilityIdentifier("folder-" + id)
+        .accessibilityAddTraits(checked == true ? .isSelected : [])
+        .overlay(alignment: .bottomTrailing) {
+            Button(action: onMenu) {
+                PhIcon("ph_more", Lib.muted, 20, L("خيارات المجلد", "Folder options")).frame(width: 30, height: 34).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("folder-menu-" + id)
+        }
+        .animation(Motion.grow, value: checked)
     }
 
-    private var subtitle: String {
-        let docs = count == 0 ? (section ? L("فارغ", "empty") : L("فارغة، أضف ملفًا", "empty, add a PDF")) : docsCount(count)
-        let extra: String
+    private var docsText: String {
+        count == 0 ? (section ? L("فارغ", "empty") : L("فارغة، أضف ملفًا", "empty, add a PDF")) : docsCount(count)
+    }
+
+    private var extra: String {
         switch sections {
-        case 1: extra = L(" · قسم واحد", " · 1 section")
-        case 2: extra = L(" · قسمان", " · 2 sections")
-        case 3...: extra = L(" · \(sections) أقسام", " · \(sections) sections")
+        case 1: return L(" · قسم واحد", " · 1 section")
+        case 2: return L(" · قسمان", " · 2 sections")
+        case 3...: return L(" · \(sections) أقسام", " · \(sections) sections")
         default:
-            if let p = pagesLeft, p > 0 { extra = L(" · \(p) صفحة متبقية", " · \(p) pages left") } else { extra = "" }
+            if let p = pagesLeft, p > 0 { return L(" · \(p) صفحة متبقية", " · \(p) pages left") }
+            return ""
         }
-        return docs + extra
     }
 }
 
@@ -1351,15 +1290,7 @@ struct DocCard: View {
                                                           height: g.size.height * Covers.boxH / CoverSticker.faceH)
                     }
                 }
-                if selecting {
-                    ZStack {
-                        Circle().fill(selected ? Lib.strong : Color.white.opacity(0.9))
-                        Circle().stroke(selected ? Lib.accent : Lib.line, lineWidth: 2)
-                        if selected { PhIcon("ph_check", Lib.onStrong, 15).transition(.selectionMark) }
-                    }
-                    .frame(width: 26, height: 26).padding(8)
-                    .transition(.selectionMark)
-                }
+                if selecting { SelectMark(selected: selected).padding(8) }
                 if entry.favorite {
                     Button { app.toggleFavorite(entry.id) } label: {
                         PhIcon("ph_star_fill", Lib.accent, 15).frame(width: 26, height: 26).background(Circle().fill(Color.black.opacity(0.35)))
@@ -1433,10 +1364,6 @@ struct DocCard: View {
     }
 }
 
-private struct CardFramesKey: PreferenceKey {
-    static var defaultValue: [String: CGRect] = [:]
-    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) { value.merge(nextValue()) { $1 } }
-}
 
 /// قائمة خيارات المستند بنمط بطاقات المكتبة: رأس فيه الغلاف والاسم، وأزرار سريعة، ثم بقية الخيارات.
 private struct DocMenuCard: View {
@@ -1584,55 +1511,23 @@ private struct EmptyLibrary: View {
 /// المجلدات داخل المجلد المفتوح، ثم بطاقة «مجلد جديد».
 private struct SectionFolders: View {
     @EnvironmentObject var app: AppController
-    @EnvironmentObject var drag: SubjectDrag
+    @EnvironmentObject var sel: LibrarySelection
     let subject: String
     let sections: [String]
     let wide: Bool
-    let onAdd: () -> Void
-    let onRename: (String) -> Void
-    let onMove: (String) -> Void
-    @State private var deleting: String? = nil
-    /// المجلد الذي قائمته مفتوحة (ضغط مطوّل دون سحب).
-    @State private var menuPath: String? = nil
-
-    private func tile(_ path: String) -> some View {
-        FolderTile(name: leafOf(path), count: app.countIn(path), selected: app.libraryFolder == path,
-                   section: true, pagesLeft: app.pagesLeft(path)) {
-            guard !drag.swallowTap else { return }
-            app.libraryFolder = path
-            app.libraryFilter = .all
-        }
-    }
-
-    private func menu(_ path: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            FolderMenuRow(icon: "ph_pencil", label: L("إعادة تسمية", "Rename")) { menuPath = nil; onRename(path) }
-            FolderMenuRow(icon: "ph_folder", label: L("نقل المجلد إلى…", "Move folder to…")) { menuPath = nil; onMove(path) }
-            MenuDivider()
-            FolderMenuRow(icon: "ph_trash", label: L("حذف المجلد (تبقى المستندات)", "Delete folder (documents stay)"), danger: true) { menuPath = nil; deleting = path }
-        }
-        .padding(.vertical, 6)
-        .frame(width: 300)
-        .background(Lib.card)
-    }
+    @Binding var sheet: LibrarySheet?
 
     var body: some View {
         let tileW: CGFloat = (wide ? 150 : 120) * Fonts.base
         VStack(alignment: .leading, spacing: 10) {
             Text(L("المجلدات", "Folders")).font(Fonts.display(22)).foregroundColor(Lib.text)
-            ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 10) {
                     ForEach(sections, id: \.self) { path in
-                        tile(path)
-                            .frame(width: tileW)
-                            .modifier(SubjectReorder(subject: path, place: .inside) { menuPath = path })
-                            .popover(isPresented: Binding(get: { menuPath == path }, set: { if !$0 { menuPath = nil } })) {
-                                menu(path).presentationCompactAdaptation(.popover)
-                            }
+                        PageFolder(path: path, section: true, sheet: $sheet).frame(width: tileW)
                     }
                     // «مجلد جديد» بإطار متقطع
-                    Button(action: onAdd) {
+                    Button { sheet = .newSection(subject) } label: {
                         VStack(spacing: 6) {
                             RoundedRectangle(cornerRadius: 10)
                                 .strokeBorder(Lib.muted, style: StrokeStyle(lineWidth: 2, dash: [8, 5]))
@@ -1647,26 +1542,9 @@ private struct SectionFolders: View {
                     .buttonStyle(PressScale())
                 }
             }
-            .scrollDisabled(drag.held != nil)
-            .onAppear { drag.scrollTo[.inside] = { s in withAnimation(Motion.enter) { proxy.scrollTo(s) } } }
-            }
-            .coordinateSpace(.named(SubjectDrag.Place.inside))
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { drag.span[.inside] = $0 }
-            .overlay { DraggedSubject(place: .inside) { tile($0).frame(width: tileW) } }
+            .scrollDisabled(sel.sweeping)
         }
         .padding(.bottom, 4)
-        .alert(L("حذف مجلد «\(leafOf(deleting ?? ""))»؟", "Delete folder “\(leafOf(deleting ?? ""))”?"),
-               isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
-            Button(L("حذف المجلد", "Delete folder"), role: .destructive) {
-                if let d = deleting { app.deleteFolderWithUndo(d) }
-                deleting = nil
-            }
-            Button(L("إلغاء", "Cancel"), role: .cancel) { deleting = nil }
-        } message: {
-            let n = app.countIn(deleting ?? "")
-            Text(n == 0 ? L("المجلد فارغ.", "The folder is empty.")
-                 : L("لن تُحذف المستندات (\(n))، سترجع إلى «\(leafOf(subject))».", "Its \(n) documents won’t be deleted; they return to “\(leafOf(subject))”."))
-        }
     }
 }
 

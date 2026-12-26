@@ -867,12 +867,15 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         pageNo.text = idxNow.map { "\($0 + 1)" } ?? ""
         layoutBadges()
         let night = AppController.shared.nightPages
+        weak var picked: UIImageView?
         for im in s.data.images where im.page == pageId {
             // القراءة الليلية تعكس الورقة والحبر فقط: الصور تبقى بألوانها
             let v = UIImageView(image: night ? NightImages.inverted(im.file, s.image(for: im)) : s.image(for: im))
             v.contentMode = .scaleAspectFit
-            v.frame = CGRect(x: im.x * k, y: im.y * k, width: im.w * k, height: im.w / max(0.01, im.aspect) * k)
+            v.frame = im.rect.applying(CGAffineTransform(scaleX: k, y: k))
+            v.transform = CGAffineTransform(rotationAngle: im.angle)
             imagesLayer.addSubview(v)
+            if im.id == s.selectedImage { picked = v }
         }
         // المربع الذي يُكتب فيه يبقى كما هو (لا يُعاد إنشاؤه فلا تختفي لوحة المفاتيح)
         let keepInline = inlineView.flatMap { v in s.inlineEditId == v.boxId && s.data.boxes.contains { $0.id == v.boxId && $0.page == pageId } ? v : nil }
@@ -946,20 +949,23 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
             topLayer.addSubview(v)
         }
         if let sel = s.selectedImage, let im = s.data.images.first(where: { $0.id == sel && $0.page == pageId }) {
-            let f = ImageSelectionView(frame: CGRect(x: im.x * k, y: im.y * k, width: im.w * k, height: im.w / max(0.01, im.aspect) * k))
-            f.onChange = { [weak self] r in
+            let f = ImageSelectionView(frame: im.rect.applying(CGAffineTransform(scaleX: k, y: k)), angle: im.angle, area: topLayer.bounds)
+            // الصورة تتبع الإطار أثناء الحركة
+            f.onLive = { [weak picked] c, size, angle in
+                picked?.transform = .identity
+                picked?.bounds.size = size
+                picked?.center = c
+                picked?.transform = CGAffineTransform(rotationAngle: angle)
+            }
+            f.onChange = { [weak self] c, size, angle in
                 guard let self = self else { return }
                 var m = im
-                m.x = r.minX / self.k
-                m.y = r.minY / self.k
-                m.w = r.width / self.k
+                m.w = size.width / self.k
+                m.x = c.x / self.k - m.w / 2
+                m.y = c.y / self.k - m.w / max(0.01, m.aspect) / 2
+                m.rot = ImageItem.snapped(angle * 180 / .pi)
                 self.session?.upsertImage(m)
                 self.reloadItems()
-            }
-            f.onDelete = { [weak self] in
-                self?.session?.deleteImage(im.id)
-                self?.session?.selectedImage = nil
-                self?.reloadItems()
             }
             topLayer.addSubview(f)
             selectionFrame = f
@@ -1308,12 +1314,13 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         }
         // نقرة على صورة تحددها، ونقرة خارجها تلغي التحديد
         let hit = s.data.images.last { im in
-            im.page == pageId && CGRect(x: im.x, y: im.y, width: im.w, height: im.w / max(0.01, im.aspect)).contains(pp)
+            im.page == pageId && im.contains(pp)
         }
-        if let h = hit, !(selectionFrame?.frame.contains(p) ?? false) {
+        let onFrame = selectionFrame.map { $0.point(inside: $0.convert(p, from: content), with: nil) } ?? false
+        if let h = hit, !onFrame {
             s.selectedImage = h.id
             reloadItems()
-        } else if hit == nil && s.selectedImage != nil && !(selectionFrame?.frame.contains(p) ?? false) {
+        } else if hit == nil && s.selectedImage != nil && !onFrame {
             s.selectedImage = nil
             reloadItems()
         }
@@ -2469,16 +2476,33 @@ final class StickyNoteView: UIView {
 
 /// إطار تحديد الصورة: سحب ينقلها، والمقبض يغيّر حجمها، وزر الحذف.
 final class ImageSelectionView: UIView {
-    var onChange: ((CGRect) -> Void)?
-    var onDelete: (() -> Void)?
-    private var startFrame: CGRect = .zero
+    /// ما يشغله مقبض التدوير خارج الإطار.
+    static let reach: CGFloat = 50
+    private static let stem: CGFloat = 30
+    private static let minSide: CGFloat = 24
 
-    override init(frame: CGRect) {
+    /// أثناء الحركة، ثم عند رفع الإصبع: الوسط والحجم والزاوية (راديان).
+    var onLive: ((CGPoint, CGSize, CGFloat) -> Void)?
+    var onChange: ((CGPoint, CGSize, CGFloat) -> Void)?
+    private(set) var angle: CGFloat
+    /// حدود الصفحة: ما خرج عنها لا يُلمس، فينتقل مقبض التدوير إلى الجهة الأخرى.
+    private let area: CGRect
+    private var start: (center: CGPoint, size: CGSize, angle: CGFloat, touch: CGPoint) = (.zero, .zero, 0, .zero)
+    private var corners: [UIView] = []
+    private let line = UIView()
+    private let turn = UIView(frame: CGRect(x: 0, y: 0, width: 44, height: 44))
+    private var turnOnTop = false
+
+    init(frame: CGRect, angle: CGFloat, area: CGRect) {
+        self.angle = angle
+        self.area = area
         super.init(frame: frame)
-        // إطار كحلي رفيع ومقبض دائري صغير في الزاوية (كما في أندرويد)؛ الحذف من الشريط السفلي
-        layer.borderColor = UIColor(Palette.navy).cgColor
-        layer.borderWidth = 2
+        let blue = UIColor(Color(hex: 0xFF1265DB))
+        layer.borderColor = blue.cgColor
+        layer.borderWidth = 1.5
         backgroundColor = .clear
+        clipsToBounds = false
+        accessibilityIdentifier = "image-frame"
         let move = UIPanGestureRecognizer(target: self, action: #selector(dragMove(_:)))
         move.delegate = ItemDragPriority.shared
         addGestureRecognizer(move)
@@ -2486,53 +2510,144 @@ final class ImageSelectionView: UIView {
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinch(_:)))
         pinch.delegate = ItemDragPriority.shared
         addGestureRecognizer(pinch)
-        let touch = UIView(frame: CGRect(x: bounds.width - 22, y: bounds.height - 22, width: 44, height: 44))
-        touch.autoresizingMask = [.flexibleLeftMargin, .flexibleTopMargin]
-        touch.backgroundColor = .clear
-        let dot = UIView(frame: CGRect(x: 12, y: 12, width: 20, height: 20))
-        dot.backgroundColor = UIColor(Palette.navy)
-        dot.layer.cornerRadius = 10
-        dot.isUserInteractionEnabled = false
-        let inner = UIView(frame: CGRect(x: 6, y: 6, width: 8, height: 8))
-        inner.backgroundColor = .white
-        inner.layer.cornerRadius = 4
-        dot.addSubview(inner)
-        touch.addSubview(dot)
-        let rp = UIPanGestureRecognizer(target: self, action: #selector(resize(_:)))
-        rp.delegate = ItemDragPriority.shared
-        touch.addGestureRecognizer(rp)
-        addSubview(touch)
-        clipsToBounds = false
+        line.backgroundColor = blue
+        line.isUserInteractionEnabled = false
+        addSubview(line)
+        for _ in 0..<4 {
+            let h = Self.handle(dot: 14, fill: .white, ring: blue)
+            let g = UIPanGestureRecognizer(target: self, action: #selector(resize(_:)))
+            g.delegate = ItemDragPriority.shared
+            h.addGestureRecognizer(g)
+            addSubview(h)
+            corners.append(h)
+        }
+        Self.fill(turn, dot: 20, fill: blue, ring: .white)
+        let g = UIPanGestureRecognizer(target: self, action: #selector(rotate(_:)))
+        g.delegate = ItemDragPriority.shared
+        turn.addGestureRecognizer(g)
+        addSubview(turn)
+        transform = CGAffineTransform(rotationAngle: angle)
+        pickSide()
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
+    private static func handle(dot: CGFloat, fill: UIColor, ring: UIColor) -> UIView {
+        let v = UIView(frame: CGRect(x: 0, y: 0, width: 44, height: 44))
+        Self.fill(v, dot: dot, fill: fill, ring: ring)
+        return v
+    }
 
-    /// المقبض يبرز خارج الإطار قليلًا: يُلمس هناك أيضًا.
+    private static func fill(_ v: UIView, dot: CGFloat, fill: UIColor, ring: UIColor) {
+        let d = UIView(frame: CGRect(x: 22 - dot / 2, y: 22 - dot / 2, width: dot, height: dot))
+        d.backgroundColor = fill
+        d.layer.cornerRadius = dot / 2
+        d.layer.borderWidth = 2.5
+        d.layer.borderColor = ring.cgColor
+        d.isUserInteractionEnabled = false
+        v.addSubview(d)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let w = bounds.width, h = bounds.height
+        for (i, c) in corners.enumerated() { c.center = CGPoint(x: i % 2 == 0 ? 0 : w, y: i < 2 ? 0 : h) }
+        turn.center = CGPoint(x: w / 2, y: turnOnTop ? -Self.stem : h + Self.stem)
+        line.frame = CGRect(x: w / 2 - 0.75, y: turnOnTop ? -Self.stem : h, width: 1.5, height: Self.stem)
+    }
+
+    /// المقبض تحت الصورة، أو فوقها إن خرج مكانه عن الصفحة.
+    private func pickSide() {
+        func spot(_ top: Bool) -> CGPoint {
+            let d = bounds.height / 2 + Self.stem
+            let v = CGPoint(x: 0, y: top ? -d : d).applying(CGAffineTransform(rotationAngle: angle))
+            return CGPoint(x: center.x + v.x, y: center.y + v.y)
+        }
+        let safe = area.insetBy(dx: 12, dy: 12)
+        turnOnTop = !safe.contains(spot(false)) && safe.contains(spot(true))
+        setNeedsLayout()
+    }
+
+    /// المقابض تبرز خارج الإطار: تُلمس هناك أيضًا. وفي الصورة الصغيرة يبقى وسطها للسحب.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let near = ([turn] + corners).map { ($0, hypot($0.center.x - point.x, $0.center.y - point.y)) }.min { $0.1 < $1.1 }
+        if let (v, d) = near, d <= 24 {
+            let c = CGPoint(x: bounds.midX, y: bounds.midY)
+            if v === turn || d < hypot(c.x - point.x, c.y - point.y) { return v }
+        }
+        return bounds.contains(point) ? self : nil
+    }
+
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        bounds.insetBy(dx: -22, dy: -22).contains(point)
+        bounds.contains(point) || ([turn] + corners).contains { hypot($0.center.x - point.x, $0.center.y - point.y) <= 24 }
+    }
+
+    private func begin(_ g: UIGestureRecognizer) {
+        start = (center, bounds.size, angle, g.location(in: superview))
+    }
+
+    private func set(_ c: CGPoint, _ size: CGSize, _ a: CGFloat) {
+        center = c
+        bounds.size = size
+        angle = a
+        transform = CGAffineTransform(rotationAngle: a)
+        layoutIfNeeded()
+        onLive?(c, size, a)
+    }
+
+    /// رُفع الإصبع: يُحفظ. قُطعت الحركة: ترجع كما كانت.
+    private func finish(_ g: UIGestureRecognizer) {
+        switch g.state {
+        case .ended: onChange?(center, bounds.size, angle)
+        case .cancelled, .failed: set(start.center, start.size, start.angle)
+        default: break
+        }
+    }
+
+    private func scaled(_ f: CGFloat) -> CGSize {
+        let least = Self.minSide / max(1, min(start.size.width, start.size.height))
+        let most = max(1, area.width * 1.5 / max(1, start.size.width))
+        let k = min(max(f, min(1, least)), most)
+        return CGSize(width: start.size.width * k, height: start.size.height * k)
     }
 
     @objc private func dragMove(_ g: UIPanGestureRecognizer) {
-        if g.state == .began { startFrame = frame; NotificationCenter.default.post(name: .itemDragBegan, object: nil) }
+        if g.state == .began { begin(g); NotificationCenter.default.post(name: .itemDragBegan, object: nil) }
         let t = g.translation(in: superview)
-        frame = startFrame.offsetBy(dx: t.x, dy: t.y)
-        if g.state == .ended { onChange?(frame) }
+        set(CGPoint(x: start.center.x + t.x, y: start.center.y + t.y), start.size, start.angle)
+        finish(g)
     }
 
     @objc private func pinch(_ g: UIPinchGestureRecognizer) {
-        if g.state == .began { startFrame = frame }
-        let w = max(30, startFrame.width * g.scale), h = w * startFrame.height / max(1, startFrame.width)
-        frame = CGRect(x: startFrame.midX - w / 2, y: startFrame.midY - h / 2, width: w, height: h)
-        if g.state == .ended { onChange?(frame) }
+        if g.state == .began { begin(g) }
+        set(start.center, scaled(g.scale), start.angle)
+        finish(g)
     }
 
+    /// سحب أي زاوية: الزاوية المقابلة تبقى مكانها، والنسبة ثابتة.
     @objc private func resize(_ g: UIPanGestureRecognizer) {
-        if g.state == .began { startFrame = frame }
+        guard let i = corners.firstIndex(where: { $0 === g.view }) else { return }
+        if g.state == .began { begin(g) }
+        let turnBy = CGAffineTransform(rotationAngle: start.angle)
+        let sx: CGFloat = i % 2 == 0 ? -1 : 1, sy: CGFloat = i < 2 ? -1 : 1
+        let diag = CGPoint(x: sx * start.size.width, y: sy * start.size.height).applying(turnBy)
         let t = g.translation(in: superview)
-        let w = max(30, startFrame.width + t.x)
-        frame = CGRect(x: startFrame.minX, y: startFrame.minY, width: w, height: w * startFrame.height / max(1, startFrame.width))
-        if g.state == .ended { onChange?(frame) }
+        let f = 1 + (t.x * diag.x + t.y * diag.y) / max(1, diag.x * diag.x + diag.y * diag.y)
+        let size = scaled(f)
+        let grow = CGPoint(x: sx * (size.width - start.size.width) / 2, y: sy * (size.height - start.size.height) / 2).applying(turnBy)
+        set(CGPoint(x: start.center.x + grow.x, y: start.center.y + grow.y), size, start.angle)
+        finish(g)
+    }
+
+    @objc private func rotate(_ g: UIPanGestureRecognizer) {
+        if g.state == .began { begin(g) }
+        let p = g.location(in: superview), c = start.center
+        let by = atan2(p.y - c.y, p.x - c.x) - atan2(start.touch.y - c.y, start.touch.x - c.x)
+        let deg = ImageItem.snapped((start.angle + by) * 180 / .pi)
+        let old = ImageItem.snapped(angle * 180 / .pi)
+        if deg != old, deg.truncatingRemainder(dividingBy: 90) == 0 { UISelectionFeedbackGenerator().selectionChanged() }
+        set(c, start.size, deg * .pi / 180)
+        finish(g)
     }
 }
 

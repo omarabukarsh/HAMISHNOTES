@@ -272,7 +272,7 @@ private struct ReaderContent: View {
                     AnchoredBar(session: s, anchor: .page(pp.page, CGRect(x: pp.at.x, y: pp.at.y - 8, width: 0, height: 8))) { PasteBar(session: s, point: pp) }
                 }
                 if let id = s.selectedImage, let im = s.data.images.first(where: { $0.id == id }), let idx = s.index(of: im.page) {
-                    AnchoredBar(session: s, anchor: .page(idx, CGRect(x: im.x, y: im.y, width: im.w, height: im.w / max(0.01, im.aspect))), visible: !s.barHidden) { ImageBar(session: s) }
+                    AnchoredBar(session: s, anchor: .page(idx, im.bounds), visible: !s.barHidden, room: ImageSelectionView.reach) { ImageBar(session: s) }
                 }
                 if s.inlineEditId == nil, let id = s.selectedBox, let b = s.data.boxes.first(where: { $0.id == id }), let idx = s.index(of: b.page) {
                     AnchoredBar(session: s, anchor: .page(idx, CGRect(x: b.x, y: b.y, width: b.w, height: s.boxHeight(b))), visible: !s.barHidden) { TextBoxBar(session: s) }
@@ -1865,6 +1865,7 @@ private struct PageProbe: View {
             let _ = geo.tick
             if let r = session.anchorHook?(.page(0, CGRect(origin: .zero, size: session.pageSize(0)))) {
                 Color.clear.frame(width: r.width, height: r.height).accessibilityElement().accessibilityIdentifier("page-area")
+                    .accessibilityValue(session.data.images.last.map { "\(Int($0.w / max(1, session.pageSize(0).width) * 1000)) \(Int($0.rot))" } ?? "")
                     .offset(x: r.minX - o.x, y: r.minY - o.y)
             }
         }

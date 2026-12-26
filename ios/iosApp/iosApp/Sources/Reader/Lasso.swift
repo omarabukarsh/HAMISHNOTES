@@ -89,7 +89,7 @@ extension DocSession {
         var r = CGRect.null
         let d = drawing(for: sel.pageId)
         for i in sel.strokes where d.strokes.indices.contains(i) { r = r.union(d.strokes[i].renderBounds) }
-        for im in data.images where sel.images.contains(im.id) { r = r.union(CGRect(x: im.x, y: im.y, width: im.w, height: im.w / max(0.01, im.aspect))) }
+        for im in data.images where sel.images.contains(im.id) { r = r.union(im.bounds) }
         for b in data.boxes where sel.boxes.contains(b.id) { r = r.union(CGRect(x: b.x, y: b.y, width: b.w, height: boxHeight(b))) }
         for n in data.notes where sel.notes.contains(n.id) { r = r.union(CGRect(x: n.x, y: n.y, width: n.w, height: n.h)) }
         return r.isNull ? nil : r.insetBy(dx: -5, dy: -5)
@@ -284,7 +284,7 @@ extension DocSession {
         let size = pageSize(p)
         let k = size.width / max(1, clip.pageWidth)
         var box = clip.strokes.reduce(CGRect.null) { $0.union($1.renderBounds) }
-        for im in clip.images { box = box.union(CGRect(x: im.x, y: im.y, width: im.w, height: im.w / max(0.01, im.aspect))) }
+        for im in clip.images { box = box.union(im.bounds) }
         for b in clip.boxes { box = box.union(CGRect(x: b.x, y: b.y, width: b.w, height: b.size * 1.4)) }
         for n in clip.notes { box = box.union(CGRect(x: n.x, y: n.y, width: n.w, height: n.h)) }
         guard !box.isNull else { return }

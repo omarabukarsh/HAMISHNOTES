@@ -368,7 +368,9 @@ final class ShotsUITests: XCTestCase {
 
     /// ترتيب المواد والمجلدات بإصبع حقيقي: ضغط مطوّل ثم سحب، وكل مكان بترتيبه، ويبقى بعد إعادة الفتح.
     func testReorder() {
-        func item(_ a: XCUIApplication, _ place: String, _ path: String) -> XCUIElement { a.descendants(matching: .any)["order-\(place)-\(path)"].firstMatch }
+        func item(_ a: XCUIApplication, _ place: String, _ path: String) -> XCUIElement {
+            a.descendants(matching: .any)[place == "side" ? "order-side-\(path)" : "folder-\(path)"].firstMatch
+        }
         func order(_ a: XCUIApplication, _ place: String, _ paths: [String], _ y: Bool) -> [String] {
             paths.map { ($0, item(a, place, $0).frame) }.sorted { y ? $0.1.midY < $1.1.midY : $0.1.midX < $1.1.midX }.map { $0.0 }
         }
@@ -396,8 +398,26 @@ final class ShotsUITests: XCTestCase {
         XCTAssertTrue(item(a, "side", s[0]).waitForExistence(timeout: 25))
         sleep(4)
         save("290-order-before")
-        // الصفحة: الأولى إلى الآخر
-        move(a, item(a, "tiles", s[0]), item(a, "tiles", s[2]), CGVector(dx: 0.8, dy: 0.5), "291-order-page-drag")
+        // الصفحة: من ⋮ ثم «ترتيب المجلدات»، الأولى إلى الآخر
+        func arrange(_ first: String, _ last: String, _ shot: String) {
+            a.descendants(matching: .any)["folder-menu-" + first].firstMatch.tap()
+            XCTAssertTrue(a.buttons["Arrange folders…"].firstMatch.waitForExistence(timeout: 5), "لا أمر ترتيب")
+            a.buttons["Arrange folders…"].firstMatch.tap()
+            let f = a.descendants(matching: .any)["arrange-" + first].firstMatch, l = a.descendants(matching: .any)["arrange-" + last].firstMatch
+            XCTAssertTrue(f.waitForExistence(timeout: 5))
+            sleep(1)
+            save(shot)
+            func grip(_ e: XCUIElement, _ y: CGFloat) -> XCUICoordinate {
+                let c = a.cells.containing(.any, identifier: e.identifier).firstMatch
+                return (c.exists ? c : e).coordinate(withNormalizedOffset: CGVector(dx: c.exists ? 0.96 : 1.03, dy: y))
+            }
+            grip(f, 0.5).press(forDuration: 0.6, thenDragTo: grip(l, 0.9), withVelocity: 200, thenHoldForDuration: 0.4)
+            sleep(1)
+            save(shot + "-done")
+            a.buttons["Close"].firstMatch.tap()
+            sleep(1)
+        }
+        arrange(s[0], s[2], "291-order-page")
         XCTAssertEqual(order(a, "tiles", s, false), [s[1], s[2], s[0]], "ترتيب الصفحة")
         XCTAssertEqual(order(a, "side", s, true), s, "القائمة تغيّرت مع الصفحة")
         save("292-order-page-done")
@@ -419,12 +439,12 @@ final class ShotsUITests: XCTestCase {
         XCTAssertTrue(item(a, "inside", w[0]).waitForExistence(timeout: 25))
         sleep(4)
         XCTAssertEqual(order(a, "side", s, true), [s[2], s[0], s[1]], "ترتيب القائمة لم يُحفظ")
-        move(a, item(a, "inside", w[0]), item(a, "inside", w[1]), CGVector(dx: 0.8, dy: 0.5), "296-order-inside-drag")
+        arrange(w[0], w[1], "296-order-inside")
         XCTAssertEqual(order(a, "inside", w, false), [w[1], w[0]], "ترتيب المجلدات في الصفحة")
         XCTAssertEqual(order(a, "side", w, true), w, "القائمة تغيّرت مع الصفحة")
         move(a, item(a, "side", w[1]), item(a, "side", w[0]), CGVector(dx: 0.5, dy: 0.3), nil)
         XCTAssertEqual(order(a, "side", w, true), [w[1], w[0]], "ترتيب المجلدات في القائمة")
-        item(a, "inside", w[0]).press(forDuration: 0.9)
+        a.descendants(matching: .any)["folder-menu-" + w[0]].firstMatch.tap()
         XCTAssertTrue(a.buttons["Rename"].firstMatch.waitForExistence(timeout: 4), "قائمة المجلد لم تُفتح")
         save("297-order-inside-menu")
         a.terminate()
@@ -689,5 +709,127 @@ final class ShotsUITests: XCTestCase {
         open(a, "decor")
         save("330-newnote-ar")
         a.terminate()
+    }
+
+    /// البنود 5–8: تكبير الملصق وتدويره على الصفحة، و⋮ للمجلدات، وتحديدها بالضغط المطوّل والتمرير، ومشاركة كل موضوع في ملف.
+    func testFolders() {
+        func el(_ a: XCUIApplication, _ id: String) -> XCUIElement { a.descendants(matching: .any).matching(identifier: id).firstMatch }
+        func at(_ a: XCUIApplication, _ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { a.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)) }
+        /// صور والإصبع على الشاشة.
+        func held(_ name: String, _ act: () -> Void) {
+            let e = expectation(description: name)
+            DispatchQueue.global().async {
+                for i in 1...4 { usleep(1_300_000); self.save("\(name)-\(i)") }
+                e.fulfill()
+            }
+            act()
+            wait(for: [e], timeout: 20)
+        }
+        let s = ["Pharmacology", "Anatomy", "Physiology"]
+        for tag in ["", "-dark"] {
+            let args = ["-hamishEnglish", tag.isEmpty ? "-hamishLight" : "-hamishDark", "-hamishTab"]
+            var a = launch("liball", args)
+            XCTAssertTrue(el(a, "folder-" + s[0]).waitForExistence(timeout: 25))
+            sleep(4)
+            let shown = s.sorted { el(a, "folder-" + $0).frame.midX < el(a, "folder-" + $1).frame.midX }
+            // ⋮ في الصفحة
+            el(a, "folder-menu-" + shown[0]).tap()
+            XCTAssertTrue(a.buttons["Delete topic…"].firstMatch.waitForExistence(timeout: 5), "قائمة ⋮ لم تُفتح")
+            sleep(1)
+            save("340-folder-menu" + tag)
+            at(a, a.frame.width - 30, a.frame.height - 30).tap()
+            sleep(1)
+            // القائمة الجانبية: الخيارات تظهر والإصبع على الشاشة
+            held("341-side-hold" + tag) { el(a, "order-side-" + s[1]).press(forDuration: 5) }
+            XCTAssertTrue(a.buttons["Rename"].firstMatch.exists, "الضغط المطوّل في القائمة")
+            XCTAssertTrue(el(a, "folder-" + s[0]).exists, "الضغط المطوّل فتح المادة")
+            at(a, a.frame.width - 30, a.frame.height - 30).tap()
+            sleep(1)
+            // ضغط مطوّل ثم تمرير
+            let p = el(a, "folder-" + shown[0]).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+            let q = el(a, "folder-" + shown[2]).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+            held("342-sweep" + tag) { p.press(forDuration: 0.7, thenDragTo: q, withVelocity: 250, thenHoldForDuration: 4) }
+            XCTAssertTrue(a.staticTexts["3 selected"].firstMatch.waitForExistence(timeout: 3), "التمرير لم يحدد الثلاثة")
+            XCTAssertFalse(a.buttons["Duplicate"].firstMatch.isEnabled, "التكرار متاح مع مجلد")
+            save("343-selected" + tag)
+            a.buttons["Share"].firstMatch.tap()
+            XCTAssertTrue(a.staticTexts["Share 3 topics"].firstMatch.waitForExistence(timeout: 5), "نافذة المشاركة")
+            sleep(1)
+            save("344-share-topics" + tag)
+            if tag.isEmpty {
+                a.buttons.matching(identifier: "Share").allElementsBoundByIndex.last?.tap()
+                XCTAssertTrue(a.otherElements["ActivityListView"].firstMatch.waitForExistence(timeout: 60), "نافذة النظام لم تظهر")
+                sleep(2)
+                save("345-share-system")
+                a.terminate()
+                a = launch("liball", args)
+                XCTAssertTrue(el(a, "folder-" + s[0]).waitForExistence(timeout: 25))
+                sleep(4)
+                el(a, "folder-" + s[1]).press(forDuration: 0.8)
+                XCTAssertTrue(a.staticTexts["1 selected"].firstMatch.waitForExistence(timeout: 3))
+                // الانتقال إلى مجلد آخر: التحديد يبقى، ويُضاف إليه
+                el(a, "order-side-" + s[0]).tap()
+                XCTAssertTrue(el(a, "folder-Pharmacology/Practical").waitForExistence(timeout: 5))
+                XCTAssertTrue(a.staticTexts["1 selected"].firstMatch.exists, "التحديد ضاع عند الانتقال")
+                el(a, "folder-Pharmacology/Practical").tap()
+                XCTAssertTrue(a.staticTexts["2 selected"].firstMatch.waitForExistence(timeout: 3))
+                sleep(1)
+                save("346-kept")
+                a.buttons["Move"].firstMatch.tap()
+                XCTAssertTrue(a.staticTexts["Move 2 items to…"].firstMatch.waitForExistence(timeout: 5))
+                sleep(1)
+                save("347-move")
+                a.buttons["Close"].firstMatch.tap()
+                sleep(1)
+                a.buttons["Delete"].firstMatch.tap()
+                XCTAssertTrue(a.staticTexts["Delete 2 items?"].firstMatch.waitForExistence(timeout: 5))
+                sleep(1)
+                save("348-delete")
+                a.buttons.matching(identifier: "Delete").allElementsBoundByIndex.last?.tap()
+                XCTAssertTrue(a.buttons["Undo"].firstMatch.waitForExistence(timeout: 4))
+                XCTAssertFalse(el(a, "folder-Pharmacology/Practical").exists, "المجلد لم يُحذف")
+                a.buttons["Undo"].firstMatch.tap()
+                XCTAssertTrue(el(a, "folder-Pharmacology/Practical").waitForExistence(timeout: 4), "التراجع لم يعده")
+            } else {
+                a.buttons["Cancel"].firstMatch.tap()
+                sleep(1)
+                a.buttons["End selection"].firstMatch.tap()
+                sleep(1)
+                XCTAssertFalse(a.staticTexts["3 selected"].exists)
+            }
+            a.terminate()
+
+            // الملصق على الصفحة: يوضع بنقرة، ثم يُكبَّر من الزاوية ويُدوَّر من المقبض
+            a = launch("stickers", args)
+            let page = el(a, "page-area")
+            XCTAssertTrue(el(a, "sticker-tab-flowers").waitForExistence(timeout: 25))
+            sleep(4)
+            el(a, "sticker-tab-medical").tap()
+            sleep(1)
+            el(a, "tray-sticker-heart").tap()
+            sleep(1)
+            let W = page.frame.width
+            let c = CGPoint(x: max(page.frame.minX, 0) + min(W, a.frame.width) * 0.45, y: a.frame.height * 0.5)
+            at(a, c.x, c.y).tap()
+            sleep(2)
+            save("350-frame" + tag)
+            func now() -> [Int] { (page.value as? String ?? "").split(separator: " ").compactMap { Int($0) } }
+            XCTAssertEqual(now(), [160, 0], "الملصق لم يوضع")
+            let h = W * 0.08
+            at(a, c.x + h, c.y + h).press(forDuration: 0.1, thenDragTo: at(a, c.x + h + 60, c.y + h + 60), withVelocity: 200, thenHoldForDuration: 0.3)
+            sleep(1)
+            save("351-bigger" + tag)
+            XCTAssertEqual(CGFloat(now().first ?? 0) / 1000, 0.16 + 60 / W, accuracy: 0.03, "التكبير من الزاوية")
+            let m = CGPoint(x: c.x + 30, y: c.y + 30), reach = h + 60 / 2 + 30
+            held("352-rotating" + tag) {
+                at(a, m.x, m.y + reach).press(forDuration: 0.1, thenDragTo: at(a, m.x - reach * 0.6, m.y + reach * 0.8), withVelocity: 200, thenHoldForDuration: 4)
+            }
+            save("353-rotated" + tag)
+            XCTAssertEqual(CGFloat(now().last ?? 0), 37, accuracy: 6, "التدوير من المقبض")
+            at(a, c.x, 200).tap()
+            sleep(1)
+            save("354-done" + tag)
+            a.terminate()
+        }
     }
 }

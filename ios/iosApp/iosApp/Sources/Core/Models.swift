@@ -150,6 +150,65 @@ struct ImageItem: Codable, Identifiable, Equatable {
     var page: String
     var x: CGFloat, y: CGFloat, w: CGFloat
     var aspect: CGFloat       // العرض ÷ الارتفاع
+    /// الدوران حول الوسط بالدرجات مع عقارب الساعة. x و y و w للصورة قبل دورانها.
+    var rot: CGFloat = 0
+}
+
+extension ImageItem {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        file = try c.decode(String.self, forKey: .file)
+        page = try c.decode(String.self, forKey: .page)
+        x = try c.decode(CGFloat.self, forKey: .x)
+        y = try c.decode(CGFloat.self, forKey: .y)
+        w = try c.decode(CGFloat.self, forKey: .w)
+        aspect = try c.decode(CGFloat.self, forKey: .aspect)
+        rot = try c.decodeIfPresent(CGFloat.self, forKey: .rot) ?? 0
+    }
+
+    /// الدوران يُكتب إن وُجد فقط: ما لم يُدوَّر يبقى كما كان في الملفات والصور المصغّرة.
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(file, forKey: .file)
+        try c.encode(page, forKey: .page)
+        try c.encode(x, forKey: .x)
+        try c.encode(y, forKey: .y)
+        try c.encode(w, forKey: .w)
+        try c.encode(aspect, forKey: .aspect)
+        if rot != 0 { try c.encode(rot, forKey: .rot) }
+    }
+
+    /// مكانها قبل الدوران.
+    var rect: CGRect { CGRect(x: x, y: y, width: w, height: w / max(0.01, aspect)) }
+    var angle: CGFloat { rot * .pi / 180 }
+
+    /// ما تشغله على الصفحة بعد الدوران.
+    var bounds: CGRect {
+        guard rot != 0 else { return rect }
+        let r = rect
+        let b = CGRect(x: -r.width / 2, y: -r.height / 2, width: r.width, height: r.height).applying(CGAffineTransform(rotationAngle: angle))
+        return b.offsetBy(dx: r.midX, dy: r.midY)
+    }
+
+    /// هل النقطة على الصورة (بدورانها)؟
+    func contains(_ p: CGPoint) -> Bool {
+        guard rot != 0 else { return rect.contains(p) }
+        let r = rect
+        let q = CGPoint(x: p.x - r.midX, y: p.y - r.midY).applying(CGAffineTransform(rotationAngle: -angle))
+        return abs(q.x) <= r.width / 2 && abs(q.y) <= r.height / 2
+    }
+
+    /// زاوية بين −180 و180، وتلتصق بالأوضاع القائمة (0 و90 و180) إن اقتربت منها.
+    static func snapped(_ deg: CGFloat) -> CGFloat {
+        var d = deg.truncatingRemainder(dividingBy: 360)
+        if d > 180 { d -= 360 }
+        if d <= -180 { d += 360 }
+        let q = (d / 90).rounded() * 90
+        if abs(d - q) <= 4 { d = q == -180 ? 180 : q }
+        return (d * 10).rounded() / 10
+    }
 }
 
 /// ملاحظة لاصقة: مربع ملوّن يُكتب عليه.

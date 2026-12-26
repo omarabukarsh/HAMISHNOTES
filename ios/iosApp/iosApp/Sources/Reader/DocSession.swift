@@ -778,7 +778,7 @@ final class DocSession: ObservableObject, Identifiable {
         upsertImage(item)
         if select {
             selectedImage = item.id
-            AppController.shared.say(.tip, L("أُضيفت الصورة. اسحبها لتحريكها، واسحب نقطة الزاوية لتغيير حجمها", "Image added. Drag to move it, drag the corner dot to resize"))
+            AppController.shared.say(.tip, L("أُضيفت الصورة. اسحبها لتحريكها، ومن زواياها لتكبيرها، ومن المقبض لتدويرها", "Image added. Drag to move, corners to resize, the handle to rotate"))
         }
     }
 
@@ -798,7 +798,7 @@ final class DocSession: ObservableObject, Identifiable {
         let item = placed(file: "sticker:" + key, page: p, pid: pid, width: width, aspect: aspect, at: point, index: 0)
         upsertImage(item)
         selectedImage = item.id
-        AppController.shared.say(.done, L("أُضيف الملصق. اسحبه لتحريكه، ومن زاويته لتغيير حجمه", "Sticker added. Drag to move, drag its corner to resize"))
+        AppController.shared.say(.done, L("أُضيف الملصق. اسحبه لتحريكه، ومن زواياه لتكبيره، ومن المقبض لتدويره", "Sticker added. Drag to move, corners to resize, the handle to rotate"))
     }
 
     /// موضع عنصر جديد على الصفحة، داخل حدودها.

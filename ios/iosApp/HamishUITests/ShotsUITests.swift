@@ -379,11 +379,15 @@ final class ShotsUITests: XCTestCase {
             var done: XCTestExpectation?
             if let name {
                 let e = expectation(description: name)
-                DispatchQueue.global().asyncAfter(deadline: .now() + 3.4) { self.save(name); e.fulfill() }
+                // وقت بدء اللمس يتغير من مرة لأخرى: عدة لقطات أثناء السحب
+                DispatchQueue.global().async {
+                    for i in 1...4 { usleep(1_500_000); self.save("\(name)-\(i)") }
+                    e.fulfill()
+                }
                 done = e
             }
-            p.press(forDuration: 0.8, thenDragTo: q, withVelocity: 250, thenHoldForDuration: name == nil ? 0.4 : 3)
-            if let done { wait(for: [done], timeout: 12) }
+            p.press(forDuration: 0.8, thenDragTo: q, withVelocity: 250, thenHoldForDuration: name == nil ? 0.4 : 5)
+            if let done { wait(for: [done], timeout: 20) }
             sleep(1)
         }
         let s = ["Pharmacology", "Anatomy", "Physiology"]

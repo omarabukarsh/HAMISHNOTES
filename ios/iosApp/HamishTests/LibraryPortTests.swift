@@ -143,4 +143,73 @@ final class LibrarySearchPortTests: XCTestCase {
         XCTAssertEqual(LibraryScreen.rangeIds(ids, 0, 99), ids)
         XCTAssertEqual(LibraryScreen.rangeIds([], 0, 1), [])
     }
+
+    /// ترتيب القائمة الجانبية وترتيب الصفحة مستقلان، للمواد وللمجلدات داخلها، ويبقيان بعد التسمية والنقل والحذف.
+    @MainActor func testReorderFolders() {
+        let app = AppController.shared
+        let r = "R" + UUID().uuidString.prefix(6)
+        let s = ["1", "2", "3"].map { r + $0 }
+        let old = app.pageOrder
+        s.forEach { app.addFolder($0) }
+        defer { s.forEach { app.deleteFolder($0) }; app.pageOrder = old; app.saveFolders() }
+        func side() -> [String] { app.folders.filter { $0.hasPrefix(r) }.map { String($0.dropFirst(r.count)) } }
+        func page() -> [String] { app.pageSorted(app.folders).filter { $0.hasPrefix(r) }.map { String($0.dropFirst(r.count)) } }
+        func at(_ p: String, _ pg: Bool) -> Int { app.siblings(p, page: pg).firstIndex(of: p)! }
+
+        // القائمة أولًا: الصفحة تبقى كما كانت
+        XCTAssertTrue(app.placeFolder(s[0], at: at(s[2], false), page: false))
+        XCTAssertEqual(side(), ["2", "3", "1"])
+        XCTAssertEqual(page(), ["1", "2", "3"])
+        // ثم الصفحة: القائمة تبقى
+        XCTAssertTrue(app.placeFolder(s[2], at: at(s[0], true), page: true))
+        XCTAssertEqual(page(), ["3", "1", "2"])
+        XCTAssertEqual(side(), ["2", "3", "1"])
+        XCTAssertFalse(app.placeFolder(s[2], at: at(s[2], true), page: true))
+        app.saveFolders()
+        XCTAssertEqual(UserDefaults.standard.stringArray(forKey: "page_order"), app.pageOrder)
+
+        // المجلدات الداخلية
+        let k = ["a", "b", "c"].compactMap { app.addSection(s[1], $0) }
+        let other = app.addSection(s[0], "z")!
+        XCTAssertTrue(app.placeFolder(k[2], at: 0, page: true))
+        XCTAssertTrue(app.placeFolder(k[0], at: 1, page: false))
+        XCTAssertEqual(app.pageSorted(app.childrenOf(s[1])), [k[2], k[0], k[1]])
+        XCTAssertEqual(app.childrenOf(s[1]), [k[1], k[0], k[2]])
+        XCTAssertEqual(app.childrenOf(s[0]), [other])
+        // التسمية تُبقي المكان، والمنقول والجديد في الآخر
+        app.renameFolder(k[2], "cc")
+        app.renameFolder(s[1], r + "22")
+        let q = r + "22"
+        defer { app.deleteFolder(q) }
+        XCTAssertEqual(app.pageSorted(app.childrenOf(q)), [q + "/cc", q + "/a", q + "/b"])
+        XCTAssertEqual(page(), ["3", "1", "22"])
+        app.moveFolder(other, q)
+        app.addSection(q, "d")
+        XCTAssertEqual(app.pageSorted(app.childrenOf(q)), [q + "/cc", q + "/a", q + "/b", q + "/z", q + "/d"])
+        app.deleteFolder(q + "/cc")
+        XCTAssertEqual(page(), ["3", "1", "22"])
+        XCTAssertFalse(app.pageOrder.contains(q + "/cc"))
+    }
+
+    /// أين تذهب المادة المسحوبة: بعد منتصف جارتها فقط.
+    func testReorderTarget() {
+        let l = ["a", "b", "c", "d"]
+        let rows = Dictionary(uniqueKeysWithValues: l.enumerated().map { ($1, CGRect(x: 0, y: CGFloat($0) * 50, width: 200, height: 50)) })
+        func row(_ s: String, _ y: CGFloat) -> Int? { SubjectDrag.target(s, in: l, frames: rows, at: CGPoint(x: 900, y: y), rows: true) }
+        XCTAssertNil(row("a", 60))
+        XCTAssertEqual(row("a", 80), 1)
+        XCTAssertEqual(row("a", 190), 3)
+        XCTAssertNil(row("d", 140))
+        XCTAssertEqual(row("d", 110), 2)
+        XCTAssertNil(row("b", 70))
+        XCTAssertNil(row("b", 500))
+        // صفان: a b / c d
+        let grid = Dictionary(uniqueKeysWithValues: l.enumerated().map { ($1, CGRect(x: CGFloat($0 % 2) * 100, y: CGFloat($0 / 2) * 100, width: 100, height: 100)) })
+        func tile(_ s: String, _ x: CGFloat, _ y: CGFloat) -> Int? { SubjectDrag.target(s, in: l, frames: grid, at: CGPoint(x: x, y: y), rows: false) }
+        XCTAssertNil(tile("a", 120, 50))
+        XCTAssertEqual(tile("a", 170, 50), 1)
+        XCTAssertEqual(tile("a", 20, 150), 2)
+        XCTAssertEqual(tile("d", 90, 20), 0)
+        XCTAssertNil(tile("a", 400, 50))
+    }
 }

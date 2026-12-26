@@ -27,6 +27,8 @@ final class AppController: ObservableObject {
     @Published var libraryFilter: LibraryFilter = .recent
     @Published var libraryFolder: String? = nil
     @Published var folders: [String] = []
+    /// ترتيب المواد والمجلدات في صفحة المكتبة (folders و sections بترتيب القائمة الجانبية).
+    @Published var pageOrder: [String] = []
     /// أقسام المواد (مستوى واحد): كل قسم مسار «المادة/القسم»، وحقل folder في المستند يحمل المسار نفسه
     /// حين يكون داخل قسم. المستندات القديمة (اسم المادة فقط) تبقى كما هي.
     @Published var sections: [String] = []
@@ -392,6 +394,7 @@ final class AppController: ObservableObject {
         librarySort = SortMode(rawValue: p.string(forKey: "lib_sort") ?? "") ?? .lastOpened
         folders = p.stringArray(forKey: "folders") ?? []
         sections = p.stringArray(forKey: "sections") ?? []
+        pageOrder = p.stringArray(forKey: "page_order") ?? []
         expandedSubjects = p.stringArray(forKey: "expanded_subjects") ?? []
         examDates = p.dictionary(forKey: "exam_dates") as? [String: Int] ?? [:]
         goalMinutes = p.object(forKey: "goal_min") as? Int ?? 60
@@ -626,6 +629,7 @@ final class AppController: ObservableObject {
     func saveFolders() {
         prefs.set(folders, forKey: "folders")
         prefs.set(sections, forKey: "sections")
+        prefs.set(pageOrder, forKey: "page_order")
         prefs.set(expandedSubjects, forKey: "expanded_subjects")
     }
 
@@ -713,6 +717,14 @@ final class AppController: ObservableObject {
         var ne: [String] = []
         for p in expandedSubjects { let q = m(p) ?? p; if !q.isEmpty && !ne.contains(q) { ne.append(q) } }
         expandedSubjects = ne
+        // ما انتقل إلى مجلد آخر يصير في آخره
+        var no: [String] = []
+        for p in pageOrder {
+            let q = m(p) ?? p
+            let left = q != p && (p == old ? parentOf(p) != parentOf(q) : new == parentOf(old) && parentOf(p) == old)
+            if !left && !q.isEmpty && !no.contains(q) { no.append(q) }
+        }
+        pageOrder = no
         var lib = library
         for k in lib.indices { if let q = m(lib[k].folder) { lib[k].folder = q } }
         library = lib
@@ -764,6 +776,7 @@ final class AppController: ObservableObject {
         }
         folders.removeAll { $0 == name }
         sections.removeAll { subjectOf($0) == name }
+        pageOrder.removeAll { subjectOf($0) == name }
         expandedSubjects.removeAll { subjectOf($0) == name }
         saveFolders()
         for k in library.indices where inFolder(library[k].folder, name) { library[k].folder = "" }
@@ -987,7 +1000,7 @@ final class AppController: ObservableObject {
 
     /// يحفظ حالة المجلدات وأماكن المستندات والبطاقات، ويعيد دالة ترجعها كما كانت (للتراجع عن حذف مادة أو مجلد).
     private func folderSnapshot() -> () -> Void {
-        let snapFolders = folders, snapSections = sections, snapExpanded = expandedSubjects
+        let snapFolders = folders, snapSections = sections, snapExpanded = expandedSubjects, snapOrder = pageOrder
         let snapDocs = Dictionary(library.map { ($0.id, $0.folder) }, uniquingKeysWith: { a, _ in a })
         let snapExam = examDates
         let snapLib = libraryFolder
@@ -997,6 +1010,7 @@ final class AppController: ObservableObject {
             self.folders = snapFolders
             self.sections = snapSections
             self.expandedSubjects = snapExpanded
+            self.pageOrder = snapOrder
             var lib = self.library
             for k in lib.indices { if let f = snapDocs[lib[k].id], lib[k].folder != f { lib[k].folder = f } }
             self.library = lib

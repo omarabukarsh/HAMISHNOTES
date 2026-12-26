@@ -34,6 +34,7 @@ enum LibrarySheet: Identifiable {
 struct LibraryScreen: View {
     /// لقطات المحاكي: تفتح قائمة أول مادة ("*") أو أول مجلد داخلي ("sub").
     static var demoFolderMenu: String? = nil
+    @StateObject private var drag = SubjectDrag()
     @EnvironmentObject var app: AppController
     @ObservedObject var pm = Premium.shared
     @State private var sheet: LibrarySheet? = nil
@@ -110,7 +111,7 @@ struct LibraryScreen: View {
     /// أقسام المادة المفتوحة (تظهر كمجلدات فوق المستندات).
     private var openSections: [String] {
         guard let f = app.libraryFolder, query.isEmpty else { return [] }
-        return app.childrenOf(f)
+        return app.pageSorted(app.childrenOf(f))
     }
 
     private func sortDocs(_ l: [DocEntry]) -> [DocEntry] {
@@ -192,6 +193,7 @@ struct LibraryScreen: View {
             }
         }
         .background(Lib.bg.ignoresSafeArea())
+        .environmentObject(drag)
         .fullScreenCover(isPresented: $searchOpen, onDismiss: { searchSeed = "" }) { LibrarySearchPage(initial: searchSeed).environmentObject(app) }
         .onAppear(perform: takeRequests)
         .onChange(of: app.librarySearchRequest) { _, _ in takeRequests() }
@@ -427,6 +429,7 @@ struct LibraryScreen: View {
                 .simultaneousGesture(rangeDrag, including: selecting ? .all : .subviews)
                 .animation(Motion.enter, value: docs.map { $0.id })
             }
+            .scrollDisabled(drag.held != nil)
         }
     }
 
@@ -517,6 +520,7 @@ func sortLabel(_ m: SortMode) -> String {
 private struct Spine: View {
     @EnvironmentObject var app: AppController
     @ObservedObject var pm = Premium.shared
+    @EnvironmentObject var drag: SubjectDrag
     @Binding var sheet: LibrarySheet?
     static var width: CGFloat { 248 * Fonts.base }
     /// أسفل قائمة المواد وارتفاع المساحة الظاهرة منها (للتلاشي حين يبقى تحتها المزيد).
@@ -554,13 +558,23 @@ private struct Spine: View {
             SideRule(margin: 8).padding(.top, 10)
 
             // قائمة المواد تتمرر وحدها؛ حين يبقى تحتها مواد يتلاشى أسفلها تدريجيًا ليعرف المستخدم أن هناك المزيد
-            ScrollView(showsIndicators: false) {
-                FolderSection(sheet: $sheet)
-                    .padding(.bottom, 12)
-                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("spineSubjects")).maxY } action: { subjectsBottom = $0 }
+            ScrollViewReader { proxy in
+                ScrollView(showsIndicators: false) {
+                    FolderSection(sheet: $sheet)
+                        .padding(.bottom, 12)
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(SubjectDrag.Place.side)).maxY } action: { subjectsBottom = $0 }
+                }
+                .scrollDisabled(drag.held != nil)
+                .onAppear { drag.scrollTo[.side] = { s in withAnimation(Motion.enter) { proxy.scrollTo(s) } } }
             }
-            .coordinateSpace(.named("spineSubjects"))
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { subjectsHeight = $0 }
+            .coordinateSpace(.named(SubjectDrag.Place.side))
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { subjectsHeight = $0; drag.span[.side] = $0 }
+            .overlay {
+                DraggedSubject(place: .side) { s in
+                    SpineItem(label: leafOf(s), icon: "ph_folder", count: app.countIn(s), selected: true, folderIcon: parentOf(s).isEmpty) {}
+                        .frame(width: Spine.width - 52)
+                }
+            }
             .overlay(alignment: .bottom) {
                 if subjectsBottom > subjectsHeight + 4 {
                     LinearGradient(stops: [.init(color: Lib.side.opacity(0), location: 0),
@@ -719,6 +733,7 @@ struct SpineItem: View {
 /// قائمة المواد في الشريط الجانبي.
 private struct FolderSection: View {
     @EnvironmentObject var app: AppController
+    @EnvironmentObject var drag: SubjectDrag
     @Binding var sheet: LibrarySheet?
     @State private var exportFolder: String? = nil
     @State private var exportURL: URL? = nil
@@ -727,7 +742,10 @@ private struct FolderSection: View {
 
     /// المجلدات الظاهرة في الشجرة: كل مادة، وما بداخل المفتوح منها.
     private var visibleTree: [String] {
-        app.folderTree().filter { p in
+        // أثناء السحب يُطوى ما بداخل المسحوب وإخوته
+        let up = drag.moving && drag.place == .side ? drag.held.map { parentOf($0) } : nil
+        return app.folderTree().filter { p in
+            if let up, parentOf(p) != up, up.isEmpty || p.hasPrefix(up + "/") { return false }
             var q = parentOf(p)
             while !q.isEmpty {
                 if !app.expandedSubjects.contains(q) { return false }
@@ -818,10 +836,11 @@ private struct FolderSection: View {
                     SpineItem(label: leafOf(path), icon: "ph_folder", count: app.countIn(path),
                               selected: app.libraryFolder == path, sub: depth == 0 ? app.daysToExam(path).map(examLabel) : nil,
                               folderIcon: depth == 0) {
+                        guard !drag.swallowTap else { return }
                         app.libraryFolder = path
                         app.libraryFilter = .all
                     }
-                    .simultaneousGesture(LongPressGesture(minimumDuration: 0.4).onEnded { _ in menuPath = path })
+                    .modifier(SubjectReorder(subject: path, place: .side) { menuPath = path })
                     .popover(isPresented: Binding(get: { menuPath == path }, set: { if !$0 { menuPath = nil } }), arrowEdge: .leading) {
                         folderMenu(path).environmentObject(app).presentationCompactAdaptation(.popover)
                     }
@@ -1025,23 +1044,32 @@ private struct SelectionBar: View {
 
 private struct ResumeRow: View {
     @EnvironmentObject var app: AppController
+    @EnvironmentObject var drag: SubjectDrag
     let resume: DocEntry?
     let wide: Bool
     var body: some View {
         if resume == nil {
             // بدون «تابع من حيث توقفت» (كل المستندات): كل المواد بحجم صغير، وتلتف على أسطر
             FlowRow(spacing: 12, lineSpacing: 10) {
-                ForEach(app.folders, id: \.self) { f in
-                    FolderTile(name: f, count: app.countIn(f), selected: app.libraryFolder == f, sections: app.sectionsOf(f).count) {
-                        app.libraryFolder = f
-                        app.libraryFilter = .all
-                    }
-                    .frame(width: (wide ? 150 : 120) * Fonts.base)
+                ForEach(app.pageSorted(app.folders), id: \.self) { f in
+                    tile(f)
+                        .frame(width: (wide ? 150 : 120) * Fonts.base)
+                        .modifier(SubjectReorder(subject: f, place: .tiles))
                 }
             }
+            .coordinateSpace(.named(SubjectDrag.Place.tiles))
+            .overlay { DraggedSubject(place: .tiles) { tile($0).frame(width: (wide ? 150 : 120) * Fonts.base) } }
             .padding(.bottom, 4)
         } else {
             withResume
+        }
+    }
+
+    private func tile(_ f: String) -> some View {
+        FolderTile(name: f, count: app.countIn(f), selected: app.libraryFolder == f, sections: app.sectionsOf(f).count) {
+            guard !drag.swallowTap else { return }
+            app.libraryFolder = f
+            app.libraryFilter = .all
         }
     }
 
@@ -1052,14 +1080,13 @@ private struct ResumeRow: View {
             }
             if wide && !app.folders.isEmpty {
                 WeightedRow(spacing: 8, weights: [1, 1, 1]) {
-                    ForEach(Array(app.folders.prefix(3)), id: \.self) { f in
-                        FolderTile(name: f, count: app.countIn(f), selected: app.libraryFolder == f, sections: app.sectionsOf(f).count) {
-                            app.libraryFolder = f
-                            app.libraryFilter = .all
-                        }
+                    ForEach(Array(app.pageSorted(app.folders).prefix(3)), id: \.self) { f in
+                        tile(f).modifier(SubjectReorder(subject: f, place: .recent))
                     }
                     ForEach(0..<max(0, 3 - app.folders.count), id: \.self) { _ in Color.clear.frame(height: 1) }
                 }
+                .coordinateSpace(.named(SubjectDrag.Place.recent))
+                .overlay { DraggedSubject(place: .recent) { tile($0).frame(width: 130 * Fonts.base) } }
             }
         }
         .padding(.bottom, 4)
@@ -1532,6 +1559,7 @@ private struct EmptyLibrary: View {
 /// المجلدات داخل المجلد المفتوح، ثم بطاقة «مجلد جديد».
 private struct SectionFolders: View {
     @EnvironmentObject var app: AppController
+    @EnvironmentObject var drag: SubjectDrag
     let subject: String
     let sections: [String]
     let wide: Bool
@@ -1539,27 +1567,44 @@ private struct SectionFolders: View {
     let onRename: (String) -> Void
     let onMove: (String) -> Void
     @State private var deleting: String? = nil
+    /// المجلد الذي قائمته مفتوحة (ضغط مطوّل دون سحب).
+    @State private var menuPath: String? = nil
+
+    private func tile(_ path: String) -> some View {
+        FolderTile(name: leafOf(path), count: app.countIn(path), selected: app.libraryFolder == path,
+                   section: true, pagesLeft: app.pagesLeft(path)) {
+            guard !drag.swallowTap else { return }
+            app.libraryFolder = path
+            app.libraryFilter = .all
+        }
+    }
+
+    private func menu(_ path: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            FolderMenuRow(icon: "ph_pencil", label: L("إعادة تسمية", "Rename")) { menuPath = nil; onRename(path) }
+            FolderMenuRow(icon: "ph_folder", label: L("نقل المجلد إلى…", "Move folder to…")) { menuPath = nil; onMove(path) }
+            MenuDivider()
+            FolderMenuRow(icon: "ph_trash", label: L("حذف المجلد (تبقى المستندات)", "Delete folder (documents stay)"), danger: true) { menuPath = nil; deleting = path }
+        }
+        .padding(.vertical, 6)
+        .frame(width: 300)
+        .background(Lib.card)
+    }
 
     var body: some View {
         let tileW: CGFloat = (wide ? 150 : 120) * Fonts.base
         VStack(alignment: .leading, spacing: 10) {
             Text(L("المجلدات", "Folders")).font(Fonts.display(22)).foregroundColor(Lib.text)
+            ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 10) {
                     ForEach(sections, id: \.self) { path in
-                        FolderTile(name: leafOf(path), count: app.countIn(path), selected: app.libraryFolder == path,
-                                   section: true, pagesLeft: app.pagesLeft(path)) {
-                            app.libraryFolder = path
-                            app.libraryFilter = .all
-                        }
-                        .frame(width: tileW)
-                        .contextMenu {
-                            Button { onRename(path) } label: { Text(L("إعادة تسمية", "Rename")) }
-                            Button { onMove(path) } label: { Text(L("نقل المجلد إلى…", "Move folder to…")) }
-                            Button(role: .destructive) { deleting = path } label: {
-                                Text(L("حذف المجلد (تبقى المستندات)", "Delete folder (documents stay)"))
+                        tile(path)
+                            .frame(width: tileW)
+                            .modifier(SubjectReorder(subject: path, place: .inside) { menuPath = path })
+                            .popover(isPresented: Binding(get: { menuPath == path }, set: { if !$0 { menuPath = nil } })) {
+                                menu(path).presentationCompactAdaptation(.popover)
                             }
-                        }
                     }
                     // «مجلد جديد» بإطار متقطع
                     Button(action: onAdd) {
@@ -1577,6 +1622,12 @@ private struct SectionFolders: View {
                     .buttonStyle(PressScale())
                 }
             }
+            .scrollDisabled(drag.held != nil)
+            .onAppear { drag.scrollTo[.inside] = { s in withAnimation(Motion.enter) { proxy.scrollTo(s) } } }
+            }
+            .coordinateSpace(.named(SubjectDrag.Place.inside))
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { drag.span[.inside] = $0 }
+            .overlay { DraggedSubject(place: .inside) { tile($0).frame(width: tileW) } }
         }
         .padding(.bottom, 4)
         .alert(L("حذف مجلد «\(leafOf(deleting ?? ""))»؟", "Delete folder “\(leafOf(deleting ?? ""))”?"),

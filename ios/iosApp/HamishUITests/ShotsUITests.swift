@@ -365,4 +365,76 @@ final class ShotsUITests: XCTestCase {
             a.terminate()
         }
     }
+
+    /// ترتيب المواد والمجلدات بإصبع حقيقي: ضغط مطوّل ثم سحب، وكل مكان بترتيبه، ويبقى بعد إعادة الفتح.
+    func testReorder() {
+        func item(_ a: XCUIApplication, _ place: String, _ path: String) -> XCUIElement { a.descendants(matching: .any)["order-\(place)-\(path)"].firstMatch }
+        func order(_ a: XCUIApplication, _ place: String, _ paths: [String], _ y: Bool) -> [String] {
+            paths.map { ($0, item(a, place, $0).frame) }.sorted { y ? $0.1.midY < $1.1.midY : $0.1.midX < $1.1.midX }.map { $0.0 }
+        }
+        /// يسحب من منتصف عنصر إلى ما بعد منتصف آخر، ويلتقط صورة والإصبع على الشاشة.
+        func move(_ a: XCUIApplication, _ from: XCUIElement, _ to: XCUIElement, _ off: CGVector, _ name: String?) {
+            let p = from.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let q = to.coordinate(withNormalizedOffset: off)
+            var done: XCTestExpectation?
+            if let name {
+                let e = expectation(description: name)
+                DispatchQueue.global().asyncAfter(deadline: .now() + 3.4) { self.save(name); e.fulfill() }
+                done = e
+            }
+            p.press(forDuration: 0.8, thenDragTo: q, withVelocity: 250, thenHoldForDuration: name == nil ? 0.4 : 3)
+            if let done { wait(for: [done], timeout: 12) }
+            sleep(1)
+        }
+        let s = ["Pharmacology", "Anatomy", "Physiology"]
+        let light = ["-hamishEnglish", "-hamishLight", "-hamishTab"]
+        var a = launch("liball", light)
+        XCTAssertTrue(item(a, "side", s[0]).waitForExistence(timeout: 25))
+        sleep(4)
+        save("290-order-before")
+        // الصفحة: الأولى إلى الآخر
+        move(a, item(a, "tiles", s[0]), item(a, "tiles", s[2]), CGVector(dx: 0.8, dy: 0.5), "291-order-page-drag")
+        XCTAssertEqual(order(a, "tiles", s, false), [s[1], s[2], s[0]], "ترتيب الصفحة")
+        XCTAssertEqual(order(a, "side", s, true), s, "القائمة تغيّرت مع الصفحة")
+        save("292-order-page-done")
+        // القائمة: الأخيرة إلى الأول
+        move(a, item(a, "side", s[2]), item(a, "side", s[0]), CGVector(dx: 0.5, dy: 0.3), "293-order-side-drag")
+        XCTAssertEqual(order(a, "side", s, true), [s[2], s[0], s[1]], "ترتيب القائمة")
+        XCTAssertEqual(order(a, "tiles", s, false), [s[1], s[2], s[0]], "الصفحة تغيّرت مع القائمة")
+        save("294-order-side-done")
+        // ضغط مطوّل بلا سحب: قائمة المادة، ولا تُفتح المادة
+        item(a, "side", s[1]).press(forDuration: 0.9)
+        XCTAssertTrue(a.buttons["Rename"].firstMatch.waitForExistence(timeout: 4), "قائمة المادة لم تُفتح")
+        XCTAssertTrue(item(a, "tiles", s[1]).exists, "الضغط المطوّل فتح المادة")
+        save("295-order-menu")
+        a.terminate()
+
+        // المجلدات داخل المادة: Week 1 و Week 2
+        a = launch("nested", light)
+        let w = ["Pharmacology/Practical/Week 1", "Pharmacology/Practical/Week 2"]
+        XCTAssertTrue(item(a, "inside", w[0]).waitForExistence(timeout: 25))
+        sleep(4)
+        XCTAssertEqual(order(a, "side", s, true), [s[2], s[0], s[1]], "ترتيب القائمة لم يُحفظ")
+        move(a, item(a, "inside", w[0]), item(a, "inside", w[1]), CGVector(dx: 0.8, dy: 0.5), "296-order-inside-drag")
+        XCTAssertEqual(order(a, "inside", w, false), [w[1], w[0]], "ترتيب المجلدات في الصفحة")
+        XCTAssertEqual(order(a, "side", w, true), w, "القائمة تغيّرت مع الصفحة")
+        move(a, item(a, "side", w[1]), item(a, "side", w[0]), CGVector(dx: 0.5, dy: 0.3), nil)
+        XCTAssertEqual(order(a, "side", w, true), [w[1], w[0]], "ترتيب المجلدات في القائمة")
+        item(a, "inside", w[0]).press(forDuration: 0.9)
+        XCTAssertTrue(a.buttons["Rename"].firstMatch.waitForExistence(timeout: 4), "قائمة المجلد لم تُفتح")
+        save("297-order-inside-menu")
+        a.terminate()
+
+        // نقرة عادية تفتح المادة كما كانت، والسحب السريع يمرّر ولا يرتّب
+        a = launch("liball", ["-hamishEnglish", "-hamishDark", "-hamishTab"])
+        XCTAssertTrue(item(a, "tiles", s[0]).waitForExistence(timeout: 25))
+        sleep(4)
+        XCTAssertEqual(order(a, "tiles", s, false), [s[1], s[2], s[0]], "ترتيب الصفحة لم يُحفظ")
+        save("298-order-kept-dark")
+        item(a, "side", s[0]).swipeUp()
+        XCTAssertEqual(order(a, "side", s, true), [s[2], s[0], s[1]], "التمرير غيّر الترتيب")
+        item(a, "tiles", s[0]).tap()
+        XCTAssertTrue(item(a, "inside", "Pharmacology/Practical").waitForExistence(timeout: 5), "النقرة لم تفتح المادة")
+        a.terminate()
+    }
 }

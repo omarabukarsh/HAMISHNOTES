@@ -551,6 +551,16 @@ final class ShotsUITests: XCTestCase {
             t.tap()
             sleep(1)
         }
+        /// يلتقط صورًا والإصبع على الشاشة (وقت بدء اللمس يتغير من مرة لأخرى)
+        func held(_ name: String, _ drag: () -> Void) {
+            let e = expectation(description: name)
+            DispatchQueue.global().async {
+                for i in 1...4 { usleep(1_500_000); self.save("\(name)-\(i)") }
+                e.fulfill()
+            }
+            drag()
+            wait(for: [e], timeout: 20)
+        }
         for (mode, tag) in [("-hamishLight", ""), ("-hamishDark", "-dark")] {
             var a = launch("coversheet", ["-hamishEnglish", mode])
             XCTAssertTrue(el(a, "cover-sticker-0").waitForExistence(timeout: 25))
@@ -589,6 +599,12 @@ final class ShotsUITests: XCTestCase {
             sleep(1)
             save("323-cover-mascot" + tag)
             XCTAssertTrue(el(a, "cover-sticker-4").exists, "لم تُضف أو لم تُحفظ")
+            // أثناء السحب على الغلاف: الملصق وحده بلا إطار ولا مقابض، وتعود بعده
+            let c = el(a, "cover-sticker-4").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            held("335-cover-dragging" + tag) {
+                c.press(forDuration: 0.05, thenDragTo: c.withOffset(CGVector(dx: tag.isEmpty ? 18 : -18, dy: 22)), withVelocity: 100, thenHoldForDuration: 5)
+            }
+            XCTAssertTrue(el(a, "cover-sticker-turn").waitForExistence(timeout: 3), "المقابض لا تعود بعد السحب")
             a.buttons["Save"].firstMatch.tap()
             sleep(3)
             save("324-library" + tag)
@@ -619,7 +635,9 @@ final class ShotsUITests: XCTestCase {
             }
             // سحب بالإصبع من الدرج إلى الصفحة
             let from = el(a, "tray-sticker-" + (tag.isEmpty ? "volcano" : "winter")).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            from.press(forDuration: 0.05, thenDragTo: a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: tag.isEmpty ? 0.6 : 0.75)), withVelocity: 300, thenHoldForDuration: 0.3)
+            held("334-page-dragging" + tag) {
+                from.press(forDuration: 0.05, thenDragTo: a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: tag.isEmpty ? 0.6 : 0.75)), withVelocity: 300, thenHoldForDuration: 5)
+            }
             sleep(2)
             save("329-page-placed" + tag)
             a.terminate()

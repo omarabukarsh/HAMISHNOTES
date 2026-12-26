@@ -144,6 +144,8 @@ struct CoverStickerEditor: View {
     @Binding var selected: UUID?
     @State private var start: CoverSticker? = nil
     @State private var grab: CGSize = .zero
+    /// ملصق يُسحب الآن: يظهر وحده، والإطار والمقابض تعود عند رفع الإصبع (وتُصفَّر وحدها إن أُلغي السحب)
+    @GestureState private var moving = false
 
     var body: some View {
         GeometryReader { g in
@@ -161,7 +163,7 @@ struct CoverStickerEditor: View {
                         .accessibilityLabel(L("ملصق", "Sticker") + " \(i + 1)")
                         .accessibilityIdentifier("cover-sticker-\(i)")
                 }
-                if let s = list.first(where: { $0.id == selected }) { handles(s, u) }
+                if !moving, let s = list.first(where: { $0.id == selected }) { handles(s, u) }
             }
             .coordinateSpace(.named("coverStickers"))
         }
@@ -216,6 +218,7 @@ struct CoverStickerEditor: View {
 
     private func move(_ id: UUID, _ u: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named("coverStickers"))
+            .updating($moving) { v, on, _ in if hypot(v.translation.width, v.translation.height) > 3 { on = true } }
             .onChanged { v in
                 guard let i = list.firstIndex(where: { $0.id == id }) else { return }
                 if start?.id != id { start = list[i]; selected = id }

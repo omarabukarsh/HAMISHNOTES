@@ -19,6 +19,17 @@ final class TrayDrag {
     fileprivate func item(at p: CGPoint) -> (frame: CGRect, payload: TrayPayload)? {
         items.values.first { $0.frame.contains(p) }
     }
+
+    /// ما يتبع الإصبع عند سحب ملصق: رسمه وحده، بلا خلفية الخانة ولا ظل.
+    static func stickerView(_ key: String, cell: CGRect) -> UIImageView? {
+        let item = ImageItem(id: "", file: "sticker:" + key, page: "", x: 0, y: 0, w: 1, aspect: 1)
+        guard let img = DocSession.image(docId: "", item: item) else { return nil }
+        let v = UIImageView(image: img)
+        v.contentMode = .scaleAspectFit
+        let side = min(cell.width, cell.height) * 0.8
+        v.frame = CGRect(x: cell.midX - side / 2, y: cell.midY - side / 2, width: side, height: side)
+        return v
+    }
 }
 
 extension View {
@@ -85,6 +96,8 @@ final class TraySidewaysPan: UIPanGestureRecognizer, UIGestureRecognizerDelegate
         return TrayDrag.shared.item(at: start) != nil
     }
 
+    private var isSticker: Bool { if case .sticker? = payload { return true }; return false }
+
     @objc private func step() {
         guard let w = view?.window else { return cleanup() }
         let p = location(in: nil)
@@ -92,25 +105,32 @@ final class TraySidewaysPan: UIPanGestureRecognizer, UIGestureRecognizerDelegate
         case .began:
             guard let it = TrayDrag.shared.item(at: startPoint) else { return }
             payload = it.payload
-            origin = it.frame
-            let snap = w.resizableSnapshotView(from: it.frame, afterScreenUpdates: false, withCapInsets: .zero) ?? UIView(frame: it.frame)
-            snap.frame = it.frame
+            let snap: UIView
+            if case .sticker(let k) = it.payload, let v = TrayDrag.stickerView(k, cell: it.frame) {
+                snap = v
+            } else {
+                snap = w.resizableSnapshotView(from: it.frame, afterScreenUpdates: false, withCapInsets: .zero) ?? UIView(frame: it.frame)
+                snap.frame = it.frame
+                snap.layer.shadowColor = UIColor.black.cgColor
+                snap.layer.shadowOpacity = 0.25
+                snap.layer.shadowRadius = 8
+                snap.layer.shadowOffset = CGSize(width: 0, height: 4)
+            }
+            origin = snap.frame
             snap.isUserInteractionEnabled = false
-            snap.layer.shadowColor = UIColor.black.cgColor
-            snap.layer.shadowOpacity = 0.25
-            snap.layer.shadowRadius = 8
-            snap.layer.shadowOffset = CGSize(width: 0, height: 4)
             w.addSubview(snap)
             preview = snap
             UISelectionFeedbackGenerator().selectionChanged()
+            let solid = isSticker
             UIView.animate(withDuration: 0.15) {
                 snap.center = p
                 snap.transform = CGAffineTransform(scaleX: 1.15, y: 1.15)
-                snap.alpha = 0.92
+                snap.alpha = solid ? 1 : 0.92
             }
         case .changed:
             preview?.center = p
-            _ = dropTarget(at: p, done: false)
+            // تمييز الصفحة تحت الإصبع للصور فقط: مع الملصق لا يظهر إلا هو
+            if !isSticker { _ = dropTarget(at: p, done: false) }
         case .ended:
             finish(at: p)
         default:

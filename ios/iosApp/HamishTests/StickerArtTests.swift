@@ -118,4 +118,21 @@ final class StickerArtTests: XCTestCase {
         again.restoreAll()
         XCTAssertEqual(StickerPrefs(d).visible(StickerArt.groups, order: []).flatMap { $0.keys }.count, 104)
     }
+
+    /// ما يتبع الإصبع عند السحب من الدرج: الرسم وحده في وسط الخانة، بلا خلفية ولا ظل.
+    func testDraggedStickerAlone() throws {
+        for k in ["rose", "📚", badgeKey("Exam", 0xFF2F6FDB)] {
+            let v = try XCTUnwrap(TrayDrag.stickerView(k, cell: CGRect(x: 100, y: 50, width: 56, height: 56)), k)
+            XCTAssertNil(v.backgroundColor)
+            XCTAssertEqual(v.layer.shadowOpacity, 0)
+            XCTAssertEqual(v.center, CGPoint(x: 128, y: 78))
+            let img = try XCTUnwrap(v.image?.cgImage)
+            var px = [UInt8](repeating: 9, count: 4)
+            let c = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            c?.clear(CGRect(x: 0, y: 0, width: 1, height: 1))
+            c?.draw(img, in: CGRect(x: 0, y: 1 - img.height, width: img.width, height: img.height))
+            XCTAssertEqual(px[3], 0, "\(k): ركن الصورة ليس شفافًا")
+        }
+    }
 }

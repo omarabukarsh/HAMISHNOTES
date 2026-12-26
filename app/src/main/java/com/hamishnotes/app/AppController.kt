@@ -86,6 +86,8 @@ object AppController {
     val sections = mutableStateListOf<String>()
     /** المجلدات المفتوحة في الشريط الجانبي (مسارات). */
     val expandedSubjects = mutableStateListOf<String>()
+    /** ترتيب المواد والمجلدات في صفحة المكتبة (مسارات)، مستقل عن ترتيب القائمة الجانبية. ما ليس فيه يأتي آخرًا. */
+    private val pageOrder = mutableStateListOf<String>()
     /** داخل المجلد: true = كل مستنداته مع ما في مجلداته الفرعية، false = المباشرة فقط. */
     var subjectShowAll by mutableStateOf(false)
     /** «كل المستندات»: true = التي ليست في أي مادة فقط. */
@@ -95,6 +97,7 @@ object AppController {
         prefs.edit().putString("folders", org.json.JSONArray(folders.toList()).toString())
             .putString("sections", org.json.JSONArray(sections.toList()).toString())
             .putString("expanded_subjects", org.json.JSONArray(expandedSubjects.toList()).toString())
+            .putString("page_order", org.json.JSONArray(pageOrder.toList()).toString())
             .apply()
     }
 
@@ -137,6 +140,41 @@ object AppController {
     /** المجلدات المباشرة داخل parent. */
     fun childrenOf(parent: String): List<String> = sections.filter { parentOf(it) == parent }
 
+    /** [list] (مواد أو مجلدات مادة واحدة) بترتيبها في الصفحة. */
+    private fun pageSorted(list: List<String>): List<String> {
+        if (pageOrder.isEmpty()) return list
+        val rank = HashMap<String, Int>()
+        pageOrder.forEachIndexed { i, p -> rank[p] = i }
+        return list.sortedBy { rank[it] ?: Int.MAX_VALUE }
+    }
+
+    /** المواد كما تظهر في الصفحة. */
+    fun pageFolders(): List<String> = pageSorted(folders.toList())
+
+    /** مجلدات parent كما تظهر في الصفحة. */
+    fun pageChildren(parent: String): List<String> = pageSorted(childrenOf(parent))
+
+    private fun setPageOrder(order: List<String>) {
+        val set = order.toHashSet()
+        pageOrder.removeAll { it in set }
+        pageOrder.addAll(order)
+    }
+
+    /** ترتيب جديد في القائمة الجانبية لمواد المستوى الأول (parent = "") أو لمجلدات parent. ترتيب الصفحة لا يتغير. */
+    fun reorderSide(parent: String, order: List<String>) {
+        setPageOrder(if (parent.isEmpty()) pageFolders() else pageChildren(parent))
+        val list = if (parent.isEmpty()) folders else sections
+        val next = applyOrder(list.toList(), order)
+        list.clear(); list.addAll(next)
+        saveFolders()
+    }
+
+    /** ترتيب جديد في الصفحة فقط. order قد يكون جزءًا من المواد (صفحة «الأحدث» تعرض ثلاثًا). */
+    fun reorderPage(parent: String, order: List<String>) {
+        setPageOrder(applyOrder(if (parent.isEmpty()) pageFolders() else pageChildren(parent), order))
+        saveFolders()
+    }
+
     /** كل المجلدات بترتيب الشجرة: كل مادة ثم ما بداخلها. */
     fun folderTree(): List<String> {
         val out = ArrayList<String>()
@@ -170,6 +208,9 @@ object AppController {
         val ne = LinkedHashSet<String>()
         expandedSubjects.forEach { p -> (m(p) ?: p).takeIf { it.isNotEmpty() }?.let { ne.add(it) } }
         expandedSubjects.clear(); expandedSubjects.addAll(ne)
+        val np = LinkedHashSet<String>()
+        pageOrder.forEach { p -> (m(p) ?: p).takeIf { it.isNotEmpty() }?.let { np.add(it) } }
+        pageOrder.clear(); pageOrder.addAll(np)
         for (k in library.indices) m(library[k].folder)?.let { library[k] = library[k].copy(folder = it) }
         libraryFolder?.let { lf -> m(lf)?.let { libraryFolder = it.ifEmpty { null } } }
         CardDeck.remapFolders { m(it) }
@@ -197,6 +238,7 @@ object AppController {
         val snapFolders = folders.toList()
         val snapSections = sections.toList()
         val snapExpanded = expandedSubjects.toList()
+        val snapPage = pageOrder.toList()
         val snapDocs = library.associate { it.id to it.folder }
         val snapExam = examDates.toMap()
         val snapLib = libraryFolder
@@ -205,6 +247,7 @@ object AppController {
             folders.clear(); folders.addAll(snapFolders)
             sections.clear(); sections.addAll(snapSections)
             expandedSubjects.clear(); expandedSubjects.addAll(snapExpanded)
+            pageOrder.clear(); pageOrder.addAll(snapPage)
             for (k in library.indices) snapDocs[library[k].id]?.let { f -> if (library[k].folder != f) library[k] = library[k].copy(folder = f) }
             examDates.clear(); examDates.putAll(snapExam)
             libraryFolder = snapLib
@@ -269,6 +312,7 @@ object AppController {
         // مجلد داخلي: مستنداته ومجلداته الفرعية تصعد إلى المجلد الأب، ولا يُحذف شيء منها
         val parent = parentOf(name)
         if (parent.isNotEmpty()) {
+            pageOrder.remove(name)
             remapPrefix(name, parent)
             saveFolders()
             saveLibrary()
@@ -277,6 +321,7 @@ object AppController {
         folders.remove(name)
         sections.removeAll { subjectOf(it) == name }
         expandedSubjects.removeAll { subjectOf(it) == name }
+        pageOrder.removeAll { subjectOf(it) == name }
         for (k in library.indices) if (inFolder(library[k].folder, name)) library[k] = library[k].copy(folder = "")
         if (libraryFolder?.let { inFolder(it, name) } == true) libraryFolder = null
         if (examDates.remove(name) != null) saveExamDates()
@@ -300,6 +345,7 @@ object AppController {
         }
         if (newParent.isEmpty()) { if (dest !in folders) folders.add(dest) } else ensurePath(newParent)
         if ('/' in dest && dest !in sections) sections.add(dest)
+        pageOrder.remove(path)
         remapPrefix(path, dest)
         if (newParent.isNotEmpty() && newParent !in expandedSubjects) expandedSubjects.add(newParent)
         saveFolders()
@@ -1449,6 +1495,8 @@ object AppController {
             for (i in 0 until arr.length()) folders.add(arr.getString(i))
             val sec = org.json.JSONArray(prefs.getString("sections", "[]") ?: "[]")
             for (i in 0 until sec.length()) sections.add(sec.getString(i))
+            val ord = org.json.JSONArray(prefs.getString("page_order", "[]") ?: "[]")
+            for (i in 0 until ord.length()) pageOrder.add(ord.getString(i))
             val ex = org.json.JSONArray(prefs.getString("expanded_subjects", "[]") ?: "[]")
             for (i in 0 until ex.length()) expandedSubjects.add(ex.getString(i))
         } catch (e: Throwable) {

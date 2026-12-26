@@ -72,6 +72,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -329,7 +330,7 @@ fun LibraryScreen() {
                         ) {
                             if (resume != null || (wide && c.libraryFolder == null && c.folders.isNotEmpty() && query.isEmpty())) {
                                 item(key = "resume", span = { GridItemSpan(maxLineSpan) }) {
-                                    ResumeRow(resume, wide)
+                                    ResumeRow(resume, wide, gridState)
                                 }
                             }
                             // الهاتف، «كل المستندات»: مجلدات المواد فوق الملفات في صف يُسحب أفقيًا
@@ -341,7 +342,7 @@ fun LibraryScreen() {
                             // داخل المجلد: مجلداته الفرعية، ثم زر «مجلد جديد»
                             if (folder != null && query.isEmpty()) {
                                 item(key = "sections", span = { GridItemSpan(maxLineSpan) }) {
-                                    SectionFolders(folder, openSections, wide)
+                                    SectionFolders(folder, wide)
                                 }
                             }
                             item(key = "docs-title", span = { GridItemSpan(maxLineSpan) }) {
@@ -669,7 +670,7 @@ private fun SpineContent(width: Dp, onSelect: (() -> Unit)?) {
                 .verticalScroll(subjectsScroll)
                 .padding(bottom = 12.dp)
         ) {
-            FolderSection()
+            FolderSection(subjectsScroll)
         }
 
         if (!Premium.active) {
@@ -749,7 +750,7 @@ private fun SpineItem(
 
 /** قائمة المواد في الشريط الجانبي: اختيار، إضافة، إعادة تسمية، حذف. */
 @Composable
-private fun FolderSection() {
+private fun FolderSection(scroll: androidx.compose.foundation.ScrollState) {
     val c = AppController
     var adding by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<String?>(null) }
@@ -791,25 +792,28 @@ private fun FolderSection() {
             FolderAct.DELETE -> deleting = p
         }
     }
-    c.folders.toList().forEach { f ->
+    val order = c.folders.toList()
+    val drag = rememberReorder(ReorderAxis.VERTICAL, order, scroll) { c.reorderSide("", it) }
+    Column(Modifier.reorderBox(drag)) {
+    order.forEach { f -> key(f) {
         var menu by remember(f) { mutableStateOf(false) }
         val subs = c.childrenOf(f)
         val open = f in c.expandedSubjects
-        Column {
+        Column(Modifier.reorderSlot(drag, f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // سهم فتح/طي مجلدات المادة (مكانه محجوز لكل المواد لتبقى متحاذية)
                 ExpandArrow(subs.isNotEmpty(), open) { c.toggleSubjectExpanded(f) }
-                Box(Modifier.weight(1f)) {
+                Box(Modifier.weight(1f).reorderHandle(drag, f) { menu = true }) {
                     SpineItem(
                         f, R.drawable.ph_folder, c.countIn(f), c.libraryFolder == f,
-                        onLongClick = { menu = true }, sub = c.daysToExam(f)?.let { examLabel(it) }, folderIcon = true
+                        onLongClick = { if (!drag.touching) menu = true }, sub = c.daysToExam(f)?.let { examLabel(it) }, folderIcon = true
                     ) {
                         c.libraryFolder = f
                         c.libraryFilter = LibraryFilter.ALL
                     }
                 }
             }
-            if (open) subs.forEach { SidebarSubfolder(it, 1, act) }
+            if (open) SidebarSubfolders(f, subs, 1, scroll, act)
             SubjectMenu(
                 f, menu, { menu = false },
                 onShare = { sharingSubject = f }, onExam = { examFor = f }, onRename = { renaming = f },
@@ -821,6 +825,7 @@ private fun FolderSection() {
                 }
             )
         }
+    } }
     }
     examFor?.let { f -> ExamDateDialog(f) { examFor = null } }
     sectionFor?.let { f -> NewSectionDialog(f) { sectionFor = null } }
@@ -854,24 +859,35 @@ private fun ExpandArrow(has: Boolean, open: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** مجلدات parent في الشريط الجانبي، ويُعاد ترتيبها بينها بالسحب. */
+@Composable
+private fun SidebarSubfolders(parent: String, subs: List<String>, depth: Int, scroll: androidx.compose.foundation.ScrollState, act: (FolderAct, String) -> Unit) {
+    val drag = rememberReorder(ReorderAxis.VERTICAL, subs, scroll) { AppController.reorderSide(parent, it) }
+    Column(Modifier.reorderBox(drag)) {
+        subs.forEach { key(it) { SidebarSubfolder(it, depth, drag, scroll, act) } }
+    }
+}
+
 /** مجلد داخل مادة في الشريط الجانبي، ومجلداته تحته (بلا حد للعمق). */
 @Composable
-private fun SidebarSubfolder(path: String, depth: Int, act: (FolderAct, String) -> Unit) {
+private fun SidebarSubfolder(path: String, depth: Int, drag: ReorderState, scroll: androidx.compose.foundation.ScrollState, act: (FolderAct, String) -> Unit) {
     val c = AppController
     var menu by remember(path) { mutableStateOf(false) }
     val subs = c.childrenOf(path)
     val open = path in c.expandedSubjects
+    Column(Modifier.reorderSlot(drag, path)) {
     Row(Modifier.padding(start = (20 * depth.coerceAtMost(5)).dp), verticalAlignment = Alignment.CenterVertically) {
         ExpandArrow(subs.isNotEmpty(), open) { c.toggleSubjectExpanded(path) }
-        Box(Modifier.weight(1f)) {
-            SpineItem(leafOf(path), R.drawable.ph_folder, c.countIn(path), c.libraryFolder == path, onLongClick = { menu = true }) {
+        Box(Modifier.weight(1f).reorderHandle(drag, path) { menu = true }) {
+            SpineItem(leafOf(path), R.drawable.ph_folder, c.countIn(path), c.libraryFolder == path, onLongClick = { if (!drag.touching) menu = true }) {
                 c.libraryFolder = path
                 c.libraryFilter = LibraryFilter.ALL
             }
             FolderMenu(menu, { menu = false }, path, act)
         }
     }
-    if (open) subs.forEach { SidebarSubfolder(it, depth + 1, act) }
+    if (open) SidebarSubfolders(path, subs, depth + 1, scroll, act)
+    }
 }
 
 /** قائمة المجلد الداخلي: مجلد جديد بداخله، إعادة تسمية، نقل، حذف. */
@@ -1143,16 +1159,19 @@ private fun PhoneCardsRow() {
 @Composable
 private fun PhoneFolderRow() {
     val c = AppController
+    val order = c.pageFolders()
+    val rowScroll = rememberScrollState()
+    val drag = rememberReorder(ReorderAxis.HORIZONTAL, order, rowScroll) { c.reorderPage("", it) }
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        Modifier.fillMaxWidth().horizontalScroll(rowScroll).reorderBox(drag),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        c.folders.toList().forEach { f ->
-            FolderTile(f, c.countIn(f), c.libraryFolder == f, Modifier.width(84.dp), sections = c.childrenOf(f).size, small = true) {
+        order.forEach { f -> key(f) {
+            FolderTile(f, c.countIn(f), c.libraryFolder == f, Modifier.reorderSlot(drag, f).reorderHandle(drag, f).width(84.dp), sections = c.childrenOf(f).size, small = true) {
                 c.libraryFolder = f
                 c.libraryFilter = LibraryFilter.ALL
             }
-        }
+        } }
     }
 }
 
@@ -1193,9 +1212,12 @@ private fun FilterRow() {
                 }
             }
         }
+        val order = c.pageFolders()
+        val rowScroll = rememberScrollState()
+        val drag = rememberReorder(ReorderAxis.HORIZONTAL, order, rowScroll) { c.reorderPage("", it) }
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().horizontalScroll(rowScroll)
+                .padding(horizontal = 20.dp, vertical = 6.dp).reorderBox(drag),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1204,7 +1226,7 @@ private fun FilterRow() {
             }
             Box(Modifier.width(1.dp).height(22.dp).background(Lib.line))
             LibChip(L("مادة", "Subject"), R.drawable.ph_plus, Color.Transparent, Lib.accent, dashed = true, bold = true) { adding = true }
-            c.folders.toList().forEach { f -> SubjectChip(f) }
+            order.forEach { f -> key(f) { SubjectChip(f, drag) } }
         }
     }
     if (adding) {
@@ -1249,7 +1271,7 @@ private fun LibChip(
 
 /** شريحة مادة: نقرة تفتحها، وضغطة طويلة تفتح قائمتها (مشاركة، موعد الامتحان، إعادة تسمية، نقل، حذف). */
 @Composable
-private fun SubjectChip(f: String) {
+private fun SubjectChip(f: String, drag: ReorderState) {
     val c = AppController
     val on = c.libraryFolder?.let { subjectOf(it) } == f
     var menu by remember(f) { mutableStateOf(false) }
@@ -1259,10 +1281,10 @@ private fun SubjectChip(f: String) {
     var moving by remember(f) { mutableStateOf(false) }
     var deletingCards by remember(f) { mutableStateOf(false) }
     var newFolder by remember(f) { mutableStateOf(false) }
-    Box {
+    Box(Modifier.reorderSlot(drag, f).reorderHandle(drag, f) { menu = true }) {
         LibChip(
             f, R.drawable.ph_book, if (on) Lib.accent else Lib.accentSoft, if (on) Color.White else Lib.accentDeep,
-            bold = on, onLongClick = { menu = true }
+            bold = on, onLongClick = { if (!drag.touching) menu = true }
         ) {
             c.libraryFolder = f
             c.libraryFilter = LibraryFilter.ALL
@@ -1484,22 +1506,24 @@ private fun SortMenu(sort: SortMode, onSelect: (SortMode) -> Unit) {
 
 /** صف «تابع من حيث توقفت» مع مجلدات المواد بجانبه. */
 @Composable
-private fun ResumeRow(resume: DocEntry?, wide: Boolean) {
+private fun ResumeRow(resume: DocEntry?, wide: Boolean, page: androidx.compose.foundation.gestures.ScrollableState) {
     val c = AppController
+    val order = c.pageFolders()
     // بدون «تابع من حيث توقفت» (كل المستندات): كل المواد بحجم صغير، وتلتف على أسطر
     if (resume == null) {
+        val drag = rememberReorder(ReorderAxis.FLOW, order, page) { c.reorderPage("", it) }
         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
         androidx.compose.foundation.layout.FlowRow(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().reorderBox(drag),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            c.folders.toList().forEach { f ->
-                FolderTile(f, c.countIn(f), c.libraryFolder == f, Modifier.width(if (wide) 150.dp else 120.dp), sections = c.childrenOf(f).size) {
+            order.forEach { f -> key(f) {
+                FolderTile(f, c.countIn(f), c.libraryFolder == f, Modifier.reorderSlot(drag, f).reorderHandle(drag, f).width(if (wide) 150.dp else 120.dp), sections = c.childrenOf(f).size) {
                     c.libraryFolder = f
                     c.libraryFilter = LibraryFilter.ALL
                 }
-            }
+            } }
         }
         return
     }
@@ -1515,13 +1539,15 @@ private fun ResumeRow(resume: DocEntry?, wide: Boolean) {
                     L("المواد", "Subjects"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
                     fontSize = 18.sp, color = Lib.text, modifier = Modifier.padding(top = 16.dp, bottom = 10.dp)
                 )
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    c.folders.toList().forEach { f ->
-                        FolderTile(f, c.countIn(f), c.libraryFolder == f, Modifier.width(130.dp), sections = c.childrenOf(f).size) {
+                val rowScroll = rememberScrollState()
+                val drag = rememberReorder(ReorderAxis.HORIZONTAL, order, rowScroll) { c.reorderPage("", it) }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rowScroll).reorderBox(drag), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    order.forEach { f -> key(f) {
+                        FolderTile(f, c.countIn(f), c.libraryFolder == f, Modifier.reorderSlot(drag, f).reorderHandle(drag, f).width(130.dp), sections = c.childrenOf(f).size) {
                             c.libraryFolder = f
                             c.libraryFilter = LibraryFilter.ALL
                         }
-                    }
+                    } }
                 }
             }
         }
@@ -1532,13 +1558,14 @@ private fun ResumeRow(resume: DocEntry?, wide: Boolean) {
             ResumeCard(resume, wide, Modifier.weight(if (wide && c.folders.isNotEmpty()) 1.25f else 1f)) { c.openDocument(resume.id) }
         }
         if (wide && c.folders.isNotEmpty()) {
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                c.folders.toList().take(3).forEach { f ->
-                    FolderTile(f, c.countIn(f), c.libraryFolder == f, Modifier.weight(1f), sections = c.childrenOf(f).size) {
+            val drag = rememberReorder(ReorderAxis.HORIZONTAL, order.take(3), null) { c.reorderPage("", it) }
+            Row(Modifier.weight(1f).reorderBox(drag), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                order.take(3).forEach { f -> key(f) {
+                    FolderTile(f, c.countIn(f), c.libraryFolder == f, Modifier.weight(1f).reorderSlot(drag, f).reorderHandle(drag, f), sections = c.childrenOf(f).size) {
                         c.libraryFolder = f
                         c.libraryFilter = LibraryFilter.ALL
                     }
-                }
+                } }
                 repeat((3 - c.folders.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
             }
         }
@@ -1842,7 +1869,7 @@ private fun formatRelative(ts: Long): String {
 
 /** المجلدات داخل المجلد المفتوح، ثم بطاقة «مجلد جديد». */
 @Composable
-private fun SectionFolders(subject: String, sections: List<String>, wide: Boolean) {
+private fun SectionFolders(subject: String, wide: Boolean) {
     val c = AppController
     var adding by remember { mutableStateOf<String?>(null) }
     var renaming by remember { mutableStateOf<String?>(null) }
@@ -1864,23 +1891,26 @@ private fun SectionFolders(subject: String, sections: List<String>, wide: Boolea
             L("المجلدات", "Folders"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
             fontSize = 22.sp, color = Lib.text
         )
+        val order = c.pageChildren(subject)
+        val rowScroll = rememberScrollState()
+        val drag = rememberReorder(ReorderAxis.HORIZONTAL, order, rowScroll) { c.reorderPage(subject, it) }
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            Modifier.fillMaxWidth().horizontalScroll(rowScroll).reorderBox(drag),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            sections.forEach { path ->
+            order.forEach { path -> key(path) {
                 var menu by remember(path) { mutableStateOf(false) }
-                Box {
+                Box(Modifier.reorderSlot(drag, path).reorderHandle(drag, path) { menu = true }) {
                     FolderTile(
                         leafOf(path), c.countIn(path), c.libraryFolder == path, Modifier.width(tileW),
-                        section = true, sections = c.childrenOf(path).size, pagesLeft = c.pagesLeft(path), onLongClick = { menu = true }
+                        section = true, sections = c.childrenOf(path).size, pagesLeft = c.pagesLeft(path), onLongClick = { if (!drag.touching) menu = true }
                     ) {
                         c.libraryFolder = path
                         c.libraryFilter = LibraryFilter.ALL
                     }
                     FolderMenu(menu, { menu = false }, path, act)
                 }
-            }
+            } }
             // بطاقة «مجلد جديد» بإطار متقطع
             Column(
                 Modifier.width(tileW).pressScale(0.95f).clip(RoundedCornerShape(14.dp))

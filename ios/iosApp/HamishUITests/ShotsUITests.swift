@@ -810,7 +810,7 @@ final class ShotsUITests: XCTestCase {
             sleep(4)
             el(a, "sticker-tab-medical").tap()
             sleep(1)
-            el(a, "tray-sticker-heart").tap()
+            el(a, "tray-sticker-heart").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             sleep(1)
             let W = page.frame.width
             let c = CGPoint(x: max(page.frame.minX, 0) + min(W, a.frame.width) * 0.45, y: a.frame.height * 0.5)

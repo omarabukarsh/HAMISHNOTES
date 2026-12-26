@@ -17,6 +17,7 @@ import SwiftUI
 
     /// العناصر الظاهرة بترتيبها (المجلدات ثم المستندات)، وأماكنها في الصفحة.
     var order: [Item] = []
+    /// (مكان المجلد لا يُمحى باختفائه: صف المجلدات قد يُعاد إنشاؤه فيختفي القديم بعد ظهور الجديد. وما ليس في order لا يُحسب.)
     var frames: [Item: CGRect] = [:]
     /// رفع الإصبع بعد الضغط المطوّل لا يُحسب نقرة على المجلد.
     private(set) var swallowTap = false
@@ -88,7 +89,7 @@ import SwiftUI
 
     func sweep(to p: CGPoint) {
         #if DEBUG
-        NSLog("TRAY-DRAG sweep %@ item %d frames %d", NSCoder.string(for: p), item(at: p) ?? -1, frames.count)
+        NSLog("TRAY-DRAG sweep %@ item %d folders %d of %d", NSCoder.string(for: p), item(at: p) ?? -1, frames.keys.filter { $0.isFolder }.count, order.count)
         #endif
         guard anchor != nil, let i = item(at: p) else { return }
         apply(i)
@@ -141,7 +142,6 @@ struct FolderSweep: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("libGrid")) } action: { sel.frames[.folder(path)] = $0 }
-            .onDisappear { sel.frames[.folder(path)] = nil }
             .simultaneousGesture(
                 LongPressGesture(minimumDuration: 0.4)
                     .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("libGrid")))

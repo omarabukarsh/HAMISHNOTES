@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
@@ -78,12 +79,29 @@ class CoverDraft(init: CoverSpec, /** الصفحة تُرسم بعد الاست�
     var pageImage by mutableStateOf(if (init.kind == Covers.KIND_PAGE) init.image else "")
     var pageFlags by mutableStateOf(if (init.kind == Covers.KIND_PAGE) init.flags else Covers.F_SPINE)
     var page by mutableStateOf(if (init.kind == Covers.KIND_PAGE) init.page else 0)
-    var sticker by mutableStateOf(init.sticker)
+    val stickers = androidx.compose.runtime.mutableStateListOf<CoverSticker>().apply { addAll(init.stickers) }
+    /** الملصق المحدد على المعاينة؛ -1 = لا شيء. */
+    var picked by mutableStateOf(-1)
+    /** صور ملصقات الغلاف المحفوظة: تبقى في القائمة وإن أُزيلت من الغلاف قبل الحفظ. */
+    val ownStickers = init.stickers.map { it.key }.filter { it.startsWith(CoverImages.STICKER_IMG) }.distinct()
+
+    fun addSticker(key: String) {
+        if (stickers.size >= CoverSticker.LIMIT) return
+        val now = toSpec()
+        stickers.add(StickerSet.next(key, stickers, StickerSet.labelOnTop(now.style, now.kind)))
+        picked = stickers.lastIndex
+    }
+
+    fun removeSticker(i: Int) {
+        if (i !in stickers.indices) return
+        picked = -1
+        stickers.removeAt(i)
+    }
 
     fun toSpec(): CoverSpec = when {
-        kind == Covers.KIND_IMAGE && image.isNotEmpty() -> CoverSpec(imageStyle, color, Covers.KIND_IMAGE, image, imageFlags, sticker = sticker)
+        kind == Covers.KIND_IMAGE && image.isNotEmpty() -> CoverSpec(imageStyle, color, Covers.KIND_IMAGE, image, imageFlags, stickers = stickers.toList())
         kind == Covers.KIND_PAGE && (pageImage.isNotEmpty() || pageLater) -> CoverSpec(style, color, Covers.KIND_PAGE, pageImage, pageFlags, page)
-        else -> CoverSpec(style, color, sticker = sticker)
+        else -> CoverSpec(style, color, stickers = stickers.toList())
     }
 
     /** يحذف صور المسودة غير المستعملة (عند الإلغاء أو بعد الحفظ)، إلا keep. */
@@ -527,6 +545,11 @@ private fun cropCover(src: Bitmap, rot: Int, flip: Boolean, scale: Float, off: O
 private const val ADD_STICKER = "+add"
 
 /** مستند مؤقت لمعاينة الغلاف كما سيظهر في المكتبة (مع الملصق). */
+/** عرض المعاينة في الهاتف: يكبر مع الملصقات ليسهل تحريكها بالإصبع. */
+@Composable
+fun coverPreviewWidth(draft: CoverDraft): androidx.compose.ui.unit.Dp =
+    androidx.compose.animation.core.animateDpAsState(if (draft.stickers.isEmpty() || draft.kind == Covers.KIND_PAGE) 104.dp else 184.dp, label = "cover").value
+
 fun coverPreviewEntry(spec: CoverSpec, name: String, entry: DocEntry? = null): DocEntry =
     (entry ?: DocEntry("", name, DocType.PDF, "", 0, 0, 0, 0, false, 0, isNote = true)).withCover(spec).copy(name = name, locked = false)
 
@@ -624,38 +647,54 @@ fun CoverEditorContent(draft: CoverDraft, title: String, entry: DocEntry?, showP
     val pickSticker = { stickerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     LaunchedEffect(StickerStore.mine.size) {
         if (waitSticker >= 0 && StickerStore.mine.size > waitSticker) {
-            draft.sticker = CoverImages.STICKER_MINE + StickerStore.mine[0].name
+            draft.addSticker(CoverImages.STICKER_MINE + StickerStore.mine[0].name)
             waitSticker = -1
         }
     }
     if (draft.kind != Covers.KIND_PAGE) {
-        GroupLabel(L("الملصق", "Sticker"))
+        val count = draft.stickers.size
+        val full = count >= CoverSticker.LIMIT
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                GroupLabel(L("الملصقات", "Stickers") + if (full) " · $count / ${CoverSticker.LIMIT}" else if (count > 0) " · $count" else "")
+            }
+            if (count > 0) Text(
+                L("إزالة الكل", "Remove all"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Palette.GoldDeep,
+                modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(8.dp))
+                    .clickable { draft.picked = -1; draft.stickers.clear() }.padding(horizontal = 8.dp, vertical = 6.dp)
+            )
+        }
         SettingsGroup {
             BoxWithConstraints(Modifier.padding(10.dp)) {
                 val cols = (maxWidth / 52.dp).toInt().coerceIn(5, 12)
                 Column {
                     // «ملصقاتي» (المرسومة والمقصوصة) أولًا، ثم الجاهزة. «+» يصنع ملصقًا من صورة
                     val mine = StickerStore.mine.map { CoverImages.STICKER_MINE + it.name }
-                    val own = draft.sticker.takeIf { it.startsWith(CoverImages.STICKER_IMG) }
-                    (listOf("", ADD_STICKER) + listOfNotNull(own) + mine + CoverStickers).chunked(cols).forEach { row ->
+                    (listOf(ADD_STICKER) + draft.ownStickers + mine + CoverStickers).chunked(cols).forEach { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             row.forEach { st ->
-                                val sel = st == draft.sticker
+                                val times = draft.stickers.count { it.key == st }
+                                val sel = times > 0
                                 Box(
                                     Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(10.dp))
                                         .background(if (sel) Palette.GoldSoft else if (st == ADD_STICKER) Palette.NavySoft else Color.Transparent)
                                         .border(if (sel) 2.dp else 0.dp, if (sel) Palette.Gold else Color.Transparent, RoundedCornerShape(10.dp))
-                                        .clickable { if (st == ADD_STICKER) pickSticker() else draft.sticker = st },
+                                        .clickable(enabled = !full) { if (st == ADD_STICKER) pickSticker() else draft.addSticker(st) }
+                                        .alpha(if (full && !sel) 0.4f else 1f),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     when {
-                                        st.isEmpty() -> Text(L("بدون", "None"), fontSize = 11.sp, color = Palette.TextSecondary, textAlign = TextAlign.Center)
                                         st == ADD_STICKER -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                             Text("+", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.GoldDeep)
                                             FitText(L("من صورة", "Image"), fontSize = 10.sp, color = Palette.TextSecondary)
                                         }
                                         else -> StickerIcon(st, 30.dp)
                                     }
+                                    // عدد نسخ هذا الملصق على الغلاف
+                                    if (sel) Box(
+                                        Modifier.align(Alignment.TopEnd).padding(3.dp).size(16.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Lib.accent),
+                                        contentAlignment = Alignment.Center
+                                    ) { Text("$times", fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, color = Color.White) }
                                 }
                             }
                             repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
@@ -707,7 +746,7 @@ fun CoverPickDialog(
                             Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(16.dp)).background(Palette.Surface)
                                 .border(1.dp, Palette.Divider, RoundedCornerShape(16.dp)).padding(vertical = 16.dp),
                             contentAlignment = Alignment.Center
-                        ) { NotebookCover(coverPreviewEntry(draft.toSpec(), title), Modifier.width(104.dp), fallback = pageThumb) }
+                        ) { CoverStickerBoard(draft, coverPreviewEntry(draft.toSpec(), title), coverPreviewWidth(draft), fallback = pageThumb) }
                         CoverEditorContent(draft, title, null, showPage = true, pageThumb = pageThumb)
                         Spacer(Modifier.height(20.dp))
                     }
@@ -736,7 +775,7 @@ fun CoverPickDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            NotebookCover(coverPreviewEntry(draft.toSpec(), title), Modifier.width(minOf(maxWidth * 0.8f, maxHeight * 0.95f * Covers.ASPECT)), fallback = pageThumb)
+                            CoverStickerBoard(draft, coverPreviewEntry(draft.toSpec(), title), minOf(maxWidth * (if (draft.stickers.isEmpty()) 0.8f else 1f), (maxHeight - if (draft.stickers.isEmpty()) 0.dp else 44.dp).coerceAtLeast(60.dp) * 0.95f * Covers.ASPECT), fallback = pageThumb)
                         }
                     }
                     Spacer(Modifier.height(14.dp))

@@ -598,7 +598,7 @@ class TimerWidget : BaseWidget() {
                         {
                             Column(GlanceModifier.defaultWeight(), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
                                 T(if (brk) L("استراحة قصيرة", "Short break") else L("الجلسة ${t.session}", "Session {1}", t.session), 12, WC.sub, modifier = GlanceModifier.fillMaxWidth())
-                                T(t.subject.ifEmpty { L("بدون مادة", "No subject") }, 16, WC.text, true, GlanceModifier.fillMaxWidth())
+                                T(t.subject.ifEmpty { L("بدون موضوع", "No topic") }, 16, WC.text, true, GlanceModifier.fillMaxWidth())
                             }
                         },
                         { stopBtn() }, { Gap(w = 10) }, { pauseBtn() }
@@ -618,7 +618,7 @@ class TimerWidget : BaseWidget() {
                     {
                         Column(GlanceModifier.defaultWeight(), horizontalAlignment = LocalDir.current.h(Alignment.Start)) {
                             T(if (brk) L("استراحة قصيرة", "Short break") else L("الجلسة ${t.session}", "Session {1}", t.session), 13, WC.sub, modifier = GlanceModifier.fillMaxWidth())
-                            T(L("المادة: ", "Subject: ") + t.subject.ifEmpty { L("بدون مادة", "No subject") }, 17, WC.text, true, GlanceModifier.fillMaxWidth(), lines = 2)
+                            T(L("الموضوع: ", "Topic: ") + t.subject.ifEmpty { L("بدون موضوع", "No topic") }, 17, WC.text, true, GlanceModifier.fillMaxWidth(), lines = 2)
                             Gap(h = 12)
                             DRow(items = listOf({ stopBtn() }, { Gap(w = 12) }, { pauseBtn() }))
                         }
@@ -1174,7 +1174,7 @@ class SubjectsWidget : BaseWidget() {
         @Suppress("UNCHECKED_CAST") val subs = data as List<Pair<String, Long>>
         val geo = geo()
         val max = subs.maxOfOrNull { it.second }?.coerceAtLeast(1L) ?: 1L
-        val title = if (geo.wide) L("المواد هذا الشهر", "Subjects this month") else L("المواد", "Subjects")
+        val title = if (geo.wide) L("المواضيع هذا الشهر", "Topics this month") else L("المواضيع", "Topics")
         @Composable
         fun WideRow(i: Int, name: String, ms: Long) {
             val c = ColorProvider(WC.subjects[i % WC.subjects.size])

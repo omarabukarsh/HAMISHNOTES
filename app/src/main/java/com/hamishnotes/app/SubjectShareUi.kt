@@ -230,7 +230,7 @@ fun SubjectShareDialog(scope: String, onDismiss: () -> Unit) {
             if (st.folders > 0) append(L(" في ", " in ") + foldersWord(st.folders))
             append(" · ")
         }
-        append(L("تُفتح في Special notebook كمادة واحدة", "Opens in Special notebook as one subject"))
+        append(L("تُفتح في Special notebook كموضوع واحد", "Opens in Special notebook as one topic"))
     }
     PkgDialogFrame(L("مشاركة ${leafOf(scope)}", "Share {1}", leafOf(scope)), sub, onDismiss) {
         PkgOption(
@@ -302,11 +302,11 @@ private fun SharePartsDialog(
     val withSubject = listOf(
         Part(
             R.drawable.ph_cards, L("البطاقات", "Flashcards"),
-            st?.let { L("${it.cards} بطاقة", "{1} {1|card|cards}", it.cards) } ?: L("بطاقات المادة", "Subject cards"), p.cards
+            st?.let { L("${it.cards} بطاقة", "{1} {1|card|cards}", it.cards) } ?: L("بطاقات الموضوع", "Topic cards"), p.cards
         ) { p = p.copy(cards = it) },
         Part(
             R.drawable.ph_timer, L("موعد الامتحان", "Exam date"),
-            if (st?.hasExam == false) L("غير محدد", "Not set") else L("يصل مع المادة", "Comes with the subject"), p.exam
+            if (st?.hasExam == false) L("غير محدد", "Not set") else L("يصل مع الموضوع", "Comes with the topic"), p.exam
         ) { p = p.copy(exam = it) },
         Part(R.drawable.ph_palette, L("الأغلفة", "Covers"), L("الألوان والملصقات والصور", "Colours, stickers and images"), p.covers) { p = p.copy(covers = it) }
     )
@@ -337,7 +337,7 @@ private fun SharePartsDialog(
                 )
             }
             PartsGroup(L("داخل المستندات", "INSIDE THE DOCUMENTS"), inside.map { PartRowData(it.icon, it.title, it.desc, it.on, it.set) })
-            PartsGroup(L("مع المادة", "WITH THE SUBJECT"), withSubject.map { PartRowData(it.icon, it.title, it.desc, it.on, it.set) })
+            PartsGroup(L("مع الموضوع", "WITH THE TOPIC"), withSubject.map { PartRowData(it.icon, it.title, it.desc, it.on, it.set) })
             Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(L("$onCount من ${all.size} أجزاء", "{1} of {2} parts", onCount, all.size), fontSize = 12.5.sp, color = DlgColors.sub, modifier = Modifier.weight(1f))
@@ -414,20 +414,20 @@ fun SubjectImportConflictDialog() {
     val folders = p.manifest.optJSONArray("sections")?.length() ?: 0
     val sub = L("الملف المستلَم: ", "Received file: ") + filesWord(p.count) +
         if (folders > 0) L(" في ", " in ") + foldersWord(folders) else ""
-    val title = if (p.conflict) L("عندك مادة باسم ${p.subject}", "You already have {1}", p.subject) else L("استيراد ${p.subject}", "Import {1}", p.subject)
+    val title = if (p.conflict) L("عندك موضوع باسم ${p.subject}", "You already have {1}", p.subject) else L("استيراد ${p.subject}", "Import {1}", p.subject)
     PkgDialogFrame(title, sub, { SubjectPackage.pending = null }) {
         if (p.conflict) {
             PkgOption(
-                L("مادة جديدة", "New subject"),
-                L("تُضاف باسم «${SubjectPackage.freeName(p.subject)}»، ولا يتغير شيء في مادتك.",
-                    "Added as “{1}”; nothing changes in your subject.", SubjectPackage.freeName(p.subject)),
+                L("موضوع جديد", "New topic"),
+                L("يُضاف باسم «${SubjectPackage.freeName(p.subject)}»، ولا يتغير شيء في موضوعك.",
+                    "Added as “{1}”; nothing changes in your topic.", SubjectPackage.freeName(p.subject)),
                 null, !merge
             ) { merge = false }
             Spacer(Modifier.height(10.dp))
             PkgOption(
-                L("دمج مع مادتي", "Merge with mine"),
-                L("كل ملف في مجلده داخل مادتك. الملف الموجود عندك لا يُضاف مرتين.",
-                    "Each file goes into its folder in your subject. Files you already have aren’t added twice."),
+                L("دمج مع موضوعي", "Merge with mine"),
+                L("كل ملف في مجلده داخل موضوعك. الملف الموجود عندك لا يُضاف مرتين.",
+                    "Each file goes into its folder in your topic. Files you already have aren’t added twice."),
                 null, merge
             ) { merge = true }
             Spacer(Modifier.height(4.dp))
@@ -442,7 +442,7 @@ fun SubjectImportConflictDialog() {
                 Column {
                     Text(L("إضافة بطاقاتها", "Add its flashcards"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = DlgColors.text)
                     Text(
-                        if (p.cards > 0) L("${p.cards} بطاقة مع هذه المادة", "{1} cards come with this subject", p.cards)
+                        if (p.cards > 0) L("${p.cards} بطاقة مع هذا الموضوع", "{1} cards come with this topic", p.cards)
                         else L("البطاقات التي داخل ملفاتها", "The cards inside its files"),
                         fontSize = 12.sp, color = DlgColors.sub
                     )
@@ -463,7 +463,7 @@ fun SubjectImportConflictDialog() {
 fun SubjectCheckReportDialog() {
     val r = SubjectPackage.checkReport ?: return
     val ctx = LocalContext.current
-    PkgDialogFrame(L("فحص ملف المادة", "Check subject file"), L("لم يُستورد شيء", "Nothing was imported"), { SubjectPackage.checkReport = null }) {
+    PkgDialogFrame(L("فحص ملف الموضوع", "Check topic file"), L("لم يُستورد شيء", "Nothing was imported"), { SubjectPackage.checkReport = null }) {
         val shape = RoundedCornerShape(12.dp)
         Box(
             Modifier.fillMaxWidth().heightIn(max = 340.dp).clip(shape).background(DlgColors.field)

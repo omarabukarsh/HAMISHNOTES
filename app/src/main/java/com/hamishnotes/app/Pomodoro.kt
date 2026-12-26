@@ -301,7 +301,7 @@ private fun TimerPanel(onOpenApp: (() -> Unit)? = null) {
 private fun SubjectPicker() {
     val c = AppController
     var open by remember { mutableStateOf(false) }
-    val none = L("بدون مادة", "No subject")
+    val none = L("بدون موضوع", "No topic")
     val shape = RoundedCornerShape(10.dp)
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -311,7 +311,7 @@ private fun SubjectPicker() {
         ) {
             PhIcon(R.drawable.ph_books, Palette.BarMuted, 14.dp)
             Spacer(Modifier.width(6.dp))
-            Text(L("المادة: ", "Subject: "), color = Palette.BarMuted, fontSize = 12.sp)
+            Text(L("الموضوع: ", "Topic: "), color = Palette.BarMuted, fontSize = 12.sp)
             Text(
                 c.pomoSubject.ifEmpty { none }, color = Palette.BarFg, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f)

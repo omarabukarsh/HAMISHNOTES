@@ -87,7 +87,7 @@ object SubjectPackage {
 
     /** ملف مادة فُتح: ننتظر تأكيد المستخدم (وإن وُجدت مادة بالاسم نفسه: مادة جديدة أم دمج). */
     class Pending(val uri: Uri, val manifest: JSONObject) {
-        val subject: String = manifest.optString("subject").trim().replace("/", "-").ifEmpty { L("مادة", "Subject") }
+        val subject: String = manifest.optString("subject").trim().replace("/", "-").ifEmpty { L("موضوع", "Topic") }
         val count: Int = manifest.optJSONArray("docs")?.length() ?: 0
         /** بطاقات بلا ملف في الحزمة، وبطاقات داخل المستندات (لا يُعرف عددها قبل القراءة). */
         val cards: Int = manifest.optJSONArray("cards")?.length() ?: 0
@@ -150,7 +150,7 @@ object SubjectPackage {
     /** صور الغلاف والملصق (مع نسخة المصدر إن وُجدت). */
     private fun coverNames(e: DocEntry): List<String> = buildList {
         if (e.coverImage.isNotEmpty()) add(e.coverImage)
-        if (e.sticker.startsWith(CoverImages.STICKER_IMG)) add(e.sticker.removePrefix(CoverImages.STICKER_IMG))
+        e.stickers.map { it.key }.distinct().filter { it.startsWith(CoverImages.STICKER_IMG) }.forEach { add(it.removePrefix(CoverImages.STICKER_IMG)) }
     }
 
     private fun coverItems(name: String): List<Item> = listOfNotNull(
@@ -325,12 +325,12 @@ object SubjectPackage {
                             if (parts.covers) o.put(
                                 "cover", JSONObject()
                                     .put("color", e.coverColor)
-                                    .put("sticker", e.sticker)
                                     .put("style", e.coverStyle)
                                     .put("kind", e.coverKind)
                                     .put("image", e.coverImage)
                                     .put("flags", e.coverFlags)
                                     .put("page", e.coverPage)
+                                    .let { StickerSet.write(it, e.stickers) }
                             )
                             put(o)
                         }
@@ -422,7 +422,7 @@ object SubjectPackage {
             while (!c.libraryLoaded) kotlinx.coroutines.delay(50)
             val m = withContext(Dispatchers.IO) { readManifest(app, uri) }
             if (m == null) {
-                c.say(MsgKind.ERROR, L("هذا الملف ليس مادة من Special notebook", "This file isn’t a Special notebook subject"))
+                c.say(MsgKind.ERROR, L("هذا الملف ليس موضوعًا من Special notebook", "This file isn’t a Special notebook topic"))
                 return@launch
             }
             val p = Pending(uri, m)
@@ -683,18 +683,19 @@ object SubjectPackage {
                             val f = "$nb." + n.substringAfterLast('.', "jpg").filter { it.isLetterOrDigit() }.ifEmpty { "jpg" }
                             return if (CoverImages.file(f).isFile) f else ""
                         }
-                        val sticker = cv.optString("sticker")
-                        val newSticker = when {
-                            sticker.startsWith(CoverImages.STICKER_IMG) ->
-                                remap(sticker.removePrefix(CoverImages.STICKER_IMG)).let { if (it.isEmpty()) "" else CoverImages.STICKER_IMG + it }
-                            sticker.startsWith(CoverImages.STICKER_MINE) -> ""
-                            else -> sticker
+                        val newStickers = StickerSet.read(cv).mapNotNull { s ->
+                            when {
+                                s.key.startsWith(CoverImages.STICKER_IMG) ->
+                                    remap(s.key.removePrefix(CoverImages.STICKER_IMG)).let { if (it.isEmpty()) null else s.copy(key = CoverImages.STICKER_IMG + it) }
+                                s.key.startsWith(CoverImages.STICKER_MINE) -> null
+                                else -> s
+                            }
                         }
                         val img = remap(cv.optString("image"))
                         val kind = cv.optInt("kind", 0)
                         e = e.copy(
                             coverColor = cv.optInt("color", 0),
-                            sticker = newSticker,
+                            stickers = newStickers,
                             coverStyle = cv.optInt("style", -1),
                             coverKind = if (img.isEmpty() && kind != 0) 0 else kind,
                             coverImage = img,
@@ -740,7 +741,7 @@ object SubjectPackage {
                     )
                     truncated && lost > 0 -> c.say(
                         MsgKind.ERROR,
-                        L("ملف المادة ناقص (انقطع حفظه): أُضيفت ${added.size} ملفات إلى «$target»، وتعذر $lost", "The subject file is incomplete: added {1} files to “{2}”; {3} couldn’t be recovered", added.size, target, lost)
+                        L("ملف الموضوع ناقص (انقطع حفظه): أُضيفت ${added.size} ملفات إلى «$target»، وتعذر $lost", "The topic file is incomplete: added {1} files to “{2}”; {3} couldn’t be recovered", added.size, target, lost)
                     )
                     partlyDocs.isNotEmpty() -> c.say(
                         MsgKind.DONE,
@@ -767,7 +768,7 @@ object SubjectPackage {
                     coverFiles.forEach { it.delete() }
                 }
                 if (x is Cancelled) c.say(MsgKind.TIP, L("أُلغي الاستيراد", "Import was cancelled"))
-                else c.say(MsgKind.ERROR, L("تعذر استيراد المادة", "Could not import the subject") + reason(x))
+                else c.say(MsgKind.ERROR, L("تعذر استيراد الموضوع", "Could not import the topic") + reason(x))
             } finally {
                 tmp?.let { t -> withContext(Dispatchers.IO) { t.delete() } }
                 c.endBg(task)

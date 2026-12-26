@@ -155,7 +155,7 @@ fun SubjectChips(selected: String, onSelect: (String) -> Unit) {
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        ChoiceChip(L("بلا مادة", "No subject"), selected.isEmpty()) { onSelect("") }
+        ChoiceChip(L("بلا موضوع", "No topic"), selected.isEmpty()) { onSelect("") }
         AppController.folders.toList().forEach { f -> ChoiceChip(f, selected == f) { onSelect(f) } }
     }
 }
@@ -232,12 +232,12 @@ fun DeleteCardsDialog(current: CardPlace, onDismiss: () -> Unit) {
             Spacer(Modifier.height(8.dp))
         }
         DeleteScopeOption(
-            L("مادة أو مجلد", "A subject or folder"),
+            L("موضوع أو مجلد", "A topic or folder"),
             L("اختر من أين تحذف", "Pick where to delete from"), mode == 1
         ) { mode = 1 }
         if (mode == 1) {
             CardPlaceField(
-                picked, L("مادة أو مجلد أو ملف", "Subject, folder or document"),
+                picked, L("موضوع أو مجلد أو ملف", "Topic, folder or document"),
                 Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp)
             ) { picked = it }
             Text(
@@ -248,7 +248,7 @@ fun DeleteCardsDialog(current: CardPlace, onDismiss: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         DeleteScopeOption(
             L("كل بطاقات التطبيق · ${loaded.size}", "All cards in the app · {1}", loaded.size),
-            L("كل المواد، والبطاقات بلا مادة", "Every subject, and cards without a subject"), mode == 2
+            L("كل المواضيع، والبطاقات بلا موضوع", "Every topic, and cards without a topic"), mode == 2
         ) { mode = 2 }
         if (docCount > 0 && !docOnly) {
             Spacer(Modifier.height(4.dp))

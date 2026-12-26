@@ -162,7 +162,7 @@ class LibraryRepository(context: Context) {
                         folder = o.optString("folder", ""),
                         locked = o.optBoolean("lock", false),
                         coverColor = o.optInt("cover", 0),
-                        sticker = o.optString("sticker", ""),
+                        stickers = StickerSet.read(o),
                         coverStyle = o.optInt("coverStyle", -1),
                         coverKind = o.optInt("coverKind", 0),
                         coverImage = o.optString("coverImage", ""),
@@ -206,7 +206,6 @@ class LibraryRepository(context: Context) {
                             .put("folder", e.folder)
                             .put("lock", e.locked)
                             .put("cover", e.coverColor)
-                            .put("sticker", e.sticker)
                             .put("coverStyle", e.coverStyle)
                             .put("coverKind", e.coverKind)
                             .put("coverImage", e.coverImage)
@@ -214,6 +213,7 @@ class LibraryRepository(context: Context) {
                             .put("coverPage", e.coverPage)
                             .put("paper", e.paper)
                             .put("map", e.isMap)
+                            .let { StickerSet.write(it, e.stickers) }
                     )
                 }
                 atomicWrite(indexFile, JSONObject().put("version", 1).put("docs", arr).toString())
@@ -380,7 +380,7 @@ class LibraryRepository(context: Context) {
             readMs = 0L,
             // للنسخة صورة غلافها وملصقها الخاصان، فلا يحذفهما حذف المستند الأصلي
             coverImage = if (src.coverImage.isEmpty()) "" else CoverImages.copy(src.coverImage) ?: "",
-            sticker = CoverImages.ownSticker(src.sticker, copyOwn = true)
+            stickers = StickerSet.own(src.stickers, copyOwn = true)
         )
     }
 

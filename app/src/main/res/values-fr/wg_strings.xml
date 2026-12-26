@@ -20,6 +20,6 @@
     <string name="wg_review_desc">Révisez vos cartes depuis l’écran d’accueil</string>
     <string name="wg_heat">Carte d’étude</string>
     <string name="wg_heat_desc">Vos jours d’étude des dernières semaines</string>
-    <string name="wg_subjects">Matières du mois</string>
-    <string name="wg_subjects_desc">Temps d’étude par matière ce mois-ci</string>
+    <string name="wg_subjects">Sujets du mois</string>
+    <string name="wg_subjects_desc">Temps d’étude par sujet ce mois-ci</string>
 </resources>

@@ -106,7 +106,30 @@ object CoverImages {
         }
     }
 
+    /** صور الملصقات المعروضة: مصغّرة ومشتركة بين الأغلفة، فلا تُقرأ لكل نسخة. */
+    private val stickers = object : LruCache<String, ImageBitmap>(12 * 1024) {
+        override fun sizeOf(key: String, value: ImageBitmap) = (value.width * value.height * 4) / 1024 + 1
+    }
+
+    fun cachedSticker(key: String): ImageBitmap? = stickers.get(key)
+
+    /** خارج الخيط الرئيسي. */
+    fun loadSticker(key: String): ImageBitmap? {
+        stickers.get(key)?.let { return it }
+        val f = stickerFile(key)?.takeIf { it.exists() } ?: return null
+        return try {
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(f.absolutePath, o)
+            var s = 1
+            while (maxOf(o.outWidth, o.outHeight) / (s * 2) >= 384) s *= 2
+            BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = s })?.asImageBitmap()?.also { stickers.put(key, it) }
+        } catch (t: Throwable) {
+            null
+        }
+    }
+
     fun deleteSticker(key: String) {
+        stickers.remove(key)
         if (key.startsWith(STICKER_IMG)) delete(key.removePrefix(STICKER_IMG))
     }
 

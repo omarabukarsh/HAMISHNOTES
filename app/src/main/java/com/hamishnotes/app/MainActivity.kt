@@ -529,7 +529,7 @@ private fun TabMenu(id: String, expanded: Boolean, onDismiss: () -> Unit) {
                 )
                 Text(" · ", fontSize = 12.5.sp, color = DlgColors.sub)
                 Text(
-                    if (entry.folder.isEmpty()) L("بدون مادة", "No subject") else entry.folder.replace("/", " › "),
+                    if (entry.folder.isEmpty()) L("بدون موضوع", "No topic") else entry.folder.replace("/", " › "),
                     fontSize = 12.5.sp, color = DlgColors.sub, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
             }
@@ -573,7 +573,7 @@ private fun TabMenu(id: String, expanded: Boolean, onDismiss: () -> Unit) {
             }
             row(L("عدد الصفحات", "Pages"), "${entry.pageCount}")
             row(L("وقت القراءة", "Reading time"), if (entry.readMs >= 60_000L) formatReading(entry.readMs) else L("أقل من دقيقة", "Under a minute"))
-            row(L("المادة", "Subject"), if (entry.folder.isEmpty()) L("بدون مادة", "No subject") else entry.folder.replace("/", " › "))
+            row(L("الموضوع", "Topic"), if (entry.folder.isEmpty()) L("بدون موضوع", "No topic") else entry.folder.replace("/", " › "))
             if (entry.sizeBytes > 0L) row(L("الحجم", "Size"), android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, entry.sizeBytes))
             row(L("أُضيف", "Added"), java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(entry.addedAt)))
         }

@@ -72,17 +72,17 @@ fun NotebookCover(entry: DocEntry, modifier: Modifier = Modifier, compact: Boole
         val sh = Covers.M / Covers.BOX_W
         val dx = -w * sh / 2f
         val dy = -w * sh / 2f
+        // «بملصق»: الاسم في الأعلى، فينزل الرسم إلى وسط المساحة التي تحته
+        val labelTop = StickerSet.labelOnTop(entry.coverStyle, entry.coverKind)
+        val down = if (labelTop) w * (41f / Covers.BOX_W) else 0.dp
         Box(Modifier.matchParentSize()) {
             when {
                 entry.isMap && !locked -> PhIcon(
                     R.drawable.ph_mindmap, Color.White.copy(alpha = 0.92f), if (compact) 26.dp else 44.dp,
-                    modifier = Modifier.align(Alignment.Center).offset(x = dx + 6.dp, y = dy)
+                    modifier = Modifier.align(Alignment.Center).offset(x = dx + 6.dp, y = dy + down)
                 )
-                locked -> PhIcon(R.drawable.ph_lock, Color.White, if (compact) 22.dp else 36.dp, modifier = Modifier.align(Alignment.Center).offset(x = dx + 6.dp, y = dy))
-                entry.sticker.isNotEmpty() -> StickerIcon(
-                    entry.sticker, w * 0.42f * k,
-                    Modifier.align(Alignment.Center).offset(x = dx + w * 0.05f * k, y = dy - w * 0.04f * k)
-                )
+                locked -> PhIcon(R.drawable.ph_lock, Color.White, if (compact) 22.dp else 36.dp, modifier = Modifier.align(Alignment.Center).offset(x = dx + 6.dp, y = dy + down))
+                entry.stickers.isNotEmpty() -> CoverStickerLayer(entry.stickers, labelTop, w, Modifier.matchParentSize())
             }
             val badge: Pair<String, Color>? = when {
                 entry.isMap -> L("خريطة", "Map") to Color(0xFF1E2A44)
@@ -229,7 +229,7 @@ fun NewMenuButton(onNewNote: () -> Unit, onImport: () -> Unit, onNewMap: () -> U
             )
             DropdownMenuItem(
                 text = {
-                    MenuTwoLines(L("استيراد", "Import"), L("PDF أو باوربوينت أو صور أو ملف مادة", "PDF, PowerPoint, photos or a subject file"))
+                    MenuTwoLines(L("استيراد", "Import"), L("PDF أو باوربوينت أو صور أو ملف موضوع", "PDF, PowerPoint, photos or a topic file"))
                 },
                 leadingIcon = { PhIcon(R.drawable.ph_export, Lib.text, 20.dp, modifier = Modifier.rotate(180f)) },
                 onClick = { open = false; onImport() }
@@ -284,7 +284,7 @@ private fun CardsChooserDialog(onWrite: () -> Unit, onImport: () -> Unit, onDism
                 Column(Modifier.weight(1f)) {
                     Text(L("البطاقات", "Flashcards"), fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = DlgColors.text)
                     Spacer(Modifier.height(3.dp))
-                    Text(L("تُضاف إلى «كل البطاقات» أو إلى المادة المفتوحة", "Add cards to “All cards” or the open subject"), fontSize = 12.5.sp, color = DlgColors.sub)
+                    Text(L("تُضاف إلى «كل البطاقات» أو إلى الموضوع المفتوح", "Add cards to “All cards” or the open topic"), fontSize = 12.5.sp, color = DlgColors.sub)
                 }
             }
             Spacer(Modifier.height(8.dp))

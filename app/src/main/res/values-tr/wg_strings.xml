@@ -20,6 +20,6 @@
     <string name="wg_review_desc">Kartları ana ekrandan tekrar edin</string>
     <string name="wg_heat">Çalışma haritası</string>
     <string name="wg_heat_desc">Son haftalardaki çalışma günleriniz</string>
-    <string name="wg_subjects">Bu ayın dersleri</string>
-    <string name="wg_subjects_desc">Bu ay ders başına çalışma süresi</string>
+    <string name="wg_subjects">Bu ayın konuları</string>
+    <string name="wg_subjects_desc">Bu ay konu başına çalışma süresi</string>
 </resources>

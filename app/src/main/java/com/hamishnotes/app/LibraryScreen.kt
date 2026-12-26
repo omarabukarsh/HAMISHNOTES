@@ -38,6 +38,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.absolutePadding
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -310,7 +314,7 @@ fun LibraryScreen() {
                             // «خارج المواد» الفارغ يبقى في الشبكة كي يبقى الزر ظاهرًا للرجوع إلى «الكل»
                             !(folder == null && c.allLooseOnly && c.libraryFilter == LibraryFilter.ALL && query.isEmpty()) -> NoResults(
                             if (folder != null && query.isEmpty() && c.libraryFilter != LibraryFilter.FAVORITES)
-                                L("لا توجد مستندات هنا بعد. انقلها من قائمة أي مستند «نقل إلى مادة».", "No documents here yet. Move one here with “Move to subject” in any document’s menu.")
+                                L("لا توجد مستندات هنا بعد. انقلها من قائمة أي مستند «نقل إلى موضوع».", "No documents here yet. Move one here with “Move to topic” in any document’s menu.")
                             else if (c.libraryFilter == LibraryFilter.FAVORITES && query.isEmpty())
                                 L("لا توجد مستندات مفضلة بعد. اختر «إضافة إلى المفضلة» من قائمة أي مستند.", "No favorites yet. Choose “Add to favorites” from any document’s menu.")
                             else
@@ -356,7 +360,7 @@ fun LibraryScreen() {
                                         Spacer(Modifier.width(10.dp))
                                     } else if (folder == null && c.libraryFilter == LibraryFilter.ALL && query.isEmpty() && c.folders.isNotEmpty()) {
                                         DocsToggle(
-                                            L("خارج المواد", "Not in a subject"), c.allLooseOnly, { c.allLooseOnly = true },
+                                            L("خارج المواضيع", "Not in a topic"), c.allLooseOnly, { c.allLooseOnly = true },
                                             L("الكل ${c.library.size}", "All {1}", c.library.size), { c.allLooseOnly = false }
                                         )
                                         Spacer(Modifier.width(10.dp))
@@ -368,9 +372,9 @@ fun LibraryScreen() {
                                 item(key = "docs-empty", span = { GridItemSpan(maxLineSpan) }) {
                                     Text(
                                         if (folder == null && c.allLooseOnly && c.libraryFilter == LibraryFilter.ALL && query.isEmpty() && c.library.isNotEmpty())
-                                            L("كل المستندات داخل المواد", "All documents are inside subjects")
+                                            L("كل المستندات داخل المواضيع", "All documents are inside topics")
                                         else if (openSections.isEmpty())
-                                            L("لا توجد مستندات هنا بعد. انقلها من قائمة أي مستند «نقل إلى مادة».", "No documents here yet. Move one here with “Move to subject” in any document’s menu.")
+                                            L("لا توجد مستندات هنا بعد. انقلها من قائمة أي مستند «نقل إلى موضوع».", "No documents here yet. Move one here with “Move to topic” in any document’s menu.")
                                         else L("كل المستندات هنا داخل المجلدات", "All documents here are inside folders"),
                                         fontSize = 14.sp, color = Lib.muted
                                     )
@@ -713,7 +717,7 @@ private fun SpineItem(
     count: Int?,
     selected: Boolean,
     onLongClick: (() -> Unit)? = null,
-    sub: String? = null,
+    examDays: Long? = null,
     filled: Boolean = false,
     tint: Color = Lib.text,
     folderIcon: Boolean = false,
@@ -742,9 +746,12 @@ private fun SpineItem(
                 label, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, color = Lib.text
             )
-            if (sub != null) Text(sub, fontSize = 11.sp, color = Lib.exam, fontWeight = FontWeight.Bold)
         }
-        if (count != null) Text("$count", fontSize = 13.sp, color = Lib.muted)
+        if (examDays != null) ExamBadge(examDays)
+        if (count != null) Text(
+            "$count", fontSize = 13.sp, color = Lib.muted, textAlign = TextAlign.End,
+            modifier = if (examDays != null) Modifier.widthIn(min = 26.dp) else Modifier
+        )
     }
 }
 
@@ -763,16 +770,16 @@ private fun FolderSection(scroll: androidx.compose.foundation.ScrollState) {
     }
     Spacer(Modifier.height(16.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(L("المواد", "SUBJECTS"), color = Lib.muted, fontSize = 12.sp, letterSpacing = 1.5.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
+        Text(L("المواضيع", "Topics"), color = Lib.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 8.dp))
         Text(
-            L("+ مادة", "+ Subject"), color = Lib.accentDeep, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            L("+ إضافة", "+ Add"), color = Lib.accentDeep, fontSize = 13.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { adding = true }
                 .padding(horizontal = 8.dp, vertical = 4.dp)
         )
     }
     if (c.folders.isEmpty()) {
         Text(
-            L("رتّب مستنداتك حسب المادة: أضف مادة، ثم «نقل إلى مادة» من قائمة أي مستند.", "Organize documents by subject: add a subject, then “Move to subject” from any document’s menu."),
+            L("رتّب مستنداتك حسب الموضوع: أضف موضوعًا، ثم «نقل إلى موضوع» من قائمة أي مستند.", "Organize documents by topic: add a topic, then “Move to topic” from any document’s menu."),
             color = Lib.muted, fontSize = 12.sp, lineHeight = 18.sp,
             modifier = Modifier.padding(top = 4.dp, start = 4.dp)
         )
@@ -806,7 +813,7 @@ private fun FolderSection(scroll: androidx.compose.foundation.ScrollState) {
                 Box(Modifier.weight(1f).reorderHandle(drag, f) { menu = true }) {
                     SpineItem(
                         f, R.drawable.ph_folder, c.countIn(f), c.libraryFolder == f,
-                        onLongClick = { if (!drag.touching) menu = true }, sub = c.daysToExam(f)?.let { examLabel(it) }, folderIcon = true
+                        onLongClick = { if (!drag.touching) menu = true }, examDays = c.daysToExam(f), folderIcon = true
                     ) {
                         c.libraryFolder = f
                         c.libraryFilter = LibraryFilter.ALL
@@ -821,7 +828,7 @@ private fun FolderSection(scroll: androidx.compose.foundation.ScrollState) {
                 onSavePdf = {
                     exportFolder = f
                     val safeF = f.replace(Regex("[\\\\/:*?\"<>|]"), "-")
-                    saver.launch(L("ملخص مادة $safeF.pdf", "Subject summary {1}.pdf", safeF))
+                    saver.launch(L("ملخص موضوع $safeF.pdf", "Topic summary {1}.pdf", safeF))
                 }
             )
         }
@@ -834,11 +841,11 @@ private fun FolderSection(scroll: androidx.compose.foundation.ScrollState) {
     sharingSubject?.let { f -> SubjectShareDialog(f) { sharingSubject = null } }
     deletingCards?.let { f -> DeleteCardsDialog(f) { deletingCards = null } }
     if (adding) {
-        NameDialog(L("مادة جديدة", "New subject"), "", onSave = { c.addFolder(it); adding = false }, onDismiss = { adding = false })
+        NameDialog(L("موضوع جديد", "New topic"), "", onSave = { c.addFolder(it); adding = false }, onDismiss = { adding = false })
     }
     val r = renaming
     if (r != null) {
-        NameDialog(if ('/' in r) L("إعادة تسمية المجلد", "Rename folder") else L("إعادة تسمية المادة", "Rename subject"), leafOf(r), onSave = { c.renameFolder(r, it); renaming = null }, onDismiss = { renaming = null })
+        NameDialog(if ('/' in r) L("إعادة تسمية المجلد", "Rename folder") else L("إعادة تسمية الموضوع", "Rename topic"), leafOf(r), onSave = { c.renameFolder(r, it); renaming = null }, onDismiss = { renaming = null })
     }
 }
 
@@ -937,12 +944,12 @@ private fun SubjectMenu(
     ) {
         FolderMenuRow(R.drawable.ph_plus, L("مجلد جديد بداخلها…", "New folder inside…")) { onDismiss(); onNewFolder() }
         if (onSavePdf != null) {
-            FolderMenuRow(R.drawable.ph_arrow_down, L("حفظ ملخص المادة كاملة (PDF)", "Save the whole summary (PDF)")) { onDismiss(); onSavePdf() }
+            FolderMenuRow(R.drawable.ph_arrow_down, L("حفظ ملخص الموضوع كاملًا (PDF)", "Save the whole summary (PDF)")) { onDismiss(); onSavePdf() }
         }
-        FolderMenuRow(R.drawable.ph_folder_down, L("نقل المادة إلى مجلد…", "Move into a folder…")) { onDismiss(); onMove() }
+        FolderMenuRow(R.drawable.ph_folder_down, L("نقل الموضوع إلى مجلد…", "Move into a folder…")) { onDismiss(); onMove() }
         MenuDivider()
-        FolderMenuRow(R.drawable.ph_cards, L("حذف بطاقات المادة…", "Delete subject cards…"), danger = true) { onDismiss(); onDeleteCards() }
-        FolderMenuRow(R.drawable.ph_trash, L("حذف المادة…", "Delete subject…"), danger = true) {
+        FolderMenuRow(R.drawable.ph_cards, L("حذف بطاقات الموضوع…", "Delete topic cards…"), danger = true) { onDismiss(); onDeleteCards() }
+        FolderMenuRow(R.drawable.ph_trash, L("حذف الموضوع…", "Delete topic…"), danger = true) {
             onDismiss(); c.deletingSubject = f
         }
     }
@@ -956,7 +963,7 @@ fun MoveFolderDialog(path: String, onDismiss: () -> Unit) {
         title = L("نقل «${leafOf(path)}»", "Move “{1}”", leafOf(path)),
         subtitle = L("اختر المجلد الذي سيوضع بداخله", "Choose the folder to put it in"),
         selected = parentOf(path),
-        noneLabel = L("مادة مستقلة (المستوى الأعلى)", "Its own subject (top level)"),
+        noneLabel = L("موضوع مستقل (المستوى الأعلى)", "Its own topic (top level)"),
         allowCreate = false,
         disabled = { it == path || it.startsWith("$path/") },
         onPick = { dest -> if (c.canMoveFolder(path, dest)) c.moveFolder(path, dest); onDismiss() },
@@ -969,6 +976,28 @@ fun examLabel(days: Long): String = when (days) {
     0L -> L("الامتحان اليوم", "Exam today")
     1L -> L("الامتحان غدًا", "Exam tomorrow")
     else -> L("الامتحان بعد $days يومًا", "Exam in {1} days", days)
+}
+
+/** ما بقي على الامتحان بأقصر صورة، لشارة القائمة الجانبية. */
+fun examShort(days: Long): String = when (days) {
+    0L -> L("اليوم", "Today")
+    1L -> L("غدًا", "1d")
+    else -> L("$days ي", "{1}d", days)
+}
+
+/** شارة الامتحان بجانب عدد المستندات: رمادية، وحمراء في الأيام السبعة الأخيرة. */
+@Composable
+private fun ExamBadge(days: Long) {
+    val soon = days <= 7
+    val light = ThemeState.light
+    val full = examLabel(days)
+    Text(
+        examShort(days), fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+        color = if (soon) (if (light) Color(0xFF9C2F2C) else Color(0xFFF0A09B)) else if (light) Lib.muted else Color(0xFFA9ADB5),
+        modifier = Modifier.padding(start = 8.dp).clip(RoundedCornerShape(8.dp))
+            .background(if (soon) (if (light) Color(0xFFF6DEDD) else Color(0xFF3A1A1A)) else if (light) Lib.bg else Color(0xFF1A1C21))
+            .padding(horizontal = 7.dp, vertical = 3.dp).semantics { contentDescription = full }
+    )
 }
 
 /** اختيار موعد امتحان المادة (أو حذفه). */
@@ -1026,7 +1055,7 @@ private fun SubjectCardsButton(folder: String) {
         ) {
             PhIcon(R.drawable.ph_cards, Color.White, 17.dp)
             Spacer(Modifier.width(6.dp))
-            Text(L("بطاقات المادة", "Subject cards"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(L("بطاقات الموضوع", "Topic cards"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
         }
         // موعد الامتحان في زر صغير: «موعد الامتحان» قبل تحديده، و«الامتحان بعد … يومًا» بعده
         run {
@@ -1065,7 +1094,7 @@ private fun NewMapDialog(initialFolder: String, onDismiss: () -> Unit) {
                     value = name, onValueChange = { name = it }, singleLine = true,
                     label = { Text(L("الاسم (المركز)", "Name (center)")) }, modifier = Modifier.fillMaxWidth()
                 )
-                Text(L("المادة", "Subject"), fontSize = 13.sp, color = Palette.TextSecondary)
+                Text(L("الموضوع", "Topic"), fontSize = 13.sp, color = Palette.TextSecondary)
                 SubjectChips(folder) { folder = it }
             }
         },
@@ -1104,9 +1133,9 @@ internal fun MoveToFolderDialog(entries: List<DocEntry>, onDismiss: () -> Unit) 
     FolderPickDialog(
         title = if (one != null) L("نقل «${one.name}»", "Move “{1}”", one.name)
         else L("نقل ${entries.size} مستندات", "Move {1} documents", entries.size),
-        subtitle = L("اختر مادة أو مجلدًا", "Choose a subject or a folder"),
+        subtitle = L("اختر موضوعًا أو مجلدًا", "Choose a topic or a folder"),
         selected = cur,
-        noneLabel = L("بدون مادة", "No subject"),
+        noneLabel = L("بدون موضوع", "No topic"),
         allowCreate = true,
         onPick = { f -> c.moveDocs(entries.map { it.id }, f); onDismiss() },
         onDismiss = onDismiss
@@ -1225,12 +1254,12 @@ private fun FilterRow() {
                 CardDeck.openDeck = CardDeck.ALL
             }
             Box(Modifier.width(1.dp).height(22.dp).background(Lib.line))
-            LibChip(L("مادة", "Subject"), R.drawable.ph_plus, Color.Transparent, Lib.accent, dashed = true, bold = true) { adding = true }
+            LibChip(L("موضوع", "Topic"), R.drawable.ph_plus, Color.Transparent, Lib.accent, dashed = true, bold = true) { adding = true }
             order.forEach { f -> key(f) { SubjectChip(f, drag) } }
         }
     }
     if (adding) {
-        NameDialog(L("مادة جديدة", "New subject"), "", onSave = { c.addFolder(it); adding = false }, onDismiss = { adding = false })
+        NameDialog(L("موضوع جديد", "New topic"), "", onSave = { c.addFolder(it); adding = false }, onDismiss = { adding = false })
     }
 }
 
@@ -1302,7 +1331,7 @@ private fun SubjectChip(f: String, drag: ReorderState) {
     if (exam) ExamDateDialog(f) { exam = false }
     if (moving) MoveFolderDialog(f) { moving = false }
     if (renaming) {
-        NameDialog(L("إعادة تسمية المادة", "Rename subject"), f, onSave = { c.renameFolder(f, it); renaming = false }, onDismiss = { renaming = false })
+        NameDialog(L("إعادة تسمية الموضوع", "Rename topic"), f, onSave = { c.renameFolder(f, it); renaming = false }, onDismiss = { renaming = false })
     }
 }
 
@@ -1333,7 +1362,7 @@ private fun LibraryHeader(
                         Box(
                             Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).clickable { sharing = true },
                             contentAlignment = Alignment.Center
-                        ) { PhIcon(R.drawable.ph_export, Lib.accentDeep, 20.dp, L("مشاركة المادة", "Share subject")) }
+                        ) { PhIcon(R.drawable.ph_export, Lib.accentDeep, 20.dp, L("مشاركة الموضوع", "Share topic")) }
                         if (sharing) SubjectShareDialog(subjectOf(f)) { sharing = false }
                     }
                 }
@@ -1536,7 +1565,7 @@ private fun ResumeRow(resume: DocEntry?, wide: Boolean, page: androidx.compose.f
             ResumeCard(resume, wide, Modifier.fillMaxWidth()) { c.openDocument(resume.id) }
             if (wide && c.folders.isNotEmpty()) {
                 Text(
-                    L("المواد", "Subjects"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
+                    L("المواضيع", "Topics"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
                     fontSize = 18.sp, color = Lib.text, modifier = Modifier.padding(top = 16.dp, bottom = 10.dp)
                 )
                 val rowScroll = rememberScrollState()
@@ -1628,6 +1657,10 @@ private fun ResumeCard(entry: DocEntry, wide: Boolean, modifier: Modifier, onOpe
 
 // ---------------------------------------------------------------- بطاقة المستند
 
+/** ما بين حافة البطاقة اليمنى وحافة الغلاف الظاهرة: فراغ ثم هامش الظل. */
+private val COVER_GAP = 6.dp
+private fun androidx.compose.ui.unit.Density.coverInset(w: Float): Float = COVER_GAP.toPx() + (w - COVER_GAP.toPx()) * Covers.M / Covers.BOX_W
+
 /** المستند كدفتر على الرف: غلاف بلون يختاره المستخدم واسم وملصق. */
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
@@ -1655,7 +1688,17 @@ private fun DocCard(
     // في وضع التحديد: النقر يحدد، والضغط المطول يبدأ التحديد
     // بلا قص للبطاقة: القص المستدير كان يقطع زاوية الغلاف العليا
     Column(
-        modifier.background(bg, RoundedCornerShape(12.dp))
+        modifier
+            // خلفية التحديد: بهامش واحد حول الغلاف الظاهر والنص (يمين الرسم هامش للظل)
+            .drawBehind {
+                if (bg.alpha == 0f) return@drawBehind
+                val g = (if (compact) 5.dp else 9.dp).toPx()
+                drawRoundRect(
+                    bg, androidx.compose.ui.geometry.Offset(-g, -g),
+                    androidx.compose.ui.geometry.Size(size.width - coverInset(size.width) + 2 * g, size.height + 2 * g),
+                    androidx.compose.ui.geometry.CornerRadius((if (compact) 12.dp else 18.dp).toPx())
+                )
+            }
             // إطار المستند المختار بالكيبورد: خارج البطاقة قليلًا كي لا يلمس النص
             .then(if (focused) Modifier.drawBehind {
                 val g = 8.dp.toPx()
@@ -1668,8 +1711,13 @@ private fun DocCard(
             } else Modifier)
             .combinedClickable(onClick = { if (selecting) onToggleSelect() else onOpen() }, onLongClick = onToggleSelect)
     ) {
-        Box(Modifier.fillMaxWidth().padding(end = 6.dp).pressScale(0.96f)) {
+        Box(Modifier.fillMaxWidth().absolutePadding(right = COVER_GAP).pressScale(0.96f)) {
             NotebookCover(entry, Modifier.fillMaxWidth())
+            // ما فوق الغلاف يلزم وجهه الظاهر: هامش الظل دائمًا يمينه، حتى بالعربية
+            Box(Modifier.matchParentSize().layout { m, c ->
+                val p = m.measure(androidx.compose.ui.unit.Constraints.fixed((c.maxWidth * (1f - Covers.M / Covers.BOX_W)).roundToInt(), c.maxHeight))
+                layout(c.maxWidth, c.maxHeight) { p.place(0, 0) }
+            }) {
             androidx.compose.animation.AnimatedVisibility(
                 visible = selecting,
                 modifier = Modifier.align(Alignment.TopStart),
@@ -1697,9 +1745,16 @@ private fun DocCard(
                     contentAlignment = Alignment.Center
                 ) { StarGlyph(filled = true, tint = Lib.accent, modifier = Modifier.size(15.dp)) }
             }
+            }
         }
         Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
-        Row(verticalAlignment = Alignment.Top) {
+        // النص والزر ينتهيان عند حافة الغلاف الظاهرة
+        val edge = Modifier.layout { m, c ->
+            val cut = coverInset(c.maxWidth.toFloat()).roundToInt()
+            val p = m.measure(c.copy(minWidth = 0, maxWidth = (c.maxWidth - cut).coerceAtLeast(0)))
+            layout(c.maxWidth, p.height) { p.place(0, 0) }
+        }
+        Row(edge, verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
                 Text(
                     entry.name, fontSize = if (compact) 12.sp else 15.sp, lineHeight = if (compact) 16.sp else 20.sp, fontWeight = FontWeight.Bold,
@@ -1714,15 +1769,6 @@ private fun DocCard(
                     fontSize = if (compact) 10.sp else 12.sp, color = Lib.muted,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
-                // في «كل المستندات»: مكان المستند «المادة › القسم»
-                if (AppController.libraryFolder == null && entry.folder.isNotEmpty()) {
-                    Text(
-                        folderLabel(entry.folder), fontSize = if (compact) 9.sp else 11.sp, color = Lib.accentDeep, fontWeight = FontWeight.Bold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 3.dp).clip(RoundedCornerShape(6.dp)).background(Lib.accentSoft)
-                            .padding(horizontal = 6.dp, vertical = 1.dp)
-                    )
-                }
             }
             Box {
                 IconButton(onClick = { menu = true }, modifier = Modifier.size(if (compact) 24.dp else 30.dp)) {
@@ -1756,7 +1802,7 @@ private fun DocCard(
                     DocMenuDivider()
                     DocMenuItem(L("الغلاف والورق…", "Cover & paper…"), R.drawable.ph_palette) { menu = false; coverOpen = true }
                     DocMenuItem(
-                        if (entry.folder.isEmpty()) L("نقل إلى مادة…", "Move to subject…") else L("المادة: ${folderLabel(entry.folder)}…", "Subject: {1}…", folderLabel(entry.folder)),
+                        if (entry.folder.isEmpty()) L("نقل إلى موضوع…", "Move to topic…") else L("الموضوع: ${folderLabel(entry.folder)}…", "Topic: {1}…", folderLabel(entry.folder)),
                         R.drawable.ph_folder
                     ) { menu = false; onMove() }
                     DocMenuItem(if (entry.locked) L("إلغاء القفل", "Unlock") else L("قفل المستند", "Lock document"), R.drawable.ph_lock) {
@@ -1769,9 +1815,23 @@ private fun DocCard(
             if (shareOpen) ShareExportDialog(entry.id, background = true) { shareOpen = false }
             if (coverOpen) NotebookSettingsDialog(entry) { coverOpen = false }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.weight(1f))
-            if (entry.readMs >= 60_000L) ReadingTimeBadge(entry.readMs, Lib.accentDeep, 11, showIcon = false)
+        // سطر بارتفاع ثابت لكل المستندات: مكان المستند «الموضوع › القسم» في «كل المستندات»، ووقت القراءة
+        val line = with(androidx.compose.ui.platform.LocalDensity.current) { (if (compact) 14.sp else 16.sp).toDp() } + 2.dp
+        Row(edge.padding(top = 3.dp).height(line), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                if (AppController.libraryFolder == null && entry.folder.isNotEmpty()) Text(
+                    folderLabel(entry.folder), fontSize = if (compact) 9.sp else 11.sp, lineHeight = if (compact) 13.sp else 16.sp,
+                    color = Lib.accentDeep, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                        // على خلفية التحديد: أقوى قليلًا كي تظهر
+                        .background(if (!selected) Lib.accentSoft else if (ThemeState.light) Lib.picked else androidx.compose.ui.graphics.lerp(Lib.accentSoft, Lib.accent, 0.2f))
+                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                )
+            }
+            if (entry.readMs >= 60_000L) {
+                Spacer(Modifier.width(4.dp))
+                ReadingTimeBadge(entry.readMs, Lib.accentDeep, if (compact) 9 else 11, showIcon = false)
+            }
         }
     }
 }
@@ -2222,7 +2282,7 @@ private fun DeleteSubjectDialog(name: String, onDismiss: () -> Unit) {
     }
     AppDialog(
         icon = R.drawable.ph_trash,
-        title = L("حذف المادة «$name»؟", "Delete subject “{1}”?", name),
+        title = L("حذف الموضوع «$name»؟", "Delete topic “{1}”?", name),
         subtitle = L("اختر ماذا يحدث لما بداخلها", "Choose what happens to what’s inside it"),
         confirm = if (everything) L("حذف كل شيء", "Delete everything") else L("حذف", "Delete"),
         danger = true,
@@ -2233,14 +2293,14 @@ private fun DeleteSubjectDialog(name: String, onDismiss: () -> Unit) {
         onDismiss = onDismiss
     ) {
         SubjectDeleteOption(
-            L("حذف المادة فقط", "Delete the subject only"),
-            L("المستندات تنتقل إلى «كل المستندات»، والبطاقات والخرائط الذهنية تبقى في «بلا مادة»", "Documents move to All documents, cards and mind maps stay in “No subject”"),
+            L("حذف الموضوع فقط", "Delete the topic only"),
+            L("المستندات تنتقل إلى «كل المستندات»، والبطاقات والخرائط الذهنية تبقى في «بلا موضوع»", "Documents move to All documents, cards and mind maps stay in “No topic”"),
             !everything, danger = false
         ) { everything = false }
         Spacer(Modifier.height(10.dp))
         SubjectDeleteOption(
             L("حذف كل ما بداخلها", "Delete everything inside it"),
-            L("يُحذف مع المادة:", "These are deleted with the subject:"),
+            L("يُحذف مع الموضوع:", "These are deleted with the topic:"),
             everything, danger = true
         ) {
             everything = true

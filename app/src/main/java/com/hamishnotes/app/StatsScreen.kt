@@ -172,7 +172,7 @@ fun StatsDialog(onDismiss: () -> Unit) {
             val daySet = HashSet<String>()
             docs.forEach { (_, m) -> m.forEach { (d, ms) -> if (ms >= 60_000L) daySet.add(d) } }
             SubjectReport(
-                name = f.ifEmpty { L("بدون مادة", "No subject") },
+                name = f.ifEmpty { L("بدون موضوع", "No topic") },
                 none = f.isEmpty(),
                 reading = docs.sumOf { it.second.values.sum() },
                 focus = focusBySubject[f] ?: 0L,
@@ -240,7 +240,7 @@ fun StatsDialog(onDismiss: () -> Unit) {
                         Spacer(Modifier.height(16.dp))
                         PremiumTeaser(
                             L("افتح الإحصاءات الكاملة", "Unlock full study stats"),
-                            L("مخطط الشهر وتقرير وقتك في كل مادة.", "The monthly chart and a report of your time in each subject.")
+                            L("مخطط الشهر وتقرير وقتك في كل موضوع.", "The monthly chart and a report of your time in each topic.")
                         )
                     } else {
                         // أعمدة الأيام
@@ -266,7 +266,7 @@ fun StatsDialog(onDismiss: () -> Unit) {
                         // تقرير كل مادة
                         Spacer(Modifier.height(24.dp))
                         Text(
-                            L("المواد هذا الشهر", "Subjects this month"), fontSize = 18.sp, fontFamily = Fonts.Display,
+                            L("المواضيع هذا الشهر", "Topics this month"), fontSize = 18.sp, fontFamily = Fonts.Display,
                             fontWeight = FontWeight.Bold, color = Lib.text
                         )
                         Spacer(Modifier.height(12.dp))

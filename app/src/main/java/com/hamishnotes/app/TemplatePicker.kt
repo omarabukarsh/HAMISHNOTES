@@ -536,7 +536,7 @@ private fun NewNoteDialog(
                                 Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(16.dp)).background(Palette.Surface)
                                     .border(1.dp, Palette.Divider, RoundedCornerShape(16.dp)).padding(vertical = 16.dp),
                                 contentAlignment = Alignment.Center
-                            ) { NotebookCover(previewEntry, Modifier.width(104.dp)) }
+                            ) { CoverStickerBoard(draft, previewEntry, if (page == 0) coverPreviewWidth(draft) else 104.dp, enabled = page == 0) }
                             Spacer(Modifier.height(10.dp))
                             nameField()
                             Spacer(Modifier.height(10.dp))
@@ -564,7 +564,7 @@ private fun NewNoteDialog(
                             contentAlignment = Alignment.Center
                         ) {
                             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                NotebookCover(previewEntry, Modifier.width(minOf(maxWidth * 0.8f, maxHeight * 0.95f * Covers.ASPECT)))
+                                CoverStickerBoard(draft, previewEntry, minOf(maxWidth * (if (draft.stickers.isEmpty()) 0.8f else 1f), (maxHeight - if (draft.stickers.isEmpty()) 0.dp else 44.dp).coerceAtLeast(60.dp) * 0.95f * Covers.ASPECT), enabled = page == 0)
                             }
                         }
                         Spacer(Modifier.height(12.dp))

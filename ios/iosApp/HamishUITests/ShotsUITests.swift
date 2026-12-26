@@ -648,6 +648,18 @@ final class ShotsUITests: XCTestCase {
             }
             XCTAssertTrue(placed.waitForExistence(timeout: 3), "السحب من الدرج لم يضع الملصق \(tag)")
             save("329-page-placed" + tag)
+            // اتجاهات وسرعات أخرى: كل سحب جانبي يضع ملصقًا، والسحب العمودي يمرر الدرج فقط
+            for (k, dx, dy, v) in [("oasis", 0.3, 0.45, 150), ("peaks", 0.45, 0.35, 600), ("lighthouse", 0.2, 0.7, 1000)] as [(String, CGFloat, CGFloat, CGFloat)] {
+                sleep(4)
+                XCTAssertFalse(placed.exists)
+                el(a, "tray-sticker-" + k).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                    .press(forDuration: 0.05, thenDragTo: a.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: dy)), withVelocity: XCUIGestureVelocity(v), thenHoldForDuration: 0.3)
+                XCTAssertTrue(placed.waitForExistence(timeout: 3), "سحب \(k) لم يضع الملصق \(tag)")
+            }
+            sleep(4)
+            let up = el(a, "tray-sticker-peaks").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            up.press(forDuration: 0.05, thenDragTo: up.withOffset(CGVector(dx: 6, dy: 140)), withVelocity: 300, thenHoldForDuration: 0.2)
+            XCTAssertFalse(placed.waitForExistence(timeout: 1.5), "السحب العمودي وضع ملصقًا")
             a.terminate()
         }
         // الملصق خلف الاسم: يُسحب إلى مكانه في غلاف بلا لوحة، ثم في غلاف «بملصق»

@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import Photos
 
 // السحب من درج الملصقات والصور: السحب جانبًا يحمل العنصر إلى الصفحة، والسحب عموديًا يمرّر الدرج.
@@ -10,8 +11,7 @@ enum TrayPayload {
     case photo(PHAsset)
 }
 
-/// العناصر الظاهرة في الدرج، ليعرف السحب ما تحت الإصبع. المكان يُقرأ من الشاشة لحظة السحب:
-/// قائمة أماكن محفوظة كانت تنقص بعد تبديل التبويب، فيتحرك الدرج بدل حمل العنصر.
+/// العناصر الظاهرة في الدرج، ليعرف السحب ما تحت الإصبع. المكان يُقرأ من الشاشة لحظة السحب.
 final class TrayDrag {
     static let shared = TrayDrag()
     weak var session: DocSession?
@@ -76,23 +76,12 @@ struct TrayDragInstaller: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            guard window != nil else { return }
-            install()
-            // تبديل التبويب ينشئ ScrollView جديدًا، وقد لا يكتمل وضعه في هذه اللحظة: يُعاد بعدها
-            for d in [0, 0.1, 0.4] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in self?.install() } }
-        }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
             install()
         }
 
         func install() {
             var s = superview
             while let v = s, !(v is UIScrollView) { s = v.superview }
-            #if DEBUG
-            if window != nil, !(s is UIScrollView) { NSLog("TRAY-DRAG no scroll view yet") }
-            #endif
             guard let sv = s as? UIScrollView,
                   !(sv.gestureRecognizers ?? []).contains(where: { $0 is TraySidewaysPan }) else { return }
             let pan = TraySidewaysPan()
@@ -115,20 +104,24 @@ final class TraySidewaysPan: UIPanGestureRecognizer, UIGestureRecognizerDelegate
         maximumNumberOfTouches = 1
     }
 
-    private var startPoint: CGPoint {
-        let p = location(in: nil), t = translation(in: nil)
-        return CGPoint(x: p.x - t.x, y: p.y - t.y)
+    /// مكان بدء اللمس. لا يُحسب من translation: قد تكون صفرًا لحظة سؤال البدء (بعد خصم مسافة التعرّف)، فلا يُعرف الاتجاه.
+    private var startPoint: CGPoint = .zero
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if numberOfTouches == 0, let t = touches.first { startPoint = t.location(in: nil) }
+        super.touchesBegan(touches, with: event)
     }
+
+    /// حركة أفقية أكثر منها عمودية.
+    static func sideways(from a: CGPoint, to b: CGPoint) -> Bool { abs(b.x - a.x) > abs(b.y - a.y) }
 
     func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
         guard let v = view else { return false }
-        let t = translation(in: v)
-        #if DEBUG
-        NSLog("TRAY-DRAG begin? dx %.1f dy %.1f start %@ item %d marks %d", t.x, t.y, NSCoder.string(for: startPoint),
-              TrayDrag.shared.item(at: startPoint) != nil ? 1 : 0, TrayDrag.shared.marks.allObjects.count)
-        #endif
-        guard abs(t.x) > abs(t.y) * 1.2 else { return false }
         let start = startPoint
+        #if DEBUG
+        NSLog("TRAY-DRAG begin? start %@ now %@ item %d", NSCoder.string(for: start), NSCoder.string(for: location(in: nil)), TrayDrag.shared.item(at: start) != nil ? 1 : 0)
+        #endif
+        guard Self.sideways(from: start, to: location(in: nil)) else { return false }
         guard v.convert(v.bounds, to: nil).contains(start) else { return false }
         return TrayDrag.shared.item(at: start) != nil
     }

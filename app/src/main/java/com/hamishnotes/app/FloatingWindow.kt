@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -52,6 +53,8 @@ internal fun BoxScope.FloatingWindow(
     accent: Color,
     start: Density.(area: IntSize, window: IntSize) -> Offset,
     onPlaced: (Rect) -> Unit = {},
+    /** مساحة أسفل المنطقة يشغلها شريط: النافذة ترتفع فوقها وتعود بعد اختفائه. */
+    bottomSpace: Dp = 0.dp,
     chip: @Composable () -> Unit,
     panel: @Composable () -> Unit
 ) {
@@ -70,13 +73,16 @@ internal fun BoxScope.FloatingWindow(
     val fold = rememberFoldAnimation(state.collapsed)
     BoxWithConstraints(Modifier.matchParentSize()) {
         val maxW = constraints.maxWidth.toFloat()
-        val maxH = constraints.maxHeight.toFloat()
+        val lift by androidx.compose.animation.core.animateDpAsState(
+            bottomSpace, androidx.compose.animation.core.tween(Motion.ENTER, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "dockLift"
+        )
+        val maxH = constraints.maxHeight - with(density) { lift.toPx() }
         val margin = with(density) { 16.dp.toPx() }
         fun clamp(p: Offset) = Offset(
             p.x.coerceIn(0f, (maxW - size.width).coerceAtLeast(0f)),
             p.y.coerceIn(0f, (maxH - size.height).coerceAtLeast(0f))
         )
-        val raw = state.pos ?: density.start(IntSize(constraints.maxWidth, constraints.maxHeight), size)
+        val raw = state.pos ?: density.start(IntSize(constraints.maxWidth, maxH.roundToInt()), size)
         val pos = if (dragging) raw else clamp(raw)
         // السحب يعمل في كوروتين قديم: يقرأ الموضع الحالي لا الموضع يوم بدأ الكوروتين
         val livePos by androidx.compose.runtime.rememberUpdatedState(pos)

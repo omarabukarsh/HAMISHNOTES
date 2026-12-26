@@ -368,11 +368,14 @@ fun MyNotesApp() {
             bottom = (if (c.activeId != null && isPhoneWidth() && !c.focusMode && !c.readOnly) PHONE_DOCK_SPACE else 16.dp) +
                 // فوق شريط الاستماع كي لا تغطي أزراره
                 (if (AudioNotes.playing?.let { it.docId == c.activeId || it.docId == c.splitId } == true) 64.dp else 0.dp) +
-                (if (UndoBar.current != null) 84.dp else 0.dp)
+                (if (UndoBar.current != null) 84.dp else 0.dp) +
+                // فوق شريط التحديد السفلي في المكتبة
+                (if (c.activeId == null) SelectionDockState.space else 0.dp)
         )
         UndoBarHost(
             Modifier.align(Alignment.BottomCenter),
-            bottom = if (c.activeId != null && isPhoneWidth() && !c.focusMode && !c.readOnly) PHONE_DOCK_SPACE else 24.dp
+            bottom = if (c.activeId != null && isPhoneWidth() && !c.focusMode && !c.readOnly) PHONE_DOCK_SPACE
+                else if (c.activeId == null && SelectionDockState.space > 0.dp) SelectionDockState.space else 24.dp
         )
     }
     if (c.settingsOpen) SettingsDialog(onDismiss = { c.settingsOpen = false })

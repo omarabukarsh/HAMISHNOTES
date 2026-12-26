@@ -761,7 +761,7 @@ struct SideTray: View {
                                     trayIcon(k).frame(width: 56, height: 56)
                                         .background(RoundedRectangle(cornerRadius: 12).fill(Palette.surface))
                                 }
-                                .trayDraggable(open + ":" + k, .sticker(k))
+                                .trayDraggable(.sticker(k))
                                 .accessibilityIdentifier("tray-sticker-" + k)
                                 .contextMenu {
                                     Button(role: .destructive) { prefs.deleteWithUndo(k) } label: { Label(L("حذف", "Delete"), systemImage: "trash") }
@@ -1009,7 +1009,7 @@ private struct GalleryTile: View {
             .clipShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
-        .trayDraggable("photo:" + asset.localIdentifier, .photo(asset))
+        .trayDraggable(.photo(asset))
         .onAppear { if image == nil { PhotoGallery.shared.thumb(asset) { img in DispatchQueue.main.async { if let i = img { image = i } } } } }
     }
 }

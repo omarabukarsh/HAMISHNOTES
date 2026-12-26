@@ -10,14 +10,25 @@ enum TrayPayload {
     case photo(PHAsset)
 }
 
-/// العناصر الظاهرة في الدرج وأماكنها في النافذة، ليعرف السحب ما تحت الإصبع.
+/// العناصر الظاهرة في الدرج، ليعرف السحب ما تحت الإصبع. المكان يُقرأ من الشاشة لحظة السحب:
+/// قائمة أماكن محفوظة كانت تنقص بعد تبديل التبويب، فيتحرك الدرج بدل حمل العنصر.
 final class TrayDrag {
     static let shared = TrayDrag()
     weak var session: DocSession?
-    fileprivate var items: [String: (frame: CGRect, payload: TrayPayload)] = [:]
+    fileprivate let marks = NSHashTable<Mark>.weakObjects()
 
-    fileprivate func item(at p: CGPoint) -> (frame: CGRect, payload: TrayPayload)? {
-        items.values.first { $0.frame.contains(p) }
+    /// علامة خلف كل عنصر، بحجمه.
+    final class Mark: UIView {
+        var payload: TrayPayload?
+    }
+
+    func item(at p: CGPoint) -> (frame: CGRect, payload: TrayPayload)? {
+        for m in marks.allObjects {
+            guard m.window != nil, let pl = m.payload else { continue }
+            let f = m.convert(m.bounds, to: nil)
+            if f.contains(p) { return (f, pl) }
+        }
+        return nil
     }
 
     /// ما يتبع الإصبع عند سحب ملصق: رسمه وحده، بلا خلفية الخانة ولا ظل.
@@ -34,10 +45,21 @@ final class TrayDrag {
 
 extension View {
     /// عنصر في الدرج يمكن سحبه جانبًا إلى الصفحة.
-    func trayDraggable(_ id: String, _ payload: TrayPayload) -> some View {
-        onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { TrayDrag.shared.items[id] = ($0, payload) }
-            .onDisappear { TrayDrag.shared.items[id] = nil }
+    func trayDraggable(_ payload: TrayPayload) -> some View { background(TrayMark(payload: payload)) }
+}
+
+private struct TrayMark: UIViewRepresentable {
+    let payload: TrayPayload
+
+    func makeUIView(context: Context) -> TrayDrag.Mark {
+        let v = TrayDrag.Mark()
+        v.isUserInteractionEnabled = false
+        v.payload = payload
+        TrayDrag.shared.marks.add(v)
+        return v
     }
+
+    func updateUIView(_ v: TrayDrag.Mark, context: Context) { v.payload = payload }
 }
 
 /// يُوضع داخل محتوى ScrollView الدرج: يضيف إلى ScrollView سحبًا جانبيًا، والتمرير ينتظر حتى يتبيّن الاتجاه.

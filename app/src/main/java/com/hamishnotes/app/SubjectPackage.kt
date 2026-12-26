@@ -191,7 +191,7 @@ object SubjectPackage {
      * يكتب الحزمة. لا يُغيَّر مستوى الضغط بين الملفات أبدًا: تغييره على أندرويد أفسد أول ملف بعده
      * في نسخ سابقة (حُفظ ملف «تالف» لا يُستورد). الملفات المضغوطة أصلًا تُخزَّن بلا ضغط.
      */
-    private fun writeZip(out: OutputStream, manifest: JSONObject, items: List<List<Item>>, covers: List<List<Item>>, task: AppController.BgTask): Int {
+    private fun writeZip(out: OutputStream, manifest: JSONObject, items: List<List<Item>>, covers: List<List<Item>>, task: AppController.BgTask, step: (Int, Float) -> Unit): Int {
         var entries = 0
         ZipOutputStream(BufferedOutputStream(out, 256 * 1024)).use { zip ->
             zip.putNextEntry(ZipEntry(MANIFEST))
@@ -201,7 +201,7 @@ object SubjectPackage {
             val buf = ByteArray(256 * 1024)
             for ((i, list) in items.withIndex()) {
                 if (task.cancelled) throw Cancelled()
-                task.step(i, 0f)
+                step(i, 0f)
                 val all = list + covers[i]
                 val total = all.sumOf { it.length }.coerceAtLeast(1L)
                 var done = 0L
@@ -235,7 +235,7 @@ object SubjectPackage {
                             zip.write(buf, 0, n)
                             done += n
                             val p = (done * 100 / total).toInt()
-                            if (p != lastP) { lastP = p; task.step(i, p / 100f * 0.95f) }
+                            if (p != lastP) { lastP = p; step(i, p / 100f * 0.95f) }
                         }
                     }
                     zip.closeEntry()
@@ -247,7 +247,7 @@ object SubjectPackage {
     }
 
     /** يعيد قراءة الحزمة كاملة بعد كتابتها (كل ملف بالـ CRC). يعيد عدد الملفات السليمة، أو يرمي إن وُجد تلف. */
-    private fun verify(open: () -> InputStream?, expected: Int, task: AppController.BgTask, step: Int): Boolean {
+    private fun verify(open: () -> InputStream?, expected: Int, task: AppController.BgTask, step: (Float) -> Unit): Boolean {
         val ins = try { open() } catch (t: Throwable) { null } ?: return true // لا يسمح المكان بالقراءة: لا نفحص
         var n = 0
         ZipInputStream(BufferedInputStream(ins, 256 * 1024)).use { z ->
@@ -257,11 +257,149 @@ object SubjectPackage {
                 z.nextEntry ?: break
                 while (z.read(buf) >= 0) { }
                 n++
-                task.step(step, (n.toFloat() / expected).coerceAtMost(1f))
+                step((n.toFloat() / expected).coerceAtMost(1f))
             }
         }
         if (n != expected) throw java.util.zip.ZipException("verify: $n of $expected entries")
         return true
+    }
+
+    /** ما يُكتب في ملف مادة واحدة: يُجمع على الخيط الرئيسي، ثم يُكتب ويُفحص في الخلفية. */
+    private class Pack(val scope: String, val parts: Parts, val docs: List<DocEntry>) {
+        private val subject = subjectOf(scope)
+        private val sections = sectionsIn(scope).map { rel(subject, it) }.filter { it.isNotEmpty() }
+        private val exam = if (parts.exam) c.examDates[subject] else null
+        private val cards = if (parts.cards) CardDeck.loose.filter { inFolder(it.folder, scope) }.toList() else emptyList()
+
+        /** step: رقم المستند (وبعدها الفحص) ونسبته. */
+        fun write(out: OutputStream, reopen: () -> InputStream?, task: AppController.BgTask, step: (Int, Float) -> Unit) {
+            val items = docs.mapIndexed { i, e -> docItems(i, e, parts) }
+            val coversDone = HashSet<String>()
+            val covers = docs.map { e ->
+                if (parts.covers) coverNames(e).filter { coversDone.add(it) }.flatMap { coverItems(it) } else emptyList()
+            }
+            val m = JSONObject()
+                .put("format", FORMAT)
+                .put("version", VERSION)
+                .put("mode", if (parts.any) "full" else "files")
+                .put("subject", subject)
+                .put("sections", JSONArray(sections))
+                .put("docCards", parts.cards)
+            if (scope != subject) m.put("folder", rel(subject, scope))
+            if (exam != null) m.put("exam", exam)
+            m.put("cards", JSONArray().apply {
+                cards.forEach { l ->
+                    put(JSONObject().put("f", l.card.front).put("b", l.card.back).put("folder", rel(subject, l.folder)))
+                }
+            })
+            m.put("docs", JSONArray().apply {
+                docs.forEachIndexed { i, e ->
+                    val o = JSONObject()
+                        .put("name", e.name)
+                        .put("ext", e.type.ext)
+                        .put("folder", rel(subject, e.folder))
+                        .put("size", repo.file(e).length())
+                        .put("bytes", items[i].sumOf { it.length })
+                        .put("pages", e.pageCount)
+                        .put("note", e.isNote)
+                        .put("map", e.isMap)
+                        .put("paper", e.paper)
+                    if (parts.covers) o.put(
+                        "cover", JSONObject()
+                            .put("color", e.coverColor)
+                            .put("style", e.coverStyle)
+                            .put("kind", e.coverKind)
+                            .put("image", e.coverImage)
+                            .put("flags", e.coverFlags)
+                            .put("page", e.coverPage)
+                            .let { StickerSet.write(it, e.stickers) }
+                    )
+                    put(o)
+                }
+            })
+            val entries = writeZip(out, m, items, covers, task, step)
+            step(docs.size, 0f)
+            verify(reopen, entries, task) { step(docs.size, it) }
+        }
+    }
+
+    /** المستندات التي تُشارك من [scope] مع كل ما كُتب فيها (بلا المقفلة). */
+    fun docsIn(scope: String): List<DocEntry> = docsOf(c.library.toList(), scope, Parts())
+
+    /**
+     * مشاركة عدة مواد أو مجلدات دفعة واحدة: ملف مستقل لكل واحدة بكل ما فيها، ومعها [docIds] بصيغة PDF.
+     */
+    fun exportMany(context: Context, scopes: List<String>, docIds: List<String>) {
+        c.flush()
+        val packs = scopes.map { Pack(it, Parts(), docsIn(it)) }.filter { it.docs.isNotEmpty() }
+        val pdfs = c.library.filter { it.id in docIds && (!it.locked || it.id in c.unlocked) }
+        val total = packs.size + pdfs.size
+        if (total == 0) {
+            c.say(MsgKind.ERROR, L("لا توجد ملفات هنا", "There are no files here"))
+            return
+        }
+        // أسماء غير مكررة داخل المجموعة
+        val used = HashSet<String>()
+        fun unique(base: String, ext: String): String {
+            var name = "$base.$ext"
+            var n = 2
+            while (!used.add(name.lowercase())) name = "$base (${n++}).$ext"
+            return name
+        }
+        val names = packs.map { unique(fileName(it.scope).removeSuffix(".$EXT"), EXT) } + pdfs.map { unique(safeName(it.name), "pdf") }
+        val task = c.startBg(true, L("مشاركة $total ملفات", "Sharing {1} files", total), names) ?: return
+        val app = context.applicationContext
+        c.scope.launch {
+            val done = ArrayList<File>()
+            var failed = 0
+            try {
+                val dir = withContext(Dispatchers.IO) { File(app.cacheDir, "share/subject").apply { mkdirs(); listFiles()?.forEach { it.delete() } } }
+                for (i in names.indices) {
+                    if (task.cancelled) throw Cancelled()
+                    task.step(i, 0f)
+                    val f = File(dir, names[i])
+                    try {
+                        if (i < packs.size) withContext(Dispatchers.IO) {
+                            val p = packs[i]
+                            p.write(f.outputStream(), { f.inputStream() }, task) { k, part -> task.step(i, (k + part) / (p.docs.size + 1)) }
+                        } else c.docPdf(context, pdfs[i - packs.size].id, f) { task.step(i, it) }
+                        done.add(f)
+                    } catch (x: Cancelled) {
+                        throw x
+                    } catch (x: kotlinx.coroutines.CancellationException) {
+                        throw x
+                    } catch (t: Throwable) {
+                        android.util.Log.e(TAG, "export failed", t)
+                        f.delete()
+                        failed++
+                    }
+                }
+                if (task.cancelled) throw Cancelled()
+                if (done.isNotEmpty()) {
+                    val uris = ArrayList(done.map { androidx.core.content.FileProvider.getUriForFile(app, app.packageName + ".files", it) })
+                    val send = (if (uris.size == 1) android.content.Intent(android.content.Intent.ACTION_SEND).putExtra(android.content.Intent.EXTRA_STREAM, uris[0])
+                    else android.content.Intent(android.content.Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, uris))
+                        .setType(if (pdfs.isEmpty()) "application/octet-stream" else "*/*")
+                        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    // إذن القراءة لكل الملفات، لا لأولها فقط
+                    send.clipData = android.content.ClipData.newRawUri("", uris[0]).apply { uris.drop(1).forEach { addItem(android.content.ClipData.Item(it)) } }
+                    app.startActivity(
+                        android.content.Intent.createChooser(send, L("مشاركة عبر", "Share via")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+                if (failed > 0) c.say(MsgKind.ERROR, L("تعذر تجهيز $failed من الملفات", "Could not prepare {1} of the files", failed))
+            } catch (x: Cancelled) {
+                done.forEach { it.delete() }
+                c.say(MsgKind.TIP, L("أُلغيت المشاركة", "Sharing was cancelled"))
+            } catch (x: kotlinx.coroutines.CancellationException) {
+                throw x
+            } catch (t: Throwable) {
+                android.util.Log.e(TAG, "export failed", t)
+                c.say(MsgKind.ERROR, L("تعذر تجهيز الملفات", "Could not prepare the files"))
+            } finally {
+                c.endBg(task)
+            }
+        }
     }
 
     /**
@@ -270,7 +408,6 @@ object SubjectPackage {
      */
     fun export(context: Context, scope: String, parts: Parts, saveUri: Uri?) {
         c.flush()
-        val subject = subjectOf(scope)
         val docs = docsOf(c.library.toList(), scope, parts)
         val label = leafOf(scope)
         if (docs.isEmpty()) {
@@ -283,68 +420,20 @@ object SubjectPackage {
             if (saveUri == null) L("مشاركة $label", "Sharing {1}", label) else L("حفظ $label", "Saving {1}", label),
             docs.map { it.name } + checking
         ) ?: return
-        val sections = sectionsIn(scope).map { rel(subject, it) }.filter { it.isNotEmpty() }
-        val exam = if (parts.exam) c.examDates[subject] else null
-        val cards = if (parts.cards) CardDeck.loose.filter { inFolder(it.folder, scope) }.toList() else emptyList()
+        val pack = Pack(scope, parts, docs)
         val app = context.applicationContext
         c.scope.launch {
             var tmp: File? = null
             try {
                 withContext(Dispatchers.IO) {
-                    val items = docs.mapIndexed { i, e -> docItems(i, e, parts) }
-                    val coversDone = HashSet<String>()
-                    val covers = docs.map { e ->
-                        if (parts.covers) coverNames(e).filter { coversDone.add(it) }.flatMap { coverItems(it) } else emptyList()
-                    }
-                    val m = JSONObject()
-                        .put("format", FORMAT)
-                        .put("version", VERSION)
-                        .put("mode", if (parts.any) "full" else "files")
-                        .put("subject", subject)
-                        .put("sections", JSONArray(sections))
-                        .put("docCards", parts.cards)
-                    if (scope != subject) m.put("folder", rel(subject, scope))
-                    if (exam != null) m.put("exam", exam)
-                    m.put("cards", JSONArray().apply {
-                        cards.forEach { l ->
-                            put(JSONObject().put("f", l.card.front).put("b", l.card.back).put("folder", rel(subject, l.folder)))
-                        }
-                    })
-                    m.put("docs", JSONArray().apply {
-                        docs.forEachIndexed { i, e ->
-                            val o = JSONObject()
-                                .put("name", e.name)
-                                .put("ext", e.type.ext)
-                                .put("folder", rel(subject, e.folder))
-                                .put("size", repo.file(e).length())
-                                .put("bytes", items[i].sumOf { it.length })
-                                .put("pages", e.pageCount)
-                                .put("note", e.isNote)
-                                .put("map", e.isMap)
-                                .put("paper", e.paper)
-                            if (parts.covers) o.put(
-                                "cover", JSONObject()
-                                    .put("color", e.coverColor)
-                                    .put("style", e.coverStyle)
-                                    .put("kind", e.coverKind)
-                                    .put("image", e.coverImage)
-                                    .put("flags", e.coverFlags)
-                                    .put("page", e.coverPage)
-                                    .let { StickerSet.write(it, e.stickers) }
-                            )
-                            put(o)
-                        }
-                    })
                     val out: OutputStream = if (saveUri != null) {
                         app.contentResolver.openOutputStream(saveUri, "wt") ?: throw IllegalStateException("no output")
                     } else {
                         val dir = File(app.cacheDir, "share/subject").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
                         File(dir, fileName(scope)).also { tmp = it }.outputStream()
                     }
-                    val entries = writeZip(out, m, items, covers, task)
-                    task.step(docs.size, 0f)
                     val t = tmp
-                    verify({ if (t != null) t.inputStream() else app.contentResolver.openInputStream(saveUri!!) }, entries, task, docs.size)
+                    pack.write(out, { if (t != null) t.inputStream() else app.contentResolver.openInputStream(saveUri!!) }, task, task::step)
                 }
                 val f = tmp
                 if (f != null) {

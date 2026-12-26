@@ -1,5 +1,13 @@
 package com.hamishnotes.app
 
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -132,7 +140,11 @@ fun CoverArt(styleId: Int, color: Color, title: String?, modifier: Modifier = Mo
     CoverArt(CoverSpec(styleId, color.toArgb()), title, modifier)
 
 @Composable
-fun CoverArt(spec: CoverSpec, title: String?, modifier: Modifier = Modifier, fallback: androidx.compose.ui.graphics.ImageBitmap? = null) {
+fun CoverArt(
+    spec: CoverSpec, title: String?, modifier: Modifier = Modifier, fallback: androidx.compose.ui.graphics.ImageBitmap? = null,
+    /** ما بين الغلاف والاسم (الملصقات): يُقص منه مكان الاسم، فيظهر فيه الغلاف نفسه. */
+    under: (@Composable () -> Unit)? = null
+) {
     val st = Covers.style(spec.style)
     // fallback: صورة تُعرض ما دامت صورة الغلاف غير موجودة (مثل أول صفحة من ملف لم يُستورد بعد)
     val img = if (spec.kind != Covers.KIND_DESIGN) rememberCoverImage(spec.image) ?: fallback else null
@@ -157,6 +169,17 @@ fun CoverArt(spec: CoverSpec, title: String?, modifier: Modifier = Modifier, fal
             Covers.KIND_IMAGE -> flags and Covers.F_TITLE != 0
             else -> false
         }
+        val name = remember { mutableStateOf<TextLayoutResult?>(null) }
+        val nameAt = remember { mutableStateOf(Offset.Zero) }
+        if (under != null) {
+            val plate = showTitle && StickerSet.labelOnTop(spec.style, kind)
+            Box(Modifier.matchParentSize().then(if (!showTitle) Modifier else Modifier.drawWithContent {
+                val s = size.width / Covers.BOX_W
+                val hole = if (plate) labelPlate(s) else name.value?.let { nameHole(it, nameAt.value, s) }
+                if (hole == null) drawContent()
+                else clipPath(Path().apply { addRoundRect(hole) }, ClipOp.Difference) { this@drawWithContent.drawContent() }
+            })) { under() }
+        }
         if (showTitle) {
             val onImage = kind == Covers.KIND_IMAGE
             val left = if (onImage) (if (flags and Covers.F_SPINE != 0) 34f else 18f) else coverLeft(st)
@@ -179,12 +202,30 @@ fun CoverArt(spec: CoverSpec, title: String?, modifier: Modifier = Modifier, fal
                 fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 textAlign = if (deco == Covers.Deco.DIAMOND || onLabel) TextAlign.Center else TextAlign.End,
                 style = if (onImage) TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1f), 6f)) else TextStyle.Default,
+                onTextLayout = { if (under != null) name.value = it },
                 modifier = Modifier.align(Alignment.TopStart)
                     .offset(x = u * (if (onLabel) left + 6f else left), y = u * centerY - (fs * 0.62f).dp)
                     .width(u * (164f - left - inset - if (onLabel) 12f else 0f))
+                    .onPlaced { if (under != null) nameAt.value = it.positionInParent() }
             )
         }
     }
+}
+
+/** بطاقة الاسم في «بملصق». */
+private fun labelPlate(s: Float) = RoundRect(Rect(Offset(34f * s, 34f * s), Size(112f * s, 48f * s)), CornerRadius(5f * s))
+
+/** مكان الكلمات المكتوبة فعلًا (لا عرض السطر كله) بهامش صغير. */
+private fun nameHole(t: TextLayoutResult, at: Offset, s: Float): RoundRect? {
+    if (t.lineCount == 0) return null
+    val l = t.getLineLeft(0); val r = t.getLineRight(0)
+    if (r - l < 1f) return null
+    return RoundRect(
+        Rect(
+            at.x + maxOf(0f, l) - 3f * s, at.y + t.getLineTop(0) - 1f * s,
+            at.x + minOf(t.size.width.toFloat(), r) + 3f * s, at.y + t.getLineBottom(0) + 1f * s
+        ), CornerRadius(4f * s)
+    )
 }
 
 private fun coverLeft(st: Covers.Style) = when (st.spine) {

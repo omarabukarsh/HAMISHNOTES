@@ -77,14 +77,14 @@ class ShapeGestureTest {
     }
 
     /** يسحب القلم عبر نقاط بإحداثيات الصفحة. */
-    private fun pen(vararg at: Pair<Float, Float>, holdAt: Int = -1, mid: () -> Unit = {}) {
+    private fun pen(vararg at: Pair<Float, Float>, holdAt: Int = -1, finger: Boolean = false, mid: () -> Unit = {}) {
         val r = s.pageWindowRects[0]!!
         val t0 = SystemClock.uptimeMillis()
         var n = 0
         fun send(action: Int, x: Float, y: Float) {
-            val p = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_STYLUS })
+            val p = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = if (finger) MotionEvent.TOOL_TYPE_FINGER else MotionEvent.TOOL_TYPE_STYLUS })
             val c = arrayOf(MotionEvent.PointerCoords().apply { this.x = r.left + x * r.width; this.y = r.top + y * r.width; pressure = 0.5f; size = 1f })
-            val e = MotionEvent.obtain(t0, t0 + 10L * n++, action, 1, p, c, 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_STYLUS, 0)
+            val e = MotionEvent.obtain(t0, t0 + 10L * n++, action, 1, p, c, 0, 0, 1f, 1f, 0, 0, if (finger) android.view.InputDevice.SOURCE_TOUCHSCREEN else android.view.InputDevice.SOURCE_STYLUS, 0)
             rule.runOnUiThread { rule.activity.window.decorView.dispatchTouchEvent(e) }
             rule.waitForIdle()
         }
@@ -115,6 +115,31 @@ class ShapeGestureTest {
 
     private val ink get() = s.annotations[0] ?: emptyList()
     private fun near(e: Float, a: Float, d: Float = 0.004f) = assertTrue("$e ~ $a", abs(e - a) < d)
+
+    /** الملصق والصورة المحددان: التكبير من أي زاوية والمقابلة ثابتة، والتدوير من المقبض، وخطوة تراجع لكل سحبة. */
+    @Test fun pictureResizesFromEveryCornerAndTurns() {
+        PenPrefs.shapeActive = false
+        val im = ImageItem("i", "x.png", 0, 0.35f, 0.45f, 0.3f, 1.5f)
+        s.addImage(im); s.selectedImageId = "i"; settle()
+        fun now() = s.images[0]!!.single { it.id == "i" }
+        fun p(o: androidx.compose.ui.geometry.Offset) = o.x to o.y
+        for (i in 0..3) {
+            val from = ImageFrame.corner(im, i)
+            pen(p(from), p(from + (from - im.center) * 0.4f), finger = true)
+            assertTrue("$i ${now()}", now().w > im.w * 1.1f)
+            near(0f, (ImageFrame.corner(im, (i + 2) % 4) - ImageFrame.corner(now(), (i + 2) % 4)).getDistance())
+            s.undo(); assertEquals(im, now()); s.selectedImageId = "i"; settle()
+        }
+        val stem = with(rule.density) { ImageFrame.STEM.toPx() } / s.pageWindowRects[0]!!.width
+        val k = ImageFrame.turnKnob(im, false, stem)
+        pen(p(k), p(im.center + turned(k - im.center, 40f)), finger = true)
+        near(40f, now().rot, 0.5f); near(0f, (now().center - im.center).getDistance())
+        // المحفوظ يعود بدورانه، وغير المدوّر يُكتب كما كان
+        val back = AppController.repo.parseDocData(AppController.repo.docDataJson(DocData(emptyMap(), s.images))).images.getValue(0).single()
+        near(now().rot, back.rot, 0.01f)
+        pen(p(im.center), p(im.center + androidx.compose.ui.geometry.Offset(0.1f, 0.05f)), finger = true)
+        near(im.center.x + 0.1f, now().center.x, 0.02f); near(40f, now().rot, 0.5f)
+    }
 
     @Test fun joinedLinesShareTheirEndAndAFreeEndMoves() {
         PenPrefs.changeShapeKind(ShapeKind.JOINT)

@@ -90,4 +90,24 @@ class StickerArtTest {
         assertEquals(6, study.takeWhile { it.kind == 'c' }.size)
         assertTrue(study.size > 6 && study.drop(6).all { it.kind == 'e' })
     }
+
+    @Test fun lastUsedComesFirstAndDeletedOnesReturn() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        StickerStore.init(app)
+        val list = StickerStore.categories.first().second
+        val ids = list.map { it.id }
+        assertEquals(ids.size, ids.toSet().size)
+        fun shown() = StickerStore.shown(list, StickerStore.ranks()) { it.id }.map { it.id }
+        assertEquals(ids, shown())
+        StickerStore.used(ids[3]); StickerStore.used(ids[1])
+        assertEquals(listOf(ids[1], ids[3]) + ids.filter { it != ids[1] && it != ids[3] }, shown())
+        StickerStore.hide(ids[0])
+        assertFalse(ids[0] in shown())
+        // يبقى بعد إغلاق التطبيق
+        StickerStore.init(app)
+        assertEquals(ids[1], shown().first()); assertFalse(ids[0] in shown())
+        StickerStore.restoreAll()
+        assertEquals(ids.toSet(), shown().toSet())
+        UndoBar.commitNow()
+    }
 }

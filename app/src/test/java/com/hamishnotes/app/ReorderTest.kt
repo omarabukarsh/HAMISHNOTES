@@ -6,6 +6,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -20,7 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** ترتيب المواد والمجلدات بالضغط المطوّل ثم السحب: القائمة الجانبية والصفحة، لكل منهما ترتيبه المحفوظ. */
+/** ترتيب المواد والمجلدات بالسحب في القائمة الجانبية (واحد في المكانين)، وتحديدها بالضغط المطوّل والسحب في الصفحة. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w1200dp-h900dp-land")
 class ReorderTest {
@@ -45,10 +46,8 @@ class ReorderTest {
         rule.waitForIdle()
     }
 
-    @Suppress("UNCHECKED_CAST")
     private fun clear() {
-        (c::class.java.getDeclaredField("pageOrder").run { isAccessible = true; get(c) } as MutableList<String>).clear()
-        c.folders.clear(); c.sections.clear(); c.expandedSubjects.clear(); c.library.clear(); c.libraryFolder = null
+        c.folders.clear(); c.sections.clear(); c.expandedSubjects.clear(); c.library.clear(); c.libraryFolder = null; c.selection.end()
     }
 
     @After fun done() = clear()
@@ -72,42 +71,71 @@ class ReorderTest {
         assertEquals(listOf("c", "x", "a", "b"), applyOrder(listOf("a", "x", "b", "c"), listOf("c", "a", "b", "gone")))
     }
 
-    @Test fun sidebarDragLeavesThePageAlone() {
+    @Test fun sidebarDragOrdersThePageToo() {
         setUp()
         drag(side("Aaa"), at(side("Ccc")) - at(side("Aaa")))
         assertEquals(listOf("Bbb", "Ccc", "Aaa", "Ddd"), c.folders.toList())
-        assertEquals(listOf("Aaa", "Bbb", "Ccc", "Ddd"), c.pageFolders())
         assertTrue(at(side("Aaa")).y > at(side("Ccc")).y)
-        assertTrue(at(page("Aaa")).x < at(page("Bbb")).x)
+        assertTrue(at(page("Aaa")).x > at(page("Ccc")).x && at(page("Aaa")).x < at(page("Ddd")).x)
         assertEquals("[\"Bbb\",\"Ccc\",\"Aaa\",\"Ddd\"]", prefs.getString("folders", ""))
-        assertEquals("[\"Aaa\",\"Bbb\",\"Ccc\",\"Ddd\"]", prefs.getString("page_order", ""))
+        assertTrue(!prefs.contains("page_order"))
     }
 
-    @Test fun pageDragLeavesTheSidebarAlone() {
+    @Test fun pageDragSelectsWithoutReordering() {
         setUp()
-        drag(page("Ddd"), at(page("Aaa")) - at(page("Ddd")))
-        assertEquals(listOf("Ddd", "Aaa", "Bbb", "Ccc"), c.pageFolders())
+        page("Bbb").performTouchInput { down(center); advanceEventTime(700); move() }
+        rule.waitForIdle()
+        // يُحدد والإصبع ما زال على الشاشة
+        assertEquals(listOf("Bbb"), c.selection.topFolders())
+        page("Bbb").performTouchInput { up() }
+        rule.waitForIdle()
+        drag(page("Ddd"), at(page("Ccc")) - at(page("Ddd")))
+        assertEquals(setOf("Bbb", "Ccc", "Ddd"), c.selection.topFolders().toSet())
         assertEquals(listOf("Aaa", "Bbb", "Ccc", "Ddd"), c.folders.toList())
         assertEquals(null, c.libraryFolder)
-        // مادة جديدة تأتي آخرًا في المكانين، والتسمية تحفظ المكان
-        c.addFolder("New"); c.renameFolder("Aaa", "Zzz")
-        assertEquals(listOf("Ddd", "Zzz", "Bbb", "Ccc", "New"), c.pageFolders())
-        assertEquals(listOf("Zzz", "Bbb", "Ccc", "Ddd", "New"), c.folders.toList())
     }
 
-    @Test fun rightToLeftPage() {
+    @Test fun draggingBackUnselectsRightToLeft() {
         setUp(rtl = true)
         assertTrue(at(page("Aaa")).x > at(page("Bbb")).x)
-        drag(page("Aaa"), at(page("Bbb")) - at(page("Aaa")))
-        assertEquals(listOf("Bbb", "Aaa", "Ccc", "Ddd"), c.pageFolders())
+        val step = at(page("Bbb")) - at(page("Aaa"))
+        drag(page("Aaa"), step * 2f, lift = false)
+        assertEquals(setOf("Aaa", "Bbb", "Ccc"), c.selection.topFolders().toSet())
+        page("Aaa").performTouchInput { repeat(10) { moveBy(-step / 10f) }; up() }
+        rule.waitForIdle()
+        assertEquals(setOf("Aaa", "Bbb"), c.selection.topFolders().toSet())
     }
 
-    @Test fun tilesWrapOntoLines() {
+    @Test fun selectionFollowsTheLines() {
         val names = (10..29).map { "S$it" }
         setUp(names)
         val to = names.first { at(page(it)).y > at(page("S10")).y + 20 }
         drag(page("S10"), at(page(to)) - at(page("S10")))
-        assertEquals(names.indexOf(to), c.pageFolders().indexOf("S10"))
+        assertEquals(names.take(names.indexOf(to) + 1), c.selection.topFolders())
+    }
+
+    @Test fun tapOnTheCardOpensAndTheCircleSelects() {
+        setUp()
+        page("Ddd").performTouchInput { down(center); advanceEventTime(700); move(); up() }
+        rule.waitForIdle()
+        page("Aaa").performTouchInput { click() }
+        rule.waitForIdle()
+        assertEquals("Aaa", c.libraryFolder)
+        assertEquals(listOf("Ddd"), c.selection.topFolders())
+        assertTrue(c.selection.on)
+    }
+
+    @Test fun dotsOpenTheSameMenuOnThePage() {
+        setUp()
+        val dots = rule.onAllNodes(androidx.compose.ui.test.hasContentDescription(L("خيارات المجلد", "Folder options")), useUnmergedTree = true)
+        assertEquals(4, dots.fetchSemanticsNodes().size)
+        dots[1].performTouchInput { click() }
+        rule.waitForIdle()
+        assertEquals(1, rule.onAllNodes(hasText(L("حذف الموضوع…", "Delete topic…"))).fetchSemanticsNodes().size)
+        assertEquals(null, c.libraryFolder)
+        rule.onNode(hasText(L("تسمية", "Rename"))).performTouchInput { click() }
+        rule.waitForIdle()
+        assertEquals(1, rule.onAllNodes(hasText(L("إعادة تسمية الموضوع", "Rename topic"))).fetchSemanticsNodes().size)
     }
 
     @Test fun foldersInsideASubject() {
@@ -115,26 +143,37 @@ class ReorderTest {
         c.toggleSubjectExpanded("Aaa"); rule.waitForIdle()
         drag(side("One"), at(side("Two")) - at(side("One")))
         assertEquals(listOf("Aaa/Two", "Aaa/One", "Aaa/Three"), c.childrenOf("Aaa"))
-        assertEquals(listOf("Aaa/One", "Aaa/Two", "Aaa/Three"), c.pageChildren("Aaa"))
+        assertTrue(at(page("Two")).x < at(page("One")).x)
         assertEquals(listOf("Aaa", "Bbb", "Ccc", "Ddd"), c.folders.toList())
         drag(page("Three"), at(page("One")) - at(page("Three")))
-        assertEquals(listOf("Aaa/Three", "Aaa/One", "Aaa/Two"), c.pageChildren("Aaa"))
-        assertEquals(listOf("Aaa/Two", "Aaa/One", "Aaa/Three"), c.childrenOf("Aaa"))
+        assertEquals(setOf("Aaa/One", "Aaa/Three"), c.selection.topFolders().toSet())
+        c.selection.end()
         // مادة مفتوحة (أطول) تنتقل بمجلداتها
         drag(side("Bbb"), at(side("Aaa")) - at(side("Bbb")) - Offset(0f, 20f))
         assertEquals(listOf("Bbb", "Aaa", "Ccc", "Ddd"), c.folders.toList())
     }
 
-    @Test fun holdWithoutMovingOpensTheMenuOnRelease() {
+    @Test fun holdOpensTheMenuBeforeLiftingAndDraggingClosesIt() {
         setUp()
+        val rename = hasText(L("تسمية", "Rename"))
         side("Bbb").performTouchInput { down(center); advanceEventTime(700); move() }
         rule.waitForIdle()
-        val rename = hasText(L("تسمية", "Rename"))
-        assertEquals(0, rule.onAllNodes(rename).fetchSemanticsNodes().size)
+        assertEquals(1, rule.onAllNodes(rename).fetchSemanticsNodes().size)
         side("Bbb").performTouchInput { up() }
         rule.waitForIdle()
         assertEquals(1, rule.onAllNodes(rename).fetchSemanticsNodes().size)
         assertEquals(null, c.libraryFolder)
+    }
+
+    @Test fun draggingAfterTheMenuOpensClosesItAndReorders() {
+        setUp()
+        val by = at(side("Ccc")) - at(side("Aaa"))
+        side("Aaa").performTouchInput { down(center); advanceEventTime(700); move() }
+        rule.waitForIdle()
+        side("Aaa").performTouchInput { repeat(10) { moveBy(by / 10f) }; advanceEventTime(50); up() }
+        rule.waitForIdle()
+        assertEquals(0, rule.onAllNodes(hasText(L("تسمية", "Rename"))).fetchSemanticsNodes().size)
+        assertEquals(listOf("Bbb", "Ccc", "Aaa", "Ddd"), c.folders.toList())
     }
 
     @Test fun tapStillOpensAndQuickSwipeDoesNotReorder() {

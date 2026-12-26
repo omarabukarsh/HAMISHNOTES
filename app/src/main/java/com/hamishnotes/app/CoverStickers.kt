@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -199,13 +200,15 @@ fun CoverStickerBoard(
     val labelTop = StickerSet.labelOnTop(entry.coverStyle, entry.coverKind)
     val label by rememberUpdatedState(labelTop)
     var live by remember { mutableStateOf<CoverSticker?>(null) }
+    // أثناء السحب يظهر الملصق وحده، والإطار والمقابض تعود عند رفع الإصبع
+    var bare by remember { mutableStateOf(false) }
     val hint = L("اسحب الملصق لتحريكه", "Drag a sticker to move it")
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
     BoxWithConstraints(Modifier.width(width)) {
         val w = maxWidth
         val u = w / Covers.BOX_W
-        NotebookCover(entry.copy(stickers = emptyList()), Modifier.fillMaxWidth(), fallback = fallback)
-        Box(Modifier.matchParentSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+        NotebookCover(entry.copy(stickers = emptyList()), Modifier.fillMaxWidth(), fallback = fallback, stickerLayer = {
+        Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
             draft.stickers.forEachIndexed { i, raw ->
                 val s = StickerSet.place(raw, labelTop)
                 key(i, s.key) {
@@ -221,6 +224,7 @@ fun CoverStickerBoard(
                 }
             }
         }
+        })
         // المقابض واللمس فوق الغلاف وهامش حوله
         val accent = Lib.accent
         if (draft.stickers.isNotEmpty()) Canvas(
@@ -290,7 +294,7 @@ fun CoverStickerBoard(
                                 if (!moved && (v - v0).getDistance() > slop / 2f) moved = true
                                 if (moved && v0.getDistance() > 1f) {
                                     val a = Math.toDegrees((atan2(v.y, v.x) - atan2(v0.y, v0.x)).toDouble()).toFloat()
-                                    s = s0.copy(size = s0.size * v.getDistance() / v0.getDistance(), rot = snap(s0.rot + a)).fit()
+                                    s = s0.copy(size = s0.size * v.getDistance() / v0.getDistance(), rot = snapStraight(s0.rot + a)).fit()
                                 }
                             } else {
                                 held += e.calculatePan() / px
@@ -307,13 +311,15 @@ fun CoverStickerBoard(
                                 }
                             }
                             e.changes.forEach { it.consume() }
-                            if (moved) live = s
+                            if (moved) { live = s; bare = !turn }
                         }
                         if (moved && !canceled && i in draft.stickers.indices) draft.stickers[i] = s
                         live = null
+                        bare = false
                     }
                 }
         ) {
+            if (bare) return@Canvas
             val i = draft.picked
             val raw = draft.stickers.getOrNull(i) ?: return@Canvas
             val s = live ?: StickerSet.place(raw, labelTop)
@@ -372,7 +378,7 @@ private fun holds(s: CoverSticker, p: Offset): Boolean {
 }
 
 /** يثبت على الوضع المستقيم إن اقترب منه. */
-private fun snap(r: Float): Float {
+internal fun snapStraight(r: Float): Float {
     val n = Math.round(r / 90f) * 90f
     return if (abs(r - n) < 4f) n else r
 }

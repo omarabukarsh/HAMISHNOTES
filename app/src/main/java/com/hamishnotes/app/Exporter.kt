@@ -259,7 +259,14 @@ object Exporter {
                 try {
                     val img = com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(doc, bmp)
                     val h = item.w / item.aspect
-                    cs.drawImage(img, px(item.x), py(item.y + h), item.w * w, h * w)
+                    if (item.rot == 0f) cs.drawImage(img, px(item.x), py(item.y + h), item.w * w, h * w)
+                    else {
+                        // محور الصفحة في PDF إلى الأعلى، فالزاوية بالعكس
+                        cs.saveGraphicsState()
+                        cs.transform(com.tom_roush.pdfbox.util.Matrix.getRotateInstance(-Math.toRadians(item.rot.toDouble()), px(item.center.x), py(item.center.y)))
+                        cs.drawImage(img, -item.w * w / 2f, -h * w / 2f, item.w * w, h * w)
+                        cs.restoreGraphicsState()
+                    }
                 } finally {
                     bmp.recycle()
                 }
@@ -498,7 +505,10 @@ object Exporter {
             try {
                 val x = item.x * w
                 val y = item.y * w
+                c.save()
+                c.rotate(item.rot, item.center.x * w, item.center.y * w)
                 c.drawBitmap(bmp, null, RectF(x, y, x + item.w * w, y + item.w / item.aspect * w), p)
+                c.restore()
             } finally {
                 bmp.recycle()
             }

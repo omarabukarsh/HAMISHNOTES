@@ -157,14 +157,14 @@ fun LibraryScreen() {
         }
     }
     // تحديد أكثر من مستند (MyNotes Pro)
-    var selecting by remember { mutableStateOf(false) }
-    val selected = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    val sel = remember { c.selection.also { it.end() } }
+    val selecting = sel.on
     var moveMany by remember { mutableStateOf(false) }
     var shareMany by remember { mutableStateOf(false) }
     var deleteMany by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
-    // الرجوع أثناء التحديد يُنهي التحديد أولًا
-    androidx.activity.compose.BackHandler(enabled = selecting) { selected.clear(); selecting = false }
+    // الرجوع أثناء التحديد يُنهيه، وداخل مجلد يصعد إلى ما فوقه والتحديد باقٍ
+    androidx.activity.compose.BackHandler(enabled = selecting && c.libraryFolder == null) { sel.end() }
     // الكيبورد الفيزيائي: المستند المختار بالأسهم (إطار أزرق)
     var cursor by remember { mutableStateOf<String?>(null) }
     val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
@@ -193,6 +193,13 @@ fun LibraryScreen() {
         if (c.libraryFilter == LibraryFilter.RECENT && query.isEmpty())
             docs.firstOrNull { it.lastOpened > 0L }
         else null
+
+    // المجلدات المعروضة في هذه الصفحة («تحديد الكل» يشملها). مع «متابعة القراءة» يظهر بعضها فقط
+    val pageFolders: List<String> = when {
+        folder != null -> openSections
+        query.isNotEmpty() || resume != null || c.libraryFilter == LibraryFilter.RECENT -> emptyList()
+        else -> c.folders.toList()
+    }
 
     val docsNow by androidx.compose.runtime.rememberUpdatedState(docs)
     val scopeKeys = androidx.compose.runtime.rememberCoroutineScope()
@@ -252,11 +259,13 @@ fun LibraryScreen() {
         // لا يتسع سطر واحد للعنوان وأزراره: إجراءات التحديد في شريط سفلي، وعنوان «المستندات» في سطر وحده
         val narrow = maxWidth < 720.dp
         val favoriteMany = {
-            val list = c.library.filter { it.id in selected }
+            val list = sel.looseDocs()
             val allFav = list.all { it.favorite }
             list.filter { it.favorite == allFav }.forEach { c.toggleFavorite(it.id) }
         }
-        val duplicateMany = { c.library.filter { it.id in selected }.forEach { c.duplicate(it) }; selected.clear(); selecting = false }
+        val duplicateMany = { sel.looseDocs().forEach { c.duplicate(it) }; sel.end() }
+        val pickedFolders = if (selecting) sel.topFolders() else emptyList()
+        val pickedCount = if (selecting) pickedFolders.size + sel.looseDocs().size else 0
         val dockSpace = androidx.compose.animation.core.animateDpAsState(
             SelectionDockState.space, androidx.compose.animation.core.tween(Motion.ENTER), label = "dockSpace"
         )
@@ -279,27 +288,29 @@ fun LibraryScreen() {
                 ) { isSelecting ->
                     if (isSelecting) {
                         SelectionBar(
-                            count = selected.size,
-                            allSelected = docs.isNotEmpty() && docs.all { it.id in selected },
-                            onSelectAll = {
-                                if (docs.all { it.id in selected }) selected.clear()
-                                else docs.forEach { if (it.id !in selected) selected.add(it.id) }
-                            },
+                            count = pickedCount,
+                            docsOnly = pickedFolders.isEmpty(),
+                            allSelected = sel.allOf(docs, pageFolders),
+                            onSelectAll = { sel.toggleAll(docs, pageFolders) },
                             onFavorite = favoriteMany,
                             onDuplicate = duplicateMany,
                             onMove = { moveMany = true },
                             onDelete = { deleteMany = true },
-                            onDone = { selected.clear(); selecting = false },
+                            onDone = { sel.end() },
                             onShare = { shareMany = true },
                             narrow = narrow
                         )
                     } else {
                         LibraryHeader(
-                            wide, docs.size, startImport, onSelect = { selecting = true }, onSearch = { searchOpen = true },
+                            wide, docs.size, startImport, onSelect = { sel.on = true }, onSearch = { searchOpen = true },
                             onNewMap = { showNewMap = true }, onNewCard = { showNewCard = true },
                             phone = phone, onMenu = { drawerOpen = true }
                         ) { showNewNote = true }
                     }
+                }
+                // أثناء التحديد يبقى مسار المجلد ظاهرًا للخروج إلى غيره
+                if (selecting) c.libraryFolder?.let { f ->
+                    Box(Modifier.padding(start = if (wide) 28.dp else if (phone) 16.dp else 20.dp, end = 16.dp, bottom = 6.dp)) { FolderBreadcrumb(f) }
                 }
                 if (phone) PhoneCardsRow() else if (!wide) FilterRow()
                 c.libraryFolder?.let { f ->
@@ -341,25 +352,26 @@ fun LibraryScreen() {
                             horizontalArrangement = Arrangement.spacedBy(if (phone) 10.dp else 24.dp),
                             verticalArrangement = Arrangement.spacedBy(if (phone) 14.dp else 26.dp),
                             modifier = Modifier.fillMaxSize().dragToSelect(
-                                gridState, docs.map { it.id }, selected, selecting,
-                                onStart = { selecting = true }
+                                gridState, docs.map { it.id }, sel.docs, selecting,
+                                covered = { id -> id !in sel.docs && c.library.any { it.id == id && sel.hasDoc(it) } },
+                                onStart = { sel.on = true }
                             )
                         ) {
                             if (resume != null || (wide && c.libraryFolder == null && c.folders.isNotEmpty() && query.isEmpty())) {
                                 item(key = "resume", span = { GridItemSpan(maxLineSpan) }) {
-                                    ResumeRow(resume, wide, gridState)
+                                    ResumeRow(resume, wide, sel)
                                 }
                             }
-                            // الهاتف، «كل المستندات»: مجلدات المواد فوق الملفات في صف يُسحب أفقيًا
-                            if (phone && folder == null && c.libraryFilter == LibraryFilter.ALL && query.isEmpty() && c.folders.isNotEmpty()) {
+                            // بلا قائمة جانبية ثابتة، «كل المستندات»: مجلدات المواد فوق الملفات في صف يُسحب أفقيًا
+                            if (!wide && folder == null && c.libraryFilter == LibraryFilter.ALL && query.isEmpty() && c.folders.isNotEmpty()) {
                                 item(key = "phone-folders", span = { GridItemSpan(maxLineSpan) }) {
-                                    PhoneFolderRow()
+                                    PhoneFolderRow(phone, sel)
                                 }
                             }
                             // داخل المجلد: مجلداته الفرعية، ثم زر «مجلد جديد»
                             if (folder != null && query.isEmpty()) {
                                 item(key = "sections", span = { GridItemSpan(maxLineSpan) }) {
-                                    SectionFolders(folder, wide)
+                                    SectionFolders(folder, wide, sel)
                                 }
                             }
                             item(key = "docs-title", span = { GridItemSpan(maxLineSpan) }) {
@@ -395,11 +407,8 @@ fun LibraryScreen() {
                                     focused = e.id == cursor,
                                     entry = e,
                                     selecting = selecting,
-                                    selected = e.id in selected,
-                                    onToggleSelect = {
-                                        if (!selecting) selecting = true
-                                        if (e.id in selected) selected.remove(e.id) else selected.add(e.id)
-                                    },
+                                    selected = selecting && sel.hasDoc(e),
+                                    onToggleSelect = { sel.toggleDoc(e) },
                                     onOpen = { c.openDocument(e.id) },
                                     onFavorite = { c.toggleFavorite(e.id) },
                                     onRename = { renameTarget = e },
@@ -414,7 +423,7 @@ fun LibraryScreen() {
             }
         }
         SelectionDock(
-            visible = selecting && narrow, enabled = selected.isNotEmpty(),
+            visible = selecting && narrow, enabled = pickedCount > 0, docsOnly = pickedFolders.isEmpty(),
             onShare = { shareMany = true }, onFavorite = { favoriteMany() }, onMove = { moveMany = true },
             onDuplicate = { duplicateMany() }, onDelete = { deleteMany = true },
             modifier = Modifier.align(Alignment.BottomCenter)
@@ -444,7 +453,7 @@ fun LibraryScreen() {
                     }.drop(1).collect { drawerOpen = false }
                 }
                 Box(Modifier.fillMaxHeight().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}) {
-                    Spine(width = 300.dp, onSelect = { drawerOpen = false; selecting = true })
+                    Spine(width = 300.dp, onSelect = { drawerOpen = false; sel.on = true })
                 }
             }
         }
@@ -479,24 +488,36 @@ fun LibraryScreen() {
     }
 
     if (shareMany) {
-        val ids = c.library.filter { it.id in selected }.map { it.id }
-        if (ids.isEmpty()) shareMany = false
-        else ShareManyDialog(ids, onDismiss = { shareMany = false }, onStarted = { shareMany = false; selected.clear(); selecting = false })
-    }
-    if (moveMany) {
-        val list = c.library.filter { it.id in selected }
-        if (list.isEmpty()) moveMany = false
-        else MoveToFolderDialog(list, onDismiss = { moveMany = false; selected.clear(); selecting = false })
-    }
-    if (deleteMany) {
-        // الحذف بلا سؤال: لوحة «تراجع» لمدة 10 ثوانٍ
-        LaunchedEffect(Unit) {
-            c.deleteDocs(c.library.filter { it.id in selected })
-            deleteMany = false
-            selected.clear()
-            selecting = false
+        val paths = sel.topFolders()
+        val list = sel.looseDocs()
+        val done = { shareMany = false; sel.end() }
+        when {
+            paths.isEmpty() && list.isEmpty() -> shareMany = false
+            paths.isEmpty() -> ShareManyDialog(list.map { it.id }, onDismiss = { shareMany = false }, onStarted = done)
+            // موضوع واحد: نافذته نفسها بخياراتها
+            paths.size == 1 && list.isEmpty() -> SubjectShareDialog(paths[0]) { shareMany = false }
+            else -> ShareTopicsSheet(paths, list, phone = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600, onDismiss = { shareMany = false }, onStarted = done)
         }
     }
+    if (moveMany) {
+        val paths = sel.topFolders()
+        val list = sel.looseDocs()
+        val done = { moveMany = false; sel.end() }
+        if (paths.isEmpty() && list.isEmpty()) moveMany = false
+        else if (paths.isEmpty()) MoveToFolderDialog(list, onDismiss = done)
+        else MoveSelectionDialog(paths, list, onDismiss = { moveMany = false }, onDone = done)
+    }
+    if (deleteMany) {
+        val paths = sel.topFolders()
+        val list = sel.looseDocs()
+        // المستندات وحدها بلا سؤال: لوحة «تراجع» لمدة 10 ثوانٍ
+        if (paths.isEmpty()) LaunchedEffect(Unit) {
+            c.deleteDocs(list)
+            deleteMany = false
+            sel.end()
+        } else DeleteSelectionDialog(paths, list, onDismiss = { deleteMany = false }) { deleteMany = false; sel.end() }
+    }
+    FolderActionsHost()
 
     val mt = moveTarget
     if (mt != null) {
@@ -539,7 +560,7 @@ internal fun docsCount(n: Int): String = when {
     else -> L("$n مستندًا", "{1} documents", n)
 }
 
-private fun pagesCount(n: Int): String = when {
+internal fun pagesCount(n: Int): String = when {
     n == 1 -> L("صفحة واحدة", "1 page")
     n == 2 -> L("صفحتان", "2 pages")
     n % 100 in 3..10 -> L("$n صفحات", "{1} pages", n)
@@ -774,14 +795,6 @@ private fun SpineItem(
 private fun FolderSection(scroll: androidx.compose.foundation.ScrollState) {
     val c = AppController
     var adding by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf<String?>(null) }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var exportFolder by remember { mutableStateOf<String?>(null) }
-    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri: Uri? ->
-        val f = exportFolder
-        if (uri != null && f != null) c.exportFolderSummary(context, f, uri)
-        exportFolder = null
-    }
     Spacer(Modifier.height(16.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(L("المواضيع", "Topics"), color = Lib.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 8.dp))
@@ -798,21 +811,6 @@ private fun FolderSection(scroll: androidx.compose.foundation.ScrollState) {
             modifier = Modifier.padding(top = 4.dp, start = 4.dp)
         )
     }
-    var examFor by remember { mutableStateOf<String?>(null) }
-    var sectionFor by remember { mutableStateOf<String?>(null) }
-    var movingFolder by remember { mutableStateOf<String?>(null) }
-    var deleting by remember { mutableStateOf<String?>(null) }
-    var sharingSubject by remember { mutableStateOf<String?>(null) }
-    var deletingCards by remember { mutableStateOf<String?>(null) }
-    val act: (FolderAct, String) -> Unit = { a, p ->
-        when (a) {
-            FolderAct.SHARE -> sharingSubject = p
-            FolderAct.NEW -> sectionFor = p
-            FolderAct.RENAME -> renaming = p
-            FolderAct.MOVE -> movingFolder = p
-            FolderAct.DELETE -> deleting = p
-        }
-    }
     val order = c.folders.toList()
     val drag = rememberReorder(ReorderAxis.VERTICAL, order, scroll) { c.reorderSide("", it) }
     Column(Modifier.reorderBox(drag)) {
@@ -824,7 +822,7 @@ private fun FolderSection(scroll: androidx.compose.foundation.ScrollState) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // سهم فتح/طي مجلدات المادة (مكانه محجوز لكل المواد لتبقى متحاذية)
                 ExpandArrow(subs.isNotEmpty(), open) { c.toggleSubjectExpanded(f) }
-                Box(Modifier.weight(1f).reorderHandle(drag, f) { menu = true }) {
+                Box(Modifier.weight(1f).reorderHandle(drag, f) { menu = it }) {
                     SpineItem(
                         f, R.drawable.ph_folder, c.countIn(f), c.libraryFolder == f,
                         onLongClick = { if (!drag.touching) menu = true }, examDays = c.daysToExam(f), folderIcon = true
@@ -834,36 +832,62 @@ private fun FolderSection(scroll: androidx.compose.foundation.ScrollState) {
                     }
                 }
             }
-            if (open) SidebarSubfolders(f, subs, 1, scroll, act)
-            SubjectMenu(
-                f, menu, { menu = false },
-                onShare = { sharingSubject = f }, onExam = { examFor = f }, onRename = { renaming = f },
-                onNewFolder = { sectionFor = f }, onMove = { movingFolder = f }, onDeleteCards = { deletingCards = f },
-                onSavePdf = {
-                    exportFolder = f
-                    val safeF = f.replace(Regex("[\\\\/:*?\"<>|]"), "-")
-                    saver.launch(L("ملخص موضوع $safeF.pdf", "Topic summary {1}.pdf", safeF))
-                }
-            )
+            if (open) SidebarSubfolders(f, subs, 1, scroll)
+            SubjectMenu(f, menu) { menu = false }
         }
     } }
     }
-    examFor?.let { f -> ExamDateDialog(f) { examFor = null } }
-    sectionFor?.let { f -> NewSectionDialog(f) { sectionFor = null } }
-    movingFolder?.let { f -> MoveFolderDialog(f) { movingFolder = null } }
-    deleting?.let { d -> DeleteSectionDialog(d) { deleting = null } }
-    sharingSubject?.let { f -> SubjectShareDialog(f) { sharingSubject = null } }
-    deletingCards?.let { f -> DeleteCardsDialog(f) { deletingCards = null } }
     if (adding) {
         NameDialog(L("موضوع جديد", "New topic"), "", onSave = { c.addFolder(it); adding = false }, onDismiss = { adding = false })
     }
-    val r = renaming
-    if (r != null) {
-        NameDialog(if ('/' in r) L("إعادة تسمية المجلد", "Rename folder") else L("إعادة تسمية الموضوع", "Rename topic"), leafOf(r), onSave = { c.renameFolder(r, it); renaming = null }, onDismiss = { renaming = null })
+}
+
+enum class FolderAct { SHARE, NEW, RENAME, MOVE, DELETE, EXAM, CARDS, PDF }
+
+/** ما اختير من قائمة مادة أو مجلد، من أي مكان في المكتبة: نافذته في [FolderActionsHost]. */
+internal object FolderActions {
+    var open by mutableStateOf<Pair<FolderAct, String>?>(null)
+    fun run(a: FolderAct, path: String) { open = a to path }
+}
+
+/** نوافذ أوامر المواد والمجلدات، مرة واحدة للقائمة الجانبية والشرائح وبلاطات الصفحة. */
+@Composable
+private fun FolderActionsHost() {
+    val c = AppController
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var exportFolder by remember { mutableStateOf<String?>(null) }
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri: Uri? ->
+        val f = exportFolder
+        if (uri != null && f != null) c.exportFolderSummary(context, f, uri)
+        exportFolder = null
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { FolderActions.open = null } }
+    val (a, p) = FolderActions.open ?: return
+    val close = { FolderActions.open = null }
+    when (a) {
+        FolderAct.SHARE -> SubjectShareDialog(p, close)
+        FolderAct.NEW -> NewSectionDialog(p, close)
+        FolderAct.RENAME -> NameDialog(
+            if ('/' in p) L("إعادة تسمية المجلد", "Rename folder") else L("إعادة تسمية الموضوع", "Rename topic"),
+            leafOf(p), onSave = { c.renameFolder(p, it); close() }, onDismiss = close
+        )
+        FolderAct.MOVE -> MoveFolderDialog(p, close)
+        FolderAct.DELETE -> if ('/' in p) DeleteSectionDialog(p, close) else LaunchedEffect(p) { c.deletingSubject = p; close() }
+        FolderAct.EXAM -> ExamDateDialog(p, close)
+        FolderAct.CARDS -> DeleteCardsDialog(p, close)
+        FolderAct.PDF -> LaunchedEffect(p) {
+            exportFolder = p
+            val safe = p.replace(Regex("[\\\\/:*?\"<>|]"), "-")
+            saver.launch(L("ملخص موضوع $safe.pdf", "Topic summary {1}.pdf", safe))
+            close()
+        }
     }
 }
 
-enum class FolderAct { SHARE, NEW, RENAME, MOVE, DELETE }
+/** قائمة مادة أو مجلد بحسب المسار. */
+@Composable
+private fun FolderOptions(path: String, expanded: Boolean, onDismiss: () -> Unit) =
+    if ('/' in path) FolderMenu(expanded, onDismiss, path) else SubjectMenu(path, expanded, onDismiss)
 
 /** سهم فتح/طي في الشريط الجانبي؛ مكانه محجوز حتى إن لم يكن للمجلد مجلدات. */
 @Composable
@@ -882,16 +906,16 @@ private fun ExpandArrow(has: Boolean, open: Boolean, onClick: () -> Unit) {
 
 /** مجلدات parent في الشريط الجانبي، ويُعاد ترتيبها بينها بالسحب. */
 @Composable
-private fun SidebarSubfolders(parent: String, subs: List<String>, depth: Int, scroll: androidx.compose.foundation.ScrollState, act: (FolderAct, String) -> Unit) {
+private fun SidebarSubfolders(parent: String, subs: List<String>, depth: Int, scroll: androidx.compose.foundation.ScrollState) {
     val drag = rememberReorder(ReorderAxis.VERTICAL, subs, scroll) { AppController.reorderSide(parent, it) }
     Column(Modifier.reorderBox(drag)) {
-        subs.forEach { key(it) { SidebarSubfolder(it, depth, drag, scroll, act) } }
+        subs.forEach { key(it) { SidebarSubfolder(it, depth, drag, scroll) } }
     }
 }
 
 /** مجلد داخل مادة في الشريط الجانبي، ومجلداته تحته (بلا حد للعمق). */
 @Composable
-private fun SidebarSubfolder(path: String, depth: Int, drag: ReorderState, scroll: androidx.compose.foundation.ScrollState, act: (FolderAct, String) -> Unit) {
+private fun SidebarSubfolder(path: String, depth: Int, drag: ReorderState, scroll: androidx.compose.foundation.ScrollState) {
     val c = AppController
     var menu by remember(path) { mutableStateOf(false) }
     val subs = c.childrenOf(path)
@@ -899,22 +923,23 @@ private fun SidebarSubfolder(path: String, depth: Int, drag: ReorderState, scrol
     Column(Modifier.reorderSlot(drag, path)) {
     Row(Modifier.padding(start = (20 * depth.coerceAtMost(5)).dp), verticalAlignment = Alignment.CenterVertically) {
         ExpandArrow(subs.isNotEmpty(), open) { c.toggleSubjectExpanded(path) }
-        Box(Modifier.weight(1f).reorderHandle(drag, path) { menu = true }) {
+        Box(Modifier.weight(1f).reorderHandle(drag, path) { menu = it }) {
             SpineItem(leafOf(path), R.drawable.ph_folder, c.countIn(path), c.libraryFolder == path, onLongClick = { if (!drag.touching) menu = true }) {
                 c.libraryFolder = path
                 c.libraryFilter = LibraryFilter.ALL
             }
-            FolderMenu(menu, { menu = false }, path, act)
+            FolderMenu(menu, { menu = false }, path)
         }
     }
-    if (open) SidebarSubfolders(path, subs, depth + 1, scroll, act)
+    if (open) SidebarSubfolders(path, subs, depth + 1, scroll)
     }
 }
 
 /** قائمة المجلد الداخلي: مجلد جديد بداخله، إعادة تسمية، نقل، حذف. */
 @Composable
-private fun FolderMenu(expanded: Boolean, onDismiss: () -> Unit, path: String, act: (FolderAct, String) -> Unit) {
+private fun FolderMenu(expanded: Boolean, onDismiss: () -> Unit, path: String) {
     val c = AppController
+    val act = FolderActions::run
     FolderActionMenu(
         expanded, onDismiss, leafOf(path),
         docsCountLabel(c.countIn(path)) + L(" · في ${folderLabel(parentOf(path))}", " · in {1}", folderLabel(parentOf(path))),
@@ -932,37 +957,29 @@ private fun FolderMenu(expanded: Boolean, onDismiss: () -> Unit, path: String, a
     }
 }
 
-/** قائمة المادة (الشريط الجانبي وشريحة المادة في الهاتف). onSavePdf = null يخفي حفظ الملخص. */
+/** قائمة المادة: الشريط الجانبي وشريحة المادة وبلاطتها في الصفحة. */
 @Composable
 private fun SubjectMenu(
     f: String,
     expanded: Boolean,
-    onDismiss: () -> Unit,
-    onShare: () -> Unit,
-    onExam: () -> Unit,
-    onRename: () -> Unit,
-    onNewFolder: () -> Unit,
-    onMove: () -> Unit,
-    onDeleteCards: () -> Unit,
-    onSavePdf: (() -> Unit)?
+    onDismiss: () -> Unit
 ) {
     val c = AppController
+    val act = FolderActions::run
     FolderActionMenu(
         expanded, onDismiss, f, docsCountLabel(c.countIn(f)), c.daysToExam(f)?.let { examLabel(it) },
         quick = listOf(
             MenuQuick(R.drawable.ph_cards, L("البطاقات", "Cards")) { CardDeck.openDeck = f },
-            MenuQuick(R.drawable.ph_export, L("مشاركة", "Share"), onShare),
-            MenuQuick(R.drawable.ph_timer, L("الامتحان", "Exam"), onExam),
-            MenuQuick(R.drawable.ph_pencil, L("تسمية", "Rename"), onRename)
+            MenuQuick(R.drawable.ph_export, L("مشاركة", "Share")) { act(FolderAct.SHARE, f) },
+            MenuQuick(R.drawable.ph_timer, L("الامتحان", "Exam")) { act(FolderAct.EXAM, f) },
+            MenuQuick(R.drawable.ph_pencil, L("تسمية", "Rename")) { act(FolderAct.RENAME, f) }
         )
     ) {
-        FolderMenuRow(R.drawable.ph_plus, L("مجلد جديد بداخلها…", "New folder inside…")) { onDismiss(); onNewFolder() }
-        if (onSavePdf != null) {
-            FolderMenuRow(R.drawable.ph_arrow_down, L("حفظ ملخص الموضوع كاملًا (PDF)", "Save the whole summary (PDF)")) { onDismiss(); onSavePdf() }
-        }
-        FolderMenuRow(R.drawable.ph_folder_down, L("نقل الموضوع إلى مجلد…", "Move into a folder…")) { onDismiss(); onMove() }
+        FolderMenuRow(R.drawable.ph_plus, L("مجلد جديد بداخلها…", "New folder inside…")) { onDismiss(); act(FolderAct.NEW, f) }
+        FolderMenuRow(R.drawable.ph_arrow_down, L("حفظ ملخص الموضوع كاملًا (PDF)", "Save the whole summary (PDF)")) { onDismiss(); act(FolderAct.PDF, f) }
+        FolderMenuRow(R.drawable.ph_folder_down, L("نقل الموضوع إلى مجلد…", "Move into a folder…")) { onDismiss(); act(FolderAct.MOVE, f) }
         MenuDivider()
-        FolderMenuRow(R.drawable.ph_cards, L("حذف بطاقات الموضوع…", "Delete topic cards…"), danger = true) { onDismiss(); onDeleteCards() }
+        FolderMenuRow(R.drawable.ph_cards, L("حذف بطاقات الموضوع…", "Delete topic cards…"), danger = true) { onDismiss(); act(FolderAct.CARDS, f) }
         FolderMenuRow(R.drawable.ph_trash, L("حذف الموضوع…", "Delete topic…"), danger = true) {
             onDismiss(); c.deletingSubject = f
         }
@@ -1198,23 +1215,32 @@ private fun PhoneCardsRow() {
     }
 }
 
-/** الهاتف: مجلدات المواد في «كل المستندات»، صف واحد يُسحب أفقيًا. */
+/** بلاطة مادة أو مجلد في الصفحة: النقاط الثلاث لخياراتها، والضغط المطوّل يحددها ([dragToSelectFolders]). */
 @Composable
-private fun PhoneFolderRow() {
+private fun PageFolderTile(path: String, sel: LibrarySelection, spots: FolderSpots, modifier: Modifier, small: Boolean = false) {
     val c = AppController
-    val order = c.pageFolders()
+    FolderTile(
+        leafOf(path), c.countIn(path), c.libraryFolder == path, modifier.folderSpot(spots, path), section = '/' in path, small = small,
+        selecting = sel.on, picked = sel.on && sel.hasFolder(path), inside = if (sel.on) sel.inside(path) else 0,
+        onToggle = { sel.toggleFolder(path) },
+        menu = { open, close -> FolderOptions(path, open, close) }
+    ) {
+        c.libraryFolder = path
+        c.libraryFilter = LibraryFilter.ALL
+    }
+}
+
+/** بلا قائمة جانبية: مجلدات المواد في «كل المستندات»، صف واحد يُسحب أفقيًا. */
+@Composable
+private fun PhoneFolderRow(phone: Boolean, sel: LibrarySelection) {
+    val order = AppController.folders.toList()
     val rowScroll = rememberScrollState()
-    val drag = rememberReorder(ReorderAxis.HORIZONTAL, order, rowScroll) { c.reorderPage("", it) }
+    val spots = remember { FolderSpots() }
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rowScroll).reorderBox(drag),
+        Modifier.fillMaxWidth().dragToSelectFolders(spots, order, sel, rowScroll).horizontalScroll(rowScroll),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        order.forEach { f -> key(f) {
-            FolderTile(f, c.countIn(f), c.libraryFolder == f, Modifier.reorderSlot(drag, f).reorderHandle(drag, f).width(84.dp), sections = c.childrenOf(f).size, small = true) {
-                c.libraryFolder = f
-                c.libraryFilter = LibraryFilter.ALL
-            }
-        } }
+        order.forEach { f -> key(f) { PageFolderTile(f, sel, spots, Modifier.width(if (phone) 84.dp else 120.dp), small = phone) } }
     }
 }
 
@@ -1255,9 +1281,9 @@ private fun FilterRow() {
                 }
             }
         }
-        val order = c.pageFolders()
+        val order = c.folders.toList()
         val rowScroll = rememberScrollState()
-        val drag = rememberReorder(ReorderAxis.HORIZONTAL, order, rowScroll) { c.reorderPage("", it) }
+        val drag = rememberReorder(ReorderAxis.HORIZONTAL, order, rowScroll) { c.reorderSide("", it) }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rowScroll)
                 .padding(horizontal = 20.dp, vertical = 6.dp).reorderBox(drag),
@@ -1318,13 +1344,7 @@ private fun SubjectChip(f: String, drag: ReorderState) {
     val c = AppController
     val on = c.libraryFolder?.let { subjectOf(it) } == f
     var menu by remember(f) { mutableStateOf(false) }
-    var sharing by remember(f) { mutableStateOf(false) }
-    var exam by remember(f) { mutableStateOf(false) }
-    var renaming by remember(f) { mutableStateOf(false) }
-    var moving by remember(f) { mutableStateOf(false) }
-    var deletingCards by remember(f) { mutableStateOf(false) }
-    var newFolder by remember(f) { mutableStateOf(false) }
-    Box(Modifier.reorderSlot(drag, f).reorderHandle(drag, f) { menu = true }) {
+    Box(Modifier.reorderSlot(drag, f).reorderHandle(drag, f) { menu = it }) {
         LibChip(
             f, R.drawable.ph_book, if (on) Lib.accent else Lib.accentSoft, if (on) Color.White else Lib.accentDeep,
             bold = on, onLongClick = { if (!drag.touching) menu = true }
@@ -1332,20 +1352,7 @@ private fun SubjectChip(f: String, drag: ReorderState) {
             c.libraryFolder = f
             c.libraryFilter = LibraryFilter.ALL
         }
-        SubjectMenu(
-            f, menu, { menu = false },
-            onShare = { sharing = true }, onExam = { exam = true }, onRename = { renaming = true },
-            onNewFolder = { newFolder = true }, onMove = { moving = true }, onDeleteCards = { deletingCards = true },
-            onSavePdf = null
-        )
-    }
-    if (sharing) SubjectShareDialog(f) { sharing = false }
-    if (newFolder) NewSectionDialog(f) { newFolder = false }
-    if (deletingCards) DeleteCardsDialog(f) { deletingCards = false }
-    if (exam) ExamDateDialog(f) { exam = false }
-    if (moving) MoveFolderDialog(f) { moving = false }
-    if (renaming) {
-        NameDialog(L("إعادة تسمية الموضوع", "Rename topic"), f, onSave = { c.renameFolder(f, it); renaming = false }, onDismiss = { renaming = false })
+        SubjectMenu(f, menu) { menu = false }
     }
 }
 
@@ -1452,7 +1459,9 @@ private fun SelectionBar(
     onDelete: () -> Unit,
     onDone: () -> Unit,
     onShare: () -> Unit = {},
-    narrow: Boolean = false
+    narrow: Boolean = false,
+    /** لا مواضيع في المحدد: «مفضلة» و«نسخة» للمستندات فقط. */
+    docsOnly: Boolean = true
 ) {
     val shape = RoundedCornerShape(20.dp)
     Row(
@@ -1469,11 +1478,11 @@ private fun SelectionBar(
         Spacer(Modifier.width(10.dp))
         // الشاشة الضيقة: العدد و«تحديد الكل» فقط، والإجراءات في [SelectionDock] أسفل الشاشة
         if (narrow) FitText(
-            if (count == 0) L("اختر المستندات", "Choose documents") else L("$count محدد", "{1} selected", count),
+            if (count == 0) L("اختر العناصر", "Choose items") else L("$count محدد", "{1} selected", count),
             17.sp, DlgColors.text, Modifier.weight(1f), fontWeight = FontWeight.ExtraBold
         ) else Column(Modifier.weight(1f, fill = false)) {
             Text(
-                if (count == 0) L("اختر المستندات", "Choose documents") else L("$count محدد", "{1} selected", count),
+                if (count == 0) L("اختر العناصر", "Choose items") else L("$count محدد", "{1} selected", count),
                 fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = DlgColors.text, maxLines = 1
             )
             Text(
@@ -1492,9 +1501,9 @@ private fun SelectionBar(
         Spacer(Modifier.weight(1f))
         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             SelAction(R.drawable.ph_export, L("مشاركة", "Share"), count > 0, onShare)
-            SelAction(R.drawable.ph_star, L("مفضلة", "Favorite"), count > 0, onFavorite)
+            SelAction(R.drawable.ph_star, L("مفضلة", "Favorite"), count > 0 && docsOnly, onFavorite)
             SelAction(R.drawable.ph_folder, L("نقل", "Move"), count > 0, onMove)
-            SelAction(R.drawable.ph_copy, L("نسخة", "Duplicate"), count > 0, onDuplicate)
+            SelAction(R.drawable.ph_copy, L("نسخة", "Duplicate"), count > 0 && docsOnly, onDuplicate)
             Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(34.dp).background(DlgColors.border))
             SelAction(R.drawable.ph_trash, L("حذف", "Delete"), count > 0, onDelete, danger = true)
         }
@@ -1588,24 +1597,19 @@ private fun SortMenu(sort: SortMode, onSelect: (SortMode) -> Unit) {
 
 /** صف «تابع من حيث توقفت» مع مجلدات المواد بجانبه. */
 @Composable
-private fun ResumeRow(resume: DocEntry?, wide: Boolean, page: androidx.compose.foundation.gestures.ScrollableState) {
+private fun ResumeRow(resume: DocEntry?, wide: Boolean, sel: LibrarySelection) {
     val c = AppController
-    val order = c.pageFolders()
+    val order = c.folders.toList()
+    val spots = remember { FolderSpots() }
     // بدون «تابع من حيث توقفت» (كل المستندات): كل المواد بحجم صغير، وتلتف على أسطر
     if (resume == null) {
-        val drag = rememberReorder(ReorderAxis.FLOW, order, page) { c.reorderPage("", it) }
         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
         androidx.compose.foundation.layout.FlowRow(
-            Modifier.fillMaxWidth().reorderBox(drag),
+            Modifier.fillMaxWidth().dragToSelectFolders(spots, order, sel, null, wrap = true),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            order.forEach { f -> key(f) {
-                FolderTile(f, c.countIn(f), c.libraryFolder == f, Modifier.reorderSlot(drag, f).reorderHandle(drag, f).width(if (wide) 150.dp else 120.dp), sections = c.childrenOf(f).size) {
-                    c.libraryFolder = f
-                    c.libraryFilter = LibraryFilter.ALL
-                }
-            } }
+            order.forEach { f -> key(f) { PageFolderTile(f, sel, spots, Modifier.width(if (wide) 150.dp else 120.dp)) } }
         }
         return
     }
@@ -1622,14 +1626,8 @@ private fun ResumeRow(resume: DocEntry?, wide: Boolean, page: androidx.compose.f
                     fontSize = 18.sp, color = Lib.text, modifier = Modifier.padding(top = 16.dp, bottom = 10.dp)
                 )
                 val rowScroll = rememberScrollState()
-                val drag = rememberReorder(ReorderAxis.HORIZONTAL, order, rowScroll) { c.reorderPage("", it) }
-                Row(Modifier.fillMaxWidth().horizontalScroll(rowScroll).reorderBox(drag), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    order.forEach { f -> key(f) {
-                        FolderTile(f, c.countIn(f), c.libraryFolder == f, Modifier.reorderSlot(drag, f).reorderHandle(drag, f).width(130.dp), sections = c.childrenOf(f).size) {
-                            c.libraryFolder = f
-                            c.libraryFilter = LibraryFilter.ALL
-                        }
-                    } }
+                Row(Modifier.fillMaxWidth().dragToSelectFolders(spots, order, sel, rowScroll).horizontalScroll(rowScroll), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    order.forEach { f -> key(f) { PageFolderTile(f, sel, spots, Modifier.width(130.dp)) } }
                 }
             }
         }
@@ -1640,14 +1638,8 @@ private fun ResumeRow(resume: DocEntry?, wide: Boolean, page: androidx.compose.f
             ResumeCard(resume, wide, Modifier.weight(if (wide && c.folders.isNotEmpty()) 1.25f else 1f)) { c.openDocument(resume.id) }
         }
         if (wide && c.folders.isNotEmpty()) {
-            val drag = rememberReorder(ReorderAxis.HORIZONTAL, order.take(3), null) { c.reorderPage("", it) }
-            Row(Modifier.weight(1f).reorderBox(drag), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                order.take(3).forEach { f -> key(f) {
-                    FolderTile(f, c.countIn(f), c.libraryFolder == f, Modifier.weight(1f).reorderSlot(drag, f).reorderHandle(drag, f), sections = c.childrenOf(f).size) {
-                        c.libraryFolder = f
-                        c.libraryFilter = LibraryFilter.ALL
-                    }
-                } }
+            Row(Modifier.weight(1f).dragToSelectFolders(spots, order.take(3), sel, null), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                order.take(3).forEach { f -> key(f) { PageFolderTile(f, sel, spots, Modifier.weight(1f)) } }
                 repeat((3 - c.folders.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
             }
         }
@@ -1779,15 +1771,15 @@ private fun DocCard(
             ) {
                 Box(
                     Modifier.padding(8.dp).size(26.dp).clip(CircleShape)
-                        .background(if (selected) Lib.strong else Color.White.copy(alpha = 0.9f))
-                        .border(2.dp, if (selected) Lib.accent else Lib.line, CircleShape),
+                        .background(if (selected) Lib.accent else Color.White.copy(alpha = 0.9f))
+                        .border(2.dp, if (selected) Color.White else Lib.line, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     androidx.compose.animation.AnimatedVisibility(
                         visible = selected,
                         enter = androidx.compose.animation.scaleIn(Motion.grow(), initialScale = 0.2f) + androidx.compose.animation.fadeIn(),
                         exit = androidx.compose.animation.scaleOut(targetScale = 0.2f) + androidx.compose.animation.fadeOut()
-                    ) { PhIcon(R.drawable.ph_check, Lib.onStrong, 15.dp) }
+                    ) { PhIcon(R.drawable.ph_check, Color.White, 15.dp) }
                 }
             }
             if (entry.favorite) {
@@ -1982,52 +1974,25 @@ private fun formatRelative(ts: Long): String {
 
 /** المجلدات داخل المجلد المفتوح، ثم بطاقة «مجلد جديد». */
 @Composable
-private fun SectionFolders(subject: String, wide: Boolean) {
-    val c = AppController
-    var adding by remember { mutableStateOf<String?>(null) }
-    var renaming by remember { mutableStateOf<String?>(null) }
-    var deleting by remember { mutableStateOf<String?>(null) }
-    var moving by remember { mutableStateOf<String?>(null) }
-    var sharing by remember { mutableStateOf<String?>(null) }
-    val act: (FolderAct, String) -> Unit = { a, p ->
-        when (a) {
-            FolderAct.SHARE -> sharing = p
-            FolderAct.NEW -> adding = p
-            FolderAct.RENAME -> renaming = p
-            FolderAct.MOVE -> moving = p
-            FolderAct.DELETE -> deleting = p
-        }
-    }
+private fun SectionFolders(subject: String, wide: Boolean, sel: LibrarySelection) {
     val tileW = if (wide) 150.dp else 120.dp
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             L("المجلدات", "Folders"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
             fontSize = 22.sp, color = Lib.text
         )
-        val order = c.pageChildren(subject)
+        val order = AppController.childrenOf(subject)
         val rowScroll = rememberScrollState()
-        val drag = rememberReorder(ReorderAxis.HORIZONTAL, order, rowScroll) { c.reorderPage(subject, it) }
+        val spots = remember { FolderSpots() }
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rowScroll).reorderBox(drag),
+            Modifier.fillMaxWidth().dragToSelectFolders(spots, order, sel, rowScroll).horizontalScroll(rowScroll),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            order.forEach { path -> key(path) {
-                var menu by remember(path) { mutableStateOf(false) }
-                Box(Modifier.reorderSlot(drag, path).reorderHandle(drag, path) { menu = true }) {
-                    FolderTile(
-                        leafOf(path), c.countIn(path), c.libraryFolder == path, Modifier.width(tileW),
-                        section = true, sections = c.childrenOf(path).size, pagesLeft = c.pagesLeft(path), onLongClick = { if (!drag.touching) menu = true }
-                    ) {
-                        c.libraryFolder = path
-                        c.libraryFilter = LibraryFilter.ALL
-                    }
-                    FolderMenu(menu, { menu = false }, path, act)
-                }
-            } }
+            order.forEach { path -> key(path) { PageFolderTile(path, sel, spots, Modifier.width(tileW)) } }
             // بطاقة «مجلد جديد» بإطار متقطع
             Column(
                 Modifier.width(tileW).pressScale(0.95f).clip(RoundedCornerShape(14.dp))
-                    .clickable { adding = subject }.padding(8.dp),
+                    .clickable { FolderActions.run(FolderAct.NEW, subject) }.padding(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Box(
@@ -2052,13 +2017,6 @@ private fun SectionFolders(subject: String, wide: Boolean) {
             }
         }
     }
-    adding?.let { p -> NewSectionDialog(p) { adding = null } }
-    moving?.let { p -> MoveFolderDialog(p) { moving = null } }
-    renaming?.let { r ->
-        NameDialog(L("إعادة تسمية المجلد", "Rename folder"), leafOf(r), onSave = { c.renameFolder(r, it); renaming = null }, onDismiss = { renaming = null })
-    }
-    deleting?.let { d -> DeleteSectionDialog(d) { deleting = null } }
-    sharing?.let { f -> SubjectShareDialog(f) { sharing = null } }
 }
 
 /** نافذة «مجلد جديد» داخل مادة أو مجلد. */
@@ -2237,11 +2195,14 @@ private fun Modifier.dragToSelect(
     ids: List<String>,
     selected: androidx.compose.runtime.snapshots.SnapshotStateList<String>,
     selecting: Boolean,
+    /** محدد مع مجلده: اللمس عليه يفكّ المجلد في البطاقة نفسها، لا هنا. */
+    covered: (String) -> Boolean = { false },
     onStart: () -> Unit
 ): Modifier = composed {
     val scope = rememberCoroutineScope()
     val idsNow by androidx.compose.runtime.rememberUpdatedState(ids)
     val selectingNow by androidx.compose.runtime.rememberUpdatedState(selecting)
+    val coveredNow by androidx.compose.runtime.rememberUpdatedState(covered)
     pointerInput(grid) {
         fun hit(p: Offset): Int {
             val info = grid.layoutInfo.visibleItemsInfo.firstOrNull {
@@ -2275,6 +2236,7 @@ private fun Modifier.dragToSelect(
                 true -> start = true
             }
             if (!start) return@awaitEachGesture
+            if (idsNow.getOrNull(anchor)?.let(coveredNow) != false) return@awaitEachGesture
             onStart()
             val anchorId = idsNow.getOrNull(anchor) ?: return@awaitEachGesture
             val base = selected.toSet() - anchorId
@@ -2372,7 +2334,7 @@ private fun DeleteSubjectDialog(name: String, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun SubjectDeleteOption(title: String, desc: String, selected: Boolean, danger: Boolean, onClick: () -> Unit) {
+internal fun SubjectDeleteOption(title: String, desc: String, selected: Boolean, danger: Boolean, onClick: () -> Unit) {
     val accent = if (danger) DlgColors.danger else DlgColors.focus
     val shape = RoundedCornerShape(16.dp)
     Row(

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -93,6 +94,7 @@ class CoverDraft(init: CoverSpec, /** الصفحة تُرسم بعد الاست�
         val now = toSpec()
         stickers.add(StickerSet.next(key, stickers, StickerSet.labelOnTop(now.style, now.kind)))
         picked = stickers.lastIndex
+        StickerStore.used(key)
     }
 
     fun removeSticker(i: Int) {
@@ -579,6 +581,7 @@ private fun CoverPageLater(draft: CoverDraft, thumb: androidx.compose.ui.graphic
  * محرر الغلاف الكامل (المصدر، اللون، التصميم، الصورة، الصفحة الأولى، الملصق) بنمط نافذة الإعدادات.
  * يُستعمل في «ملاحظة جديدة» و«الغلاف والورق» واختيار غلاف الملفات المستوردة.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun CoverEditorContent(draft: CoverDraft, title: String, entry: DocEntry?, showPage: Boolean, pageThumb: androidx.compose.ui.graphics.ImageBitmap? = null) {
     CoverSourceTabs(draft, showPage = showPage, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
@@ -644,8 +647,11 @@ fun CoverEditorContent(draft: CoverDraft, title: String, entry: DocEntry?, showP
     }
     // ملصق جديد من صورة: يُضاف إلى «ملصقاتي» ويُختار للغلاف
     var waitSticker by remember { mutableStateOf(-1) }
+    // آخر ما استُعمل أولًا، بترتيب لحظة فتح النافذة
+    val ranks = remember(StickerStore.added) { StickerStore.ranks() }
+    val groups = StickerArt.groups.map { g -> StickerStore.shown(g.keys, ranks) { it } }
     // تبويب الملصقات: -1 «ملصقاتي»، ثم مجموعات الرسومات. يبدأ بمجموعة آخر ملصق على الغلاف
-    var stickerTab by remember {
+    var tabPicked by remember {
         val last = draft.stickers.lastOrNull()?.key
         mutableStateOf(if (last != null && CoverImages.isImageSticker(last)) -1 else StickerArt.groups.indexOfFirst { last in it.keys }.coerceAtLeast(0))
     }
@@ -656,7 +662,7 @@ fun CoverEditorContent(draft: CoverDraft, title: String, entry: DocEntry?, showP
     LaunchedEffect(StickerStore.mine.size) {
         if (waitSticker >= 0 && StickerStore.mine.size > waitSticker) {
             draft.addSticker(CoverImages.STICKER_MINE + StickerStore.mine[0].name)
-            stickerTab = -1
+            tabPicked = -1
             waitSticker = -1
         }
     }
@@ -673,31 +679,37 @@ fun CoverEditorContent(draft: CoverDraft, title: String, entry: DocEntry?, showP
                     .clickable { draft.picked = -1; draft.stickers.clear() }.padding(horizontal = 8.dp, vertical = 6.dp)
             )
         }
-        val tabs = rememberLazyListState(stickerTab + 1)
+        // تبويب حُذفت كل ملصقاته يختفي حتى تُستعاد
+        val stickerTab = if (tabPicked >= 0 && groups.getOrNull(tabPicked).isNullOrEmpty()) groups.indexOfFirst { it.isNotEmpty() } else tabPicked
+        val visible = groups.indices.filter { groups[it].isNotEmpty() }
+        val tabs = rememberLazyListState((visible.indexOf(stickerTab) + 1).coerceAtLeast(0))
         LazyRow(
             state = tabs, horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
         ) {
-            item { ChoiceChip("★ " + L("ملصقاتي", "My stickers"), stickerTab == -1) { stickerTab = -1 } }
-            itemsIndexed(StickerArt.groups) { i, g -> ChoiceChip(g.label(), stickerTab == i) { stickerTab = i } }
+            item { ChoiceChip("★ " + L("ملصقاتي", "My stickers"), stickerTab == -1) { tabPicked = -1 } }
+            itemsIndexed(visible) { _, i -> ChoiceChip(StickerArt.groups[i].label(), stickerTab == i) { tabPicked = i } }
         }
         SettingsGroup {
             BoxWithConstraints(Modifier.padding(10.dp)) {
                 val cols = (maxWidth / 52.dp).toInt().coerceIn(5, 12)
                 Column {
                     // «ملصقاتي»: المرسومة والمقصوصة، و«+» يصنع ملصقًا من صورة
-                    val shown = StickerArt.groups.getOrNull(stickerTab)?.keys
-                        ?: (listOf(ADD_STICKER) + draft.ownStickers + StickerStore.mine.map { CoverImages.STICKER_MINE + it.name })
+                    val shown = groups.getOrNull(stickerTab)
+                        ?: (listOf(ADD_STICKER) + StickerStore.shown(draft.ownStickers + StickerStore.mine.map(StickerStore::idOf), ranks) { it })
                     shown.chunked(cols).forEach { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             row.forEach { st ->
                                 val times = draft.stickers.count { it.key == st }
                                 val sel = times > 0
+                                var menu by remember(st) { mutableStateOf(false) }
                                 Box(
                                     Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(10.dp))
                                         .background(if (sel) Palette.GoldSoft else if (st == ADD_STICKER) Palette.NavySoft else Color.Transparent)
                                         .border(if (sel) 2.dp else 0.dp, if (sel) Palette.Gold else Color.Transparent, RoundedCornerShape(10.dp))
-                                        .clickable(enabled = !full) { if (st == ADD_STICKER) pickSticker() else draft.addSticker(st) }
+                                        .combinedClickable(
+                                            onLongClick = if (st == ADD_STICKER) null else ({ menu = true })
+                                        ) { if (!full) { if (st == ADD_STICKER) pickSticker() else draft.addSticker(st) } }
                                         .alpha(if (full && !sel) 0.4f else 1f),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -708,6 +720,7 @@ fun CoverEditorContent(draft: CoverDraft, title: String, entry: DocEntry?, showP
                                         }
                                         else -> StickerIcon(st, 42.dp)
                                     }
+                                    if (menu) StickerMenu(true, st) { menu = false }
                                     // عدد نسخ هذا الملصق على الغلاف
                                     if (sel) Box(
                                         Modifier.align(Alignment.TopEnd).padding(3.dp).size(16.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Lib.accent),
@@ -721,6 +734,7 @@ fun CoverEditorContent(draft: CoverDraft, title: String, entry: DocEntry?, showP
                 }
             }
         }
+        RestoreStickers(Modifier.padding(top = 8.dp))
     }
 }
 
@@ -822,6 +836,7 @@ fun CoverPickDialog(
                     }
                 }
               }
+              UndoBarHost(Modifier.align(Alignment.BottomCenter), bottom = 76.dp, inDialog = true)
             }
         }
     }

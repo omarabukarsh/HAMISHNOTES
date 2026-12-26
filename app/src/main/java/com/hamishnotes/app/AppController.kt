@@ -78,6 +78,8 @@ object AppController {
     /** أسماء المواد بالترتيب. null في libraryFolder = كل المواد. */
     val folders = mutableStateListOf<String>()
     var libraryFolder by mutableStateOf<String?>(null)
+    /** ما حُدد في المكتبة من مستندات ومواضيع ومجلدات. */
+    val selection by lazy { LibrarySelection() }
 
     /**
      * المجلدات داخل المواد بأي عمق: كل مجلد يُحفظ بمساره الكامل «المادة/مجلد/مجلد…»، وحقل folder
@@ -86,8 +88,6 @@ object AppController {
     val sections = mutableStateListOf<String>()
     /** المجلدات المفتوحة في الشريط الجانبي (مسارات). */
     val expandedSubjects = mutableStateListOf<String>()
-    /** ترتيب المواد والمجلدات في صفحة المكتبة (مسارات)، مستقل عن ترتيب القائمة الجانبية. ما ليس فيه يأتي آخرًا. */
-    private val pageOrder = mutableStateListOf<String>()
     /** داخل المجلد: true = كل مستنداته مع ما في مجلداته الفرعية، false = المباشرة فقط. */
     var subjectShowAll by mutableStateOf(false)
     /** «كل المستندات»: true = التي ليست في أي مادة فقط. */
@@ -97,7 +97,7 @@ object AppController {
         prefs.edit().putString("folders", org.json.JSONArray(folders.toList()).toString())
             .putString("sections", org.json.JSONArray(sections.toList()).toString())
             .putString("expanded_subjects", org.json.JSONArray(expandedSubjects.toList()).toString())
-            .putString("page_order", org.json.JSONArray(pageOrder.toList()).toString())
+            .remove("page_order")
             .apply()
     }
 
@@ -140,38 +140,11 @@ object AppController {
     /** المجلدات المباشرة داخل parent. */
     fun childrenOf(parent: String): List<String> = sections.filter { parentOf(it) == parent }
 
-    /** [list] (مواد أو مجلدات مادة واحدة) بترتيبها في الصفحة. */
-    private fun pageSorted(list: List<String>): List<String> {
-        if (pageOrder.isEmpty()) return list
-        val rank = HashMap<String, Int>()
-        pageOrder.forEachIndexed { i, p -> rank[p] = i }
-        return list.sortedBy { rank[it] ?: Int.MAX_VALUE }
-    }
-
-    /** المواد كما تظهر في الصفحة. */
-    fun pageFolders(): List<String> = pageSorted(folders.toList())
-
-    /** مجلدات parent كما تظهر في الصفحة. */
-    fun pageChildren(parent: String): List<String> = pageSorted(childrenOf(parent))
-
-    private fun setPageOrder(order: List<String>) {
-        val set = order.toHashSet()
-        pageOrder.removeAll { it in set }
-        pageOrder.addAll(order)
-    }
-
-    /** ترتيب جديد في القائمة الجانبية لمواد المستوى الأول (parent = "") أو لمجلدات parent. ترتيب الصفحة لا يتغير. */
+    /** ترتيب جديد لمواد المستوى الأول (parent = "") أو لمجلدات parent، واحد في القائمة الجانبية وفي الصفحة. */
     fun reorderSide(parent: String, order: List<String>) {
-        setPageOrder(if (parent.isEmpty()) pageFolders() else pageChildren(parent))
         val list = if (parent.isEmpty()) folders else sections
         val next = applyOrder(list.toList(), order)
         list.clear(); list.addAll(next)
-        saveFolders()
-    }
-
-    /** ترتيب جديد في الصفحة فقط. order قد يكون جزءًا من المواد (صفحة «الأحدث» تعرض ثلاثًا). */
-    fun reorderPage(parent: String, order: List<String>) {
-        setPageOrder(applyOrder(if (parent.isEmpty()) pageFolders() else pageChildren(parent), order))
         saveFolders()
     }
 
@@ -208,9 +181,6 @@ object AppController {
         val ne = LinkedHashSet<String>()
         expandedSubjects.forEach { p -> (m(p) ?: p).takeIf { it.isNotEmpty() }?.let { ne.add(it) } }
         expandedSubjects.clear(); expandedSubjects.addAll(ne)
-        val np = LinkedHashSet<String>()
-        pageOrder.forEach { p -> (m(p) ?: p).takeIf { it.isNotEmpty() }?.let { np.add(it) } }
-        pageOrder.clear(); pageOrder.addAll(np)
         for (k in library.indices) m(library[k].folder)?.let { library[k] = library[k].copy(folder = it) }
         libraryFolder?.let { lf -> m(lf)?.let { libraryFolder = it.ifEmpty { null } } }
         CardDeck.remapFolders { m(it) }
@@ -228,6 +198,7 @@ object AppController {
             examDates.remove(old)?.let { examDates[n] = it; saveExamDates() }
         } else if (old !in sections) return
         remapPrefix(old, path)
+        selection.moved(old, path)
         saveFolders()
         saveLibrary()
     }
@@ -238,7 +209,6 @@ object AppController {
         val snapFolders = folders.toList()
         val snapSections = sections.toList()
         val snapExpanded = expandedSubjects.toList()
-        val snapPage = pageOrder.toList()
         val snapDocs = library.associate { it.id to it.folder }
         val snapExam = examDates.toMap()
         val snapLib = libraryFolder
@@ -247,7 +217,6 @@ object AppController {
             folders.clear(); folders.addAll(snapFolders)
             sections.clear(); sections.addAll(snapSections)
             expandedSubjects.clear(); expandedSubjects.addAll(snapExpanded)
-            pageOrder.clear(); pageOrder.addAll(snapPage)
             for (k in library.indices) snapDocs[library[k].id]?.let { f -> if (library[k].folder != f) library[k] = library[k].copy(folder = f) }
             examDates.clear(); examDates.putAll(snapExam)
             libraryFolder = snapLib
@@ -273,25 +242,36 @@ object AppController {
     /** المادة التي تُسأل عن حذفها الآن (نافذة «حذف المادة»)، null = لا شيء. */
     var deletingSubject by mutableStateOf<String?>(null)
 
+    /** يحذف المادة وكل ما بداخلها: المستندات والخرائط الذهنية (وبطاقاتها معها) والبطاقات بلا ملف. */
+    fun deleteSubjectEverything(name: String) = deleteSelection(listOf(name), emptyList(), true)
+
     /**
-     * يحذف المادة وكل ما بداخلها: المستندات والخرائط الذهنية (وبطاقاتها معها) والبطاقات بلا ملف.
+     * يحذف مواد ومجلدات [paths] مع مستندات [docs] دفعة واحدة. [everything]: مع كل ما بداخلها، وإلا تبقى مستنداتها.
      * لا يُحذف شيء نهائيًا قبل انتهاء لوحة التراجع (10 ثوانٍ).
      */
-    fun deleteSubjectEverything(name: String) {
+    fun deleteSelection(paths: List<String>, docs: List<DocEntry>, everything: Boolean) {
+        if (paths.isEmpty()) return deleteDocs(docs)
         val restore = folderSnapshot()
-        val docs = library.filter { inFolder(it.folder, name) }
-        val ids = docs.map { it.id }.toSet()
-        val positions = library.withIndex().filter { it.value.id in ids }.map { it.index to it.value }
-        docs.forEach { closeTab(it.id) }
+        val picked = docs.map { it.id }.toSet()
+        fun inside(f: String) = everything && paths.any { inFolder(f, it) }
+        val positions = library.withIndex().filter { it.value.id in picked || inside(it.value.folder) }.map { it.index to it.value }
+        val gone = positions.map { it.second }
+        val ids = gone.map { it.id }.toSet()
+        gone.forEach { closeTab(it.id) }
         library.removeAll { it.id in ids }
-        pendingDocs.addAll(docs)
+        pendingDocs.addAll(gone)
         savePendingIds()
-        val removedLoose = CardDeck.removeLooseIds(CardDeck.loose.filter { inFolder(it.folder, name) }.map { it.card.id }.toSet())
-        deleteFolder(name)
-        val n = docs.size
+        val removedLoose = CardDeck.removeLooseIds(CardDeck.loose.filter { inside(it.folder) }.map { it.card.id }.toSet())
+        if (everything) sections.removeAll { s -> paths.any { s.startsWith("$it/") } }
+        paths.forEach { deleteFolder(it) }
+        val n = gone.size
+        val one = paths.singleOrNull()?.takeIf { docs.isEmpty() }
         UndoBar.show(
-            L("حُذف الموضوع «$name» وكل ما بداخله", "Deleted “{1}” and everything in it", name),
-            L("${docsAr(n)} و${removedLoose.size} بطاقة بلا ملف", "{1} {1|document|documents}, {2} cards without a file", n, removedLoose.size),
+            if (one != null && everything) L("حُذف الموضوع «$one» وكل ما بداخله", "Deleted “{1}” and everything in it", leafOf(one))
+            else if (one != null) L("حُذف الموضوع «$one»", "Deleted topic “{1}”", leafOf(one))
+            else L("حُذفت ${paths.size + docs.size} عناصر", "Deleted {1} items", paths.size + docs.size),
+            if (everything) L("${docsAr(n)} و${removedLoose.size} بطاقة بلا ملف", "{1} {1|document|documents}, {2} cards without a file", n, removedLoose.size)
+            else L("المستندات التي بداخلها باقية", "The documents inside them stay"),
             onUndo = {
                 pendingDocs.removeAll { p -> p.id in ids }
                 savePendingIds()
@@ -302,7 +282,7 @@ object AppController {
             onCommit = {
                 pendingDocs.removeAll { p -> p.id in ids }
                 savePendingIds()
-                docs.forEach { purge(it) }
+                gone.forEach { purge(it) }
                 saveLibrary()
             }
         )
@@ -312,7 +292,6 @@ object AppController {
         // مجلد داخلي: مستنداته ومجلداته الفرعية تصعد إلى المجلد الأب، ولا يُحذف شيء منها
         val parent = parentOf(name)
         if (parent.isNotEmpty()) {
-            pageOrder.remove(name)
             remapPrefix(name, parent)
             saveFolders()
             saveLibrary()
@@ -321,7 +300,6 @@ object AppController {
         folders.remove(name)
         sections.removeAll { subjectOf(it) == name }
         expandedSubjects.removeAll { subjectOf(it) == name }
-        pageOrder.removeAll { subjectOf(it) == name }
         for (k in library.indices) if (inFolder(library[k].folder, name)) library[k] = library[k].copy(folder = "")
         if (libraryFolder?.let { inFolder(it, name) } == true) libraryFolder = null
         if (examDates.remove(name) != null) saveExamDates()
@@ -336,7 +314,15 @@ object AppController {
 
     /** ينقل المجلد بكل ما فيه إلى داخل newParent، أو يجعله مادة مستقلة إن كان newParent = "". */
     fun moveFolder(path: String, newParent: String) {
-        if (!canMoveFolder(path, newParent)) return
+        if (!relocate(path, newParent)) return
+        saveFolders()
+        saveLibrary()
+        say(MsgKind.DONE, L("نُقل المجلد إلى «${if (newParent.isEmpty()) L("المواضيع", "Topics") else folderLabel(newParent)}»", "Folder moved to “{1}”", if (newParent.isEmpty()) L("المواضيع", "Topics") else folderLabel(newParent)))
+    }
+
+    /** النقل نفسه دون حفظ ولا رسالة. */
+    private fun relocate(path: String, newParent: String): Boolean {
+        if (!canMoveFolder(path, newParent)) return false
         val leaf = leafOf(path)
         val dest = if (newParent.isEmpty()) leaf else "$newParent/$leaf"
         if ('/' !in path) {
@@ -345,12 +331,26 @@ object AppController {
         }
         if (newParent.isEmpty()) { if (dest !in folders) folders.add(dest) } else ensurePath(newParent)
         if ('/' in dest && dest !in sections) sections.add(dest)
-        pageOrder.remove(path)
         remapPrefix(path, dest)
+        selection.moved(path, dest)
         if (newParent.isNotEmpty() && newParent !in expandedSubjects) expandedSubjects.add(newParent)
+        return true
+    }
+
+    /** ينقل مواد ومجلدات ومستندات معًا إلى [dest] ("" = المستوى الأعلى)، برسالة واحدة وزر «تراجع». */
+    fun moveSelection(paths: List<String>, docIds: List<String>, dest: String) {
+        if (paths.isEmpty()) return moveDocs(docIds, dest)
+        val restore = folderSnapshot()
+        if (dest.isNotEmpty()) ensurePath(dest)
+        var moved = paths.count { relocate(it, dest) }
+        docIds.forEach { id ->
+            if (library.any { it.id == id && it.folder != dest }) { updateEntry(id) { it.copy(folder = dest) }; moved++ }
+        }
         saveFolders()
         saveLibrary()
-        say(MsgKind.DONE, L("نُقل المجلد إلى «${if (newParent.isEmpty()) L("المواضيع", "Topics") else folderLabel(newParent)}»", "Folder moved to “{1}”", if (newParent.isEmpty()) L("المواضيع", "Topics") else folderLabel(newParent)))
+        val label = if (dest.isEmpty()) L("المواضيع", "Topics") else folderLabel(dest)
+        if (moved == 0) say(MsgKind.DONE, L("كلها في «$label» من قبل", "Already in “{1}”", label))
+        else say(MsgKind.DONE, L("نُقلت $moved عناصر إلى «$label»", "{1} {1|item|items} moved to “{2}”", moved, label), L("تراجع", "Undo")) { restore() }
     }
 
     /** ينقل مستندًا واحدًا. */
@@ -1494,8 +1494,6 @@ object AppController {
             for (i in 0 until arr.length()) folders.add(arr.getString(i))
             val sec = org.json.JSONArray(prefs.getString("sections", "[]") ?: "[]")
             for (i in 0 until sec.length()) sections.add(sec.getString(i))
-            val ord = org.json.JSONArray(prefs.getString("page_order", "[]") ?: "[]")
-            for (i in 0 until ord.length()) pageOrder.add(ord.getString(i))
             val ex = org.json.JSONArray(prefs.getString("expanded_subjects", "[]") ?: "[]")
             for (i in 0 until ex.length()) expandedSubjects.add(ex.getString(i))
         } catch (e: Throwable) {
@@ -1927,7 +1925,7 @@ object AppController {
                     )
                 )
                 s.activePage = page
-                if (!quiet) say(MsgKind.TIP, L("أُضيفت الصورة. اسحبها لتحريكها واسحب النقطة في زاويتها لتغيير حجمها", "Image added. Drag to move it, drag the corner dot to resize"))
+                if (!quiet) say(MsgKind.TIP, L("أُضيفت الصورة. اسحبها لتحريكها، ومن زواياها لتكبيرها، ومن المقبض تحتها لتدويرها", "Image added. Drag to move, corners to resize, the round handle to turn"))
             } catch (t: Throwable) {
                 say(MsgKind.ERROR, L("تعذر إضافة الصورة", "Could not add the image"))
             } finally {
@@ -2117,6 +2115,11 @@ object AppController {
                 exporting = null
             }
         }
+    }
+
+    /** يكتب مستندًا واحدًا بصيغة PDF قابلة للتعديل في [f]. */
+    internal suspend fun docPdf(context: Context, id: String, f: File, onPage: (Float) -> Unit) {
+        withDocSession(id) { s -> writeDocPdf(context, s, Uri.fromFile(f), true, onPage) } ?: throw IllegalStateException("not ready")
     }
 
     /** مشاركة الملخصات أو حفظها (saveUri = null للمشاركة). */

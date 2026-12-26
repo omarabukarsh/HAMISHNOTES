@@ -206,7 +206,7 @@ final class ShotsUITests: XCTestCase {
 
     /// الانتقال بين تبويبات كثيرة: ببطء ثم بسرعة، ثم إغلاقها واحدًا بعد واحد (تُفحص إطارات الفيديو من الوميض).
     func testTabs() {
-        let a = launch("tabs", ["-hamishLight"])
+        let a = launch("tabs", ["-hamishLight", "-open_as_tabs", "YES"])
         func tab(_ n: String) -> XCUIElement { a.buttons.matching(NSPredicate(format: "label == %@", n)).firstMatch }
         XCTAssertTrue(tab("Note 1").waitForExistence(timeout: 25), "التبويبات لم تُفتح")
         sleep(4)

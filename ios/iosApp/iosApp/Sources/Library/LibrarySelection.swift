@@ -87,6 +87,9 @@ import SwiftUI
     }
 
     func sweep(to p: CGPoint) {
+        #if DEBUG
+        NSLog("TRAY-DRAG sweep %@ item %d frames %d", NSCoder.string(for: p), item(at: p) ?? -1, frames.count)
+        #endif
         guard anchor != nil, let i = item(at: p) else { return }
         apply(i)
     }
@@ -109,6 +112,9 @@ import SwiftUI
     func lift() {
         anchor = nil
         guard sweeping else { return }
+        #if DEBUG
+        NSLog("TRAY-DRAG lift")
+        #endif
         sweeping = false
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in if self?.sweeping == false { self?.swallowTap = false } }
     }

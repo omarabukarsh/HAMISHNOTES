@@ -725,6 +725,10 @@ final class ShotsUITests: XCTestCase {
             act()
             wait(for: [e], timeout: 20)
         }
+        /// زر النافذة، لا الزر الذي باسمه في الشريط السفلي.
+        func inSheet(_ a: XCUIApplication, _ label: String) -> XCUIElement? {
+            a.buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex.last { $0.frame.maxY < a.frame.height - 130 }
+        }
         let s = ["Pharmacology", "Anatomy", "Physiology"]
         for tag in ["", "-dark"] {
             let args = ["-hamishEnglish", tag.isEmpty ? "-hamishLight" : "-hamishDark", "-hamishTab"]
@@ -757,7 +761,7 @@ final class ShotsUITests: XCTestCase {
             sleep(1)
             save("344-share-topics" + tag)
             if tag.isEmpty {
-                a.buttons.matching(identifier: "Share").allElementsBoundByIndex.last?.tap()
+                inSheet(a, "Share")?.tap()
                 XCTAssertTrue(a.otherElements["ActivityListView"].firstMatch.waitForExistence(timeout: 60), "نافذة النظام لم تظهر")
                 sleep(2)
                 save("345-share-system")
@@ -785,7 +789,7 @@ final class ShotsUITests: XCTestCase {
                 XCTAssertTrue(a.staticTexts["Delete 2 items?"].firstMatch.waitForExistence(timeout: 5))
                 sleep(1)
                 save("348-delete")
-                a.buttons.matching(identifier: "Delete").allElementsBoundByIndex.last?.tap()
+                inSheet(a, "Delete")?.tap()
                 XCTAssertTrue(a.buttons["Undo"].firstMatch.waitForExistence(timeout: 4))
                 XCTAssertFalse(el(a, "folder-Pharmacology/Practical").exists, "المجلد لم يُحذف")
                 a.buttons["Undo"].firstMatch.tap()

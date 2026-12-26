@@ -455,7 +455,8 @@ struct LibraryScreen: View {
                 .padding(.bottom, 32)
                 .coordinateSpace(name: "libGrid")
                 // أثناء التحديد: السحب جانبًا من بطاقة يحدد كل ما بينها وبين البطاقة تحت الإصبع
-                .simultaneousGesture(rangeDrag, including: sel.on ? .all : .subviews)
+                // (لا يتبدل والإصبع على الشاشة: تبديله يقطع التمرير الذي بدأ بضغطة على مجلد)
+                .simultaneousGesture(rangeDrag, including: sel.on && !sel.sweeping ? .all : .subviews)
                 .animation(Motion.enter, value: docs.map { $0.id })
             }
             .scrollDisabled(sel.sweeping)

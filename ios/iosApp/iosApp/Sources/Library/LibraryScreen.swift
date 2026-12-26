@@ -167,7 +167,7 @@ struct LibraryScreen: View {
                             Button { app.openDeck = subjectOf(f) } label: {
                                 HStack(spacing: 6) {
                                     PhIcon("ph_cards", .white, 17)
-                                    Text(L("بطاقات المادة", "Subject cards")).font(Fonts.sans(14, .bold)).foregroundColor(.white)
+                                    Text(L("بطاقات الموضوع", "Topic cards")).font(Fonts.sans(14, .bold)).foregroundColor(.white)
                                 }
                                 .padding(.horizontal, 16).padding(.vertical, 9)
                                 .background(Capsule().fill(CardTeal))
@@ -349,7 +349,7 @@ struct LibraryScreen: View {
                          onNewMap: { sheet = .newMap }, onCards: { sheet = .cardsChoice }, onPhotoNote: { photoPicking = true })
         } else if docs.isEmpty && (openSections.isEmpty || !query.isEmpty) && !(app.libraryFolder == nil && allLoose) {
             Text(app.libraryFolder != nil && query.isEmpty && app.libraryFilter != .favorites
-                 ? L("لا توجد مستندات هنا بعد. انقلها من قائمة أي مستند «نقل إلى مادة».", "No documents here yet. Move one here with “Move to subject” in any document’s menu.")
+                 ? L("لا توجد مستندات هنا بعد. انقلها من قائمة أي مستند «نقل إلى موضوع».", "No documents here yet. Move one here with “Move to topic” in any document’s menu.")
                  : app.libraryFilter == .favorites && query.isEmpty
                  ? L("لا توجد مستندات مفضلة بعد. اختر «إضافة إلى المفضلة» من قائمة أي مستند.", "No favorites yet. Choose “Add to favorites” from any document’s menu.")
                  : L("لا يوجد مستند باسم «\(query)»", "No document named “\(query)”"))
@@ -358,7 +358,7 @@ struct LibraryScreen: View {
         } else {
             let resume: DocEntry? = (app.libraryFilter == .recent && query.isEmpty) ? docs.first(where: { $0.lastOpened > 0 }) : nil
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: (wide ? 164 : 140) * Fonts.base), spacing: 24)], alignment: .leading, spacing: 26) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: (wide ? 176 : 152) * Fonts.base), spacing: 12)], alignment: .leading, spacing: 12) {
                     if resume != nil || (wide && app.libraryFolder == nil && !app.folders.isEmpty && query.isEmpty) {
                         Section {
                             EmptyView()
@@ -406,13 +406,13 @@ struct LibraryScreen: View {
                                 Spacer()
                                 if let f = app.libraryFolder, !openSections.isEmpty { SectionDocsToggle(subject: f) }
                                 else if app.libraryFolder == nil && app.libraryFilter == .all && query.isEmpty && !app.folders.isEmpty {
-                                    DocsToggle(left: L("خارج المواد", "Not in a subject"), leftSel: app.allLooseOnly, onLeft: { app.allLooseOnly = true },
+                                    DocsToggle(left: L("خارج المواضيع", "Not in a topic"), leftSel: app.allLooseOnly, onLeft: { app.allLooseOnly = true },
                                                right: L("الكل \(app.library.count)", "All \(app.library.count)"), onRight: { app.allLooseOnly = false })
                                 }
                                 if app.libraryFilter != .recent { SortMenu() }
                             }
                             if docs.isEmpty {
-                                Text(app.libraryFolder == nil && allLoose ? L("كل المستندات داخل المواد", "All documents are inside subjects")
+                                Text(app.libraryFolder == nil && allLoose ? L("كل المستندات داخل المواضيع", "All documents are inside topics")
                                      : L("كل المستندات هنا داخل المجلدات", "All documents here are inside folders"))
                                     .font(Fonts.sans(14)).foregroundColor(Lib.muted)
                             }
@@ -470,12 +470,12 @@ struct LibraryScreen: View {
             case .importCards:
                 CardImportSheet(initialFolder: app.libraryFolder ?? "")
             case .addFolder:
-                NameSheet(title: L("مادة جديدة", "New subject"), initial: "") { app.addFolder($0) }
+                NameSheet(title: L("موضوع جديد", "New topic"), initial: "") { app.addFolder($0) }
             case .renameFolder(let f):
                 if f.contains("/") {
                     NameSheet(title: L("إعادة تسمية المجلد", "Rename folder"), initial: leafOf(f)) { app.renameFolder(f, $0) }
                 } else {
-                    NameSheet(title: L("إعادة تسمية المادة", "Rename subject"), initial: f) { app.renameFolder(f, $0) }
+                    NameSheet(title: L("إعادة تسمية الموضوع", "Rename topic"), initial: f) { app.renameFolder(f, $0) }
                 }
             case .newSection(let f):
                 NameSheet(title: L("مجلد جديد في \(leafOf(f))", "New folder in \(leafOf(f))"), initial: "") { app.addSection(f, $0) }
@@ -696,13 +696,29 @@ private struct LibraryFrame: View {
     }
 }
 
+/// الأيام الباقية للامتحان: حمراء إن بقي أسبوع أو أقل، ورمادية قبل ذلك.
+struct ExamBadge: View {
+    let days: Int
+    static func soon(_ days: Int) -> Bool { days <= 7 }
+
+    var body: some View {
+        let soon = Self.soon(days)
+        Text(days == 0 ? L("اليوم", "Today") : L("\(days) ي", "\(days)d"))
+            .font(Fonts.sans(12, .bold)).foregroundColor(soon ? Lib.examSoonText : Lib.examFarText).lineLimit(1).fixedSize()
+            .padding(.horizontal, 7).padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(soon ? Lib.examSoon : Lib.examFar))
+            .accessibilityLabel(examLabel(days))
+    }
+}
+
 struct SpineItem: View {
     @Environment(\.colorScheme) private var themeTick // يعيد الرسم عند تغيير الثيم
     let label: String
     let icon: String
     let count: Int?
     let selected: Bool
-    var sub: String? = nil
+    /// الأيام الباقية للامتحان: شارة قبل العدد.
+    var examDays: Int? = nil
     var tint: Color = Lib.text
     var folderIcon = false
     var sectionIcon = false
@@ -712,11 +728,9 @@ struct SpineItem: View {
         Button(action: action) {
             HStack(spacing: 12) {
                 if folderIcon { SmallFolderIcon(section: sectionIcon) } else { PhIcon(icon, tint, 20) }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(label).font(Fonts.sans(15, selected ? .bold : .regular)).foregroundColor(Lib.text).lineLimit(1)
-                    if let s = sub { Text(s).font(Fonts.sans(11, .bold)).foregroundColor(Lib.exam) }
-                }
-                Spacer(minLength: 4)
+                Text(label).font(Fonts.sans(15, selected ? .bold : .regular)).foregroundColor(Lib.text).lineLimit(1)
+                Spacer(minLength: 0)
+                if let d = examDays { ExamBadge(days: d) }
                 if let c = count { Text("\(c)").font(Fonts.sans(13)).foregroundColor(Lib.muted) }
             }
             .padding(.horizontal, 12).padding(.vertical, 6)
@@ -760,10 +774,10 @@ private struct FolderSection: View {
     @State private var deleteCardsOf: String? = nil
 
     private func saveSummary(_ path: String) {
-        app.message(L("جارٍ حفظ ملخص المادة…", "Saving subject summary…"))
+        app.message(L("جارٍ حفظ ملخص الموضوع…", "Saving topic summary…"))
         DispatchQueue.main.async {
             if let u = Exporter.folderSummary(path) { exportURL = u }
-            else { app.say(.error, L("لا توجد ملخصات في مستندات هذه المادة", "No summaries in this subject’s documents")) }
+            else { app.say(.error, L("لا توجد ملخصات في مستندات هذا الموضوع", "No summaries in this topic’s documents")) }
         }
     }
 
@@ -779,11 +793,11 @@ private struct FolderSection: View {
                                 MenuQuick(icon: "ph_pencil", label: L("تسمية", "Rename")) { sheet = .renameFolder(path) },
                              ], dismiss: close) {
                 FolderMenuRow(icon: "ph_plus", label: L("مجلد جديد بداخلها…", "New folder inside…")) { close(); sheet = .newSection(path) }
-                FolderMenuRow(icon: "ph_summary", label: L("حفظ ملخص المادة كاملة (PDF)", "Save the whole summary (PDF)")) { close(); saveSummary(path) }
-                FolderMenuRow(icon: "ph_folder", label: L("نقل المادة إلى مجلد…", "Move into a folder…")) { close(); sheet = .moveFolder(path) }
+                FolderMenuRow(icon: "ph_summary", label: L("حفظ ملخص الموضوع كاملًا (PDF)", "Save the whole summary (PDF)")) { close(); saveSummary(path) }
+                FolderMenuRow(icon: "ph_folder", label: L("نقل الموضوع إلى مجلد…", "Move into a folder…")) { close(); sheet = .moveFolder(path) }
                 MenuDivider()
-                FolderMenuRow(icon: "ph_cards", label: L("حذف بطاقات المادة…", "Delete subject cards…"), danger: true) { close(); deleteCardsOf = path }
-                FolderMenuRow(icon: "ph_trash", label: L("حذف المادة…", "Delete subject…"), danger: true) { close(); app.deletingSubject = path }
+                FolderMenuRow(icon: "ph_cards", label: L("حذف بطاقات الموضوع…", "Delete topic cards…"), danger: true) { close(); deleteCardsOf = path }
+                FolderMenuRow(icon: "ph_trash", label: L("حذف الموضوع…", "Delete topic…"), danger: true) { close(); app.deletingSubject = path }
             }
         } else {
             FolderActionMenu(title: leafOf(path), info: docsCount(app.countIn(path)) + L(" · في \(folderLabel(parentOf(path)))", " · in \(folderLabel(parentOf(path)))"),
@@ -805,15 +819,15 @@ private struct FolderSection: View {
         VStack(alignment: .leading, spacing: 0) {
             Spacer().frame(height: 16)
             HStack {
-                Text(L("المواد", "SUBJECTS")).font(Fonts.sans(12)).kerning(1.5).foregroundColor(Lib.muted).padding(.leading, 8)
+                Text(L("المواضيع", "Topics")).font(Fonts.sans(15, .bold)).foregroundColor(Lib.text).padding(.leading, 8)
                 Spacer()
                 Button { sheet = .addFolder } label: {
-                    Text(L("+ مادة", "+ Subject")).font(Fonts.sans(13, .bold)).foregroundColor(Lib.accentDeep)
+                    Text(L("+ إضافة", "+ Add")).font(Fonts.sans(13, .bold)).foregroundColor(Lib.accentDeep)
                         .padding(.horizontal, 8).padding(.vertical, 4)
                 }
             }
             if app.folders.isEmpty {
-                Text(L("رتّب مستنداتك حسب المادة: أضف مادة، ثم «نقل إلى مادة» من قائمة أي مستند.", "Organize documents by subject: add a subject, then “Move to subject” from any document’s menu."))
+                Text(L("رتّب مستنداتك حسب الموضوع: أضف موضوعًا، ثم «نقل إلى موضوع» من قائمة أي مستند.", "Organize documents by topic: add a topic, then “Move to topic” from any document’s menu."))
                     .font(Fonts.sans(12)).foregroundColor(Lib.muted).lineSpacing(4).padding(.top, 4).padding(.leading, 4)
             }
             // شجرة المجلدات بأي عمق: يظهر المجلد إن كانت كل المجلدات فوقه مفتوحة
@@ -834,7 +848,7 @@ private struct FolderSection: View {
                     .disabled(!hasKids)
                     .accessibilityLabel(L("المجلدات", "Folders"))
                     SpineItem(label: leafOf(path), icon: "ph_folder", count: app.countIn(path),
-                              selected: app.libraryFolder == path, sub: depth == 0 ? app.daysToExam(path).map(examLabel) : nil,
+                              selected: app.libraryFolder == path, examDays: depth == 0 ? app.daysToExam(path) : nil,
                               folderIcon: depth == 0) {
                         guard !drag.swallowTap else { return }
                         app.libraryFolder = path
@@ -980,7 +994,7 @@ struct NewMenuButton: View {
             Button(action: onPhotoNote) { Label { Text(L("ملاحظة من الصور", "Note from photos")) } icon: { Image("ph_image") } }
             Button(action: onScan) { Label { Text(L("مسح بالكاميرا", "Scan with camera")) } icon: { Image("ph_scan") } }
             Button(action: onImport) {
-                Label { Text(L("استيراد", "Import")); Text(L("PDF، عروض، صور أو ملف مادة", "PDF, slides, images or a subject file")) } icon: { Image("ph_export") }
+                Label { Text(L("استيراد", "Import")); Text(L("PDF، عروض، صور أو ملف موضوع", "PDF, slides, images or a topic file")) } icon: { Image("ph_export") }
             }
             Button(action: onNewMap) { Label { Text(L("خريطة ذهنية جديدة", "New mind map")) } icon: { Image("ph_mindmap") } }
             Button(action: onCards) {
@@ -1018,7 +1032,7 @@ private struct SelectionBar: View {
                 action(allSelected ? L("إلغاء تحديد الكل", "Deselect all") : L("تحديد الكل", "Select all"), true, onSelectAll)
                 action(L("مشاركة أو حفظ", "Share or save"), count > 0, onShare)
                 action(L("المفضلة", "Favorite"), count > 0, onFavorite)
-                action(L("نقل إلى مادة", "Move to subject"), count > 0, onMove)
+                action(L("نقل إلى موضوع", "Move to topic"), count > 0, onMove)
                 action(L("نسخ", "Duplicate"), count > 0, onDuplicate)
                 action(L("حذف", "Delete"), count > 0, onDelete, danger: true)
                 action(L("تم", "Done"), true, onDone, gold: true)
@@ -1325,7 +1339,13 @@ struct DocCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .topLeading) {
-                NotebookCover(entry: entry).padding(.trailing, 6)
+                // وجه الغلاف بعرض النص تحته؛ هامش الظل خارجه
+                Color.clear.aspectRatio(CoverSticker.faceW / CoverSticker.faceH, contentMode: .fit).overlay {
+                    GeometryReader { g in
+                        NotebookCover(entry: entry).frame(width: g.size.width * Covers.boxW / CoverSticker.faceW,
+                                                          height: g.size.height * Covers.boxH / CoverSticker.faceH)
+                    }
+                }
                 if selecting {
                     ZStack {
                         Circle().fill(selected ? Lib.strong : Color.white.opacity(0.9))
@@ -1345,20 +1365,13 @@ struct DocCard: View {
             }
             .animation(Motion.grow, value: selecting)
             .animation(Motion.grow, value: selected)
-            Spacer().frame(height: 10)
+            Spacer().frame(height: 12)
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.name).font(Fonts.sans(15, .bold)).foregroundColor(Lib.text).lineLimit(1)
                     Text((entry.isMap ? L("خريطة ذهنية", "Mind map") + " · " : "") +
                          (entry.lastOpened > 0 ? L("فُتح ", "Opened ") + formatRelative(entry.lastOpened) : L("أُضيف ", "Added ") + formatRelative(entry.addedAt)))
                         .font(Fonts.sans(12)).foregroundColor(Lib.muted).lineLimit(1)
-                    // خارج المجلدات: مكان المستند «المادة › القسم»
-                    if app.libraryFolder == nil && !entry.folder.isEmpty {
-                        Text(folderLabel(entry.folder)).font(Fonts.sans(11, .bold)).foregroundColor(Lib.accentDeep).lineLimit(1)
-                            .padding(.horizontal, 6).padding(.vertical, 1)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(Lib.accentSoft))
-                            .padding(.top, 3)
-                    }
                 }
                 Spacer(minLength: 0)
                 Button { menuOpen = true } label: {
@@ -1372,13 +1385,22 @@ struct DocCard: View {
                         .presentationCompactAdaptation(.popover)
                 }
             }
-            HStack {
-                Spacer()
-                if entry.readMs >= 60_000 { ReadingTimeBadge(ms: entry.readMs, tint: Lib.accentDeep, size: 11, showIcon: false) }
+            // سطر واحد لمكان المستند ووقت قراءته، ومكانه محجوز دائمًا فتتساوى البطاقات
+            HStack(spacing: 6) {
+                // خارج المجلدات: مكان المستند «الموضوع › القسم»
+                if app.libraryFolder == nil && !entry.folder.isEmpty {
+                    Text(folderLabel(entry.folder)).font(Fonts.sans(11, .bold)).foregroundColor(Lib.accentDeep).lineLimit(1)
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Lib.chipSelected : Lib.accentSoft))
+                }
+                Spacer(minLength: 0)
+                if entry.readMs >= 60_000 { ReadingTimeBadge(ms: entry.readMs, tint: Lib.accentDeep, size: 12, showIcon: false).fixedSize() }
             }
+            .frame(height: 22 * Fonts.base)
+            .padding(.top, 4)
         }
-        .padding(4)
-        .background(RoundedRectangle(cornerRadius: 12).fill(selected ? Lib.accentSoft : Color.clear))
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(selected ? Lib.accentSoft : Color.clear))
         .contentShape(Rectangle())
         .onTapGesture { if selecting { onToggleSelect() } else { onOpen() } }
         .contextMenu { menu }
@@ -1401,7 +1423,7 @@ struct DocCard: View {
         Button { app.duplicate(entry) } label: { Text(L("إنشاء نسخة", "Duplicate")) }
         Button(action: onShare) { Label { Text(L("مشاركة أو تصدير…", "Share or export…")) } icon: { Image("ph_export") } }
         Button { app.toggleLock(entry.id) } label: { Text(entry.locked ? L("إلغاء القفل", "Unlock") : L("قفل المستند", "Lock document")) }
-        Button(action: onMove) { Text(entry.folder.isEmpty ? L("نقل إلى مادة…", "Move to subject…") : L("المادة: \(folderLabel(entry.folder))…", "Subject: \(folderLabel(entry.folder))…")) }
+        Button(action: onMove) { Text(entry.folder.isEmpty ? L("نقل إلى موضوع…", "Move to topic…") : L("الموضوع: \(folderLabel(entry.folder))…", "Topic: \(folderLabel(entry.folder))…")) }
         Button(role: .destructive, action: onDelete) { Text(L("حذف", "Delete")) }
     }
 }
@@ -1446,7 +1468,7 @@ private struct DocMenuCard: View {
             .padding(.horizontal, 6).padding(.bottom, 6)
             divider
             item(L("الغلاف…", "Cover…"), "ph_palette", action: run(onCover))
-            item(e.folder.isEmpty ? L("نقل إلى مادة…", "Move to subject…") : L("المادة: \(folderLabel(e.folder))…", "Subject: \(folderLabel(e.folder))…"),
+            item(e.folder.isEmpty ? L("نقل إلى موضوع…", "Move to topic…") : L("الموضوع: \(folderLabel(e.folder))…", "Topic: \(folderLabel(e.folder))…"),
                  "ph_folder", action: run(onMove))
             item(e.locked ? L("إلغاء القفل", "Unlock") : L("قفل المستند", "Lock document"), "ph_lock", action: run { app.toggleLock(e.id) })
             divider
@@ -1503,14 +1525,12 @@ struct NotebookCover: View {
             let dx = -w * (Covers.m / Covers.boxW) / 2
             ZStack {
                 CoverArt(spec: entry.coverSpec, title: compact ? nil : entry.name, fallback: fallback)
+                if !entry.isMap && !locked && !entry.sticker.isEmpty { CoverStickersLayer(list: entry.coverSpec.allStickers, w: w) }
                 Group {
                     if entry.isMap && !locked {
                         PhIcon("ph_mindmap", .white.opacity(0.92), compact ? 18 : 44)
                     } else if locked {
                         PhIcon("ph_lock", .white, compact ? 16 : 36)
-                    } else if !entry.sticker.isEmpty && entry.coverKind != Covers.kindPage {
-                        StickerIcon(key: entry.sticker, size: w * 0.42)
-                            .offset(x: w * 0.05, y: -w * 0.04)
                     }
                 }
                 .offset(x: dx + (compact ? 2 : 6), y: dx)

@@ -43,7 +43,7 @@ extension AppController {
         switch p {
         case .all: return L("كل البطاقات", "All cards")
         case .hard: return L("البطاقات الصعبة في كل مكان", "Hard cards everywhere")
-        case .folder(let k): return k.isEmpty ? L("بلا مادة", "No subject") : folderLabel(k)
+        case .folder(let k): return k.isEmpty ? L("بلا موضوع", "No topic") : folderLabel(k)
         case .doc(let id):
             guard let d = entry(id) else { return L("ملف", "Document") }
             return d.folder.isEmpty ? d.name : folderLabel(d.folder) + " › " + d.name
@@ -52,7 +52,7 @@ extension AppController {
 
     func placeShort(_ p: CardPlace) -> String {
         switch p {
-        case .folder(let k): return k.isEmpty ? L("بلا مادة", "No subject") : leafOf(k)
+        case .folder(let k): return k.isEmpty ? L("بلا موضوع", "No topic") : leafOf(k)
         case .doc(let id): return entry(id)?.name ?? L("ملف", "Document")
         default: return placeLabel(p)
         }
@@ -95,9 +95,9 @@ struct CardPlaceList: View {
                     row(.all, L("كل البطاقات", "All cards"), depth: 0, caret: nil)
                     row(.hard, L("البطاقات الصعبة في كل مكان", "Hard cards everywhere"), depth: 0, caret: nil)
                 }
-                row(.folder(""), L("بلا مادة", "No subject"), depth: 0, caret: nil)
+                row(.folder(""), L("بلا موضوع", "No topic"), depth: 0, caret: nil)
                 Rectangle().fill(Dlg.border).frame(height: 1).padding(.horizontal, 14).padding(.vertical, 5)
-                Text(L("المواد", "SUBJECTS")).font(Fonts.sans(11, .heavy)).kerning(1).foregroundColor(Dlg.sub)
+                Text(L("المواضيع", "TOPICS")).font(Fonts.sans(11, .heavy)).kerning(1).foregroundColor(Dlg.sub)
                     .padding(.leading, 16).padding(.top, 8).padding(.bottom, 4)
                 ForEach(tree(docsBy), id: \.0) { item in
                     switch item.1 {
@@ -238,9 +238,9 @@ struct NewCardSheet: View {
             OutlinedField(label: L("العنوان (الوجه)", "Title (front)"), text: $front, multiline: true).padding(.top, 14)
             OutlinedField(label: L("المحتوى (الظهر)", "Content (back)"), text: $back, multiline: true, minHeight: 110, autoFocus: false).padding(.top, 8)
             Text(L("حفظ في", "SAVE TO")).font(Fonts.sans(12, .bold)).foregroundColor(Dlg.sub).padding(.top, 16).padding(.bottom, 6).padding(.leading, 2)
-            CardPlaceField(place: place, label: L("مادة أو فرع أو ملف", "Subject, folder or document")) { if $0.savable { place = $0 } }
-            Text(L("اختر مادة أو فرعًا لتكون من بطاقاته، أو ملفًا لتصبح من بطاقات الملف",
-                   "Pick a subject or a folder for its cards, or a document to make it that document’s card"))
+            CardPlaceField(place: place, label: L("موضوع أو فرع أو ملف", "Topic, folder or document")) { if $0.savable { place = $0 } }
+            Text(L("اختر موضوعًا أو فرعًا لتكون من بطاقاته، أو ملفًا لتصبح من بطاقات الملف",
+                   "Pick a topic or a folder for its cards, or a document to make it that document’s card"))
                 .font(Fonts.sans(12)).foregroundColor(Dlg.sub).padding(.top, 8).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
                 DlgButton(label: L("إغلاق", "Close"), primary: false) { dismiss() }
@@ -597,19 +597,19 @@ struct DeleteCardsSheet: View {
             }
             .padding(.bottom, 14)
             if hasTopic {
-                PkgOption(title: L("هذا الموضوع · \(app.cards.filter { app.matches(current, $0) }.count)", "This topic · \(app.cards.filter { app.matches(current, $0) }.count)"),
+                PkgOption(title: L("هذه البطاقات · \(app.cards.filter { app.matches(current, $0) }.count)", "These cards · \(app.cards.filter { app.matches(current, $0) }.count)"),
                           desc: app.placeLabel(current), selected: mode == 0) { mode = 0 }
                     .padding(.bottom, 8)
             }
-            PkgOption(title: L("مادة أو مجلد", "A subject or folder"), desc: L("اختر من أين تحذف", "Pick where to delete from"), selected: mode == 1) { mode = 1 }
+            PkgOption(title: L("موضوع أو مجلد", "A topic or folder"), desc: L("اختر من أين تحذف", "Pick where to delete from"), selected: mode == 1) { mode = 1 }
             if mode == 1 {
-                CardPlaceField(place: picked, label: L("مادة أو مجلد أو ملف", "Subject, folder or document")) { if $0.savable { picked = $0 } }
+                CardPlaceField(place: picked, label: L("موضوع أو مجلد أو ملف", "Topic, folder or document")) { if $0.savable { picked = $0 } }
                     .padding(.leading, 12).padding(.trailing, 4).padding(.top, 8)
                 Text(L("\(app.cards.filter { app.matches(picked, $0) }.count) بطاقة هنا", "\(app.cards.filter { app.matches(picked, $0) }.count) cards here"))
                     .font(Fonts.sans(12)).foregroundColor(Dlg.sub).padding(.leading, 14).padding(.top, 4)
             }
             PkgOption(title: L("كل بطاقات التطبيق · \(app.cards.count)", "All cards in the app · \(app.cards.count)"),
-                      desc: L("كل المواد، والبطاقات بلا مادة", "Every subject, and cards without a subject"), selected: mode == 2) { mode = 2 }
+                      desc: L("كل المواضيع، والبطاقات بلا موضوع", "Every topic, and cards without a topic"), selected: mode == 2) { mode = 2 }
                 .padding(.top, 8)
             if docCount > 0 && !docOnly {
                 Button { withDocs.toggle() } label: {

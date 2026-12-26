@@ -525,7 +525,7 @@ struct SubjectsMonthView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 WBadge(icon: "books.vertical.fill", tint: WX.gold, bg: WX.soft(s), size: 28)
-                Text(small ? T("المواد", "Subjects", en) : T("المواد هذا الشهر", "Subjects this month", en))
+                Text(small ? T("المواضيع", "Topics", en) : T("المواضيع هذا الشهر", "Topics this month", en))
                     .font(.system(size: 14, weight: .heavy)).foregroundColor(WX.fg(s)).lineLimit(1)
                 Spacer(minLength: 0)
                 if !small { Text(e.monthName).font(.system(size: 12, weight: .semibold)).foregroundColor(WX.muted(s)) }
@@ -575,8 +575,8 @@ struct SubjectsMonthWidget: Widget {
         StaticConfiguration(kind: "HamishSubjects", provider: StudyBoardProvider()) { e in
             FamilyReader { SubjectsMonthView(e: e, family: $0) }
         }
-        .configurationDisplayName("المواد هذا الشهر")
-        .description("وقت دراستك في كل مادة خلال هذا الشهر.")
+        .configurationDisplayName("المواضيع هذا الشهر")
+        .description("وقت دراستك في كل موضوع خلال هذا الشهر.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }

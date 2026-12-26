@@ -76,7 +76,10 @@ struct DocEntry: Codable, Identifiable, Equatable {
     var folder = ""
     var locked = false
     var coverColor: UInt32 = 0
+    /// ملصق الغلاف (أولها إن كثرت: للنسخ القديمة).
     var sticker = ""
+    /// ملصقات الغلاف بأماكنها؛ فارغة = الملصق الواحد في مكانه التلقائي.
+    var stickers: [CoverSticker] = []
     var isMap = false
     /// تصميم الغلاف (Covers.styles)؛ -1 = التصميم الافتراضي. الحقول بأسماء أندرويد نفسها.
     var coverStyle = -1
@@ -355,6 +358,7 @@ extension DocEntry {
         coverColor = (try? c.decodeIfPresent(UInt32.self, forKey: .coverColor)).flatMap { $0 }
             ?? (try? c.decodeIfPresent(Int64.self, forKey: .coverColor)).flatMap { $0 }.map { UInt32(truncatingIfNeeded: $0) } ?? 0
         sticker = c.opt(.sticker, "")
+        stickers = c.opt(.stickers, [Lossy<CoverSticker>]()).compactMap { $0.value?.clamped }
         isMap = c.opt(.isMap, false)
         coverStyle = c.opt(.coverStyle, -1)
         coverKind = c.opt(.coverKind, 0)

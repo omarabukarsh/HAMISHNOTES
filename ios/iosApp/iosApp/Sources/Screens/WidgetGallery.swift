@@ -46,7 +46,7 @@ struct WidgetGallery: View {
                         tile(medium) { StudyMapView(e: e, family: .systemMedium) }
                         tile(large) { StudyMapView(e: e, family: .systemLarge) }
                     }
-                    column(L("المواد هذا الشهر", "Subjects this month")) {
+                    column(L("المواضيع هذا الشهر", "Topics this month")) {
                         tile(small) { SubjectsMonthView(e: e, family: .systemSmall) }
                         tile(medium) { SubjectsMonthView(e: e, family: .systemMedium) }
                         tile(large) { SubjectsMonthView(e: e, family: .systemLarge) }

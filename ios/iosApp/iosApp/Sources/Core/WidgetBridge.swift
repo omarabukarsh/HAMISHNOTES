@@ -121,7 +121,7 @@ enum WidgetBridge {
             }
         }
         let subjects = bySubject.filter { $0.value >= 60_000 }.sorted { $0.value > $1.value }
-            .map { [$0.key.isEmpty ? L("بدون مادة", "No subject") : $0.key, String($0.value)] }
+            .map { [$0.key.isEmpty ? L("بدون موضوع", "No topic") : $0.key, String($0.value)] }
         d.set(subjects, forKey: "w_subjects")
         let mf = DateFormatter()
         mf.locale = I18n.locale

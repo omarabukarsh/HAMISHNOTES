@@ -162,7 +162,7 @@ struct CardImportSheet: View {
             let broken = toDoc ? [] : CardImport.brokenFrom(p.raw, cards: p.cards, existing: app.cards.filter { $0.docId == nil && $0.folder == folder })
             title(L("\(p.cards.count) بطاقة جاهزة", "\(p.cards.count) cards ready"), L("من ", "From ") + source)
             Text(L("حفظ في", "Save to")).font(Fonts.sans(13)).foregroundColor(Dlg.sub).padding(.bottom, 6)
-            CardPlaceField(place: place, label: L("مادة أو فرع أو ملف", "Subject, folder or document")) { if $0.savable { place = $0 } }
+            CardPlaceField(place: place, label: L("موضوع أو فرع أو ملف", "Topic, folder or document")) { if $0.savable { place = $0 } }
                 .padding(.bottom, 12)
             ScrollView {
                 VStack(spacing: 7) {

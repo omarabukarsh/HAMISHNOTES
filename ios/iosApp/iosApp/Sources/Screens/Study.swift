@@ -90,7 +90,7 @@ struct StatsView: View {
                     }
                     if !pm.active {
                         Spacer().frame(height: 16)
-                        PremiumTeaser(title: L("افتح الإحصاءات الكاملة", "Unlock full study stats"), desc: L("مخطط الشهر وتقرير وقتك في كل مادة.", "The monthly chart and a report of your time in each subject."))
+                        PremiumTeaser(title: L("افتح الإحصاءات الكاملة", "Unlock full study stats"), desc: L("مخطط الشهر وتقرير وقتك في كل موضوع.", "The monthly chart and a report of your time in each topic."))
                     } else {
                         Spacer().frame(height: 16)
                         VStack(alignment: .leading, spacing: 14) {
@@ -106,7 +106,7 @@ struct StatsView: View {
                         .background(RoundedRectangle(cornerRadius: 22).fill(Lib.card))
                         .roundedBorder(Lib.line, radius: 22)
                         Spacer().frame(height: 24)
-                        Text(L("المواد هذا الشهر", "Subjects this month")).font(Fonts.display(18)).foregroundColor(Lib.text)
+                        Text(L("المواضيع هذا الشهر", "Topics this month")).font(Fonts.display(18)).foregroundColor(Lib.text)
                         Spacer().frame(height: 12)
                         let reports = self.reports(keys)
                         if reports.isEmpty {
@@ -140,13 +140,13 @@ struct StatsView: View {
         var byFolder: [String: [(String, [String: Int64])]] = [:]
         for (id, m) in perDoc {
             guard let e = app.entry(id) else { continue }
-            byFolder[e.folder.isEmpty ? L("بدون مادة", "No subject") : e.folder, default: []].append((e.name, m))
+            byFolder[e.folder.isEmpty ? L("بدون موضوع", "No topic") : e.folder, default: []].append((e.name, m))
         }
         // وقت التركيز في مؤقت الدراسة يُسجَّل للمادة لا للمستند: سطر «وقت التركيز» داخل المادة
         for (k, v) in app.stats where k.hasPrefix("focus|") {
             let parts = k.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false)
             guard parts.count == 3, keys.contains(String(parts[1])) else { continue }
-            let subject = parts[2].isEmpty ? L("بدون مادة", "No subject") : String(parts[2])
+            let subject = parts[2].isEmpty ? L("بدون موضوع", "No topic") : String(parts[2])
             let label = L("وقت التركيز (المؤقت)", "Focus time (timer)")
             var list = byFolder[subject, default: []]
             if let i = list.firstIndex(where: { $0.0 == label }) { list[i].1[String(parts[1]), default: 0] += v }

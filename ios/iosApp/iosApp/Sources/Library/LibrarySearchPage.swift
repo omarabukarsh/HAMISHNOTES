@@ -29,12 +29,12 @@ struct LibrarySearchPage: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if query.isEmpty {
-                        hint(L("اكتب اسم مادة أو مجلد أو ملاحظة", "Type the name of a subject, folder or note"))
+                        hint(L("اكتب اسم موضوع أو مجلد أو ملاحظة", "Type the name of a topic, folder or note"))
                     } else if folders.isEmpty && notes.isEmpty && !inside {
-                        hint(L("لا توجد مادة أو ملاحظة بهذا الاسم. جرّب «داخل الملاحظات».", "No subject or note with this name. Try “Inside notes”."))
+                        hint(L("لا يوجد موضوع أو ملاحظة بهذا الاسم. جرّب «داخل الملاحظات».", "No topic or note with this name. Try “Inside notes”."))
                     }
                     if !folders.isEmpty {
-                        sectionTitle(L("المواد والمجلدات", "Subjects and folders"), folders.count)
+                        sectionTitle(L("المواضيع والمجلدات", "Topics and folders"), folders.count)
                         ForEach(folders, id: \.self) { f in folderRow(f) }
                     }
                     if !notes.isEmpty {
@@ -148,7 +148,7 @@ struct LibrarySearchPage: View {
                 NotebookCover(entry: e, compact: true).frame(width: 34, height: 44)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(highlighted(e.name, query)).font(Fonts.sans(15, .bold)).foregroundColor(Lib.text).lineLimit(1)
-                    Text(e.folder.isEmpty ? L("بدون مادة", "No subject") : folderLabel(e.folder))
+                    Text(e.folder.isEmpty ? L("بدون موضوع", "No topic") : folderLabel(e.folder))
                         .font(Fonts.sans(12)).foregroundColor(Lib.muted).lineLimit(1)
                 }
                 Spacer()
@@ -178,7 +178,7 @@ struct LibrarySearchPage: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(g.name).font(Fonts.sans(15, .bold)).foregroundColor(Lib.text).lineLimit(1)
                         let folder = app.entry(g.docId)?.folder ?? ""
-                        Text(folder.isEmpty ? L("بدون مادة", "No subject") : folderLabel(folder)).font(Fonts.sans(12)).foregroundColor(Lib.muted).lineLimit(1)
+                        Text(folder.isEmpty ? L("بدون موضوع", "No topic") : folderLabel(folder)).font(Fonts.sans(12)).foregroundColor(Lib.muted).lineLimit(1)
                     }
                     Spacer()
                     Text(L("\(g.hits.count) نتيجة", "\(g.hits.count) matches")).font(Fonts.sans(12, .bold)).foregroundColor(Lib.accentDeep)

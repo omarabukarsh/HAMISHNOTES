@@ -82,6 +82,7 @@ enum Demo {
             d.readMs = 47 * 60_000
         }
         c.setExamDate(subject, Calendar.current.date(byAdding: .day, value: 12, to: Date()))
+        c.setExamDate(I18n.english ? "Anatomy" : "التشريح", Calendar.current.date(byAdding: .day, value: 3, to: Date()))
         if let n = c.repo.createNote(name: I18n.english ? "Lecture notes" : "ملاحظات المحاضرة",
                                     choice: PaperChoice(kind: "cornell", color: 0xFFFFF8E1, size: "a4", landscape: false), folder: subject) {
             var n2 = n

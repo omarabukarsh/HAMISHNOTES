@@ -115,7 +115,7 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Special notebook subject</string>
+			<string>Special notebook topic</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
@@ -132,7 +132,7 @@
 			<key>UTTypeIdentifier</key>
 			<string>com.specialnotebooks.app.subject</string>
 			<key>UTTypeDescription</key>
-			<string>Special notebook subject</string>
+			<string>Special notebook topic</string>
 			<key>UTTypeConformsTo</key>
 			<array>
 				<string>public.zip-archive</string>

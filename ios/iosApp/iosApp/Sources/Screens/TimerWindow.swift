@@ -308,13 +308,13 @@ private struct TimerSubjectPicker: View {
     @EnvironmentObject var app: AppController
     @State private var open = false
     var body: some View {
-        let none = L("بدون مادة", "No subject")
+        let none = L("بدون موضوع", "No topic")
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         VStack(spacing: 4) {
             Button { withAnimation(Motion.soft) { open.toggle() } } label: {
                 HStack(spacing: 6) {
                     PhIcon("ph_books", Palette.barMuted, 14)
-                    Text(L("المادة: ", "Subject: ")).font(Fonts.sans(12)).foregroundColor(Palette.barMuted)
+                    Text(L("الموضوع: ", "Topic: ")).font(Fonts.sans(12)).foregroundColor(Palette.barMuted)
                     Text(app.pomoSubject.isEmpty ? none : app.pomoSubject).font(Fonts.sans(13, .bold)).foregroundColor(Palette.barFg)
                         .lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
                     PhIcon(open ? "ph_caret_up" : "ph_caret_down", Palette.barMuted, 12)
@@ -324,7 +324,7 @@ private struct TimerSubjectPicker: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(L("المادة: ", "Subject: ") + (app.pomoSubject.isEmpty ? none : app.pomoSubject))
+            .accessibilityLabel(L("الموضوع: ", "Topic: ") + (app.pomoSubject.isEmpty ? none : app.pomoSubject))
             if open {
                 ScrollView {
                     VStack(spacing: 0) {

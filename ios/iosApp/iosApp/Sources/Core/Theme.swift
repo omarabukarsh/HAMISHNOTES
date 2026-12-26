@@ -163,6 +163,13 @@ enum Lib {
     static var strong: Color { L ? Scheme.strong : Color(hex: 0xFFF2F2F2) }
     static var onStrong: Color { L ? .white : Color(hex: 0xFF000000) }
     static let exam = Color(hex: 0xFFB0413E)
+    /// شارة الامتحان: قريب (أسبوع أو أقل) وبعيد.
+    static var examSoon: Color { L ? Color(hex: 0xFFFBDCDC) : Color(hex: 0xFF4A2023) }
+    static var examSoonText: Color { L ? Color(hex: 0xFFA32626) : Color(hex: 0xFFF2A6A6) }
+    static var examFar: Color { L ? .white.opacity(0.75) : Color(hex: 0xFF212327) }
+    static var examFarText: Color { L ? Color(hex: 0xFF4A5160) : Color(hex: 0xFFB9BCC2) }
+    /// اسم الموضوع على بطاقة محددة.
+    static var chipSelected: Color { L ? sideSelected : Color(hex: 0xFF24406E) }
     static var iconBlue: Color { L ? Scheme.sel : Color(hex: 0xFF8FA8D6) }
     static var study: Color { L ? Scheme.raised : Color(hex: 0xFF10141C) }
     static let cover = Color(hex: 0xFF2F4B7C)

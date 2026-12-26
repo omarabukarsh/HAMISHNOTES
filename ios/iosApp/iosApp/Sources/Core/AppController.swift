@@ -805,8 +805,8 @@ final class AppController: ObservableObject {
         if !newParent.isEmpty && !expandedSubjects.contains(newParent) { expandedSubjects.append(newParent) }
         saveFolders()
         saveLibrary()
-        say(.done, L("نُقل المجلد إلى «\(newParent.isEmpty ? "المواد" : folderLabel(newParent))»",
-                     "Folder moved to “\(newParent.isEmpty ? "Subjects" : folderLabel(newParent))”"))
+        say(.done, L("نُقل المجلد إلى «\(newParent.isEmpty ? "المواضيع" : folderLabel(newParent))»",
+                     "Folder moved to “\(newParent.isEmpty ? "Topics" : folderLabel(newParent))”"))
     }
 
     func moveToFolder(_ id: String, _ folder: String) { moveDocs([id], folder) }
@@ -851,11 +851,11 @@ final class AppController: ObservableObject {
         let label = folderLabel(folder)
         let skipped = total - moved
         var text: String
-        if moved == 0 && folder.isEmpty { text = L("المستندات بلا مادة من قبل", "Already without a subject") }
+        if moved == 0 && folder.isEmpty { text = L("المستندات بلا موضوع من قبل", "Already without a topic") }
         else if moved == 0 { text = L("المستندات في «\(label)» من قبل", "Already in “\(label)”") }
-        else if total == 1 && folder.isEmpty { text = L("أُزيل المستند من المادة", "Document removed from the subject") }
+        else if total == 1 && folder.isEmpty { text = L("أُزيل المستند من الموضوع", "Document removed from the topic") }
         else if total == 1 { text = L("نُقل المستند إلى «\(label)»", "Document moved to “\(label)”") }
-        else if folder.isEmpty { text = L("أُزيل \(docsAr(moved)) من المادة", "\(moved) {1|document|documents} removed from their subject") }
+        else if folder.isEmpty { text = L("أُزيل \(docsAr(moved)) من الموضوع", "\(moved) {1|document|documents} removed from their topic") }
         else {
             let verb = moved == 1 ? "نُقل مستند واحد" : moved == 2 ? "نُقل مستندان" : "نُقل " + docsAr(moved)
             text = L("\(verb) إلى «\(label)»", "\(moved) {1|document|documents} moved to “\(label)”")
@@ -888,7 +888,7 @@ final class AppController: ObservableObject {
     }
 
     func setCover(_ id: String, color: UInt32, sticker: String) {
-        update(id) { $0.coverColor = color; $0.sticker = sticker }
+        update(id) { $0.coverColor = color; $0.sticker = sticker; $0.stickers = [] }
     }
 
     func setCover(_ id: String, _ spec: CoverSpec) {
@@ -897,7 +897,7 @@ final class AppController: ObservableObject {
         // صور الغلاف والملصق السابقة تُحذف إن لم تعد مستعملة
         if let p = prev {
             CoverFiles.dropIfUnused(p.coverImage)
-            if p.sticker.hasPrefix(CoverFiles.stickerImg) { CoverFiles.dropIfUnused(String(p.sticker.dropFirst(CoverFiles.stickerImg.count))) }
+            p.coverSpec.stickerFiles.forEach { CoverFiles.dropIfUnused($0) }
         }
     }
 
@@ -1030,7 +1030,7 @@ final class AppController: ObservableObject {
         let sub = name.contains("/")
         deleteFolder(name, deleteCards: deleteCards)
         UndoBar.shared.show(
-            sub ? L("حُذف المجلد «\(leafOf(name))»", "Deleted folder “\(leafOf(name))”") : L("حُذفت المادة «\(name)»", "Deleted subject “\(name)”"),
+            sub ? L("حُذف المجلد «\(leafOf(name))»", "Deleted folder “\(leafOf(name))”") : L("حُذف الموضوع «\(name)»", "Deleted topic “\(name)”"),
             sub ? L("مستنداته رجعت إلى «\(folderLabel(parentOf(name)))»", "Its documents moved to “\(folderLabel(parentOf(name)))”")
                 : L("مستنداتها باقية في «كل المستندات»", "Its documents stay in All documents"),
             onUndo: restore)
@@ -1058,7 +1058,7 @@ final class AppController: ObservableObject {
         deleteFolder(name, deleteCards: true)
         let n = docs.count
         UndoBar.shared.show(
-            L("حُذفت المادة «\(name)» وكل ما بداخلها", "Deleted “\(name)” and everything in it"),
+            L("حُذف الموضوع «\(name)» وكل ما بداخله", "Deleted “\(name)” and everything in it"),
             L("\(Self.docsWord(n)) و\(loose) بطاقة بلا ملف", "\(Self.docsWord(n)), \(loose) cards without a file"),
             onUndo: { [weak self] in
                 guard let self else { return }

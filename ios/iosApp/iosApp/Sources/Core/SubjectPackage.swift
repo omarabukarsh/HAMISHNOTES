@@ -157,7 +157,7 @@ enum SubjectPackage {
             if wasCancelled || failure != nil { try? FileManager.default.removeItem(at: url) }
             DispatchQueue.main.async {
                 if wasCancelled { app.say(.tip, L("أُلغيت المشاركة", "Sharing was cancelled")) }
-                else if let f = failure { app.say(.error, L("تعذر تجهيز ملف المادة", "Could not prepare the subject file") + f) }
+                else if let f = failure { app.say(.error, L("تعذر تجهيز ملف الموضوع", "Could not prepare the topic file") + f) }
                 completion(wasCancelled || failure != nil ? nil : url)
             }
         }
@@ -226,8 +226,11 @@ enum SubjectPackage {
                 ]
                 if parts.covers {
                     // اللون بصيغة Int الموقَّعة كما يكتبه أندرويد
-                    o["cover"] = ["color": Int64(Int32(bitPattern: e.coverColor)), "sticker": e.sticker, "style": e.coverStyle,
-                                  "kind": e.coverKind, "image": e.coverImage, "flags": e.coverFlags, "page": e.coverPage]
+                    var cover: [String: Any] = ["color": Int64(Int32(bitPattern: e.coverColor)), "sticker": e.sticker, "style": e.coverStyle,
+                                                "kind": e.coverKind, "image": e.coverImage, "flags": e.coverFlags, "page": e.coverPage]
+                    // الملصقات بأماكنها (نسخة أقدم تقرأ «sticker» وحده: أولها)
+                    if !e.stickers.isEmpty { cover["stickers"] = e.coverSpec.allStickers.map { $0.json } }
+                    o["cover"] = cover
                 }
                 docsJson.append(o)
             }
@@ -251,8 +254,7 @@ enum SubjectPackage {
                     count += 1
                 }
                 if parts.covers {
-                    var names = [e.coverImage]
-                    if e.sticker.hasPrefix(CoverFiles.stickerImg) { names.append(String(e.sticker.dropFirst(CoverFiles.stickerImg.count))) }
+                    let names = [e.coverImage] + e.coverSpec.stickerFiles
                     for n in names where !n.isEmpty && covers.insert(n).inserted {
                         let cu = repo.coversDir.appendingPathComponent(n)
                         if FileManager.default.fileExists(atPath: cu.path) { try z.add("c/" + n, file: cu); count += 1 }
@@ -297,7 +299,7 @@ enum SubjectPackage {
 
     static func subjectName(_ m: [String: Any]) -> String {
         let s = (m["subject"] as? String ?? "").trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "/", with: "-")
-        return s.isEmpty ? L("مادة", "Subject") : s
+        return s.isEmpty ? L("موضوع", "Topic") : s
     }
 
     /// «CM341 (2)» أول اسم غير مستعمل.
@@ -310,7 +312,7 @@ enum SubjectPackage {
     /// يفتح ملف مادة (من «استيراد» أو «فتح بـ»): نافذة تأكيد إن وُجدت مادة بالاسم نفسه أو بطاقات معها.
     static func open(_ url: URL) {
         guard let m = readManifest(url) else {
-            app.say(.error, L("هذا الملف ليس مادة من Special notebook، أو تلف أوله", "This file isn’t a Special notebook subject, or its start is damaged"))
+            app.say(.error, L("هذا الملف ليس موضوعًا من Special notebook، أو تلف أوله", "This file isn’t a Special notebook topic, or its start is damaged"))
             return
         }
         let subject = subjectName(m)
@@ -403,7 +405,7 @@ enum SubjectPackage {
                 guard !r.added.isEmpty else {
                     let why = r.open ? (r.truncated || !r.damaged.isEmpty ? L(" (الملف ناقص أو تالف)", " (the file is incomplete or damaged)") : "")
                                      : L(" (تعذر فتح الملف)", " (couldn’t open the file)")
-                    app.say(.error, L("تعذر استيراد المادة", "Could not import the subject") + why)
+                    app.say(.error, L("تعذر استيراد الموضوع", "Could not import the topic") + why)
                     return
                 }
                 addFolders()
@@ -441,8 +443,8 @@ enum SubjectPackage {
                     "Added \(n) files to “\(target)”. \(r.damaged.count) are damaged in the file and weren’t added: ") + names(r.damaged)
             if !r.partly.isEmpty { msg += L(". وبعض الصور مفقودة في ", ". Some pictures are missing in ") + names(r.partly) }
         } else if r.truncated && r.lost > 0 {
-            msg = L("ملف المادة ناقص (انقطع حفظه): أُضيفت \(n) ملفات إلى «\(target)»، وتعذر \(r.lost)",
-                    "The subject file is incomplete: added \(n) files to “\(target)”; \(r.lost) couldn’t be recovered")
+            msg = L("ملف الموضوع ناقص (انقطع حفظه): أُضيفت \(n) ملفات إلى «\(target)»، وتعذر \(r.lost)",
+                    "The topic file is incomplete: added \(n) files to “\(target)”; \(r.lost) couldn’t be recovered")
         } else if !r.partly.isEmpty {
             msg = L("أُضيفت «\(target)» (\(n) ملفات)، وبعض الصور مفقودة في ", "Added “\(target)” (\(n) files); some pictures are missing in ") + names(r.partly)
         } else if dupes > 0 {
@@ -548,18 +550,24 @@ enum SubjectPackage {
                 }
                 let img = remap(cv["image"] as? String ?? "", prefix: "img")
                 let kind = int(cv["kind"])
-                var sticker = cv["sticker"] as? String ?? ""
-                if sticker.hasPrefix(CoverFiles.stickerImg) {
-                    let s = remap(String(sticker.dropFirst(CoverFiles.stickerImg.count)), prefix: "s")
-                    sticker = s.isEmpty ? "" : CoverFiles.stickerImg + s
-                } else if sticker.contains(":") {
-                    sticker = ""
+                func stickerKey(_ k: String) -> String {
+                    if k.hasPrefix(CoverFiles.stickerImg) {
+                        let s = remap(String(k.dropFirst(CoverFiles.stickerImg.count)), prefix: "s")
+                        return s.isEmpty ? "" : CoverFiles.stickerImg + s
+                    }
+                    return k.contains(":") ? "" : k
                 }
+                let stickers = CoverSticker.list(cv["stickers"]).compactMap { s -> CoverSticker? in
+                    var c = s
+                    c.key = stickerKey(s.key)
+                    return c.key.isEmpty ? nil : c
+                }
+                let sticker = stickers.first?.key ?? stickerKey(cv["sticker"] as? String ?? "")
                 e.apply(CoverSpec(style: int(cv["style"], -1),
                                   color: UInt32(truncatingIfNeeded: int64(cv["color"])),
                                   kind: img.isEmpty && kind != Covers.kindDesign ? Covers.kindDesign : kind,
                                   image: img, flags: int(cv["flags"], Covers.defaultFlags), page: int(cv["page"]),
-                                  sticker: sticker))
+                                  sticker: sticker, stickers: stickers))
             }
             r.added.append(e)
             progress?(k, 1)

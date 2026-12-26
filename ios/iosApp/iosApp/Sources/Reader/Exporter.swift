@@ -195,7 +195,7 @@ enum Exporter {
             if !blocks.isEmpty { parts.append(SummaryPdf.Section(title: e.name, docId: e.id, blocks: blocks)) }
         }
         guard !parts.isEmpty else { return nil }
-        return save(L("ملخص مادة", "Subject summary") + ": " + folder, parts, as: L("ملخص مادة ", "Subject summary ") + safeFileName(folder))
+        return save(L("ملخص موضوع", "Topic summary") + ": " + folder, parts, as: L("ملخص موضوع ", "Topic summary ") + safeFileName(folder))
     }
 
     private static func save(_ title: String, _ sections: [SummaryPdf.Section], as name: String) -> URL? {

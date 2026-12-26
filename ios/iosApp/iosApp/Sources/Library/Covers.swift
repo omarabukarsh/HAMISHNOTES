@@ -88,17 +88,19 @@ struct CoverSpec: Equatable {
     var flags = Covers.defaultFlags
     var page = 0
     var sticker = ""
+    var stickers: [CoverSticker] = []
 }
 
 extension DocEntry {
     var coverSpec: CoverSpec {
-        CoverSpec(style: coverStyle, color: coverColor, kind: coverKind, image: coverImage, flags: coverFlags, page: coverPage, sticker: sticker)
+        CoverSpec(style: coverStyle, color: coverColor, kind: coverKind, image: coverImage, flags: coverFlags, page: coverPage, sticker: sticker, stickers: stickers)
     }
 
     mutating func apply(_ c: CoverSpec) {
         coverStyle = c.style; coverColor = c.color; coverKind = c.kind; coverImage = c.image
         coverFlags = c.flags; coverPage = c.page
         sticker = c.kind == Covers.kindPage ? "" : c.sticker
+        stickers = c.kind == Covers.kindPage ? [] : c.stickers
     }
 }
 

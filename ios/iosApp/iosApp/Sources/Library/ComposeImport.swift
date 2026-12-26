@@ -88,7 +88,7 @@ struct ComposeReviewView: View {
                         row(i, it)
                             .transition(.opacity)
                     }
-                    label(L("المادة", "Subject"))
+                    label(L("الموضوع", "Topic"))
                     subjects
                 }
                 .padding(.horizontal, 28).padding(.bottom, 18)
@@ -203,7 +203,7 @@ struct ComposeReviewView: View {
     private var subjects: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                chip(L("بلا مادة", "No subject"), folder.isEmpty) { folder = "" }
+                chip(L("بلا موضوع", "No topic"), folder.isEmpty) { folder = "" }
                 ForEach(app.folders, id: \.self) { f in chip(f, folder == f) { folder = f } }
             }
         }

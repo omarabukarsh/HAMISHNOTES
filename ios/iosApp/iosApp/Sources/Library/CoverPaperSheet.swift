@@ -13,7 +13,12 @@ struct CoverDraft: Equatable {
     var pageImage: String
     var pageFlags: Int
     var page: Int
-    var sticker: String
+    var stickers: [CoverSticker]
+    /// هل للغلاف بطاقة اسم رُتّبت الملصقات عليها، وما نزل تحتها (مكانه قبلها وبعدها) ليعود إن زالت.
+    private var settledLabel: Bool
+    private var parked: [UUID: (from: CoverSticker, to: CoverSticker)] = [:]
+
+    static func == (a: CoverDraft, b: CoverDraft) -> Bool { a.kind == b.kind && a.page == b.page && a.spec == b.spec }
 
     init(_ s: CoverSpec) {
         kind = s.kind
@@ -25,17 +30,54 @@ struct CoverDraft: Equatable {
         pageImage = s.kind == Covers.kindPage ? s.image : ""
         pageFlags = s.kind == Covers.kindPage ? s.flags : Covers.fSpine
         page = s.kind == Covers.kindPage ? s.page : 0
-        sticker = s.sticker
+        stickers = s.allStickers
+        settledLabel = s.labelled
+    }
+
+    /// بعد تغيير التصميم أو المصدر: الملصق الذي يغطي بطاقة الاسم ينزل تحتها، ويعود إن زالت البطاقة ولم يُحرَّك.
+    mutating func settle() {
+        let now = spec.labelled
+        guard now != settledLabel else { return }
+        settledLabel = now
+        for i in stickers.indices {
+            let s = stickers[i]
+            var to = s
+            if s == .auto(s.key, labelled: !now) {
+                to = .auto(s.key, labelled: now)
+                to.id = s.id
+            } else if now {
+                if s.frame.intersects(CoverSticker.label) { to = s.belowLabel }
+            } else if let p = parked[s.id], p.to == s {
+                to = p.from
+            }
+            if now && to != s { parked[s.id] = (s, to) }
+            stickers[i] = to
+        }
+        if !now { parked = [:] }
+    }
+
+    /// يضيف ملصقًا في مكان فارغ؛ nil إن بلغ الحد.
+    mutating func addSticker(_ key: String) -> UUID? {
+        guard stickers.count < CoverSticker.limit else { return nil }
+        let s = CoverSticker.free(key, among: stickers, labelled: spec.labelled)
+        stickers.append(s)
+        return s.id
     }
 
     var spec: CoverSpec {
+        var s = base
+        if s.kind != Covers.kindPage { s.setStickers(stickers) }
+        return s
+    }
+
+    private var base: CoverSpec {
         if kind == Covers.kindImage && !image.isEmpty {
-            return CoverSpec(style: imageStyle, color: color, kind: Covers.kindImage, image: image, flags: imageFlags, page: 0, sticker: sticker)
+            return CoverSpec(style: imageStyle, color: color, kind: Covers.kindImage, image: image, flags: imageFlags, page: 0)
         }
         if kind == Covers.kindPage && !pageImage.isEmpty {
-            return CoverSpec(style: style, color: color, kind: Covers.kindPage, image: pageImage, flags: pageFlags, page: page, sticker: "")
+            return CoverSpec(style: style, color: color, kind: Covers.kindPage, image: pageImage, flags: pageFlags, page: page)
         }
-        return CoverSpec(style: style, color: color, sticker: sticker)
+        return CoverSpec(style: style, color: color)
     }
 
     /// وصف قصير للمصدر (في القائمة الجانبية).
@@ -70,9 +112,13 @@ struct CoverPaperSheet: View {
     @State private var imagePick: PhotosPickerItem? = nil
     @State private var stickerPick: PhotosPickerItem? = nil
     @State private var busy = false
+    /// الملصق المحدد على المعاينة.
+    @State private var selected: UUID? = nil
     @Environment(\.dismiss) private var dismiss
 
     private var isNew: Bool { entry == nil }
+    /// غلاف الصفحة بلا ملصقات، والخريطة عليها أيقونتها.
+    private var canStick: Bool { draft.kind != Covers.kindPage && !(entry?.isMap ?? false) }
     private var showPage: Bool { entry.map { !$0.isMap && $0.pageCount > 0 } ?? false }
     private var ratio: CGFloat { let p = choice.points; return p.width / max(1, p.height) }
 
@@ -86,6 +132,7 @@ struct CoverPaperSheet: View {
         .environment(\.layoutDirection, .leftToRight)
         .onAppear(perform: start)
         .onDisappear(perform: cleanup)
+        .onChange(of: draft.spec.labelled) { _, _ in withAnimation(Motion.enter) { draft.settle() } }
         .onChange(of: imagePick) { _, item in load(item) { img in
             guard let n = CoverFiles.saveImage(img) else { return false }
             created.insert(n)
@@ -96,7 +143,7 @@ struct CoverPaperSheet: View {
         .onChange(of: stickerPick) { _, item in load(item) { img in
             guard let key = CoverFiles.saveSticker(img) else { return false }
             created.insert(String(key.dropFirst(CoverFiles.stickerImg.count)))
-            draft.sticker = key
+            selected = draft.addSticker(key)
             return true
         } }
     }
@@ -116,8 +163,8 @@ struct CoverPaperSheet: View {
 
     private func cleanup() {
         let keep = confirmed ? draft.spec : (entry?.coverSpec ?? CoverSpec())
-        let keepSticker = keep.sticker.hasPrefix(CoverFiles.stickerImg) ? String(keep.sticker.dropFirst(CoverFiles.stickerImg.count)) : ""
-        for n in created where n != keep.image && n != keepSticker { CoverFiles.dropIfUnused(n) }
+        let used = keep.stickerFiles
+        for n in created where n != keep.image && !used.contains(n) { CoverFiles.dropIfUnused(n) }
         created = []
     }
 
@@ -171,10 +218,18 @@ struct CoverPaperSheet: View {
                 .padding(.leading, 8).padding(.bottom, 12)
             GeometryReader { g in
                 NotebookCover(entry: previewEntry)
+                    .overlay { if canStick { CoverStickerEditor(list: $draft.stickers, selected: $selected) } }
                     .frame(width: min(g.size.width * 0.8, g.size.height * 0.95 * Covers.aspect))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .padding(16)
+            .padding(.bottom, 12)
+            .overlay(alignment: .bottom) {
+                if canStick && !draft.stickers.isEmpty {
+                    Text(L("اسحب الملصق لتحريكه", "Drag to move")).font(Fonts.sans(12)).foregroundColor(Palette.textSecondary)
+                        .padding(.bottom, 10)
+                }
+            }
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Palette.background))
             .roundedBorder(Palette.divider, radius: 16)
             OutlinedField(label: L("الاسم", "Name"), text: $name, autoFocus: false)
@@ -276,7 +331,7 @@ struct CoverPaperSheet: View {
         case Covers.kindPage: pageSection
         default: designSection
         }
-        if draft.kind != Covers.kindPage { stickerSection }
+        if canStick { stickerSection }
     }
 
     private var sourceTabs: some View {
@@ -509,41 +564,61 @@ struct CoverPaperSheet: View {
     }
 
     private var stickerSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            groupLabel(L("الملصق", "Sticker"))
+        let n = draft.stickers.count, full = n >= CoverSticker.limit
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .bottom) {
+                groupLabel(L("الملصقات", "Stickers") + (full ? " · \(n)/\(n)" : n > 0 ? " · \(n)" : ""))
+                Spacer()
+                if n > 0 {
+                    Button { withAnimation(Motion.enter) { draft.stickers = []; selected = nil } } label: {
+                        Text(L("إزالة الكل", "Remove all")).font(Fonts.sans(12, .bold)).foregroundColor(Palette.goldDeep)
+                            .padding(.leading, 12).padding(.trailing, 4).padding(.top, 16).padding(.bottom, 6)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
             group {
-                let own = draft.sticker.hasPrefix(CoverFiles.stickerImg) ? [draft.sticker] : []
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 12), spacing: 4) {
-                    stickerTile("")
+                let count = Dictionary(draft.stickers.map { ($0.key, 1) }, uniquingKeysWith: +)
+                let own = count.keys.filter { $0.hasPrefix(CoverFiles.stickerImg) }.sorted()
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 8), spacing: 6) {
                     PhotosPicker(selection: $stickerPick, matching: .images) {
                         VStack(spacing: 0) {
                             Text("+").font(Fonts.sans(20, .bold)).foregroundColor(Palette.goldDeep)
-                            Text(L("من صورة", "Image")).font(Fonts.sans(10)).foregroundColor(Palette.textSecondary).lineLimit(1)
+                            Text(L("من صورة", "Image")).font(Fonts.sans(11)).foregroundColor(Palette.goldDeep).lineLimit(1)
                         }
-                        .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
+                        .frame(maxWidth: .infinity).frame(height: 62)
                         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.navySoft))
                     }
                     .buttonStyle(.plain)
-                    ForEach(own + CoverStickers, id: \.self) { stickerTile($0) }
+                    ForEach(own + CoverStickers, id: \.self) { stickerTile($0, count[$0] ?? 0) }
                 }
-                .padding(10)
+                .padding(12)
+                // بلغ الحد: تُحذف واحدة من الغلاف أولًا
+                .disabled(full)
+                .opacity(full ? 0.5 : 1)
             }
         }
     }
 
-    private func stickerTile(_ st: String) -> some View {
-        let sel = st == draft.sticker
-        return Button { draft.sticker = st } label: {
-            ZStack {
-                if st.isEmpty { Text(L("بدون", "None")).font(Fonts.sans(11)).foregroundColor(Palette.textSecondary) }
-                else { StickerIcon(key: st, size: 30) }
-            }
-            .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(sel ? Palette.goldSoft : .clear))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(sel ? Palette.gold : .clear, lineWidth: 2))
-            .contentShape(Rectangle())
+    /// كل ضغطة تضيف نسخة إلى الغلاف، والرقم عدد نسخه.
+    private func stickerTile(_ st: String, _ n: Int) -> some View {
+        Button { withAnimation(Motion.enter) { selected = draft.addSticker(st) } } label: {
+            StickerIcon(key: st, size: 34)
+                .frame(maxWidth: .infinity).frame(height: 62)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(n > 0 ? Palette.goldSoft : .clear))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(n > 0 ? Palette.gold : .clear, lineWidth: 2))
+                .overlay(alignment: .topTrailing) {
+                    if n > 0 {
+                        Text("\(n)").font(Fonts.sans(11, .bold)).foregroundColor(.white)
+                            .frame(minWidth: 18, minHeight: 18).background(Capsule().fill(Palette.gold)).padding(4)
+                    }
+                }
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("sticker-tile-" + st)
+        .accessibilityValue("\(n)")
     }
 
     // ---------- الورق

@@ -112,6 +112,11 @@ final class SubjectPackageTests: XCTestCase {
         var a = try XCTUnwrap(repo.createNote(name: "Note A", choice: choice, folder: "Pkg"))
         a.coverStyle = 13
         a.coverColor = 0xFF7A2E3B
+        // ملصقات بأماكنها، منها صورة (ينتقل ملفها مع المادة)
+        let pic = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { $0.fill(CGRect(x: 0, y: 0, width: 40, height: 40)) }
+        let img = try XCTUnwrap(CoverFiles.saveSticker(pic))
+        a.sticker = "star"
+        a.stickers = [CoverSticker(key: "star", x: 0.25, y: 0.75, size: 0.2, angle: 30), CoverSticker(key: img, x: 0.5, y: 0.5, size: 0.4)]
         let b = try XCTUnwrap(repo.createNote(name: "Note B", choice: choice, folder: "Pkg/Week 1"))
         var added: [DocEntry] = []
         let u = tmp("Pkg.hamish")
@@ -131,6 +136,13 @@ final class SubjectPackageTests: XCTestCase {
         XCTAssertEqual(r.added.map(\.folder), ["Pkg (2)", "Pkg (2)/Week 1"])
         XCTAssertEqual(r.added[0].coverStyle, 13)
         XCTAssertEqual(r.added[0].coverColor, 0xFF7A2E3B)
+        let st = r.added[0].coverSpec.allStickers
+        XCTAssertEqual(st.count, 2)
+        XCTAssertEqual(st.first, a.stickers[0])
+        let file = try XCTUnwrap(st.last?.file)
+        XCTAssertNotEqual("img:" + file, img)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: repo.coversDir.appendingPathComponent(file).path))
+        XCTAssertEqual(r.added[1].coverSpec.allStickers, [])
         XCTAssertEqual(r.added[0].pageCount, a.pageCount)
         XCTAssertEqual(repo.loadData(r.added[1].id).pages.count, repo.loadData(b.id).pages.count)
     }

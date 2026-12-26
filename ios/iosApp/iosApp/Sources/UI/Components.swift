@@ -320,7 +320,7 @@ struct SubjectChips: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ChoiceChip(label: L("بدون مادة", "No subject"), selected: selected.isEmpty) { onSelect("") }
+                ChoiceChip(label: L("بدون موضوع", "No topic"), selected: selected.isEmpty) { onSelect("") }
                 ForEach(app.folders, id: \.self) { f in
                     ChoiceChip(label: f, selected: selected == f) { onSelect(f) }
                 }

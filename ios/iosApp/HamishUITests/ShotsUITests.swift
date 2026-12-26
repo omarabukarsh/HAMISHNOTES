@@ -441,4 +441,101 @@ final class ShotsUITests: XCTestCase {
         XCTAssertTrue(item(a, "inside", "Pharmacology/Practical").waitForExistence(timeout: 5), "النقرة لم تفتح المادة")
         a.terminate()
     }
+
+    /// المكتبة (شارة الامتحان والتحديد) وملصقات الغلاف بإصبع حقيقي: إضافة وسحب وتكبير وتدوير وحذف وحفظ.
+    func testCovers() {
+        func el(_ a: XCUIApplication, _ id: String) -> XCUIElement { a.descendants(matching: .any)[id].firstMatch }
+        func at(_ a: XCUIApplication, _ p: CGPoint) -> XCUICoordinate {
+            a.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: p.x, dy: p.y))
+        }
+        func drag(_ a: XCUIApplication, _ e: XCUIElement, _ dx: CGFloat, _ dy: CGFloat) {
+            let c = CGPoint(x: e.frame.midX, y: e.frame.midY)
+            at(a, c).press(forDuration: 0.1, thenDragTo: at(a, CGPoint(x: c.x + dx, y: c.y + dy)), withVelocity: 200, thenHoldForDuration: 0.2)
+            sleep(1)
+        }
+        for (tag, args) in [("", ["-hamishEnglish", "-hamishLight"]), ("-dark", ["-hamishEnglish", "-hamishDark"]), ("-ar", ["-hamishLight"])] {
+            let a = launch("liball", args + ["-hamishTab"])
+            let ar = tag == "-ar"
+            let select = a.buttons[ar ? "تحديد" : "Select"].firstMatch
+            XCTAssertTrue(select.waitForExistence(timeout: 25))
+            sleep(4)
+            save("300-library" + tag)
+            select.tap()
+            sleep(1)
+            for n in ar ? ["ملاحظات المحاضرة", "المضادات الحيوية"] : ["Lecture notes", "Antibiotics"] {
+                a.staticTexts.matching(NSPredicate(format: "label == %@", n)).firstMatch.tap()
+            }
+            sleep(1)
+            save("301-select" + tag)
+            a.terminate()
+        }
+        var a = launch("coversheet", ["-hamishEnglish", "-hamishLight"])
+        XCTAssertTrue(el(a, "cover-sticker-0").waitForExistence(timeout: 25), "الملصق القديم لا يظهر على المعاينة")
+        sleep(3)
+        save("302-cover-one")
+        // القائمة أسفل النافذة
+        let scroll = a.scrollViews.containing(NSPredicate(format: "identifier BEGINSWITH 'sticker-tile-'")).firstMatch
+        scroll.swipeUp()
+        sleep(1)
+        el(a, "sticker-tile-heart").tap()
+        el(a, "sticker-tile-star").tap()
+        el(a, "sticker-tile-star").tap()
+        sleep(1)
+        XCTAssertTrue(el(a, "cover-sticker-3").exists, "لم تُضف الملصقات")
+        save("303-cover-four")
+        // سحب إلى أعلى ثم إلى أسفل: يتحرك الملصق ولا تُغلق النافذة
+        let first = el(a, "cover-sticker-0")
+        let f0 = first.frame
+        drag(a, first, 10, -36)
+        XCTAssertEqual(first.frame.midY, f0.midY - 36, accuracy: 6)
+        drag(a, first, -14, 50)
+        XCTAssertEqual(first.frame.midY, f0.midY + 14, accuracy: 9)
+        // المقبض: تكبير وتدوير
+        let w0 = first.frame.width
+        drag(a, el(a, "cover-sticker-turn"), -24, 26)
+        XCTAssertGreaterThan(first.frame.width, w0 + 6, "لم يكبر الملصق أو يدُر")
+        save("304-cover-turned")
+        // حذف نجمة
+        el(a, "cover-sticker-3").tap()
+        sleep(1)
+        save("305-cover-selected")
+        el(a, "cover-sticker-delete").tap()
+        sleep(1)
+        XCTAssertFalse(el(a, "cover-sticker-3").exists, "لم يُحذف الملصق")
+        // غلاف «بملصق»: لا شيء فوق بطاقة الاسم
+        scroll.swipeDown()
+        a.buttons["Label"].firstMatch.tap()
+        sleep(1)
+        save("306-cover-label")
+        // حتى 12
+        scroll.swipeUp()
+        sleep(1)
+        for k in ["brain", "leaf", "bolt", "globe", "pencil", "book", "flask", "bone", "tooth"] { el(a, "sticker-tile-" + k).tap() }
+        sleep(1)
+        XCTAssertTrue(el(a, "cover-sticker-11").exists)
+        XCTAssertFalse(el(a, "sticker-tile-dna").isEnabled, "القائمة لا تتوقف عند الحد")
+        save("307-cover-limit")
+        a.buttons["Save"].firstMatch.tap()
+        sleep(2)
+        save("308-library-stickers")
+        a.terminate()
+        a = launch("coversheet", ["-hamishEnglish", "-hamishDark"])
+        XCTAssertTrue(el(a, "cover-sticker-11").waitForExistence(timeout: 25), "لم تُحفظ الملصقات")
+        sleep(3)
+        el(a, "cover-sticker-2").tap()
+        a.scrollViews.containing(NSPredicate(format: "identifier BEGINSWITH 'sticker-tile-'")).firstMatch.swipeUp()
+        sleep(1)
+        save("309-cover-dark")
+        a.buttons["Remove all"].firstMatch.tap()
+        sleep(1)
+        XCTAssertFalse(el(a, "cover-sticker-0").exists)
+        a.terminate()
+        a = launch("newnote", ["-hamishLight"])
+        sleep(6)
+        a.scrollViews.containing(NSPredicate(format: "identifier BEGINSWITH 'sticker-tile-'")).firstMatch.swipeUp()
+        el(a, "sticker-tile-star").tap()
+        sleep(1)
+        save("310-newnote-ar")
+        a.terminate()
+    }
 }

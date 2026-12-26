@@ -57,8 +57,8 @@ struct MoveToFolderSheet: View {
         let cur: String? = Set(entries.map { $0.folder }).count == 1 ? entries.first?.folder : nil
         SheetScaffold(title: one != nil ? L("نقل «\(one!.name)»", "Move “\(one!.name)”")
                       : L("نقل \(AppController.docsAr(entries.count))", "Move \(entries.count) documents")) {
-            FolderPickerList(current: cur, noneLabel: L("بدون مادة", "No subject"), noneIcon: "ph_close",
-                             hint: L("اختر مادة أو مجلدًا", "Choose a subject or a folder")) { f in
+            FolderPickerList(current: cur, noneLabel: L("بدون موضوع", "No topic"), noneIcon: "ph_close",
+                             hint: L("اختر موضوعًا أو مجلدًا", "Choose a topic or a folder")) { f in
                 app.moveDocs(entries.map { $0.id }, f)
                 onDone()
                 dismiss()
@@ -76,7 +76,7 @@ struct MoveFolderSheet: View {
 
     var body: some View {
         SheetScaffold(title: L("نقل «\(leafOf(path))» إلى…", "Move “\(leafOf(path))” to…")) {
-            FolderPickerList(current: parentOf(path), noneLabel: L("مادة مستقلة", "Its own subject"), noneIcon: "ph_folder",
+            FolderPickerList(current: parentOf(path), noneLabel: L("موضوع مستقل", "Its own topic"), noneIcon: "ph_folder",
                              hint: L("اختر المجلد الذي سيوضع بداخله", "Choose the folder to put it in"),
                              allowCreate: false, disabled: { !app.canMoveFolder(path, $0) }) { f in
                 app.moveFolder(path, f)
@@ -120,7 +120,7 @@ struct FolderPickerList: View {
             Text(hint).font(Fonts.sans(13)).foregroundColor(Lib.muted).padding(.horizontal, 22)
             HStack(spacing: 8) {
                 PhIcon("ph_search", Lib.muted, 18)
-                TextField(L("ابحث أو اكتب اسم مادة جديدة", "Search or type a new subject"), text: $query)
+                TextField(L("ابحث أو اكتب اسم موضوع جديد", "Search or type a new topic"), text: $query)
                     .font(Fonts.sans(15)).foregroundColor(Lib.text)
                     .submitLabel(.done)
                     .onSubmit { if allowCreate, !typed.isEmpty, !app.folders.contains(typed) { onPick(typed) } }
@@ -135,7 +135,7 @@ struct FolderPickerList: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if allowCreate, !typed.isEmpty, !app.folders.contains(typed) {
-                        row(icon: "ph_plus", label: L("مادة جديدة «\(typed)»", "New subject “\(typed)”"), depth: 0, count: nil,
+                        row(icon: "ph_plus", label: L("موضوع جديد «\(typed)»", "New topic “\(typed)”"), depth: 0, count: nil,
                             selected: false, accent: true) { onPick(typed) }
                     }
                     if query.isEmpty {
@@ -189,7 +189,7 @@ enum CoverFiles {
     /// يحذف صورة غلاف أو ملصق لم تعد مستعملة في أي مستند.
     static func dropIfUnused(_ name: String) {
         guard !name.isEmpty, !name.contains("/") else { return }
-        let used = AppController.shared.library.contains { $0.coverImage == name || $0.sticker == stickerImg + name }
+        let used = AppController.shared.library.contains { $0.coverImage == name || $0.coverSpec.stickerFiles.contains(name) }
         guard !used else { return }
         try? FileManager.default.removeItem(at: AppController.shared.repo.coversDir.appendingPathComponent(name))
         Covers.cache.removeObject(forKey: name as NSString)
@@ -264,7 +264,7 @@ struct NewMapSheet: View {
         SheetScaffold(title: L("خريطة ذهنية جديدة", "New mind map")) {
             VStack(alignment: .leading, spacing: 12) {
                 FieldBox(placeholder: L("الاسم (المركز)", "Name (center)"), text: $name)
-                Text(L("المادة", "Subject")).font(Fonts.sans(13)).foregroundColor(Palette.textSecondary)
+                Text(L("الموضوع", "Topic")).font(Fonts.sans(13)).foregroundColor(Palette.textSecondary)
                 SubjectChips(selected: folder) { folder = $0 }
                 HStack {
                     Spacer()
@@ -723,7 +723,7 @@ struct SubjectShareSheet: View {
             if st.folders > 0 { s += L(" في ", " in ") + Self.foldersWord(st.folders) }
             s += " · "
         }
-        return s + L("تُفتح في Special notebook كمادة واحدة", "Opens in Special notebook as one subject")
+        return s + L("تُفتح في Special notebook كموضوع واحد", "Opens in Special notebook as one topic")
     }
 
     var body: some View {
@@ -800,7 +800,7 @@ struct SubjectShareSheet: View {
             FileSaver(urls: u.urls) { ok in
                 saveItems = nil
                 guard ok else { return }
-                app.say(.done, L("حُفظت «\(leafOf(subject))» في ملف واحد", "Saved “\(leafOf(subject))” as one file"))
+                app.say(.done, L("حُفظ «\(leafOf(subject))» في ملف واحد", "Saved “\(leafOf(subject))” as one file"))
                 dismiss()
             }
         }
@@ -871,11 +871,11 @@ struct SharePartsView: View {
     }
 
     private var withSubject: [Row] {
-        let cards = stats.map { L("\($0.cards) بطاقة", $0.cards == 1 ? "1 card" : "\($0.cards) cards") } ?? L("بطاقات المادة", "Subject cards")
+        let cards = stats.map { L("\($0.cards) بطاقة", $0.cards == 1 ? "1 card" : "\($0.cards) cards") } ?? L("بطاقات الموضوع", "Topic cards")
         return [
             Row(id: "c", icon: "ph_cards", title: L("البطاقات", "Flashcards"), desc: cards, on: parts.cards) { parts.cards = $0 },
             Row(id: "e", icon: "ph_timer", title: L("موعد الامتحان", "Exam date"),
-                desc: stats?.hasExam == false ? L("غير محدد", "Not set") : L("يصل مع المادة", "Comes with the subject"),
+                desc: stats?.hasExam == false ? L("غير محدد", "Not set") : L("يصل مع الموضوع", "Comes with the topic"),
                 on: parts.exam) { parts.exam = $0 },
             Row(id: "v", icon: "ph_palette", title: L("الأغلفة", "Covers"), desc: L("الألوان والملصقات والصور", "Colours, stickers and images"),
                 on: parts.covers) { parts.covers = $0 }
@@ -902,7 +902,7 @@ struct SharePartsView: View {
                     .buttonStyle(.plain)
                 }
                 group(L("داخل المستندات", "INSIDE THE DOCUMENTS"), inside)
-                group(L("مع المادة", "WITH THE SUBJECT"), withSubject)
+                group(L("مع الموضوع", "WITH THE TOPIC"), withSubject)
                 HStack {
                     Text(L("\(parts.count) من \(SubjectPackage.Parts.total) أجزاء", "\(parts.count) of \(SubjectPackage.Parts.total) parts"))
                         .font(Fonts.sans(12.5)).foregroundColor(Dlg.sub)
@@ -989,17 +989,17 @@ struct SubjectImportSheet: View {
             (p.folders > 0 ? L(" في ", " in ") + SubjectShareSheet.foldersWord(p.folders) : "")
         let free = SubjectPackage.freeName(p.subject, taken: app.folders)
         VStack(alignment: .leading, spacing: 0) {
-            Text(p.conflict ? L("عندك مادة باسم \(p.subject)", "You already have \(p.subject)") : L("استيراد \(p.subject)", "Import \(p.subject)"))
+            Text(p.conflict ? L("عندك موضوع باسم \(p.subject)", "You already have \(p.subject)") : L("استيراد \(p.subject)", "Import \(p.subject)"))
                 .font(Fonts.sans(19, .heavy)).foregroundColor(Dlg.text).lineLimit(2)
             Text(sub).font(Fonts.sans(12.5)).foregroundColor(Dlg.sub).padding(.top, 3)
             if p.conflict {
                 VStack(spacing: 10) {
-                    PkgOption(title: L("مادة جديدة", "New subject"),
-                              desc: L("تُضاف باسم «\(free)»، ولا يتغير شيء في مادتك.", "Added as “\(free)”; nothing changes in your subject."),
+                    PkgOption(title: L("موضوع جديد", "New topic"),
+                              desc: L("يُضاف باسم «\(free)»، ولا يتغير شيء في موضوعك.", "Added as “\(free)”; nothing changes in your topic."),
                               selected: !merge) { merge = false }
-                    PkgOption(title: L("دمج مع مادتي", "Merge with mine"),
-                              desc: L("كل ملف في مجلده داخل مادتك. الملف الموجود عندك لا يُضاف مرتين.",
-                                      "Each file goes into its folder in your subject. Files you already have aren’t added twice."),
+                    PkgOption(title: L("دمج مع موضوعي", "Merge with mine"),
+                              desc: L("كل ملف في مجلده داخل موضوعك. الملف الموجود عندك لا يُضاف مرتين.",
+                                      "Each file goes into its folder in your topic. Files you already have aren’t added twice."),
                               selected: merge) { merge = true }
                 }
                 .padding(.top, 16)
@@ -1010,7 +1010,7 @@ struct SubjectImportSheet: View {
                         PkgCheck(on: addCards)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(L("إضافة بطاقاتها", "Add its flashcards")).font(Fonts.sans(14, .bold)).foregroundColor(Dlg.text)
-                            Text(L("\(p.cards) بطاقة مع هذه المادة", "\(p.cards) cards come with this subject"))
+                            Text(L("\(p.cards) بطاقة مع هذا الموضوع", "\(p.cards) cards come with this topic"))
                                 .font(Fonts.sans(12)).foregroundColor(Dlg.sub)
                         }
                         Spacer(minLength: 0)
@@ -1086,16 +1086,16 @@ struct DeleteSubjectSheet: View {
                     .frame(width: 44, height: 44)
                     .background(Circle().fill(Dlg.danger.opacity(0.12)))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(L("حذف المادة «\(name)»؟", "Delete subject “\(name)”?")).font(Fonts.sans(19, .heavy)).foregroundColor(Dlg.text).lineLimit(2)
+                    Text(L("حذف الموضوع «\(name)»؟", "Delete topic “\(name)”?")).font(Fonts.sans(19, .heavy)).foregroundColor(Dlg.text).lineLimit(2)
                     Text(L("اختر ماذا يحدث لما بداخلها", "Choose what happens to what’s inside it")).font(Fonts.sans(12.5)).foregroundColor(Dlg.sub)
                 }
             }
             VStack(spacing: 10) {
-                option(L("حذف المادة فقط", "Delete the subject only"),
-                       L("المستندات تنتقل إلى «كل المستندات»، والبطاقات والخرائط الذهنية تبقى في «بلا مادة»",
-                         "Documents move to All documents, cards and mind maps stay in “No subject”"),
+                option(L("حذف الموضوع فقط", "Delete the topic only"),
+                       L("المستندات تنتقل إلى «كل المستندات»، والبطاقات والخرائط الذهنية تبقى في «بلا موضوع»",
+                         "Documents move to All documents, cards and mind maps stay in “No topic”"),
                        selected: !everything, danger: false) { everything = false }
-                option(L("حذف كل ما بداخلها", "Delete everything inside it"), L("يُحذف مع المادة:", "These are deleted with the subject:"),
+                option(L("حذف كل ما بداخله", "Delete everything inside it"), L("يُحذف مع الموضوع:", "These are deleted with the topic:"),
                        selected: everything, danger: true, pills: [
                         ("ph_note", L("\(files) مستند", "\(files) documents")),
                         ("ph_cards", L("\(cards) بطاقة", "\(cards) cards")),
@@ -1179,7 +1179,7 @@ struct CardsChoiceSheet: View {
             Text(L("كيف تريد إضافة البطاقات؟", "How do you want to add cards?")).font(Fonts.sans(12.5)).foregroundColor(Dlg.sub).padding(.top, 3)
             VStack(spacing: 10) {
                 option("ph_pencil", L("اكتب بطاقة", "Write a card"),
-                       L("السؤال والجواب بنفسك، واحفظها في مادة أو فرع أو ملف", "Type the question and the answer, and save it to a subject, folder or document"), onWrite)
+                       L("السؤال والجواب بنفسك، واحفظها في موضوع أو فرع أو ملف", "Type the question and the answer, and save it to a topic, folder or document"), onWrite)
                 option("ph_cards_down", L("استيراد من ملف", "Import from a file"),
                        L("ملف يصنعه لك الذكاء الاصطناعي مثل ChatGPT أو Claude", "A file an AI like ChatGPT or Claude makes for you"), onImport)
             }

@@ -51,7 +51,7 @@ enum PremiumFeature: String, CaseIterable, Identifiable {
         case .translate: return L("حدد أي نص واحصل عليه فورًا باللغة التي تختارها، على جهازك.", "Select any text and get it instantly in the language you choose, right on your device.")
         case .record: return L("سجّل المحاضرة واسمع ما قيل لحظة كتابة كل سطر.", "Record the lecture and hear what was said as you wrote each line.")
         case .split: return L("اعرض الكتاب والملخص جنبًا إلى جنب.", "Show your book and notes side by side.")
-        case .stats: return L("مخطط الشهر الكامل وتقرير وقتك في كل مادة.", "The full monthly chart and a report of your time in each subject.")
+        case .stats: return L("مخطط الشهر الكامل وتقرير وقتك في كل موضوع.", "The full monthly chart and a report of your time in each topic.")
         case .cards: return L("اصنع بطاقات مراجعة واقلبها للمذاكرة.", "Make review cards and flip them to study.")
         case .lock: return L("اقفل مستنداتك بالرمز أو بصمة الوجه.", "Lock your documents with a PIN or Face ID.")
         }

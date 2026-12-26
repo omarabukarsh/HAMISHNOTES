@@ -61,7 +61,7 @@ struct NewLooseCardSheet: View {
                 VStack(alignment: .leading, spacing: 10) {
                     OutlinedField(label: L("العنوان (الوجه)", "Title (front)"), text: $front, multiline: true)
                     OutlinedField(label: L("المحتوى (الظهر)", "Content (back)"), text: $back, multiline: true, minHeight: 140, autoFocus: false)
-                    Text(L("المادة", "Subject")).font(Fonts.sans(13)).foregroundColor(Palette.textSecondary)
+                    Text(L("الموضوع", "Topic")).font(Fonts.sans(13)).foregroundColor(Palette.textSecondary)
                     SubjectChips(selected: folder) { folder = $0 }
                 }
             }

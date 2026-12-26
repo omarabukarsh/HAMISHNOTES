@@ -38,17 +38,18 @@ internal class PageSpot(val index: Int, val rect: Rect)
  * نسخة سريعة من نوت لا صورة لها: صفحاتها الظاهرة في أماكنها نفسها، بصورها الصغيرة (صفحة وكتابة).
  * الصور من [PageThumbs] (بحدّها الثابت)، فلا ذاكرة جديدة.
  */
-internal class Quick(val area: Rect, val pages: List<Page>, val night: Boolean) : Cover {
+internal class Quick(val area: Rect, val pages: List<Page>, val night: Boolean, val over: Float = 0f) : Cover {
     class Page(val spot: PageSpot, val image: ImageBitmap, val paper: Color)
 }
 
 /**
  * أماكن الصفحات الظاهرة كما ستضعها قائمة الصفحات في PageArea تمامًا (الهوامش والفواصل نفسها)،
  * ومنها أن آخر المستند لا يرتفع عن أسفل الشاشة.
+ * [over]: ما يظهر من الصفحات فوق هذه المنطقة، خلف الشريط العائم.
  */
 internal fun pageSpots(
     count: Int, ratio: (Int) -> Float, first: Int, offset: Int, scale: Float, panX: Float,
-    vw: Float, vh: Float, pad: Float, gap: Float, padBottom: Float
+    vw: Float, vh: Float, pad: Float, gap: Float, padBottom: Float, over: Float = 0f
 ): List<PageSpot> {
     if (count <= 0 || vw <= 0f || vh <= 0f) return emptyList()
     val w = (vw * scale).roundToInt().toFloat()
@@ -68,13 +69,13 @@ internal fun pageSpots(
     var down = if (i >= count) (vh - padBottom - (y - gap)).coerceAtLeast(0f) else 0f
     var top = pad - offset
     var k = start - 1
-    while (k >= 0 && top + down > gap) {
+    while (k >= 0 && top + down > gap - over) {
         top -= h(k) + gap
         out.add(0, PageSpot(k, Rect(x, top, x + pw, top + h(k))))
         k--
     }
     if (k < 0) down = down.coerceAtMost((pad - top).coerceAtLeast(0f))
-    return out.map { PageSpot(it.index, it.rect.translate(0f, down)) }.filter { it.rect.bottom > 0f && it.rect.top < vh }
+    return out.map { PageSpot(it.index, it.rect.translate(0f, down)) }.filter { it.rect.bottom > -over && it.rect.top < vh }
 }
 
 internal object QuickPages {
@@ -89,11 +90,14 @@ internal object QuickPages {
     /** في الوضع الليلي ألوان الصور والملاحظات لا تُعكس مع الصفحة: لا نسخة سريعة لها. */
     private fun plain(s: DocSession, i: Int) = !AppController.nightPages || (s.images[i].isNullOrEmpty() && s.notes[i].isNullOrEmpty())
 
+    /** المنطقة تبدأ تحت الشريط العائم، والصفحات تمتد خلفه إلى أعلى الشاشة. */
+    private fun over(area: Rect) = if (FloatBar.on && !AppController.focusMode) area.top else 0f
+
     private fun spots(s: DocSession, area: Rect, density: Float, padBottom: Float): List<PageSpot> {
         val pdf = s.pdf ?: return emptyList()
         return pageSpots(
             pdf.count, pdf::ratio, s.listState.firstVisibleItemIndex, s.listState.firstVisibleItemScrollOffset,
-            s.scale, s.panX, area.width, area.height, 12f * density, 14f * density, padBottom
+            s.scale, s.panX, area.width, area.height, 12f * density, 14f * density, padBottom, over(area)
         )
     }
 
@@ -106,7 +110,7 @@ internal object QuickPages {
             if (!plain(s, sp.index)) return null
             val b = PageThumbs.get(s.id, sp.index, key(s, sp.index)) ?: return null
             Quick.Page(sp, b.asImageBitmap(), paperOf(s.pdf?.pages?.getOrNull(sp.index)))
-        }, AppController.nightPages)
+        }, AppController.nightPages, over(area))
     }
 
     /** يجهّز الصور الناقصة في الخلفية ثم يعيد النسخة. الإلغاء يترك الانتظار وحده، والصورة تُحفظ للمرة التالية. */
@@ -135,9 +139,9 @@ private val nightPage by lazy { ColorFilter.colorMatrix(ColorMatrix(NightMatrix)
 
 /** [full]: لا شريط أدوات حي تحتها (من المكتبة)، فيُرسم مكانه لونه. */
 internal fun DrawScope.drawQuick(q: Quick, full: Boolean) {
-    if (full) drawRect(Palette.ChromeRail)
-    clipRect(q.area.left, q.area.top, q.area.right, q.area.bottom) {
-        drawRect(Palette.ReaderDesk, q.area.topLeft, q.area.size)
+    if (full && q.over == 0f) drawRect(Palette.ChromeRail)
+    clipRect(q.area.left, q.area.top - q.over, q.area.right, q.area.bottom) {
+        drawRect(Palette.ReaderDesk, q.area.topLeft - Offset(0f, q.over), Size(q.area.width, q.area.height + q.over))
         for (p in q.pages) {
             val r = p.spot.rect.translate(q.area.topLeft)
             drawRect(if (q.night) nightOf(p.paper) else p.paper, r.topLeft, r.size)
@@ -146,6 +150,11 @@ internal fun DrawScope.drawQuick(q: Quick, full: Boolean) {
                 colorFilter = if (q.night) nightPage else null, filterQuality = FilterQuality.Medium
             )
         }
+    }
+    if (q.over > 0f) {
+        val at = Offset(q.area.left, q.area.top - q.over)
+        drawTopFade(q.over, at, q.area.width)
+        if (full) drawFloatBar(q.over, at, q.area.width)
     }
 }
 

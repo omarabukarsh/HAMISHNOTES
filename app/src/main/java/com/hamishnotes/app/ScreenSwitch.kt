@@ -51,9 +51,10 @@ internal class Screen(val first: DocSession?, val second: DocSession?)
 
 /**
  * صورة شاشة مستند كما تُركت. [top]: أسفل شريط أدواته؛ ما فوقه يُعرض حيًّا متى وُجد.
+ * [behindBar]: الشريط عائم والصفحات خلفه، فالصورة تملأ الشاشة ويبقى الشريط الحي فوقها.
  * [shrink]: 1 بدقتها الكاملة، وإلا فقد قُسم عرضها وارتفاعها عليه (تُعرض بحجم الشاشة).
  */
-internal class Still(val image: ImageBitmap, val top: Float, val shrink: Int = 1) : Cover
+internal class Still(val image: ImageBitmap, val top: Float, val shrink: Int = 1, val behindBar: Boolean = false) : Cover
 
 /** حالة الانتقال الجاري. */
 private class Switching(first: Any) {
@@ -203,7 +204,7 @@ internal fun <T> SwitchHost(
                         // المصغّرة أقل وضوحًا: الأشرطة العائمة تبقى الحية
                         val big = IntSize(size.width.roundToInt(), size.height.roundToInt())
                         when {
-                            cover.shrink == 1 -> drawImage(cover.image)
+                            cover.shrink == 1 && !(live && cover.behindBar) -> drawImage(cover.image)
                             live -> exceptBars(origin) { drawImage(cover.image, dstSize = big, filterQuality = FilterQuality.Medium) }
                             else -> drawImage(cover.image, dstSize = big, filterQuality = FilterQuality.Medium)
                         }
@@ -250,7 +251,7 @@ internal object TabPictures {
         return listOf(
             Same(s.annotations), Same(s.images), Same(s.texts), Same(s.notes), Same(s.tapes), Same(s.marks), Same(s.pdf?.pages),
             s.bookmarks.toList(), s.scale, s.panX, s.listState.firstVisibleItemIndex, s.listState.firstVisibleItemScrollOffset,
-            s.drawerOpen, s.summaryOpen, s.searchOpen, c.nightPages, c.focusMode, c.readOnly, ThemeState.theme,
+            s.drawerOpen, s.summaryOpen, s.searchOpen, c.nightPages, c.focusMode, c.readOnly, c.openAsTabs, ThemeState.theme,
             I18n.lang, UiPrefs.toolbarScale, c.appContext.resources.configuration.run { listOf(screenWidthDp, screenHeightDp, densityDpi) }
         )
     }
@@ -278,7 +279,7 @@ internal object TabPictures {
     private fun smaller(st: Still): Still? = try {
         val b = st.image.asAndroidBitmap()
         val s = android.graphics.Bitmap.createScaledBitmap(b, (b.width / 2).coerceAtLeast(1), (b.height / 2).coerceAtLeast(1), true)
-        Still(s.asImageBitmap(), st.top, st.shrink * 2)
+        Still(s.asImageBitmap(), st.top, st.shrink * 2, st.behindBar)
     } catch (t: Throwable) {
         null
     }
@@ -350,7 +351,7 @@ private fun ScreenSwitcher(target: Screen, host: () -> Rect, onShown: (Screen) -
     val c = AppController
     val padBottom = (if (phone && !c.focusMode && !c.readOnly) PHONE_DOCK_SPACE.value else 12f) * density
     /** منطقة الصفحات داخل هذه الشاشة: كما كانت لآخر مستند عُرض. */
-    val lastArea = remember { arrayOf(Rect.Zero) }
+    val lastArea = remember(c.openAsTabs) { arrayOf(Rect.Zero) }
     fun area(): Rect {
         val h = host()
         val a = lastArea[0]
@@ -377,7 +378,7 @@ private fun ScreenSwitcher(target: Screen, host: () -> Rect, onShown: (Screen) -
                 try {
                     TabPictures.makeRoom(s, layer.size.width.toLong() * layer.size.height * 4L)
                     val sign = TabPictures.sign(s)
-                    TabPictures.put(s, Still(layer.toImageBitmap(), (s.pagesViewport.top - host().top).coerceAtLeast(0f)), sign)
+                    TabPictures.put(s, (s.pagesViewport.top - host().top).coerceAtLeast(0f).let { Still(layer.toImageBitmap(), if (FloatBar.on) 0f else it, behindBar = FloatBar.on) }, sign)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {

@@ -42,10 +42,11 @@ internal class PinchPage(val index: Int, val left: Int, val top: Int, val width:
 /**
  * الصفحات التي تكشفها القرصة خارج القائمة ([0, vh]): موضع الشاشة = موضع القائمة × k + ty.
  * @param first أول صفحة ظاهرة، و[firstOffset] ما اختفى منها فوق الحافة
+ * @param inset ما يغطيه الشريط العائم من أعلى القائمة: الحافة أسفله
  */
 internal fun pagesUnderPinch(
     count: Int, ratio: (Int) -> Float, first: Int, firstOffset: Int,
-    listLeft: Int, listWidth: Int, vh: Int, pad: Int, gap: Int, k: Float, ty: Float
+    listLeft: Int, listWidth: Int, vh: Int, pad: Int, gap: Int, k: Float, ty: Float, inset: Int = 0
 ): List<PinchPage> {
     if (count <= 0 || k <= 0f || first !in 0 until count) return emptyList()
     val from = -ty / k
@@ -58,7 +59,7 @@ internal fun pagesUnderPinch(
         // الصفحة كلها داخل القائمة: القائمة ترسمها
         if ((top < 0 && top + h > from) || (top + h > vh && top < to)) out.add(PinchPage(i, listLeft + pad, top, w, h))
     }
-    val y0 = pad - firstOffset
+    val y0 = inset + pad - firstOffset
     var y = y0
     var i = first
     while (i < count && y < to) {
@@ -260,7 +261,7 @@ internal fun PinchBackdrop(s: DocSession, pdf: PdfDoc, k: () -> Float, tx: () ->
         val left = if (listW < size.width) (size.width.roundToInt() - listW) / 2 else -s.panX.roundToInt()
         val pages = pagesUnderPinch(
             pdf.count, pdf::ratio, s.listState.firstVisibleItemIndex, s.listState.firstVisibleItemScrollOffset,
-            left, listW, size.height.roundToInt(), 12.dp.roundToPx(), 14.dp.roundToPx(), kk, y
+            left, listW, size.height.roundToInt(), 12.dp.roundToPx(), 14.dp.roundToPx(), kk, y, s.topInset
         )
         if (pages.isEmpty()) return@Canvas
         val night = AppController.nightPages

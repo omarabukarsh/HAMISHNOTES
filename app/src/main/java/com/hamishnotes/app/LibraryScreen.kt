@@ -273,7 +273,7 @@ fun LibraryScreen() {
         )
         var drawerOpen by remember { mutableStateOf(false) }
         // فوق المكتبة شريط التبويبات، أو شريط النظام إن لم يُفتح مستند
-        val bar = if (c.tabs.isNotEmpty()) Palette.TabRail else systemBarColor(ThemeState.light)
+        val bar = if (c.tabStrip) Palette.TabRail else systemBarColor(ThemeState.light)
         Row(Modifier.fillMaxSize().then(if (wide) Modifier.libraryFrame(bar) else Modifier)) {
             if (wide) Spine()
             Column(Modifier.weight(1f).fillMaxHeight().padding(top = if (wide) FRAME_DROP else 0.dp)) {
@@ -660,7 +660,7 @@ private fun Modifier.libraryFrame(bar: Color) = drawWithCache {
         lineTo(sw, sh)
         close()
     }
-    val edge = libraryLine(if (AppController.tabs.isNotEmpty()) LibraryTab.width else 0, sh)
+    val edge = libraryLine(if (AppController.tabStrip) LibraryTab.width else 0, sh)
     val line = Lib.divider
     val stroke = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())
     val bg = Lib.bg

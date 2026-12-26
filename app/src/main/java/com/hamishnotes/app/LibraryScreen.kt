@@ -1,5 +1,6 @@
 package com.hamishnotes.app
 
+import androidx.compose.ui.graphics.drawscope.clipRect
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -77,6 +78,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -588,6 +590,50 @@ private val FRAME_DROP = 5.dp
 /** نصف القوس عند حافة الشاشة: طوله عليها (r·sin45). */
 internal val FRAME_EDGE = FRAME_R * 0.70711f
 
+/** تبويب «المكتبة» كما وُضع في شريط التبويبات: يلتف خط الإطار حوله. */
+internal object LibraryTab {
+    val X = 26.dp
+    val H = 40.dp
+    /** القاعدة المقعّرة من جهة حافة الشاشة: تنتهي حيث يبدأ نصف قوس القائمة. */
+    val FOOT = X - FRAME_EDGE
+    /** عرضه بالبكسل. يُقرأ عند الرسم فقط. */
+    var width by mutableIntStateOf(0)
+}
+
+/**
+ * خط إطار المكتبة: من حافة الشاشة، حول تبويب المكتبة إن وُجد ([tab] عرضه، أو 0)، ثم على أعلى القائمة وحول زاويتها وحتى أسفلها.
+ * الصفر الرأسي أعلى القائمة وما فوقه في شريط التبويبات، فيرسم كل منهما ما يقع في مساحته من المسار نفسه.
+ */
+internal fun androidx.compose.ui.unit.Density.libraryLine(tab: Int, height: Float): androidx.compose.ui.graphics.Path {
+    val r = FRAME_R.toPx()
+    val e = FRAME_EDGE.toPx()
+    val w = SPINE_W.toPx()
+    // الخط داخل الحافة، لا على جانبيها
+    val half = 0.5.dp.toPx()
+    fun around(x: Float, y: Float, rad: Float) = androidx.compose.ui.geometry.Rect(x - rad, y - rad, x + rad, y + rad)
+    return androidx.compose.ui.graphics.Path().apply {
+        val d = (r - half) * 0.70711f
+        // من حافة الشاشة تمامًا
+        moveTo(e - d - half, r - d + half)
+        arcTo(around(e, r, r - half), 225f, 45f, false)
+        if (tab > 0) {
+            val x0 = LibraryTab.X.roundToPx().toFloat()
+            val x1 = x0 + tab
+            val top = -LibraryTab.H.roundToPx().toFloat()
+            val t = TAB_R.toPx()
+            val foot = LibraryTab.FOOT.toPx()
+            arcTo(around(x0 - foot, -foot, foot + half), 90f, -90f, false)
+            arcTo(around(x0 + t, top + t, t - half), 180f, 90f, false)
+            arcTo(around(x1 - t, top + t, t - half), -90f, 90f, false)
+            arcTo(around(x1 + t, -t, t + half), 180f, -90f, false)
+        }
+        arcTo(around(w - r, r, r - half), -90f, 90f, false)
+        arcTo(around(w - r, height - e, r - half), 0f, 45f, false)
+        // حتى حافة الشاشة تمامًا
+        relativeLineTo(-half, half)
+    }
+}
+
 /**
  * إطار المكتبة مع القائمة الثابتة: كل المنحنيات بنصف قطر واحد. زاوية القائمة العليا من جهة الصفحة كاملة،
  * وما يلامس حافة الشاشة يظهر نصف قوسه فقط. [bar]: لون الشريط الذي فوقها.
@@ -597,7 +643,6 @@ private fun Modifier.libraryFrame(bar: Color) = drawWithCache {
     val e = FRAME_EDGE.toPx()
     val drop = FRAME_DROP.toPx()
     val w = SPINE_W.toPx()
-    val half = 0.5.dp.toPx()
     val sw = size.width
     val sh = size.height
     fun around(x: Float, y: Float, rad: Float) = androidx.compose.ui.geometry.Rect(x - rad, y - rad, x + rad, y + rad)
@@ -615,15 +660,8 @@ private fun Modifier.libraryFrame(bar: Color) = drawWithCache {
         lineTo(sw, sh)
         close()
     }
-    val edge = androidx.compose.ui.graphics.Path().apply {
-        arcTo(around(w - r, r, r - half), -90f, 90f, true)
-        arcTo(around(w - r, sh - e, r - half), 0f, 45f, false)
-        // حتى حافة الشاشة تمامًا
-        relativeLineTo(-half, half)
-    }
+    val edge = libraryLine(if (AppController.tabs.isNotEmpty()) LibraryTab.width else 0, sh)
     val line = Lib.divider
-    // كامل حتى حد الشريط، ثم يتلاشى على بقية القوس
-    val ink = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(line.copy(alpha = 0f), line), startY = 0f, endY = drop)
     val stroke = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())
     val bg = Lib.bg
     val side = Lib.side
@@ -633,7 +671,7 @@ private fun Modifier.libraryFrame(bar: Color) = drawWithCache {
             drawRect(bar, size = androidx.compose.ui.geometry.Size(sw, drop + r))
             drawPath(page, bg)
             drawPath(spine, side)
-            drawPath(edge, ink, style = stroke)
+            clipRect { drawPath(edge, line, style = stroke) }
         }
     }
 }

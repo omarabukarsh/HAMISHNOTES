@@ -113,6 +113,8 @@ object CoverImages {
 
     fun cachedSticker(key: String): ImageBitmap? = stickers.get(key)
 
+    fun keepSticker(key: String, img: ImageBitmap) { stickers.put(key, img) }
+
     /** خارج الخيط الرئيسي. */
     fun loadSticker(key: String): ImageBitmap? {
         stickers.get(key)?.let { return it }

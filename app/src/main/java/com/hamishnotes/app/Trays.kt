@@ -176,7 +176,7 @@ private object TrayPrefs {
 /** يضع العنصر على الصفحة عند نقطة الإسقاط (وسطه عندها)، ثم onDone بعد إضافته فعلاً. */
 private fun placePayload(s: DocSession, p: TrayPayload, page: Int, at: Offset, onDone: () -> Unit) {
     when (p) {
-        is TrayPayload.BuiltinSticker -> StickerStore.render(p.b, 400)?.let { StickerStore.place(s, it, page, at, onDone) } ?: onDone()
+        is TrayPayload.BuiltinSticker -> StickerStore.place(s, p.b, page, at, onDone)
         is TrayPayload.MySticker -> StickerStore.place(s, p.f, page, at, onDone)
         is TrayPayload.Photo -> AppController.insertImage(s, p.uri, page, width = 0.45f, at = at, onDone = onDone)
         is TrayPayload.Sticky -> {
@@ -211,12 +211,14 @@ enum class DragAxis { Horizontal, Vertical }
 fun Modifier.dragToPage(
     s: DocSession?,
     payload: TrayPayload,
-    img: ImageBitmap?,
+    image: ImageBitmap?,
     axis: DragAxis = DragAxis.Horizontal,
     onStart: () -> Unit = {},
     onLongStill: (() -> Unit)? = null
 ): Modifier {
     val haptic = LocalHapticFeedback.current
+    // الصورة تصل بعد أول رسم (تُحمَّل في الخلفية): السحب يأخذ الحالية
+    val img by androidx.compose.runtime.rememberUpdatedState(image)
     val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
     if (s == null) return this
     return this.onGloballyPositioned { coords[0] = it }
@@ -628,7 +630,7 @@ private fun TrayAddTile(label: String, onClick: () -> Unit) {
 
 @Composable
 private fun StickerTrayContent(s: DocSession) {
-    val cats = StickerStore.categories
+    val cats = remember(I18n.lang) { StickerStore.categories }
     var tab by remember { mutableStateOf(if (StickerStore.mine.isNotEmpty()) -1 else 0) }
     var deleting by remember { mutableStateOf<File?>(null) }
     Row(
@@ -672,7 +674,7 @@ private fun StickerTrayContent(s: DocSession) {
             modifier = Modifier.fillMaxSize()
         ) {
             items(list) { b ->
-                val img = remember(b) { StickerStore.render(b, 200)?.asImageBitmap() }
+                val img = rememberBuiltin(b)
                 val payload = remember(b) { TrayPayload.BuiltinSticker(b) }
                 TrayTile(s, payload, img)
             }

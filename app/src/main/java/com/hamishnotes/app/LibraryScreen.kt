@@ -249,6 +249,17 @@ fun LibraryScreen() {
         val wide = maxWidth >= LIBRARY_WIDE
         // الهاتف فقط (أضيق من 600dp): قائمة جانبية مخفية وخطوط أصغر؛ التابلت لا يتغير
         val phone = maxWidth < 600.dp
+        // لا يتسع سطر واحد للعنوان وأزراره: إجراءات التحديد في شريط سفلي، وعنوان «المستندات» في سطر وحده
+        val narrow = maxWidth < 720.dp
+        val favoriteMany = {
+            val list = c.library.filter { it.id in selected }
+            val allFav = list.all { it.favorite }
+            list.filter { it.favorite == allFav }.forEach { c.toggleFavorite(it.id) }
+        }
+        val duplicateMany = { c.library.filter { it.id in selected }.forEach { c.duplicate(it) }; selected.clear(); selecting = false }
+        val dockSpace = androidx.compose.animation.core.animateDpAsState(
+            SelectionDockState.space, androidx.compose.animation.core.tween(Motion.ENTER), label = "dockSpace"
+        )
         var drawerOpen by remember { mutableStateOf(false) }
         // فوق المكتبة شريط التبويبات، أو شريط النظام إن لم يُفتح مستند
         val bar = if (c.tabs.isNotEmpty()) Palette.TabRail else systemBarColor(ThemeState.light)
@@ -274,16 +285,13 @@ fun LibraryScreen() {
                                 if (docs.all { it.id in selected }) selected.clear()
                                 else docs.forEach { if (it.id !in selected) selected.add(it.id) }
                             },
-                            onFavorite = {
-                                val list = c.library.filter { it.id in selected }
-                                val allFav = list.all { it.favorite }
-                                list.filter { it.favorite == allFav }.forEach { c.toggleFavorite(it.id) }
-                            },
-                            onDuplicate = { c.library.filter { it.id in selected }.forEach { c.duplicate(it) }; selected.clear(); selecting = false },
+                            onFavorite = favoriteMany,
+                            onDuplicate = duplicateMany,
                             onMove = { moveMany = true },
                             onDelete = { deleteMany = true },
                             onDone = { selected.clear(); selecting = false },
-                            onShare = { shareMany = true }
+                            onShare = { shareMany = true },
+                            narrow = narrow
                         )
                     } else {
                         LibraryHeader(
@@ -323,8 +331,13 @@ fun LibraryScreen() {
                         else -> LazyVerticalGrid(
                             state = gridState,
                             columns = GridCells.Adaptive(if (wide) 164.dp else if (phone) 96.dp else 140.dp),
-                            contentPadding = if (phone) PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp)
-                            else PaddingValues(start = 28.dp, end = 28.dp, top = 8.dp, bottom = 32.dp),
+                            contentPadding = remember(phone) {
+                                DockPadding(
+                                    if (phone) PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp)
+                                    else PaddingValues(start = 28.dp, end = 28.dp, top = 8.dp, bottom = 32.dp),
+                                    dockSpace
+                                )
+                            },
                             horizontalArrangement = Arrangement.spacedBy(if (phone) 10.dp else 24.dp),
                             verticalArrangement = Arrangement.spacedBy(if (phone) 14.dp else 26.dp),
                             modifier = Modifier.fillMaxSize().dragToSelect(
@@ -350,23 +363,18 @@ fun LibraryScreen() {
                                 }
                             }
                             item(key = "docs-title", span = { GridItemSpan(maxLineSpan) }) {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-                                    Text(
-                                        L("المستندات", "Documents"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
-                                        fontSize = if (phone) 17.sp else 22.sp, color = Lib.text, modifier = Modifier.weight(1f)
-                                    )
-                                    if (openSections.isNotEmpty()) {
-                                        SectionDocsToggle(folder ?: "")
-                                        Spacer(Modifier.width(10.dp))
-                                    } else if (folder == null && c.libraryFilter == LibraryFilter.ALL && query.isEmpty() && c.folders.isNotEmpty()) {
+                                val sections = openSections.isNotEmpty()
+                                val loose = !sections && folder == null && c.libraryFilter == LibraryFilter.ALL && query.isEmpty() && c.folders.isNotEmpty()
+                                DocsTitle(
+                                    phone, stacked = narrow && (sections || loose),
+                                    toggle = if (sections) ({ SectionDocsToggle(folder ?: "") }) else if (loose) ({
                                         DocsToggle(
                                             L("خارج المواضيع", "Not in a topic"), c.allLooseOnly, { c.allLooseOnly = true },
                                             L("الكل ${c.library.size}", "All {1}", c.library.size), { c.allLooseOnly = false }
                                         )
-                                        Spacer(Modifier.width(10.dp))
-                                    }
-                                    if (c.libraryFilter != LibraryFilter.RECENT) SortMenu(c.librarySort) { c.librarySort = it }
-                                }
+                                    }) else null,
+                                    sort = if (c.libraryFilter != LibraryFilter.RECENT) ({ SortMenu(c.librarySort) { c.librarySort = it } }) else null
+                                )
                             }
                             if (docs.isEmpty()) {
                                 item(key = "docs-empty", span = { GridItemSpan(maxLineSpan) }) {
@@ -405,6 +413,12 @@ fun LibraryScreen() {
                 }
             }
         }
+        SelectionDock(
+            visible = selecting && narrow, enabled = selected.isNotEmpty(),
+            onShare = { shareMany = true }, onFavorite = { favoriteMany() }, onMove = { moveMany = true },
+            onDuplicate = { duplicateMany() }, onDelete = { deleteMany = true },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
         // الهاتف: القائمة الجانبية المخفية (نفس قائمة التابلت) تنزلق من الحافة
         if (phone) {
             androidx.activity.compose.BackHandler(drawerOpen) { drawerOpen = false }
@@ -1398,6 +1412,34 @@ private fun SelectButton(onClick: () -> Unit) {
     }
 }
 
+/** عنوان «المستندات» مع زر التصفية والترتيب: في سطر واحد، أو العنوان وحده وتحته الأزرار ([stacked]). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun DocsTitle(phone: Boolean, stacked: Boolean, toggle: (@Composable () -> Unit)?, sort: (@Composable () -> Unit)?) {
+    @Composable
+    fun title(m: Modifier) = Text(
+        L("المستندات", "Documents"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
+        fontSize = if (phone) 17.sp else 22.sp, color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = m
+    )
+    if (stacked) Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        title(Modifier)
+        // إن طال النص في لغة ما ينزل الترتيب إلى سطر جديد بدل أن يُقص
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(Modifier.align(Alignment.CenterVertically)) { toggle?.invoke() }
+            Box(Modifier.align(Alignment.CenterVertically)) { sort?.invoke() }
+        }
+    } else Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+        title(Modifier.weight(1f))
+        if (toggle != null) {
+            toggle()
+            Spacer(Modifier.width(10.dp))
+        }
+        sort?.invoke()
+    }
+}
+
 /** شريط وضع التحديد: العدد والإجراءات على المستندات المحددة. */
 @Composable
 private fun SelectionBar(
@@ -1409,11 +1451,12 @@ private fun SelectionBar(
     onMove: () -> Unit,
     onDelete: () -> Unit,
     onDone: () -> Unit,
-    onShare: () -> Unit = {}
+    onShare: () -> Unit = {},
+    narrow: Boolean = false
 ) {
     val shape = RoundedCornerShape(20.dp)
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
+        Modifier.fillMaxWidth().padding(horizontal = if (narrow) 16.dp else 20.dp, vertical = 12.dp)
             .shadow(10.dp, shape).clip(shape).background(DlgColors.card).border(1.dp, DlgColors.border, shape)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1424,7 +1467,11 @@ private fun SelectionBar(
             contentAlignment = Alignment.Center
         ) { PhIcon(R.drawable.ph_close, DlgColors.sub, 16.dp, L("إنهاء التحديد", "Done selecting")) }
         Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f, fill = false)) {
+        // الشاشة الضيقة: العدد و«تحديد الكل» فقط، والإجراءات في [SelectionDock] أسفل الشاشة
+        if (narrow) FitText(
+            if (count == 0) L("اختر المستندات", "Choose documents") else L("$count محدد", "{1} selected", count),
+            17.sp, DlgColors.text, Modifier.weight(1f), fontWeight = FontWeight.ExtraBold
+        ) else Column(Modifier.weight(1f, fill = false)) {
             Text(
                 if (count == 0) L("اختر المستندات", "Choose documents") else L("$count محدد", "{1} selected", count),
                 fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = DlgColors.text, maxLines = 1
@@ -1441,6 +1488,7 @@ private fun SelectionBar(
             modifier = Modifier.clip(RoundedCornerShape(12.dp)).border(1.dp, DlgColors.border, RoundedCornerShape(12.dp))
                 .clickable(onClick = onSelectAll).padding(horizontal = 12.dp, vertical = 7.dp)
         )
+        if (narrow) return@Row
         Spacer(Modifier.weight(1f))
         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             SelAction(R.drawable.ph_export, L("مشاركة", "Share"), count > 0, onShare)
@@ -1455,16 +1503,21 @@ private fun SelectionBar(
 
 /** زر في شريط التحديد: أيقونة وتحتها اسمها. */
 @Composable
-private fun SelAction(icon: Int, label: String, enabled: Boolean, onClick: () -> Unit, danger: Boolean = false) {
+internal fun SelAction(
+    icon: Int, label: String, enabled: Boolean, onClick: () -> Unit, danger: Boolean = false,
+    /** في الشريط السفلي: خلية بعرض محدد، والنص الطويل يصغر ليظهر كاملًا. */
+    modifier: Modifier? = null
+) {
     val col = (if (danger) DlgColors.danger else DlgColors.text).copy(alpha = if (enabled) 1f else 0.35f)
     Column(
-        Modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled, onClick = onClick)
-            .widthIn(min = 60.dp).padding(horizontal = 8.dp, vertical = 5.dp),
+        (modifier ?: Modifier).clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled, onClick = onClick)
+            .then(if (modifier == null) Modifier.widthIn(min = 60.dp).padding(horizontal = 8.dp, vertical = 5.dp) else Modifier.padding(horizontal = 2.dp, vertical = 5.dp)),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         PhIcon(icon, col, 21.dp)
         Spacer(Modifier.height(3.dp))
-        Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = col, maxLines = 1)
+        if (modifier != null) FitText(label, 11.5.sp, col, fontWeight = FontWeight.SemiBold)
+        else Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = col, maxLines = 1)
     }
 }
 
@@ -2246,14 +2299,14 @@ private fun Modifier.dragToSelect(
                 apply(last)
                 val h = size.height
                 val dir = when {
-                    last.y > h - edge -> 1f
+                    last.y > h - edge - SelectionDockState.space.toPx() -> 1f
                     last.y < edge -> -1f
                     else -> 0f
                 }
                 if (dir != 0f && auto?.isActive != true) {
                     auto = scope.launch {
                         while (true) {
-                            val d2 = if (last.y > size.height - edge) 1f else if (last.y < edge) -1f else 0f
+                            val d2 = if (last.y > size.height - edge - SelectionDockState.space.toPx()) 1f else if (last.y < edge) -1f else 0f
                             if (d2 == 0f) break
                             grid.scrollBy(d2 * 18.dp.toPx())
                             apply(last)

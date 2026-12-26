@@ -145,6 +145,7 @@ fun BoxScope.FloatingTimerWindow(startAtBottom: Boolean = false) {
             Offset(area.width - w.width - margin, if (startAtBottom) area.height - w.height - margin else margin)
         },
         onPlaced = { TimerWindowState.placed = it },
+        bottomSpace = if (startAtBottom) SelectionDockState.space else 0.dp,
         chip = { TimerChip() }, panel = { TimerPanel() }
     )
 }

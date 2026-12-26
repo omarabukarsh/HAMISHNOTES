@@ -164,6 +164,7 @@ fun BoxScope.FloatingRecordingWindow(startAtBottom: Boolean = false) {
             if (!timer.isEmpty && timer.overlaps(here)) y = if (startAtBottom) timer.top - gap - w.height else timer.bottom + gap
             Offset(x, y)
         },
+        bottomSpace = if (startAtBottom) SelectionDockState.space else 0.dp,
         chip = { UiDirection { RecordingChip() } },
         panel = { UiDirection { RecordingPanel(AppController.library.firstOrNull { it.id == docId }?.name ?: "") } }
     )

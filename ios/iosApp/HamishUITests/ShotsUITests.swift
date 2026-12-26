@@ -642,6 +642,7 @@ final class ShotsUITests: XCTestCase {
             sleep(3)
             if tag.isEmpty {
                 save("325-page-medical")
+                XCTAssertTrue(a.buttons["demo"].firstMatch.exists)
                 open(a, "study")
                 save("326-page-study")
                 open(a, "animals")
@@ -666,7 +667,8 @@ final class ShotsUITests: XCTestCase {
             held("334-page-dragging" + tag) {
                 from.press(forDuration: 0.05, thenDragTo: a.coordinate(withNormalizedOffset: CGVector(dx: 0.78, dy: tag.isEmpty ? 0.6 : 0.75)), withVelocity: 300, thenHoldForDuration: 5)
             }
-            XCTAssertTrue(placed.waitForExistence(timeout: 3), "السحب من الدرج لم يضع الملصق \(tag)")
+            // الرسالة قد تختفي قبل الفحص: زر التراجع يصير متاحًا بعد وضعه
+            XCTAssertTrue(placed.exists || a.buttons["Undo"].firstMatch.isEnabled, "السحب من الدرج لم يضع الملصق \(tag)")
             save("329-page-placed" + tag)
             // اتجاهات وسرعات أخرى: كل سحب جانبي يضع ملصقًا، والسحب العمودي يمرر الدرج فقط
             for (k, dx, dy, v) in [("oasis", 0.72, 0.45, 150), ("peaks", 0.85, 0.35, 600), ("lighthouse", 0.8, 0.7, 1000)] as [(String, CGFloat, CGFloat, CGFloat)] {
@@ -713,13 +715,17 @@ final class ShotsUITests: XCTestCase {
 
     /// بلا تبويبات: شريط الأدوات عائم وفيه زر المكتبة، ونافذتا الملصقات والصور تحت زرهما.
     func testNoTabs() {
+        /// زر إغلاق مرئي (اختصار لوحة المفاتيح بالاسم نفسه مخفي)
+        func tabs(_ a: XCUIApplication) -> Bool {
+            a.buttons.matching(NSPredicate(format: "label == 'Close tab'")).allElementsBoundByIndex.contains { $0.frame.width > 20 && $0.isHittable }
+        }
         func el(_ a: XCUIApplication, _ id: String) -> XCUIElement { a.descendants(matching: .any).matching(identifier: id).firstMatch }
         for (mode, tag) in [("-hamishLight", ""), ("-hamishDark", "-dark")] {
             let a = launch("penbar", ["-hamishEnglish", mode, "-open_as_tabs", "NO"])
             let home = el(a, "reader-library")
             XCTAssertTrue(home.waitForExistence(timeout: 25), "زر المكتبة غير موجود")
             sleep(5)
-            XCTAssertFalse(a.buttons["Close tab"].firstMatch.exists, "شريط التبويبات ظاهر")
+            XCTAssertFalse(tabs(a), "شريط التبويبات ظاهر")
             save("360-notabs" + tag)
             // صفحة أخرى: أعلاها تحت الشريط لا خلفه
             a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).press(forDuration: 0.05, thenDragTo: a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)), withVelocity: 400, thenHoldForDuration: 0.3)
@@ -745,7 +751,7 @@ final class ShotsUITests: XCTestCase {
             home.tap()
             XCTAssertTrue(el(a, "order-side-Pharmacology").waitForExistence(timeout: 8), "المكتبة لم تُفتح")
             sleep(2)
-            XCTAssertFalse(a.buttons["Close tab"].firstMatch.exists, "شريط التبويبات ظاهر في المكتبة")
+            XCTAssertFalse(tabs(a), "شريط التبويبات ظاهر في المكتبة")
             save("364-library" + tag)
             a.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'demo'")).firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
             XCTAssertTrue(home.waitForExistence(timeout: 8), "المستند لم يُفتح من المكتبة")

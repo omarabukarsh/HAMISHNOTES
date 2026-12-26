@@ -103,7 +103,7 @@ struct RootView: View {
             ImportProgressOverlay()
                 .zIndex(10)
             VStack(spacing: 0) {
-                if app.tabBarShown && !(app.focusMode && app.activeId != nil) { TabBar() }
+                if app.tabBarShown && !(app.focusMode && app.activeId != nil) { TabBar(activeId: app.activeId) }
                 ZStack {
                     if let id = app.activeId, let active = app.tabs.first(where: { $0.id == id }) {
                         if let sid = app.splitId, sid != id, let second = app.tabs.first(where: { $0.id == sid }), !app.focusMode {
@@ -186,11 +186,13 @@ final class HomeTab: ObservableObject {
 
 private struct TabBar: View {
     @EnvironmentObject var app: AppController
+    /// يأتي من الشاشة نفسها: مستند يُفتح لحظة التشغيل قد يسبق متابعة الشريط لـapp، فيبقى تبويب المكتبة مظللًا.
+    let activeId: String?
     @State private var avail: CGFloat = 800
     @State private var content: CGFloat = 0
 
     var body: some View {
-        let libraryActive = app.activeId == nil
+        let libraryActive = activeId == nil
         // في المستند: التبويب النشط بلون بطاقة الأدوات (أبيض) ويتصل بها، والشريط بلون مكتب القراءة
         let activeBg = libraryActive ? Palette.spine : Palette.chromeBg
         let railBg = libraryActive ? Palette.tabRail : Palette.chromeRail
@@ -205,14 +207,14 @@ private struct TabBar: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .bottom, spacing: 0) {
                         ForEach(Array(app.tabs.enumerated()), id: \.element.id) { i, s in
-                            let prevActive = i == 0 ? libraryActive : app.activeId == app.tabs[i - 1].id
-                            if !prevActive && app.activeId != s.id { TabSeparator() }
-                            TabItem(title: s.title, active: app.activeId == s.id, home: false, activeBg: activeBg, fixedWidth: tabW, onClose: { app.closeTab(s.id, wait: false) }) { app.activate(s.id) }
+                            let prevActive = i == 0 ? libraryActive : activeId == app.tabs[i - 1].id
+                            if !prevActive && activeId != s.id { TabSeparator() }
+                            TabItem(title: s.title, active: activeId == s.id, home: false, activeBg: activeBg, fixedWidth: tabW, onClose: { app.closeTab(s.id, wait: false) }) { app.activate(s.id) }
                                 .id(s.id)
                                 .contextMenu {
                                     if i > 0 { Button(L("تحريك يمينًا", "Move left")) { app.moveTab(from: i, to: i - 1) } }
                                     if i < app.tabs.count - 1 { Button(L("تحريك يسارًا", "Move right")) { app.moveTab(from: i, to: i + 1) } }
-                                    if app.splitId == nil, app.activeId != s.id, app.activeId != nil {
+                                    if app.splitId == nil, activeId != s.id, activeId != nil {
                                         Button(L("عرضه بجانب المستند الحالي", "Show beside the current document")) {
                                             if Premium.shared.require(.split) { app.openSplit(s.id) }
                                         }
@@ -227,7 +229,7 @@ private struct TabBar: View {
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 // التبويب النشط يظهر دائمًا (عند فتحه أو التنقل إليه)
-                .onChange(of: app.activeId) { _, id in
+                .onChange(of: activeId) { _, id in
                     if let id { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(id) } }
                 }
                 // تلاشٍ على الطرف إن كانت هناك تبويبات مخفية

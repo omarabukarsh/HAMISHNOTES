@@ -219,11 +219,11 @@ struct CoverPaperSheet: View {
             GeometryReader { g in
                 NotebookCover(entry: previewEntry)
                     .overlay { if canStick { CoverStickerEditor(list: $draft.stickers, selected: $selected) } }
-                    .frame(width: min(g.size.width * 0.8, g.size.height * 0.95 * Covers.aspect))
+                    .frame(width: min(g.size.width * 0.97, g.size.height * 0.97 * Covers.aspect))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .padding(16)
-            .padding(.bottom, 12)
+            .padding(10)
+            .padding(.bottom, 18)
             .overlay(alignment: .bottom) {
                 if canStick && !draft.stickers.isEmpty {
                     Text(L("اسحب الملصق لتحريكه", "Drag to move")).font(Fonts.sans(12)).foregroundColor(Palette.textSecondary)

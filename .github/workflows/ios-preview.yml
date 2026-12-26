@@ -1,0 +1,405 @@
+name: iPad preview (simulator screenshots)
+# يشغّل التطبيق على محاكي iPad ويلتقط صورًا للشاشة (ويتأكد أنه يفتح دون انهيار)
+# لا يعمل تلقائيًا: يُشغَّل يدويًا فقط عند الحاجة (التجربة تكون على الجهاز مباشرة)
+on:
+  workflow_dispatch:
+    inputs:
+      shots:
+        description: "التقاط الصور الثابتة: true (كلها) أو false أو أرقام الصور فقط مفصولة بمسافات (مثل: 75 76)"
+        required: false
+        default: "true"
+      videos:
+        description: "الفيديوهات المطلوبة فقط، مفصولة بمسافات (مثل: v8-pen-bar v9-long-press-bar)، أو all"
+        required: false
+        default: "all"
+
+concurrency:
+  group: ios-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Xcode project
+        working-directory: ios/iosApp
+        run: |
+          brew install xcodegen
+          Packages/OrtRunner/fetch.sh
+          xcodegen generate
+      - name: Build app for the simulator
+        working-directory: ios/iosApp
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild -project Hamish.xcodeproj -target Hamish -configuration Debug -sdk iphonesimulator -arch arm64 \
+            SWIFT_OPTIMIZATION_LEVEL=-O SYMROOT="$PWD/build" CODE_SIGNING_ALLOWED=NO build 2>&1 | tee xcode.log | grep -E 'error:|BUILD' || true
+          grep -E 'error:' -A3 xcode.log | head -80 | sed 's/^/::error::/' || true
+          grep -q "BUILD SUCCEEDED" xcode.log
+      - name: Run on iPad simulator and take screenshots
+        shell: bash
+        run: |
+          set -x
+          mkdir -p shots
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          ipads=[x for r in d.values() for x in r if 'iPad Pro' in x['name']] or [x for r in d.values() for x in r if 'iPad' in x['name']]
+          ipads.sort(key=lambda x: ('13' not in x['name'], x['name']))
+          print(ipads[0]['udid'])")
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 || true
+          APP=$(find ios/iosApp/build/Debug-iphonesimulator -maxdepth 1 -name "*.app" | head -1)
+          # المحاكي يرفض تشغيل تطبيق بلا توقيع: توقيع محلي (ad-hoc) يكفي
+          codesign --force --sign - "$APP"
+          xcrun simctl install "$UDID" "$APP"
+          BID=com.specialnotebooks.app
+          DATA=$(xcrun simctl get_app_container "$UDID" $BID data)
+          mkdir -p "$DATA/Documents"
+          cp ios/iosApp/TestAssets/antibiotics.pdf "$DATA/Documents/demo.pdf"
+          cp ios/iosApp/TestAssets/sample.pptx ios/iosApp/TestAssets/sample.ppt ios/iosApp/TestAssets/reading.pdf "$DATA/Documents/"
+          shot() {
+            # $1 = اسم الصورة، $2 = الشاشة، والباقي وسائط إضافية
+            local name=$1; local screen=$2; shift 2
+            local SHOTS="${{ inputs.shots }}"
+            if [ "$SHOTS" != "true" ] && [[ " $SHOTS " != *" ${name%%-*} "* ]]; then return 0; fi
+            xcrun simctl terminate "$UDID" $BID 2>/dev/null || true
+            xcrun simctl launch --stdout="$PWD/shots/$name.log" --stderr="$PWD/shots/$name.log" "$UDID" $BID \
+              -hamishDemo "$DATA/Documents/demo.pdf" -hamishScreen "$screen" "$@" || echo "launch $name failed"
+            sleep "${WAIT:-9}"
+            xcrun simctl io "$UDID" screenshot "shots/$name.png"
+            if ! xcrun simctl spawn "$UDID" launchctl list | grep -q "$BID"; then echo "::error::Hamish is not running after '$screen' (crash?)"; fi
+          }
+          # كل الصور بالعرض (الوضع الأفقي): يُدار جهاز المحاكي نفسه (⌘→ في تطبيق Simulator)
+          open -a Simulator --args -CurrentDeviceUDID "$UDID"
+          sleep 10
+          osascript -e 'tell application "Simulator" to activate' \
+            -e 'delay 1' \
+            -e 'tell application "System Events" to key code 124 using command down' || echo "rotate failed"
+          sleep 5
+          SHOTS="${{ inputs.shots }}"
+          if [ "${{ inputs.shots }}" != "false" ]; then
+          # 0) شاشة تسجيل الدخول (أول فتح)
+          xcrun simctl launch "$UDID" $BID || true
+          sleep 12
+          xcrun simctl io "$UDID" screenshot shots/00-signin.png
+          # الأول يملأ المكتبة بالأمثلة
+          WAIT=16 shot 01-library library
+          shot 02-subject subject
+          shot 03-reader reader
+          shot 04-pen-bar penbar
+          shot 05-highlighter-settings highlighter
+          shot 06-summaries summary
+          shot 07-pages-drawer pages
+          shot 08-page-menu menu
+          shot 09-stickers stickers
+          shot 10-shapes shapes
+          shot 11-search search
+          shot 12-mind-map map
+          shot 13-standalone-map mapdoc
+          shot 14-split-view split
+          shot 15-night night
+          shot 16-focus focus
+          shot 17-cards cards
+          shot 18-stats stats
+          shot 19-settings settings
+          shot 20-premium paywall
+          # الواجهة بالإنجليزية والثيم الفاتح
+          shot 24-english-library library -hamishEnglish -hamishLight
+          shot 25-english-reader penbar -hamishEnglish -hamishLight
+          # نافذة استيراد عدة ملفات PDF، والوضعان الداكن والفاتح
+          shot 21-compose-dark compose -hamishDark
+          shot 22-compose-light compose -hamishLight
+          shot 26-library-light library -hamishLight
+          shot 27-reader-light penbar -hamishLight
+          shot 28-settings-light settings -hamishLight
+          shot 29-library-dark library -hamishDark
+          shot 30-reader-dark penbar -hamishDark
+          shot 31-settings-dark settings -hamishDark
+          shot 32-stats-dark stats -hamishDark
+          # نوافذ الأدوات في مكانها (بعد انتهاء حركتها)
+          shot 33-photos-tray photos -hamishDark
+          shot 34-stickers-tray stickers -hamishDark
+          shot 35-tape-window tapemenu -hamishDark
+          shot 36-tape-window-light tapemenu -hamishLight
+          shot 37-stickers-tray-light stickers -hamishLight
+          shot 38-highlighter-settings highlighter -hamishDark
+          shot 39-page-menu menu -hamishDark
+          shot 40-pages-drawer pages -hamishDark
+          shot 41-summaries summary -hamishDark
+          shot 42-paste-bar paste -hamishDark
+          shot 43-paste-bar-light paste -hamishLight
+          # المرحلة 1 من إضافات أندرويد: الشريط الجديد، شريط الإدراج، البحث العائم، المؤقت، كبسولة التكبير
+          shot 44-insert-bar insert -hamishLight
+          shot 45-insert-bar-dark insert -hamishDark
+          shot 46-search-floating search -hamishLight
+          shot 47-search-floating-dark search -hamishDark
+          shot 48-timer-window timer -hamishLight
+          shot 49-zoom-pill zoompill -hamishLight
+          shot 50-reader-english penbar -hamishEnglish -hamishDark
+          # المرحلة 2: المؤقت (الشريحة المطويّة، في المكتبة، الإعدادات، الإحصاءات)
+          shot 51-timer-chip timerchip -hamishDark
+          shot 52-timer-library timerlib -hamishLight
+          shot 53-settings-study settings-study -hamishLight
+          shot 54-settings-study-dark settings-study -hamishDark
+          shot 55-timer-window-dark timer -hamishDark
+          # المرحلة 3: المكتبة (مجلدات متداخلة، صفحة البحث، نافذة النقل، الرسالة الجديدة)
+          shot 56-nested-folders nested -hamishLight
+          shot 57-nested-folders-dark nested -hamishDark
+          shot 58-library-search libsearch -hamishLight
+          shot 59-library-search-dark libsearch -hamishDark
+          shot 60-move-dialog movedoc -hamishLight
+          shot 61-move-toast toast -hamishDark
+          shot 62-cover-editor coversheet -hamishLight
+          shot 63-new-note-cover newnote -hamishLight
+          shot 64-covers-library nested -hamishDark
+          shot 65-share-subject sharesubject -hamishLight
+          shot 66-map-multiselect mapmulti -hamishLight
+          shot 67-summary-jump summaryjump -hamishLight
+          # استيراد البطاقات، ومقبضا تحديد النص
+          shot 68-import-cards importcards -hamishLight
+          shot 69-import-cards-preview importcards-preview -hamishLight
+          shot 70-import-cards-dark importcards-preview -hamishDark
+          shot 71-text-select textsel -hamishLight
+          shot 72-text-select-dark textsel -hamishDark
+          # الكتابة بالقلم (قلم الحبر، التظليل، القلم الجاف، الرصاص)
+          shot 73-pen-writing penwrite -hamishLight
+          shot 74-pen-writing-dark penwrite -hamishDark
+          # ملف المادة: نافذة الأجزاء، مشاركة مجلد، نافذة الاستيراد، والاستيراد المتسامح مع ملف تالف
+          shot 75-share-parts shareparts -hamishLight
+          shot 76-share-parts-dark shareparts -hamishDark
+          shot 77-share-folder sharefolder -hamishLight
+          shot 78-subject-import subjectimport -hamishLight
+          shot 79-subject-damaged subjectdamaged -hamishLight
+          # الحذف مع لوحة التراجع (10 ثوانٍ)
+          shot 80-undo-doc undodoc -hamishLight
+          shot 81-undo-doc-dark undodoc -hamishDark
+          shot 82-delete-subject deletesubject -hamishLight
+          shot 83-undo-subject undosubject -hamishLight
+          # نافذة البطاقات الجديدة: المواضيع، البطاقة المقلوبة، الحذف، التراجع، بطاقة جديدة، استيراد الأسطر المكسورة
+          shot 84-cards-screen cards -hamishLight
+          shot 85-cards-dark cards -hamishDark
+          shot 86-cards-topics cards-topics -hamishLight
+          shot 87-cards-flip cards-flip -hamishLight
+          shot 88-cards-delete cards-delete -hamishLight
+          shot 89-cards-undo cards-undo -hamishLight
+          shot 90-new-card newcard -hamishLight
+          shot 91-import-wrapped importcards-wrapped -hamishLight
+          shot 92-folder-menu foldermenu -hamishLight
+          shot 93-section-menu sectionmenu -hamishLight
+          shot 94-cards-choice cardschoice -hamishLight
+          shot 95-loose-only looseonly -hamishLight
+          shot 96-folder-menu-dark foldermenu -hamishDark
+          shot 97-lock-set lockset -hamishLight
+          shot 98-lock-open lockopen -hamishLight
+          shot 99-lock-open-ok lockopen-ok -hamishLight
+          shot 100-lock-change lockchange -hamishLight
+          shot 101-lock-open-dark lockopen -hamishDark
+          shot 102-widgets-1 widgets -hamishLight
+          shot 103-widgets-2 widgets2 -hamishLight
+          shot 104-widgets-1-dark widgetsdark -hamishDark
+          shot 105-widgets-2-dark widgetsdark2 -hamishDark
+          for k in 0 1 2 3; do shot 10$((6 + k))-pptx-$((k + 1)) slides-pptx-$k; done
+          for k in 0 1 2 3; do shot 1$((10 + k))-ppt-$((k + 1)) slides-ppt-$k; done
+          # المحرر فارغًا، وصفحة فيها كل الأدوات (قلم، هايلايتر، ليزر، أشكال، صورة، ملصقات، شريط، نص، ملاحظة)
+          shot 114-editor-blank blanknote -hamishLight
+          shot 115-editor-blank-dark blanknote -hamishDark
+          WAIT=12 shot 116-all-tools allinone -hamishLight
+          WAIT=12 shot 120-all-tools-dark allinone -hamishDark
+          shot 121-doc-menu docmenu -hamishLight
+          shot 122-cover-paper coversheet -hamishLight
+          shot 123-mind-map map -hamishLight
+          shot 124-summaries summary -hamishLight
+          shot 125-toolbar-custom toolbarcustom -hamishLight
+          shot 135-toolbar-custom-dark toolbarcustom -hamishDark
+          shot 136-mind-map-dark map -hamishDark
+          shot 126-settings-study settings-study -hamishLight
+          shot 127-timer-window timer -hamishLight
+          shot 128-study-stats stats -hamishLight
+          # التسجيل، الأقلام المفضلة، خط اليد، المساحة كصورة، القراءة المحسّنة والملخص المرتّب
+          shot 137-record-window rec -hamishLight
+          shot 138-record-window-dark rec -hamishDark
+          shot 139-record-notice recnotice -hamishLight
+          shot 140-record-delete recdelete -hamishLight
+          shot 141-record-player recplay -hamishLight
+          shot 142-favourite-pens favpens -hamishLight
+          shot 143-favourite-pens-dark favpens -hamishDark
+          WAIT=25 shot 144-hand-line hwline -hamishLight
+          shot 145-area-image area -hamishLight
+          shot 146-area-free areafree -hamishDark
+          shot 147-area-summary areasum -hamishLight
+          WAIT=60 shot 148-column-select colsel-2 -hamishLight
+          WAIT=60 shot 149-read-arabic read-0 -hamishLight
+          WAIT=60 shot 150-read-diagram read-1 -hamishLight
+          WAIT=60 shot 151-read-formula read-2 -hamishLight
+          WAIT=110 shot 152-read-scan-arabic read-3 -hamishLight
+          WAIT=110 shot 153-read-scan-diagram read-4 -hamishDark
+          WAIT=110 shot 154-read-scan-formula read-5 -hamishLight
+          WAIT=60 shot 155-summary-pdf readpdf-0 -hamishLight
+          # لغات الواجهة
+          n=200
+          for l in id de es fr pt-BR tr en ar; do
+            shot $n-library-$l library -hamishLight -hamishLang $l
+            shot $((n + 1))-settings-$l settings -hamishDark -hamishLang $l
+            shot $((n + 2))-reader-$l penbar -hamishLight -hamishLang $l
+            n=$((n + 3))
+          done
+          # الأدوات على الشاشة الرئيسية الحقيقية: تُلتقط الشاشة الرئيسية ثم تُعرض الأدوات فوقها بمقاساتها
+          if [ "$SHOTS" = "true" ] || [[ " $SHOTS " == *" 129 "* ]] || [[ " $SHOTS " == *" 133 "* ]]; then
+            for mode in light dark; do
+              xcrun simctl terminate "$UDID" $BID 2>/dev/null || true
+              xcrun simctl ui "$UDID" appearance $mode || true
+              sleep 4
+              xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/home-$mode.png"
+              sips -r 90 "$RUNNER_TEMP/home-$mode.png" >/dev/null
+            done
+            xcrun simctl ui "$UDID" appearance light || true
+            shot 129-widgets-home widgets-home -hamishLight -hamishHomeBg "$RUNNER_TEMP/home-light.png"
+            shot 133-widgets-home-dark widgets-home-dark -hamishDark -hamishHomeBg "$RUNNER_TEMP/home-dark.png"
+          fi
+          # المؤقت في النشاط المباشر على شاشة القفل: ⌘L يقفل، ثم ⇧⌘H يوقظ الشاشة
+          if [ "$SHOTS" = "true" ] || [[ " $SHOTS " == *" 132 "* ]] || [[ " $SHOTS " == *" 134 "* ]]; then
+            xcrun simctl terminate "$UDID" $BID 2>/dev/null || true
+            xcrun simctl launch "$UDID" $BID -hamishDemo "$DATA/Documents/demo.pdf" -hamishScreen timer -hamishLight || true
+            sleep 10
+            osascript -e 'tell application "Simulator" to activate' -e 'delay 1' \
+              -e 'tell application "System Events" to key code 37 using command down' || echo "lock failed"
+            sleep 3
+            xcrun simctl io "$UDID" screenshot shots/132-live-activity-lock.png
+            # إيقاظ الشاشة بزر الطاقة نفسه (⌘L مرة أخرى في المحاكي) دون فتح القفل
+            osascript -e 'tell application "Simulator" to activate' -e 'delay 1' \
+              -e 'tell application "System Events" to key code 37 using command down' || echo "wake failed"
+            sleep 3
+            xcrun simctl io "$UDID" screenshot shots/134-live-activity-lock-wake.png
+            # فتح القفل من جديد
+            osascript -e 'tell application "Simulator" to activate' -e 'delay 1' \
+              -e 'tell application "System Events" to key code 4 using {command down, shift down}' || true
+            sleep 3
+          fi
+          fi
+          # تقارير الانهيار إن وُجدت
+          cp ~/Library/Logs/DiagnosticReports/*Hamish* shots/ 2>/dev/null || true
+          xcrun simctl spawn "$UDID" log show --last 15m --predicate 'process == "Hamish"' --style compact > shots/system.log 2>&1 || true
+          ls -la shots
+      - name: Menu shots that need a real tap (UI test)
+        if: ${{ inputs.shots == 'true' || contains(format(' {0} ', inputs.shots), ' 130 ') || contains(format(' {0} ', inputs.shots), ' 131 ') }}
+        continue-on-error: true
+        working-directory: ios/iosApp
+        shell: bash
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices booted -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          print([x for r in d.values() for x in r][0]['udid'])")
+          DATA=$(xcrun simctl get_app_container "$UDID" com.specialnotebooks.app data)
+          cp "$DATA/Documents/demo.pdf" "$RUNNER_TEMP/demo.pdf" 2>/dev/null || cp TestAssets/antibiotics.pdf "$RUNNER_TEMP/demo.pdf"
+          TEST_RUNNER_SHOT_DIR="$GITHUB_WORKSPACE/shots" TEST_RUNNER_DEMO_PDF="$DATA/Documents/demo.pdf" \
+            xcodebuild test -project Hamish.xcodeproj -scheme HamishShots -destination "id=$UDID" \
+            -only-testing:HamishUITests/ShotsUITests/testNewMenu \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee uitest.log | grep -E "error:|Test Case|TEST (SUCCEEDED|FAILED)" || true
+          cp uitest.log "$GITHUB_WORKSPACE/shots/" || true
+          ls "$GITHUB_WORKSPACE/shots" | grep -E "^13[01]" || echo "::warning::no new-menu shots"
+      # الدخول بـ Google حتى صفحة Google (دون حساب)؛ يفشل السير إن فشل الاختبار
+      - name: Google sign-in (UI test)
+        if: ${{ inputs.shots == 'true' || contains(format(' {0} ', inputs.shots), ' 160 ') }}
+        working-directory: ios/iosApp
+        shell: bash
+        run: |
+          UDID=$(xcrun simctl list devices booted -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          print([x for r in d.values() for x in r][0]['udid'])")
+          TEST_RUNNER_SHOT_DIR="$GITHUB_WORKSPACE/shots" \
+            xcodebuild test -project Hamish.xcodeproj -scheme HamishShots -destination "id=$UDID" \
+            -only-testing:HamishUITests/ShotsUITests/testGoogleSignIn \
+            CODE_SIGNING_ALLOWED=NO > signin.log 2>&1 || true
+          cp signin.log "$GITHUB_WORKSPACE/shots/"
+          grep -E "error:|Test Case|TEST (SUCCEEDED|FAILED)" signin.log || true
+          grep -q "TEST SUCCEEDED" signin.log
+      # علامات التسجيل وشريط التحديد (170)، والتصغير بإصبعين مع تصوير الشاشة (180)
+      - name: Audio marks and zoom (UI tests)
+        if: ${{ contains(format(' {0} ', inputs.shots), ' 170 ') || contains(format(' {0} ', inputs.shots), ' 180 ') || contains(format(' {0} ', inputs.shots), ' 190 ') || contains(format(' {0} ', inputs.shots), ' 230 ') || contains(format(' {0} ', inputs.shots), ' 250 ') }}
+        working-directory: ios/iosApp
+        shell: bash
+        run: |
+          UDID=$(xcrun simctl list devices booted -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          print([x for r in d.values() for x in r][0]['udid'])")
+          DATA=$(xcrun simctl get_app_container "$UDID" com.specialnotebooks.app data)
+          bad=0
+          # الاختبار يعيد تثبيت التطبيق فيتغير مسار مجلده: الملفات في مجلد ثابت خارجه
+          mkdir -p "$RUNNER_TEMP/demo"
+          cp TestAssets/antibiotics.pdf "$RUNNER_TEMP/demo/demo.pdf"
+          cp TestAssets/reading.pdf "$RUNNER_TEMP/demo/"
+          ui() {
+            TEST_RUNNER_SHOT_DIR="$GITHUB_WORKSPACE/shots" TEST_RUNNER_DEMO_PDF="$RUNNER_TEMP/demo/demo.pdf" \
+              xcodebuild test -project Hamish.xcodeproj -scheme HamishShots -destination "id=$UDID" \
+              -only-testing:HamishUITests/ShotsUITests/$1 CODE_SIGNING_ALLOWED=NO > "$1.log" 2>&1 || bad=1
+            cp "$1.log" "$GITHUB_WORKSPACE/shots/"
+            grep -E "error:|Test Case|TEST (SUCCEEDED|FAILED)" "$1.log" || true
+          }
+          S=" ${{ inputs.shots }} "
+          if [[ "$S" == *" 170 "* ]]; then ui testAudioMarks; fi
+          if [[ "$S" == *" 190 "* ]]; then ui testTranslate; fi
+          if [[ "$S" == *" 230 "* ]]; then ui testShapes; fi
+          if [[ "$S" == *" 250 "* ]]; then
+            xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$GITHUB_WORKSPACE/shots/250-tabs.mp4" &
+            TV=$!
+            ui testTabs
+            kill -INT $TV; wait $TV || true
+          fi
+          if [[ "$S" == *" 180 "* ]]; then
+            xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$GITHUB_WORKSPACE/shots/180-zoom.mp4" &
+            pid=$!
+            ui testZoomOut
+            kill -INT $pid; wait $pid || true
+          fi
+          exit $bad
+      - name: Record window animations (videos)
+        shell: bash
+        run: |
+          set -x
+          UDID=$(xcrun simctl list devices booted -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          print([x for r in d.values() for x in r][0]['udid'])")
+          BID=com.specialnotebooks.app
+          DATA=$(xcrun simctl get_app_container "$UDID" $BID data)
+          VIDEOS="${{ inputs.videos }}"
+          # فيديو مطلوب؟ (all = كلها)
+          want() { [ -z "$VIDEOS" ] || [ "$VIDEOS" = "all" ] || [[ " $VIDEOS " == *" $1 "* ]]; }
+          rec() {
+            want "$1" || return 0
+            # $1 = اسم الفيديو، $2 = الشاشة (anim-*)، والباقي وسائط إضافية.
+            # الشاشة تفتح النافذة وتغلقها مرتين بعد 6 ثوانٍ من التشغيل
+            local name=$1; local screen=$2; shift 2
+            xcrun simctl terminate "$UDID" $BID 2>/dev/null || true
+            xcrun simctl launch "$UDID" $BID -hamishDemo "$DATA/Documents/demo.pdf" -hamishScreen "$screen" "$@" || echo "launch $name failed"
+            sleep 4
+            xcrun simctl io "$UDID" recordVideo --codec=h264 --force "shots/$name.mp4" &
+            local pid=$!
+            sleep 15
+            kill -INT $pid || true
+            wait $pid || true
+          }
+          rec v1-settings-dark anim-settings -hamishDark
+          rec v2-settings-light anim-settings -hamishLight
+          rec v3-stats anim-stats -hamishDark
+          rec v4-import-window anim-compose -hamishDark
+          rec v5-import-window-light anim-compose -hamishLight
+          rec v6-stickers-tray anim-stickers -hamishDark
+          rec v7-tape-window anim-tape -hamishDark
+          rec v8-pen-bar anim-penbar -hamishDark
+          rec v9-long-press-bar anim-paste -hamishDark
+          rec v10-long-press-bar-light anim-paste -hamishLight
+          ls -la shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ipad-screenshots
+          path: shots/

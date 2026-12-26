@@ -1,0 +1,6 @@
+CFBundleDisplayName = "Special notebook";
+NSMicrophoneUsageDescription = "Ders sesini kaydedip yazdıklarınızla ilişkilendirmek için.";
+NSFaceIDUsageDescription = "Kilitli belgeleri açmak için.";
+NSPhotoLibraryUsageDescription = "Sayfalarınıza resim eklemek için.";
+NSCameraUsageDescription = "Belgeleri kamerayla tarayıp kitaplığınıza eklemek için.";
+NSPhotoLibraryAddUsageDescription = "Sayfadan kestiklerinizi fotoğraflarınıza kaydetmek için.";

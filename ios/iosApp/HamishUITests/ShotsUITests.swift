@@ -1,0 +1,368 @@
+import XCTest
+
+/// لقطة لا يفتحها وضع العرض وحده: قائمة «جديد» (قائمة النظام تحتاج نقرة حقيقية).
+/// تعمل في سير المعاينة فقط (ios-preview.yml).
+final class ShotsUITests: XCTestCase {
+    private let env = ProcessInfo.processInfo.environment
+    private var dir: URL { URL(fileURLWithPath: env["SHOT_DIR"] ?? NSTemporaryDirectory()) }
+
+    override func setUp() { continueAfterFailure = true }
+
+    private func save(_ name: String) {
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: dir.appendingPathComponent(name + ".png"))
+    }
+
+    private func launch(_ screen: String, _ extra: [String]) -> XCUIApplication {
+        let a = XCUIApplication()
+        a.launchArguments = ["-hamishDemo", env["DEMO_PDF"] ?? "", "-hamishScreen", screen, "-test_premium", "YES"] + extra
+        a.launch()
+        return a
+    }
+
+    /// الدخول بحساب Google حتى صفحة Google نفسها (بلا حساب ولا كلمة مرور): الزر يظهر، والصفحة تفتح بلا خطأ،
+    /// والإلغاء يعيد إلى التطبيق، و«ليس الآن» يفتح المكتبة.
+    func testGoogleSignIn() {
+        let a = XCUIApplication()
+        a.launchArguments = ["-login_seen", "NO", "-hamishLight"]
+        a.launch()
+        let google = a.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Google")).firstMatch
+        XCTAssertTrue(google.waitForExistence(timeout: 20), "زر Google لا يظهر")
+        XCTAssertEqual(a.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Apple")).count, 0, "زر Apple ظاهر في نسخة التجربة")
+        save("160-signin")
+        google.tap()
+        // نافذة النظام: «التطبيق يريد استخدام google.com لتسجيل الدخول»
+        let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let go = sb.alerts.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "متابعة"])).firstMatch
+        XCTAssertTrue(go.waitForExistence(timeout: 15), "نافذة النظام لم تظهر")
+        save("161-signin-system-alert")
+        XCTAssertTrue(sb.alerts.firstMatch.label.contains("Special notebook"), "اسم التطبيق في نافذة النظام: " + sb.alerts.firstMatch.label)
+        go.tap()
+        let web = a.webViews.firstMatch
+        XCTAssertTrue(web.waitForExistence(timeout: 40), "صفحة Google لم تفتح")
+        let field = web.textFields.firstMatch
+        let ok = field.waitForExistence(timeout: 40)
+        sleep(2)
+        save("162-google-page")
+        if !ok { print("HIERARCHY", a.debugDescription) }
+        XCTAssertTrue(ok, "خانة البريد غير موجودة في صفحة Google")
+        for bad in ["Error 400", "Access blocked", "invalid_request", "redirect_uri_mismatch", "invalid_client"] {
+            XCTAssertFalse(web.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", bad)).firstMatch.exists, bad)
+        }
+        let cancel = a.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "إلغاء"])).firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10), "زر الإلغاء غير موجود")
+        cancel.tap()
+        XCTAssertTrue(google.waitForExistence(timeout: 15), "لم يعد إلى شاشة الدخول")
+        sleep(2)
+        XCTAssertTrue(google.isEnabled, "زر Google بقي معطلًا بعد الإلغاء")
+        save("163-after-cancel")
+        a.buttons.matching(NSPredicate(format: "label IN %@", ["ليس الآن", "Not now"])).firstMatch.tap()
+        XCTAssertTrue(a.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "جديد", "New")).firstMatch.waitForExistence(timeout: 15), "المكتبة لم تفتح")
+        sleep(1)
+        save("164-library-after-skip")
+    }
+
+    /// علامة التسجيل وشريط التحديد بنقرات حقيقية: التشغيل والإيقاف والقائمتان.
+    func testAudioMarks() {
+        for (tag, theme) in [("", ["-hamishLight"]), ("-night", ["-hamishDark", "-hamishNight"])] {
+            let a = launch("marks", theme)
+            // طبقات صفحة PDFKit لا تظهر في شجرة العناصر: النقر بالموضع، والحكم من الصور
+            sleep(10)
+            let mark = a.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.855, dy: 0.422))
+            save("170-audio-marks" + tag)
+            mark.tap()
+            sleep(2)
+            save("171-audio-mark-playing" + tag)
+            mark.tap()
+            sleep(2)
+            save("176-audio-mark-stopped" + tag)
+            a.terminate()
+        }
+        for (tag, theme) in [("", ["-hamishLight"]), ("-dark", ["-hamishDark"])] {
+            let a = launch("markslasso", theme)
+            let btn = a.buttons["تشغيل التسجيل"].firstMatch
+            XCTAssertTrue(btn.waitForExistence(timeout: 25), "زر التشغيل ليس في الشريط")
+            sleep(1)
+            save("172-lasso-bar" + tag)
+            a.buttons["المزيد"].firstMatch.tap()
+            for t in ["تغيير الخط", "إلى نص", "تكرار", "ملصق", "تم"] { XCTAssertTrue(a.buttons[t].firstMatch.waitForExistence(timeout: 4), t) }
+            sleep(1)
+            save("173-lasso-more" + tag)
+            a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.93)).tap()
+            sleep(1)
+            XCTAssertFalse(a.buttons["تكرار"].exists, "القائمة لم تُغلق بالنقر خارجها")
+            a.buttons["كصورة ▾"].firstMatch.tap()
+            XCTAssertTrue(a.buttons["نسخ كصورة"].firstMatch.waitForExistence(timeout: 4))
+            sleep(1)
+            save("174-lasso-image" + tag)
+            a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.93)).tap()
+            sleep(1)
+            btn.tap()
+            XCTAssertTrue(a.buttons["إيقاف مؤقت"].firstMatch.waitForExistence(timeout: 5))
+            sleep(1)
+            save("175-lasso-playing" + tag)
+            a.terminate()
+        }
+    }
+
+    /// نافذة الترجمة: تعديل الأصل يحدّث الترجمة، والاستعادة، وتعديل الترجمة لا يُستبدل، وقائمة اللغات.
+    func testTranslate() {
+        for (tag, theme) in [("", "-hamishLight"), ("-dark", "-hamishDark")] {
+            let a = launch("translate", [theme])
+            let src = a.textViews["translate-source"], res = a.textViews["translate-result"]
+            XCTAssertTrue(src.waitForExistence(timeout: 25), "النافذة لم تفتح")
+            func result(_ part: String, _ why: String) {
+                let ok = expectation(for: NSPredicate(format: "value CONTAINS %@", part), evaluatedWith: res)
+                XCTAssertEqual(XCTWaiter().wait(for: [ok], timeout: 10), .completed, why + ": " + String(describing: res.value))
+            }
+            if !res.waitForExistence(timeout: 10) {
+                save("189-translate-missing" + tag)
+                XCTFail("لا ترجمة: " + a.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | "))
+                return
+            }
+            result("جدار الخلية", "لا ترجمة")
+            XCTAssertTrue(a.staticTexts["مترجم بواسطة Google"].waitForExistence(timeout: 5))
+            save("190-translate" + tag)
+            src.tap()
+            src.typeText(" and vancomycin")
+            result("الفانكومايسين", "الترجمة لم تتحدّث بعد الكتابة")
+            sleep(1)
+            save("191-translate-edited" + tag)
+            a.buttons["استعادة النص"].firstMatch.tap()
+            result("تثبط البنسلينات بناء", "الاستعادة")
+            sleep(1)
+            res.tap()
+            res.typeText(" ملاحظتي")
+            src.tap()
+            src.typeText(" vancomycin")
+            let again = a.buttons["ترجم من جديد"].firstMatch
+            XCTAssertTrue(again.waitForExistence(timeout: 5))
+            sleep(2)
+            XCTAssertTrue((res.value as? String ?? "").contains("ملاحظتي"), "تعديل المستخدم استُبدل")
+            save("192-translate-kept" + tag)
+            again.tap()
+            result("الفانكومايسين", "ترجم من جديد")
+            let undo = a.buttons["تراجع"].firstMatch
+            XCTAssertTrue(undo.waitForExistence(timeout: 5))
+            save("194-translate-undo" + tag)
+            undo.tap()
+            result("ملاحظتي", "التراجع لم يُعد تعديل المستخدم")
+            // لغة لم تُنزَّل: قائمة اللغات ثم سطر التنزيل
+            a.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "إلى: ")).firstMatch.tap()
+            let search = a.textFields["language-search"]
+            XCTAssertTrue(search.waitForExistence(timeout: 6))
+            sleep(1)
+            save("193-translate-languages" + tag)
+            a.buttons["المنزّلة"].firstMatch.tap()
+            sleep(1)
+            save("195-translate-downloaded" + tag)
+            a.buttons["الكل"].firstMatch.tap()
+            search.tap()
+            search.typeText("Deutsch")
+            let row = a.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Deutsch")).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            row.tap()
+            sleep(2)
+            save("196-translate-downloading" + tag)
+            result("Penicilline", "لا ترجمة بعد التنزيل")
+            // تعديل العربية بقي محفوظًا لها
+            a.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "إلى: ")).firstMatch.tap()
+            XCTAssertTrue(a.buttons["المنزّلة"].firstMatch.waitForExistence(timeout: 6))
+            sleep(1)
+            a.buttons["المنزّلة"].firstMatch.tap()
+            let ar = a.buttons.matching(NSPredicate(format: "label CONTAINS %@", "العربية")).firstMatch
+            XCTAssertTrue(ar.waitForExistence(timeout: 6))
+            sleep(1)
+            ar.tap()
+            result("ملاحظتي", "تعديل المستخدم ضاع عند تغيير اللغة")
+            a.terminate()
+        }
+    }
+
+    /// تكبير ثم تصغير بطيء بإصبعين (الإصبعان على الشاشة طوال الحركة): يُصوَّر فيديو ويُبحث فيه عن السواد.
+    func testZoomOut() {
+        for (tag, theme) in [("", ["-hamishLight"]), ("-night", ["-hamishDark", "-hamishNight"])] {
+            let a = launch("reader", theme + ["-hamishPinch"])
+            let page = a.descendants(matching: .any)["pinch-area"].firstMatch
+            XCTAssertTrue(page.waitForExistence(timeout: 25), "المستند لم يُفتح")
+            sleep(4)
+            save("180-zoom-start" + tag)
+            page.pinch(withScale: 4, velocity: 2)
+            sleep(3)
+            save("181-zoomed-in" + tag)
+            // بطيء: السواد إن وُجد يظهر أثناء الحركة
+            page.pinch(withScale: 0.12, velocity: -0.35)
+            save("182-zoomed-out" + tag)
+            sleep(3)
+            page.pinch(withScale: 4, velocity: 2)
+            page.pinch(withScale: 4, velocity: 2)
+            sleep(2)
+            page.pinch(withScale: 0.12, velocity: -2)
+            page.pinch(withScale: 0.12, velocity: -2)
+            save("183-zoomed-out-fast" + tag)
+            sleep(3)
+            a.terminate()
+        }
+    }
+
+    /// الانتقال بين تبويبات كثيرة: ببطء ثم بسرعة، ثم إغلاقها واحدًا بعد واحد (تُفحص إطارات الفيديو من الوميض).
+    func testTabs() {
+        let a = launch("tabs", ["-hamishLight"])
+        func tab(_ n: String) -> XCUIElement { a.buttons.matching(NSPredicate(format: "label == %@", n)).firstMatch }
+        XCTAssertTrue(tab("Note 1").waitForExistence(timeout: 25), "التبويبات لم تُفتح")
+        sleep(4)
+        let at = (1...4).map { i in tab("Note \(i)").coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)) }
+        for c in at { c.tap(); sleep(2) }
+        save("250-tab-first")
+        for c in at { c.tap(); sleep(2) }
+        at[0].tap()
+        save("251-tab-back")
+        sleep(2)
+        for _ in 0..<4 { for c in at { c.tap() } }
+        save("252-tabs-fast")
+        sleep(2)
+        save("253-tabs-settled")
+        // الكتابة بعد الرجوع مباشرة تصل إلى الصفحة الحية
+        at[1].tap()
+        a.swipeUp()
+        sleep(1)
+        save("254-tab-scrolled")
+        at[2].tap(); sleep(2)
+        at[1].tap(); sleep(2)
+        save("255-tab-same-place")
+        for i in (1...4).reversed() {
+            a.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "إغلاق التبويب", "Close tab")).element(boundBy: i).tap()
+            usleep(700_000)
+        }
+        save("256-tabs-closed")
+        a.terminate()
+    }
+
+    /// أداة الأشكال وقلم الرصاص بإصبع حقيقي على الصفحة: خطوط متصلة، سهم قرب شكل، مسح الملء، أركان التحديد وتدويره.
+    func testShapes() {
+        func open(_ screen: String, _ theme: [String] = ["-hamishLight"]) -> (XCUIApplication, (CGFloat, CGFloat) -> XCUICoordinate, CGFloat) {
+            let a = launch(screen, theme + ["-hamishPage"])
+            let page = a.descendants(matching: .any)["page-area"].firstMatch
+            XCTAssertTrue(page.waitForExistence(timeout: 25), "الصفحة لم تُفتح")
+            sleep(5)
+            let f = page.frame
+            // المواضع نسبية لعرض الصفحة
+            return (a, { x, y in a.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: f.minX + x * f.width, dy: f.minY + y * f.width)) }, f.width)
+        }
+        func drag(_ a: XCUICoordinate, _ b: XCUICoordinate) {
+            a.press(forDuration: 0.05, thenDragTo: b, withVelocity: 500, thenHoldForDuration: 0.1)
+            usleep(500_000)
+        }
+        /// لقطة والإصبع ما زال على الشاشة في نهاية السحب.
+        func dragShot(_ a: XCUICoordinate, _ b: XCUICoordinate, _ name: String) {
+            let done = expectation(description: name)
+            DispatchQueue.global().asyncAfter(deadline: .now() + 2.2) { self.save(name); done.fulfill() }
+            a.press(forDuration: 0.05, thenDragTo: b, withVelocity: 500, thenHoldForDuration: 4)
+            wait(for: [done], timeout: 10)
+            usleep(700_000)
+        }
+        for (tag, screen, theme) in [("", "shapejoint", ["-hamishLight"]), ("-dark", "shapejoint", ["-hamishDark"]), ("-darkpaper", "shapejointdark", ["-hamishDark"])] {
+            let (a, p, w) = open(screen, theme)
+            drag(p(0.2, 0.7), p(0.7, 0.7))
+            dragShot(p(0.2, 0.7), p(0.45, 0.35), "230-joint-drawing" + tag)
+            save("231-joint-lifted" + tag)
+            // الطرف يقف قريبًا من الطرف الآخر فيلتصق به
+            dragShot(p(0.45, 0.35), p(0.7 + 8 / w, 0.7 - 6 / w), "232-joint-close" + tag)
+            drag(p(0.15, 0.95), p(0.75, 0.55))
+            // سحب الدائرة ينقل الطرف
+            let d = hypot(0.6, 0.4)
+            dragShot(p(0.75 + 0.6 / d * 20 / w, 0.55 - 0.4 / d * 20 / w), p(0.8, 0.9), "243-joint-moving" + tag)
+            a.terminate()
+        }
+        for (tag, theme) in [("", ["-hamishLight"]), ("-dark", ["-hamishDark"])] {
+            let (a, _, _) = open("shapejointall", theme)
+            save("244-angles-always" + tag)
+            a.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "إعدادات الشكل", "Shape settings")).firstMatch.tap()
+            sleep(2)
+            save("245-shape-settings" + tag)
+            a.terminate()
+        }
+        do {
+            let (a, p, w) = open("shapearrow")
+            drag(p(0.1, 0.15), p(0.54, 0.36))
+            drag(p(0.1, 0.75), p(0.6, 0.45))
+            drag(p(0.1, 0.9), p(0.4, 0.9))
+            save("233-arrow-to-shape")
+            // الدائرتان تغيّران الطول من الجهتين، والطرف المسحوب ينحني نحو الشكل
+            dragShot(p(0.4 + 20 / w, 0.9), p(0.66, 0.52), "246-arrow-end-dragged")
+            let d = hypot(0.44, 0.21)
+            drag(p(0.1 - 0.44 / d * 20 / w, 0.15 - 0.21 / d * 20 / w), p(0.25, 0.1))
+            save("247-arrow-start-dragged")
+            a.terminate()
+        }
+        // زوايا الأشكال: أثناء الرسم ثم بعد الرفع، وكلها، وخط يلتصق بشكل، وشكل مرتّب من رسم القلم
+        for (kind, to) in [("shaperect", (0.75, 0.55)), ("shapetriangle", (0.8, 0.6)), ("shapediamond", (0.8, 0.5))] as [(String, (CGFloat, CGFloat))] {
+            let (a, p, _) = open(kind)
+            dragShot(p(0.2, 0.2), p(to.0, to.1), "248-\(kind)-drawing")
+            save("249-\(kind)-lifted")
+            a.terminate()
+        }
+        for (tag, screen, theme) in [("", "shapeonshape", ["-hamishLight"]), ("-dark", "shapeonshapedark", ["-hamishDark"])] {
+            let (a, p, w) = open(screen, theme)
+            dragShot(p(0.1 + 5 / w, 0.2 + 4 / w), p(0.6 - 6 / w, 0.5 - 5 / w), "260-line-corners" + tag)
+            dragShot(p(0.3, 0.2 + 5 / w), p(0.45, 0.5 - 6 / w), "261-line-sides" + tag)
+            dragShot(p(0.5, 0.65 + 8 / w), p(0.5 + 3 / w, 1.05 - 5 / w), "262-line-square" + tag)
+            save("263-line-lifted" + tag)
+            a.terminate()
+        }
+        for (n, kind, theme) in [("264-shapes-all", "shapeangles", "-hamishLight"), ("265-pen-hold", "shapehold", "-hamishLight"),
+                                 ("266-rub-before", "rubbefore", "-hamishLight"), ("267-rub-pen-down", "rubwait", "-hamishLight"), ("268-rub-done", "rubdone", "-hamishLight"),
+                                 ("269-rub-undo", "rubundo", "-hamishLight"), ("270-rub-empty", "rubempty", "-hamishLight")] {
+            let (a, _, _) = open(kind, [theme])
+            save(n)
+            a.terminate()
+        }
+        // المنكسر والمنحني يدخل خطهما نفسه نحو الشكل: من اليسار، ومن أسفل، ومن أعلى، وسهم بعيد لا يتأثر
+        for (n, kind) in [("241-elbow-to-shape", "shapeelbow"), ("242-curve-to-shape", "shapecurve")] {
+            let (a, p, _) = open(kind)
+            drag(p(0.1, 0.15), p(0.54, 0.36))
+            drag(p(0.1, 0.45), p(0.62, 0.51))
+            drag(p(0.3, 0.1), p(0.7, 0.29))
+            drag(p(0.1, 0.8), p(0.5, 0.95))
+            save(n)
+            a.terminate()
+        }
+        do {
+            let (a, p, _) = open("shapeerase")
+            save("234-erase-before")
+            drag(p(0.64, 0.4), p(0.7, 0.41))
+            save("235-erase-fill-only")
+            a.terminate()
+        }
+        do {
+            let (a, p, w) = open("shapelasso")
+            save("236-lasso-frame")
+            // الإطار أبعد من الشكل بخمس نقاط تقريبًا
+            drag(p(0.55 - 6 / w, 0.3 - 6 / w), p(0.4, 0.2))
+            save("237-lasso-corner")
+            let rot = a.images["تدوير"].firstMatch
+            if rot.exists { drag(rot.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)), p(0.95, 0.2)) } else { drag(p(0.6, 0.2 - 42 / w), p(0.95, 0.2)) }
+            save("238-lasso-rotated")
+            a.terminate()
+        }
+        do {
+            let (a, p, _) = open("pencil")
+            save("239-pencil-pressure")
+            drag(p(0.1, 1.0), p(0.9, 1.05))
+            drag(p(0.1, 1.05), p(0.9, 1.0))
+            save("240-pencil-finger")
+            a.terminate()
+        }
+    }
+
+    func testNewMenu() {
+        for (name, theme) in [("130-new-menu", "-hamishLight"), ("131-new-menu-dark", "-hamishDark")] {
+            let a = launch("library", [theme])
+            sleep(6)
+            var b = a.buttons.matching(NSPredicate(format: "label == %@", "جديد")).firstMatch
+            if !b.waitForExistence(timeout: 8) { b = a.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "جديد")).firstMatch }
+            if b.exists { b.tap(); sleep(2) }
+            save(name)
+            a.terminate()
+        }
+    }
+}

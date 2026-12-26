@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>ar</string>
+	<key>CFBundleDisplayName</key>
+	<string>Special notebook</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Special notebook</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>ar</string>
+		<string>en</string>
+		<string>id</string>
+		<string>de</string>
+		<string>es</string>
+		<string>fr</string>
+		<string>pt-BR</string>
+		<string>tr</string>
+	</array>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<!-- حركة بمعدل 120 هرتز على شاشات ProMotion -->
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+	<!-- خطوط تطبيق أندرويد نفسها: Almarai لكل الواجهة، وCaveat للعبارات اليدوية -->
+	<key>UIAppFonts</key>
+	<array>
+		<string>font/almarai_light.ttf</string>
+		<string>font/almarai_regular.ttf</string>
+		<string>font/almarai_bold.ttf</string>
+		<string>font/almarai_extrabold.ttf</string>
+		<string>font/caveat_medium.ttf</string>
+	</array>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+	</dict>
+	<key>UIRequiresFullScreen</key>
+	<false/>
+	<key>UIApplicationSupportsIndirectInputEvents</key>
+	<true/>
+	<key>UILaunchScreen</key>
+	<dict/>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UIViewControllerBasedStatusBarAppearance</key>
+	<true/>
+	<!-- تسجيل المحاضرة يستمر عند قفل الشاشة أو الانتقال إلى تطبيق آخر -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
+	<!-- مؤقت الدراسة على شاشة القفل (النشاط المباشر) -->
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>لتسجيل صوت المحاضرة وربطه بما تكتبه.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>لفتح المستندات المقفلة.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>لتصوير المستندات وإضافتها إلى مكتبتك.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>لحفظ ما تقصه من الصفحة في صورك.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>لإضافة صور إلى صفحاتك.</string>
+	<!-- فتح ملفات PDF من «الملفات» والتطبيقات الأخرى -->
+	<key>GoogleClientID</key>
+	<string>$(GOOGLE_IOS_CLIENT_ID)</string>
+	<key>RevenueCatAPIKey</key>
+	<string>$(REVENUECAT_IOS_API_KEY)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.specialnotebooks.app</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>hamish</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>PDF</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Default</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.adobe.pdf</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Special notebook subject</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.specialnotebooks.app.subject</string>
+			</array>
+		</dict>
+	</array>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.specialnotebooks.app.subject</string>
+			<key>UTTypeDescription</key>
+			<string>Special notebook subject</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.zip-archive</string>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>hamish</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>application/x-hamish-subject</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<false/>
+</dict>
+</plist>

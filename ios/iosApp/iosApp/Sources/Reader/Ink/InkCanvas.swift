@@ -1,0 +1,703 @@
+import UIKit
+import UIKit.UIGestureRecognizerSubclass
+
+// طبقة الكتابة (بدل PKCanvasView): تعرض حبر الصفحة، وتستقبل القلم (والإصبع إن سُمح له)، وترسم الخط الحي
+// بطبقة متجهة على المعالج الرسومي (لا إعادة رسم للصفحة أثناء الكتابة)، وتمسح بالممحاة.
+// الحبر محفوظ بنقاط الصفحة؛ k = نسبة نقاط هذه الطبقة إلى نقاط الصفحة.
+
+/// إعدادات الأداة الحالية للكتابة.
+struct InkToolConfig {
+    var tool: Tool = .fountain
+    var color: UInt32 = 0xFF000000
+    /// سماكة القلم بنقاط الصفحة.
+    var width: CGFloat = 1.5
+    var style: LineStyle = .solid
+    var eraserMode: EraserMode = .stroke
+    /// نصف قطر الممحاة بنقاط الصفحة.
+    var eraserRadius: CGFloat = 5
+    /// حساسية الضغط 0…1 (0.5 بلا تغيير)، وحدة الطرف، وتثبيت الخط.
+    var pressure: Double = 0.5
+    var sharpness: Double = 0.25
+    var stabilize: Double = 0
+    /// الهايلايتر بخط مستقيم.
+    var straight = false
+    var canErase: (InkStroke) -> Bool = { _ in true }
+}
+
+/// يلتقط حركة القلم مباشرة (بلا التأخير الذي يفرضه التمرير على اللمسات العادية).
+final class InkInput: UIGestureRecognizer {
+    weak var canvas: InkCanvas?
+    private var touch: UITouch?
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let c = canvas else { return }
+        if let cur = touch {
+            // إصبع ثانٍ أثناء الكتابة بالإصبع: تمرير أو تكبير، لا كتابة
+            if cur.type == .direct && touches.contains(where: { $0.type == .direct }) {
+                c.cancelStroke()
+                touch = nil
+                state = .cancelled
+                return
+            }
+            // كف اليد أو إصبع على الشاشة أثناء الكتابة بالقلم: يُتجاهل
+            for t in touches where t !== cur { ignore(t, for: event) }
+            return
+        }
+        // اللمسة التي لا تكتب (كف اليد، إصبع على ملاحظة أو صورة) تُتجاهل وحدها، ولا تُفشل الكتابة:
+        // كان رفضها يُطفئ القلم حتى تُرفع كل الأصابع عن الشاشة
+        let fingersDown = (event.allTouches ?? []).filter { $0.type == .direct && $0.phase != .ended && $0.phase != .cancelled }.count
+        var picked: UITouch?
+        for t in touches {
+            if picked == nil, c.accepts(t), t.type == .pencil || fingersDown <= 1 { picked = t } else { ignore(t, for: event) }
+        }
+        guard let t = picked else { return }
+        touch = t
+        if t.type == .pencil { PalmGuard.pencil(down: true) }
+        c.beginStroke(t, event)
+        state = .began
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let t = touch, touches.contains(t) else { return }
+        canvas?.moveStroke(t, event)
+        state = .changed
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let t = touch, touches.contains(t) else {
+            // لمسات متجاهلة انتهت ولا كتابة جارية: الالتقاط يبقى جاهزًا للقلم
+            if touch == nil && state == .possible && (event.allTouches ?? []).allSatisfy({ $0.phase == .ended || $0.phase == .cancelled }) { state = .failed }
+            return
+        }
+        canvas?.endStroke(t, event)
+        if t.type == .pencil { PalmGuard.pencil(down: false) }
+        touch = nil
+        state = .ended
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let t = touch, touches.contains(t) else { return }
+        canvas?.cancelStroke()
+        if t.type == .pencil { PalmGuard.pencil(down: false) }
+        touch = nil
+        state = .cancelled
+    }
+
+    override func reset() {
+        super.reset()
+        touch = nil
+    }
+
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+}
+
+/// حبر الصفحة المثبّت: يُرسم مرة، ويُعاد رسم الجزء المتغير فقط.
+final class InkStaticView: UIView {
+    var strokes: [InkStroke] = [] { didSet { planned = nil } }
+    private var planned: InkPlan??
+    /// خط قلم الرصاص الجاري: يُرسم هنا مباشرة بحبيباته (الجزء المتغير فقط).
+    var live: InkStroke?
+    var k: CGFloat = 1
+    /// نقطة الصفحة في أعلى يسار الطبقة (للنافذة المكبّرة التي تعرض جزءًا من الصفحة).
+    var origin: CGPoint = .zero
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isOpaque = false
+        backgroundColor = .clear
+        isUserInteractionEnabled = false
+        contentMode = .redraw
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ rect: CGRect) {
+        guard let c = UIGraphicsGetCurrentContext(), !strokes.isEmpty || live != nil, k > 0 else { return }
+        // الحبر بألوانه كما اختيرت في كل المظاهر
+        c.scaleBy(x: k, y: k)
+        c.translateBy(x: -origin.x, y: -origin.y)
+        let pr = CGRect(x: rect.minX / k + origin.x, y: rect.minY / k + origin.y, width: rect.width / k, height: rect.height / k)
+        let plan: InkPlan?
+        if let p = planned { plan = p } else { plan = InkPlan(strokes); planned = .some(plan) }
+        // الخط الحي كأنه آخر خط في الصفحة: رصاصه يتراكم على ما تحته كما سيبقى بعد رفع القلم
+        if let l = live {
+            var p = plan
+            if p == nil { p = InkPlan(strokes + [l]) } else { p?.add(l) }
+            InkRender.drawStack(strokes + [l], in: c, plan: p, only: pr)
+        } else {
+            InkRender.drawStack(strokes, in: c, plan: plan, only: pr)
+        }
+    }
+}
+
+final class InkCanvas: UIView, UIGestureRecognizerDelegate {
+    /// الإصبع يكتب أيضًا (وإلا القلم وحده، والإصبع يمرّر الصفحة).
+    var fingerWrites = false
+    /// تقبل الكتابة الآن (تُطفأ مع الليزر والأشكال والتحديد).
+    var writingEnabled = true
+    var config = InkToolConfig()
+    /// إعدادات الأداة تُقرأ عند بدء كل خط (فأي تغيير في الإعدادات يسري فورًا على الخط التالي).
+    var configProvider: (() -> InkToolConfig)?
+    /// نقرة بالقلم (بلا حركة) تخص أداة أخرى الآن (وضع ملاحظة أو نص أو ملصق): لا تُرسم نقطة.
+    var tapBelongsElsewhere: () -> Bool = { false }
+    /// إصبع يكتب نزل على شيء يُنقر (علامة تسجيل): لا يبدأ خطًا.
+    var fingerBelongsElsewhere: (CGPoint) -> Bool = { _ in false }
+    /// نقاط آخر خط كما رسمها القلم (بلا تثبيت)، بنقاط الصفحة: للتعرف على الأشكال.
+    private(set) var lastRaw: [CGPoint] = []
+    /// عرض الصفحة بنقاطها (لحدة الطرف وسرعة الإصبع).
+    var pageW: CGFloat = 600
+
+    var k: CGFloat = 1 {
+        didSet {
+            guard abs(k - oldValue) > 0.0001 else { return }
+            staticView.k = k
+            staticView.setNeedsDisplay()
+        }
+    }
+
+    /// نقطة الصفحة في أعلى يسار الطبقة (0 للصفحة كاملة).
+    var origin: CGPoint = .zero {
+        didSet {
+            guard origin != oldValue else { return }
+            staticView.origin = origin
+            staticView.setNeedsDisplay()
+        }
+    }
+
+    /// من نقاط الصفحة إلى نقاط الطبقة.
+    private var toLayer: CGAffineTransform {
+        CGAffineTransform(translationX: -origin.x, y: -origin.y).concatenating(CGAffineTransform(scaleX: k, y: k))
+    }
+
+    /// بدأت الكتابة أو المسح، وانتهت.
+    var onBegin: (() -> Void)?
+    var onEnd: (() -> Void)?
+    /// خط جديد اكتمل (بنقاط الصفحة): المضيف يقرر ما يفعل به ثم يضيفه بـ append.
+    var onStroke: ((InkStroke) -> Void)?
+    /// «المسح بالخربشة»: ما يُفرك تحت خط يبدأ من هذه النقطة، وهل هو حبر الصفحة نفسه. nil = مطفأة.
+    var rubSource: ((CGPoint) -> (inks: [InkStroke], page: Bool)?)?
+    /// رُفع القلم بعد خربشة غطّت كتابة: الخط نفسه لا يُحفظ.
+    var onRub: ((RubErase) -> Void)?
+    private var rub: RubErase?
+    private var rubPage = false
+    /// تغطي الخربشة الجارية كتابة الآن: لا يصير الخط شكلًا.
+    var rubbing: Bool { rub?.covered.isEmpty == false }
+    /// انتهى مسح غيّر الحبر: الحبر الجديد كاملًا.
+    var onErase: ((InkDrawing) -> Void)?
+    /// الممحاة مرّت بهذه النقطة (بنقاط الصفحة) بهذا النصف قطر: لمسح كلمات التمييز الملتقط.
+    var onEraseAt: ((CGPoint, CGFloat) -> Void)?
+    /// انتهى المسح (true) أو أُلغي (false).
+    var onEraseEnd: ((Bool) -> Void)?
+
+    private(set) var drawing = InkDrawing()
+    let input = InkInput()
+    private let staticView = InkStaticView()
+    /// الخط الحي: مسار بعرض ثابت، أو مسار مملوء لقلم الحبر والفرشاة.
+    private let liveLine = CAShapeLayer()
+    private let liveFill = CAShapeLayer()
+    private let livePredict = CAShapeLayer()
+    private var livePath = CGMutablePath()
+    /// قلم الحبر والفرشاة: حدود الخط تُبنى تدريجيًا؛ ما اكتمل يُضاف إلى liveFill مرة واحدة، والذيل في livePredict.
+    private var outline: InkOutline.Builder?
+    /// أُضيف إلى الجزء المكتمل شيء منذ آخر عرض (لا يُعاد رسم الجزء المكتمل في كل حركة).
+    private var liveCommittedChanged = false
+
+    private var pts: [InkPt] = []
+    private var rawPts: [CGPoint] = []
+    private var downAt: TimeInterval = 0
+    private var smooth: CGPoint = .zero
+    private var speed = InkPen.SpeedWidth()
+    private var erasing = false
+    private var eraseChanged = false
+    private var lastErase: CGPoint?
+    private var active = false
+    /// ما رُسم من ذيل خط قلم الرصاص (مع التنبؤ)، وعدد نقاطه: يُعاد رسمه في الحركة التالية.
+    private var liveTail = CGRect.null
+    private var liveShown = 0
+    /// ظهر الشكل المرتب («ارسم وأبقِ»): الخط المرسوم باليد يختفي ولا يطول.
+    var frozen = false {
+        didSet {
+            guard frozen != oldValue else { return }
+            for l in [liveFill, liveLine, livePredict] { l.isHidden = frozen }
+            if frozen { dropPencil(); dropRub() }
+        }
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isOpaque = false
+        backgroundColor = .clear
+        isMultipleTouchEnabled = true
+        staticView.frame = bounds
+        staticView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(staticView)
+        for l in [liveFill, liveLine, livePredict] {
+            l.fillColor = UIColor.clear.cgColor
+            l.lineCap = .round
+            l.lineJoin = .round
+            l.actions = ["path": NSNull(), "opacity": NSNull(), "strokeColor": NSNull(), "fillColor": NSNull(), "lineWidth": NSNull()]
+            layer.addSublayer(l)
+        }
+        // الخروج من التطبيق والقلم على الشاشة قد لا يوصل «انتهت اللمسة»: نصفّر حالة الكتابة العالقة عند الرجوع
+        // (لا عند ترك التطبيق: سحب مركز الإشعارات أثناء الكتابة لا يلغي الخط)
+        NotificationCenter.default.addObserver(self, selector: #selector(resetInput), name: UIApplication.didBecomeActiveNotification, object: nil)
+        input.canvas = self
+        input.delegate = self
+        input.cancelsTouchesInView = false
+        input.delaysTouchesBegan = false
+        input.delaysTouchesEnded = false
+        addGestureRecognizer(input)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        staticView.frame = bounds
+        // الحبر المثبّت بدقة الشاشة نفسها التي يُرسم بها الخط الحي، فلا يتغير شكله عند رفع القلم
+        // (حجم الطبقة محدود أصلًا من الصفحة: PageOverlayView.clampScale)
+        let screen = window?.screen.scale ?? UIScreen.main.scale
+        if abs(staticView.contentScaleFactor - screen) > 0.01 {
+            staticView.contentScaleFactor = screen
+            staticView.setNeedsDisplay()
+        }
+        for l in [liveFill, liveLine, livePredict] { l.frame = bounds; l.contentsScale = screen }
+    }
+
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+    /// يلغي خطًّا عالقًا ويعيد التقاط القلم (يُستدعى عند الرجوع إلى التطبيق).
+    @objc func resetInput() {
+        cancelStroke()
+        input.isEnabled = false
+        input.isEnabled = true
+        PalmGuard.pencil(down: false)
+    }
+
+    // ---------------------------------------------------------------- الحبر
+
+    /// يضع حبر الصفحة (بنقاطها) ويعيد رسمه.
+    func setDrawing(_ d: InkDrawing) {
+        drawing = d
+        staticView.strokes = d.strokes
+        staticView.isHidden = d.strokes.isEmpty
+        staticView.setNeedsDisplay()
+    }
+
+    /// يخفي خطوطًا أثناء سحب طرفها (فارغة = يظهر كل شيء).
+    func hideStrokes(_ ids: Set<Int>) {
+        let s = ids.isEmpty ? drawing.strokes : drawing.strokes.enumerated().filter { !ids.contains($0.offset) }.map { $0.element }
+        guard s.count != staticView.strokes.count else { return }
+        staticView.strokes = s
+        staticView.setNeedsDisplay()
+    }
+
+    /// يضيف خطًا (أو أكثر) في آخر الحبر ويرسمه وحده.
+    func append(_ strokes: [InkStroke]) {
+        guard !strokes.isEmpty else { return }
+        drawing.strokes.append(contentsOf: strokes)
+        staticView.strokes = drawing.strokes
+        staticView.isHidden = false
+        let r = strokes.reduce(CGRect.null) { $0.union($1.renderBounds) }
+        redraw(r)
+    }
+
+    private func redraw(_ pageRect: CGRect) {
+        guard !pageRect.isNull, pageRect.width.isFinite else { staticView.setNeedsDisplay(); return }
+        staticView.setNeedsDisplay(pageRect.applying(toLayer).insetBy(dx: -2, dy: -2))
+    }
+
+    // ---------------------------------------------------------------- اللمس
+
+    func accepts(_ t: UITouch) -> Bool {
+        guard writingEnabled, isUserInteractionEnabled, !isHidden else { return false }
+        return t.type == .pencil || (fingerWrites && t.type == .direct && !fingerBelongsElsewhere(t.location(in: self)))
+    }
+
+    private func pagePoint(_ t: UITouch) -> CGPoint {
+        let p = t.preciseLocation(in: self)
+        return CGPoint(x: p.x / max(0.0001, k) + origin.x, y: p.y / max(0.0001, k) + origin.y)
+    }
+
+    private func pressure(_ t: UITouch, at p: CGPoint) -> CGFloat {
+        let raw: CGFloat
+        if t.type == .pencil {
+            raw = InkPen.pencilPressure(force: t.force, maxForce: t.maximumPossibleForce)
+        } else if config.tool == .pencil {
+            // قلم الرصاص بلا ضغط: غمق ثابت، لا يتبع السرعة
+            raw = PencilInk.flat
+        } else {
+            raw = speed.next(p, time: t.timestamp, pageW: pageW)
+        }
+        return InkPen.applyPressure(raw, sensitivity: config.pressure)
+    }
+
+    func beginStroke(_ t: UITouch, _ event: UIEvent) {
+        active = true
+        if let p = configProvider { config = p() }
+        onBegin?()
+        let p = pagePoint(t)
+        downAt = t.timestamp
+        rawPts = [p]
+        if config.tool == .eraser {
+            erasing = true
+            eraseStart = drawing.strokes
+            eraseChanged = false
+            lastErase = nil
+            eraseTo(p)
+            return
+        }
+        erasing = false
+        speed = InkPen.SpeedWidth()
+        smooth = p
+        let first = InkPt(p, pressure(t, at: p))
+        pts = [first]
+        livePath = CGMutablePath()
+        let variable = (config.tool == .fountain || config.tool == .brush) && config.style == .solid
+        outline = variable ? InkOutline.Builder(width: config.width, tool: config.tool) : nil
+        feedOutline(first)
+        startRub(p)
+        updateLive(predicted: [])
+    }
+
+    func moveStroke(_ t: UITouch, _ event: UIEvent) {
+        guard active else { return }
+        let all = event.coalescedTouches(for: t) ?? [t]
+        if erasing {
+            for c in all { eraseTo(pagePoint(c)) }
+            return
+        }
+        if frozen { return }
+        let follow = CGFloat(1 - config.stabilize * 0.85)
+        let minGap = 0.4 / max(0.0001, k)
+        for c in all {
+            let raw = pagePoint(c)
+            rawPts.append(raw)
+            if rub?.add(raw) == true { showRub() }
+            if config.stabilize > 0.01 {
+                smooth.x += (raw.x - smooth.x) * follow
+                smooth.y += (raw.y - smooth.y) * follow
+            } else {
+                smooth = raw
+            }
+            guard let last = pts.last, hypot(smooth.x - last.x, smooth.y - last.y) >= minGap else { continue }
+            let q = InkPt(smooth, pressure(c, at: smooth))
+            pts.append(q)
+            feedOutline(q)
+        }
+        let predicted = (event.predictedTouches(for: t) ?? []).map { InkPt(pagePoint($0), pts.last?.p ?? 0.5) }
+        updateLive(predicted: predicted)
+    }
+
+    func endStroke(_ t: UITouch, _ event: UIEvent) {
+        guard active else { return }
+        active = false
+        if erasing {
+            erasing = false
+            lastErase = nil
+            if eraseChanged { onErase?(drawing) }
+            onEraseEnd?(true)
+            staticView.layer.displayIfNeeded()
+            onEnd?()
+            return
+        }
+        // آخر نقطة في موضع القلم الحقيقي حتى لا يقصر الخط بعد التثبيت
+        let end = pagePoint(t)
+        rawPts.append(end)
+        lastRaw = rawPts
+        if finishRub(end) { return }
+        if let last = pts.last, hypot(end.x - last.x, end.y - last.y) > 0.05 { pts.append(InkPt(end, last.p)) }
+        // نقرة (بلا حركة) لأداة أخرى: لا نقطة حبر، والنقرة تصل إلى تلك الأداة
+        let spread = rawPts.reduce(CGFloat(0)) { max($0, hypot($1.x - rawPts[0].x, $1.y - rawPts[0].y)) } * k
+        if spread < 6 && t.timestamp - downAt < 0.35 && tapBelongsElsewhere() {
+            pts = []
+            clearLive()
+            onEnd?()
+            return
+        }
+        let stroke = finishedStroke()
+        if let s = stroke {
+            // الخط المكتمل يُرسم في الطبقة الثابتة الآن، قبل إزالة الخط الحي، في الإطار نفسه: لا وميض ولا تبدّل
+            dropPencil()
+            onStroke?(s)
+            staticView.layer.displayIfNeeded()
+        }
+        clearLive()
+        onEnd?()
+    }
+
+    /// صور المحاكي: يكتب خطًا كأن قلم Apple رسمه (نقاط بنقاط الصفحة وضغط القلم 0…1)،
+    /// بالمسار نفسه: إعدادات الأداة، التثبيت، الضغط، ترقيق الطرفين، ثم onStroke (الحفظ والتراجع).
+    /// lift: false يبقي الخط حيًا كأن القلم ما زال على الشاشة.
+    func demoStroke(_ path: [(CGPoint, CGFloat)], lift: Bool = true) {
+        guard let first = path.first, !active else { return }
+        if let p = configProvider { config = p() }
+        guard config.tool != .eraser else { return }
+        onBegin?()
+        rawPts = path.map { $0.0 }
+        smooth = first.0
+        let p0 = InkPt(first.0, InkPen.applyPressure(first.1, sensitivity: config.pressure))
+        pts = [p0]
+        livePath = CGMutablePath()
+        let variable = (config.tool == .fountain || config.tool == .brush) && config.style == .solid
+        outline = variable ? InkOutline.Builder(width: config.width, tool: config.tool) : nil
+        feedOutline(p0)
+        startRub(first.0)
+        let follow = CGFloat(1 - config.stabilize * 0.85)
+        for (raw, f) in path.dropFirst() {
+            if rub?.add(raw) == true { showRub() }
+            if config.stabilize > 0.01 {
+                smooth.x += (raw.x - smooth.x) * follow
+                smooth.y += (raw.y - smooth.y) * follow
+            } else {
+                smooth = raw
+            }
+            guard let last = pts.last, hypot(smooth.x - last.x, smooth.y - last.y) >= 0.3 else { continue }
+            let q = InkPt(smooth, InkPen.applyPressure(f, sensitivity: config.pressure))
+            pts.append(q)
+            feedOutline(q)
+        }
+        if let end = path.last?.0, let last = pts.last, hypot(end.x - last.x, end.y - last.y) > 0.05 { pts.append(InkPt(end, last.p)) }
+        lastRaw = rawPts
+        if !lift { updateLive(predicted: []); return }
+        if finishRub(rawPts[rawPts.count - 1]) { return }
+        if let st = finishedStroke() {
+            onStroke?(st)
+            staticView.layer.displayIfNeeded()
+        }
+        clearLive()
+        onEnd?()
+    }
+
+    func cancelStroke() {
+        guard active else { return }
+        active = false
+        if erasing {
+            erasing = false
+            // المسح الملغى يُعاد كما كان
+            if eraseChanged { setDrawing(InkDrawing(strokes: eraseStart)) }
+            onEraseEnd?(false)
+        }
+        dropRub()
+        pts = []
+        clearLive()
+        onEnd?()
+    }
+
+    // ---------------------------------------------------------------- المسح بالخربشة
+
+    private func startRub(_ p: CGPoint) {
+        rub = nil
+        guard RubErase.works(with: config.tool), let s = rubSource?(p), !s.inks.isEmpty else { return }
+        rubPage = s.page
+        rub = RubErase(s.inks, penWidth: config.width, unit: 1 / max(0.0001, k), canErase: config.canErase)
+        rub?.add(p)
+    }
+
+    /// ما غطّته الخربشة يبهت، والقلم معه، والقلم ما زال على الشاشة.
+    private func showRub() {
+        guard let r = rub, !r.covered.isEmpty else { return }
+        for l in [liveFill, liveLine, livePredict] { l.opacity = 0.35 }
+        guard rubPage else { return }
+        var s = drawing.strokes
+        var dirty = CGRect.null
+        for i in r.covered where s.indices.contains(i) {
+            dirty = dirty.union(s[i].renderBounds)
+            s[i].color = (s[i].color & 0xFFFFFF) | 0x40000000
+        }
+        staticView.strokes = s
+        redraw(dirty)
+    }
+
+    /// يعود كل شيء إلى لونه (انتهت أو أُلغيت، أو صار الخط شكلًا).
+    private func dropRub() {
+        guard let r = rub else { return }
+        rub = nil
+        guard !r.covered.isEmpty else { return }
+        for l in [liveFill, liveLine, livePredict] { l.opacity = 1 }
+        staticView.strokes = drawing.strokes
+        staticView.setNeedsDisplay()
+    }
+
+    /// رُفع القلم. true = كان خربشة مسحت، فلا يُحفظ خطها.
+    private func finishRub(_ end: CGPoint) -> Bool {
+        guard let r = rub, !frozen else { dropRub(); return false }
+        r.add(end)
+        r.end()
+        guard !r.covered.isEmpty else { rub = nil; return false }
+        pts = []
+        clearLive()
+        dropRub()
+        onRub?(r)
+        staticView.layer.displayIfNeeded()
+        onEnd?()
+        return true
+    }
+
+    /// الحبر قبل بدء المسح (يعود إن أُلغي).
+    private var eraseStart: [InkStroke] = []
+
+    /// الخط المكتمل بعد معالجة القلم.
+    private func finishedStroke() -> InkStroke? {
+        guard !pts.isEmpty else { return nil }
+        let tool = config.tool
+        var p = pts
+        if tool == .highlighter && config.straight { p = InkPen.straighten(p) }
+        p = InkPen.taper(p, tool: tool, sharpness: CGFloat(config.sharpness), pageW: pageW)
+        var s = InkStroke(pts: p, color: config.color, width: config.width, tool: tool, t: InkKey.unused(in: drawing.strokes))
+        if tool.isPen { s.style = config.style }
+        pts = []
+        return s
+    }
+
+    // ---------------------------------------------------------------- الخط الحي
+
+    private func clearLive() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        liveLine.path = nil
+        liveFill.path = nil
+        livePredict.path = nil
+        CATransaction.commit()
+        livePath = CGMutablePath()
+        outline = nil
+        dropPencil()
+    }
+
+    /// يزيل خط قلم الرصاص الحي من الطبقة.
+    private func dropPencil() {
+        guard let l = staticView.live else { return }
+        staticView.live = nil
+        staticView.isHidden = drawing.strokes.isEmpty
+        redraw(l.renderBounds.union(liveTail))
+        liveTail = .null
+        liveShown = 0
+    }
+
+    /// قلم الرصاص الحي: يُرسم في الطبقة الثابتة نفسها بحبيباته، ويُعاد رسم آخره فقط في كل حركة.
+    private func updatePencil(_ predicted: [InkPt]) {
+        guard !frozen else { return }
+        var s = InkStroke(pts: pts + predicted, color: config.color, width: config.width, tool: .pencil)
+        s.style = config.style
+        var tail = InkStroke(pts: Array(s.pts[max(0, min(liveShown, pts.count) - 6)...]), width: config.width, tool: .pencil)
+        tail.style = config.style
+        let now = tail.renderBounds.insetBy(dx: -config.width * 0.3, dy: -config.width * 0.3)
+        staticView.live = s
+        staticView.isHidden = false
+        redraw(now.union(liveTail))
+        liveTail = now
+        liveShown = pts.count
+    }
+
+    /// نقطة جديدة لقلم الحبر/الفرشاة: ما اكتمل من حدود الخط يُضاف إلى المسار الحي الثابت (لا يُعاد حسابه).
+    private func feedOutline(_ q: InkPt) {
+        guard let b = outline else { return }
+        let done = b.add(q.cg, pressure: q.p)
+        if !done.isEmpty {
+            InkOutline.append(done, to: livePath, transform: toLayer)
+            liveCommittedChanged = true
+        }
+    }
+
+    private func updateLive(predicted: [InkPt]) {
+        guard !pts.isEmpty else { return }
+        let tool = config.tool
+        if tool == .pencil { updatePencil(predicted); return }
+        let scale = toLayer
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        let col = InkRender.cg(config.color)
+        let variable = (tool == .fountain || tool == .brush) && config.style == .solid
+        if variable, let b = outline {
+            // قلم الحبر والفرشاة: حد واحد مملوء. الجزء المكتمل ثابت في liveFill، والذيل (مع التنبؤ) يُبنى في كل حركة
+            liveFill.fillColor = col
+            liveFill.fillRule = .nonZero
+            if liveCommittedChanged || liveFill.path == nil {
+                liveFill.path = livePath.copy()
+                liveCommittedChanged = false
+            }
+            liveLine.path = nil
+            livePredict.strokeColor = nil
+            livePredict.lineWidth = 0
+            livePredict.opacity = rubbing ? 0.35 : 1
+            livePredict.fillColor = col
+            livePredict.fillRule = .nonZero
+            livePredict.path = InkOutline.cgPath(b.tail(extra: predicted), transform: scale)
+            return
+        }
+        // أقلام بعرض ثابت: مسار ناعم واحد، والشفافية على الطبقة كلها (فلا تغمق التقاطعات)
+        let showPts: [InkPt]
+        if tool == .highlighter && config.straight, let f = pts.first {
+            showPts = [f, predicted.last ?? pts[pts.count - 1]]
+        } else {
+            showPts = pts
+        }
+        let path = InkRender.smoothPath(showPts, extra: tool == .highlighter && config.straight ? [] : predicted)
+        var tr = scale
+        liveLine.path = path.copy(using: &tr)
+        liveLine.strokeColor = col
+        liveLine.lineWidth = config.width * k
+        liveLine.opacity = rubbing ? 0.35 : Float(InkRender.alpha(tool))
+        let d = InkRender.dash(config.style, width: config.width * k)
+        liveLine.lineDashPattern = d.isEmpty || !tool.isPen ? nil : d.map { NSNumber(value: Double($0)) }
+        liveFill.path = nil
+        livePredict.path = nil
+    }
+
+
+    // ---------------------------------------------------------------- الممحاة
+
+    private func eraseTo(_ p: CGPoint) {
+        let r = config.eraserRadius
+        // نقاط بين الموضع السابق والحالي حتى لا تقفز الممحاة فوق خط رفيع
+        var samples: [CGPoint] = [p]
+        if let a = lastErase {
+            let d = hypot(p.x - a.x, p.y - a.y)
+            let n = min(60, Int(d / max(0.3, r * 0.5)))
+            if n > 1 { samples = (1...n).map { i in CGPoint(x: a.x + (p.x - a.x) * CGFloat(i) / CGFloat(n), y: a.y + (p.y - a.y) * CGFloat(i) / CGFloat(n)) } }
+        }
+        lastErase = p
+        for q in samples { onEraseAt?(q, r) }
+        var cur = drawing.strokes
+        var dirty = CGRect.null
+        for q in samples {
+            let touched = cur.filter { config.canErase($0) && InkErase.hits($0, at: q, radius: r) }
+            guard !touched.isEmpty else { continue }
+            let next = config.eraserMode == .area
+                ? InkErase.area(cur, at: q, radius: r, canErase: config.canErase)
+                : InkErase.whole(cur, at: q, radius: r, canErase: config.canErase)
+            if let n = next {
+                cur = n
+                dirty = touched.reduce(dirty) { $0.union($1.renderBounds) }
+            }
+        }
+        guard !dirty.isNull else { return }
+        eraseChanged = true
+        drawing.strokes = cur
+        staticView.strokes = cur
+        redraw(dirty)
+    }
+}
+
+/// راحة اليد على الشاشة أثناء الكتابة بالقلم (PalmGuard في أندرويد): لا يفتح الضغط المطوّل نافذة دون قصد
+/// ما دام القلم يكتب أو استُخدم في آخر ثانية ونصف، أو كانت اللمسة واسعة كراحة اليد.
+enum PalmGuard {
+    private(set) static var pencilDown = false
+    private static var lastPencil: CFTimeInterval = 0
+
+    static func pencil(down: Bool) {
+        pencilDown = down
+        lastPencil = CACurrentMediaTime()
+    }
+
+    static func notePencil() { lastPencil = CACurrentMediaTime() }
+
+    static func pencilRecently(_ seconds: CFTimeInterval = 1.5) -> Bool {
+        pencilDown || CACurrentMediaTime() - lastPencil < seconds
+    }
+
+    /// لمسة أعرض من 18 مم تقريبًا (نصف قطرها أكبر من 40 نقطة): راحة يد لا إصبع.
+    static func palmLike(_ t: UITouch) -> Bool { t.majorRadius > 40 }
+}

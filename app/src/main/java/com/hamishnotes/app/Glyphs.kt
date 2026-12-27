@@ -99,18 +99,6 @@ fun ToolGlyph(
 @Composable fun FitGlyph(tint: Color) = PhIcon(R.drawable.ph_fit, tint)
 @Composable fun TimerGlyph(tint: Color, size: Dp = 16.dp) = PhIcon(R.drawable.ph_timer, tint, size)
 
-/** التقاط النص: أيقونة حرف مسطّر، والخط تحته بلون الهايلايتر. */
-@Composable
-fun SnapGlyph(tint: Color, mark: Color) {
-    Box(Modifier.size(26.dp)) {
-        Box(
-            Modifier.align(Alignment.BottomCenter).size(width = 18.dp, height = 5.dp)
-                .clip(CircleShape).background(mark.copy(alpha = 0.85f))
-        )
-        PhIcon(R.drawable.ph_snap, tint, 22.dp, modifier = Modifier.align(Alignment.Center))
-    }
-}
-
 @Composable
 fun SummaryGlyph(tint: Color, @Suppress("UNUSED_PARAMETER") mark: Color, filled: Boolean = false) =
     PhIcon(if (filled) R.drawable.ph_summary_fill else R.drawable.ph_summary, tint)

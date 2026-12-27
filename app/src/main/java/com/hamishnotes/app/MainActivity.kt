@@ -384,6 +384,7 @@ fun MyNotesApp() {
                 else if (c.activeId == null && SelectionDockState.space > 0.dp) SelectionDockState.space else 24.dp
         )
     }
+    TourHost()
     if (c.settingsOpen) SettingsDialog(onDismiss = { c.settingsOpen = false })
     PremiumHost()
     ImportProgressDialog()

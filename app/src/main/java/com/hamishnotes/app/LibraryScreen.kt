@@ -834,6 +834,7 @@ private fun FolderSection(scroll: androidx.compose.foundation.ScrollState) {
     val c = AppController
     var adding by remember { mutableStateOf(false) }
     Spacer(Modifier.height(16.dp))
+    Column(Modifier.tourAnchor("topics")) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(L("المواضيع", "Topics"), color = Lib.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 8.dp))
         Text(
@@ -848,6 +849,7 @@ private fun FolderSection(scroll: androidx.compose.foundation.ScrollState) {
             color = Lib.muted, fontSize = 12.sp, lineHeight = 18.sp,
             modifier = Modifier.padding(top = 4.dp, start = 4.dp)
         )
+    }
     }
     val order = c.folders.toList()
     val drag = rememberReorder(ReorderAxis.VERTICAL, order, scroll) { c.reorderSide("", it) }
@@ -1410,7 +1412,7 @@ private fun LibraryHeader(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (phone) 4.dp else 10.dp)) {
-            if (phone) IconPlainButton(R.drawable.ph_sidebar, L("القائمة", "Menu"), onClick = onMenu)
+            if (phone) Box(Modifier.tourAnchor("menu")) { IconPlainButton(R.drawable.ph_sidebar, L("القائمة", "Menu"), onClick = onMenu) }
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     UnderlinedTitle(title, if (wide) 40 else if (phone) 21 else 30, modifier = Modifier.weight(1f, fill = false))
@@ -1437,7 +1439,7 @@ private fun LibraryHeader(
                 }
                 if (!phone) IconPlainButton(R.drawable.ph_check, L("تحديد", "Select"), onClick = onSelect)
             }
-            NewMenuButton(onNewNote, onImport, onNewMap, onNewCard, compact = phone)
+            Box(Modifier.tourAnchor("new")) { NewMenuButton(onNewNote, onImport, onNewMap, onNewCard, compact = phone) }
         }
     }
 }
@@ -2002,7 +2004,7 @@ private fun dayStart(t: Long): Long {
     return c.timeInMillis
 }
 
-private fun formatRelative(ts: Long): String {
+internal fun formatRelative(ts: Long): String {
     if (ts <= 0L) return "—"
     val d = ((dayStart(System.currentTimeMillis()) - dayStart(ts)) / 86_400_000.0).roundToInt()
     return when {

@@ -1018,7 +1018,7 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
         Row(
             Modifier.fillMaxWidth().then(
                 if (float) Modifier.shadow(8.dp, ToolbarShape, clip = false, ambientColor = Palette.Ink, spotColor = Palette.Ink).overCover(ToolbarShape).blockTouches() else Modifier
-            ).background(Palette.ChromeBg, ToolbarShape).padding(horizontal = 2.dp, vertical = 4.dp),
+            ).tourAnchor("toolbar").background(Palette.ChromeBg, ToolbarShape).padding(horizontal = 2.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val fitAll = UiPrefs.toolbarScale < 0.9f
@@ -1144,7 +1144,7 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                             // زر قلم واحد: يفتح شريط الأقلام والهايلايتر
                             val writing = (c.tool.isPen() || c.tool == Tool.HIGHLIGHTER) && !c.lassoActive && !PenPrefs.shapeActive && !TapeTool.active && !c.readOnly
                             val shown = if (writing) c.tool else c.lastWriting
-                            TBtn(selected = writing, onClick = {
+                            Box(Modifier.tourAnchor("pen")) { TBtn(selected = writing, onClick = {
                                 if (!writing) {
                                     c.selectTool(if (c.tool.isPen() || c.tool == Tool.HIGHLIGHTER) c.tool else c.lastWriting)
                                     c.penBarOpen = true
@@ -1153,29 +1153,23 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                                 }
                             }) {
                                 ToolGlyph(shown, chromeTint(writing), c.colorFor(shown), filled = writing)
-                            }
+                            } }
                         } else {
                             // الأدوات: نقرة تختار الأداة، ونقرة ثانية على الأداة المختارة تفتح إعداداتها
                             val penSelected = c.tool.isPen() && c.toolFree
                             val shownPen = if (c.tool.isPen()) c.tool else c.lastPen
-                            ToolSlot(
+                            Box(Modifier.tourAnchor("pen")) { ToolSlot(
                                 tool = shownPen, selected = penSelected, open = settingsFor == "pen",
                                 onTap = { if (penSelected) settingsFor = "pen" else c.selectToolWithHint(c.lastPen) },
                                 onDismiss = { settingsFor = null },
                                 onCustomColor = { settingsFor = null; showPicker = true }
-                            )
+                            ) }
                             ToolSlot(
                                 tool = Tool.HIGHLIGHTER, selected = c.tool == Tool.HIGHLIGHTER && c.toolFree, open = settingsFor == "hl",
                                 onTap = { if (c.tool == Tool.HIGHLIGHTER && c.toolFree) settingsFor = "hl" else c.selectToolWithHint(Tool.HIGHLIGHTER) },
                                 onDismiss = { settingsFor = null },
                                 onCustomColor = { settingsFor = null; showPicker = true }
                             )
-                            // التقاط النص: اختصار سريع يظهر عند اختيار الهايلايتر (وموجود أيضًا في إعداداته)
-                            if (c.tool == Tool.HIGHLIGHTER && v("snap")) {
-                                TBtn(selected = c.highlightSnap && Premium.active, locked = !Premium.active, onClick = { if (Premium.require(PremiumFeature.SNAP)) c.toggleHighlightSnap() }) {
-                                    SnapGlyph(chromeTint(c.highlightSnap), c.colorFor(Tool.HIGHLIGHTER))
-                                }
-                            }
                         }
                         ToolSlot(
                             tool = Tool.ERASER, selected = c.tool == Tool.ERASER && c.toolFree, open = settingsFor == "er",
@@ -1268,9 +1262,9 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
 
                         // «⌄» شريط الإدراج: دائمًا آخر أدوات الكتابة
                         if (insertKeys.any(v) || v("night")) {
-                            TBtn(selected = c.insertBarOpen, toggle = true, onClick = { c.insertBarOpen = !c.insertBarOpen }) {
+                            Box(Modifier.tourAnchor("more")) { TBtn(selected = c.insertBarOpen, toggle = true, onClick = { c.insertBarOpen = !c.insertBarOpen }) {
                                 ChevronGlyph(Palette.ChromeFg, up = c.insertBarOpen)
-                            }
+                            } }
                         }
                     }
                     }
@@ -1380,7 +1374,7 @@ private fun InsertBar(s: DocSession, count: Int) {
     val pill = BarShape
     FloatingBarSlot {
         Box(
-            Modifier.shadow(6.dp, pill, ambientColor = Palette.Ink, spotColor = Palette.Ink)
+            Modifier.tourAnchor("insertbar").shadow(6.dp, pill, ambientColor = Palette.Ink, spotColor = Palette.Ink)
                 .background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).overCover(pill).blockTouches()
         ) {
             Row(
@@ -1543,7 +1537,7 @@ internal fun PenBar() {
     var barWidth by remember { mutableStateOf(0) }
     FloatingBarSlot { Column {
         Box(
-            Modifier.testTag("penBar").onSizeChanged { barWidth = it.width }
+            Modifier.testTag("penBar").tourAnchor("penbar").onSizeChanged { barWidth = it.width }
                 .shadow(6.dp, pill, ambientColor = Palette.Ink, spotColor = Palette.Ink)
                 .background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).overCover(pill).blockTouches()
         ) {
@@ -5461,13 +5455,13 @@ private fun PhoneDock(s: DocSession, modifier: Modifier = Modifier) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val penSelected = c.tool.isPen() && free
-                ToolSlot(
+                Box(Modifier.tourAnchor("pen")) { ToolSlot(
                     tool = if (c.tool.isPen()) c.tool else c.lastPen, selected = penSelected, open = settingsFor == "pen",
                     onTap = { if (penSelected) settingsFor = "pen" else c.selectToolWithHint(c.lastPen) },
                     onDismiss = { settingsFor = null },
                     onCustomColor = { settingsFor = null; showPicker = true },
                     fromEdge = false
-                )
+                ) }
                 val hlSelected = c.tool == Tool.HIGHLIGHTER && free
                 ToolSlot(
                     tool = Tool.HIGHLIGHTER, selected = hlSelected, open = settingsFor == "hl",
@@ -5526,9 +5520,9 @@ private fun PhoneDock(s: DocSession, modifier: Modifier = Modifier) {
                 }
                 // «+»: شريط الإدراج (صورة، ملصقات، نص، ملاحظة، شريط لاصق…)
                 Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(30.dp).background(Palette.BarLine))
-                TBtn(selected = c.insertBarOpen, onClick = { c.insertBarOpen = !c.insertBarOpen }) {
+                Box(Modifier.tourAnchor("more")) { TBtn(selected = c.insertBarOpen, onClick = { c.insertBarOpen = !c.insertBarOpen }) {
                     PhIcon(R.drawable.ph_plus, barTint(c.insertBarOpen), description = L("إدراج", "Insert"))
-                }
+                } }
             }
         }
     }

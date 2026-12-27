@@ -739,16 +739,13 @@ final class ShotsUITests: XCTestCase {
             save("383-split" + tag)
             // الإغلاق وشريط الإدراج مفتوح، وسحب الفاصل
             let x = el(a, "split-close"), line = el(a, "split-divider")
-            print("SPLIT frames", x.frame, line.frame)
             let mid = a.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x.frame.midX, dy: a.frame.height * 0.7))
             mid.press(forDuration: 0.1, thenDragTo: mid.withOffset(CGVector(dx: 150, dy: 0)), withVelocity: 300, thenHoldForDuration: 0.3)
             sleep(1)
             let moved = x.frame.midX
-            print("SPLIT after drag", moved)
             save("389-split-resized" + tag)
-            print("SPLIT close", x.frame, "insert hittable", a.buttons["Insert tools"].firstMatch.isHittable)
+            XCTAssertTrue(a.buttons["Insert tools"].firstMatch.isHittable, "الشريط محجوب عن VoiceOver")
             let pages = a.descendants(matching: .any).matching(identifier: "page-area").allElementsBoundByIndex.map { $0.frame }.sorted { $0.minX < $1.minX }
-            print("SPLIT pages", pages)
             XCTAssertEqual(pages.count, 2)
             if pages.count == 2 {
                 XCTAssertGreaterThan(pages[0].width, moved - 60, "الأولى لا تملأ عرضها الجديد")

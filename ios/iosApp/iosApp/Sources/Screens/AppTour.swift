@@ -180,7 +180,12 @@ struct AppTourLayer: View {
     @EnvironmentObject var app: AppController
     @State private var card: CGSize = CGSize(width: 440, height: 170)
 
+    /// لا شيء حين لا جولة: طبقة شفافة بملء الشاشة تحجب كل الأزرار عن VoiceOver.
     var body: some View {
+        if tour.step != nil { layer }
+    }
+
+    private var layer: some View {
         GeometryReader { g in
             let o = g.frame(in: .global).origin
             ZStack(alignment: .topLeading) {
@@ -201,8 +206,8 @@ struct AppTourLayer: View {
         }
         .ignoresSafeArea()
         .environment(\.layoutDirection, .leftToRight)
-        .allowsHitTesting(tour.step != nil)
-        .accessibilityAddTraits(tour.step != nil ? .isModal : [])
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
     }
 
     private func targets(_ s: AppTour.Step) -> [CGRect] {

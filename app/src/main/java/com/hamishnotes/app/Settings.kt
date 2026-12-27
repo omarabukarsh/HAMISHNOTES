@@ -8,7 +8,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,9 +16,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -42,7 +41,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -55,15 +53,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
@@ -71,18 +62,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.sin
-
-/** نوع الرسم المتحرك الذي يشرح الأداة. */
-enum class Demo {
-    PEN, HIGHLIGHT, ERASER, LASER, SHAPES, SNAP, NO_SUMMARY, NAV, BOOKMARK, TIMER, IMAGE, TEXT,
-    ADD_PAGE, OCR, SEARCH, EXPORT, UNDO, ZOOM, FIT, FOCUS, CARDS, SUMMARY, LASSO, STICKY, ZOOMWIN, NIGHT
-}
 
 /** أداة في الشريط: id للإخفاء والإظهار، essential = لا تُخفى. */
 data class ToolInfo(
@@ -90,54 +71,63 @@ data class ToolInfo(
     val name: String,
     val benefit: String,
     val icon: Int,
-    val demo: Demo,
     val essential: Boolean = false,
-    /** ميزة تُشرح في الجولة فقط (ليست زرًا في الشريط). */
+    /** ميزة تُشرح فقط (ليست زرًا في الشريط). */
     val tourOnly: Boolean = false
 )
 
 object ToolCatalog {
     val all get() = listOf(
-        ToolInfo("pen", L("الأقلام", "Pens"), L("اكتب وارسم بقلم جاف أو حبر أو رصاص، بأي لون وحجم. الضغط على القلم يغيّر سماكة الخط.", "Write and draw with a ballpoint, fountain pen or pencil in any color and size. Pen pressure changes the line width."), R.drawable.ph_pen_nib, Demo.PEN, essential = true),
-        ToolInfo("highlighter", L("الهايلايتر", "Highlighter"), L("ظلّل الجمل المهمة. بحواف دائرية ناعمة ويظهر خلف النص فيبقى النص واضحًا.", "Highlight important sentences. Soft rounded edges, drawn behind the text so it stays clear."), R.drawable.ph_highlighter, Demo.HIGHLIGHT, essential = true),
-        ToolInfo("eraser", L("الممحاة", "Eraser"), L("تمسح الكتابة أو الكلمات المظللة التي تلمسها فقط، والباقي يبقى كما هو.", "Erases only the writing or highlighted words it touches; everything else stays."), R.drawable.ph_eraser, Demo.ERASER, essential = true),
-        ToolInfo("laser", L("مؤشر الليزر", "Laser pointer"), L("للشرح أمام غيرك: نقطة متوهجة أو خط يختفي وحده دون أن يُحفظ.", "For presenting: a glowing dot or a line that fades by itself and is never saved."), R.drawable.ph_laser, Demo.LASER, essential = true),
-        ToolInfo("snap", L("التقاط النص", "Text snap"), L("مرّر الهايلايتر على السطر فيلتصق التمييز بالكلمات بدقة ويُضاف نصها إلى الملخص.", "Run the highlighter over a line and it snaps precisely to the words and adds their text to the summary."), R.drawable.ph_snap, Demo.SNAP),
-        ToolInfo("nosummary", L("تمييز بدون ملخص", "Highlight without summary"), L("خيار في الهايلايتر: ظلّل للتذكير على الصفحة فقط دون أن يدخل النص في الملخص.", "A highlighter option: highlight on the page as a reminder without adding the text to the summary."), R.drawable.ph_highlighter, Demo.NO_SUMMARY, tourOnly = true),
-        ToolInfo("shapes", L("الأشكال", "Shapes"), L("ارسم خطًا أو سهمًا أو مستطيلًا أو دائرة باليد فيصبح شكلًا مرتبًا. يُفعّل من إعدادات القلم.", "Draw a line, arrow, rectangle or circle by hand and it becomes a neat shape. Enable it in pen settings."), R.drawable.ph_shapes, Demo.SHAPES, tourOnly = true),
-        ToolInfo("bookmark", L("العلامة المرجعية", "Bookmark"), L("علّم الصفحات المهمة بشريط ذهبي، وتجدها في «العلامات» داخل درج الصفحات.", "Mark important pages with a gold ribbon; find them under “Bookmarks” in the pages drawer."), R.drawable.ph_bookmark, Demo.BOOKMARK),
-        ToolInfo("timer", L("مؤقت الدراسة", "Study timer"), L("جلسة دراسة ثم راحة بالمدة التي تختارها في الإعدادات. أوقفه مؤقتًا أو أنهه متى شئت، ووقته يُحسب في إحصاءاتك.", "A study session then a break, with durations you choose in Settings. Pause or stop it anytime; its time counts in your stats."), R.drawable.ph_timer, Demo.TIMER),
-        ToolInfo("image", L("إضافة صورة", "Add image"), L("أضف صورة فوق الصفحة، ثم حرّكها وغيّر حجمها.", "Place an image on the page, then move and resize it."), R.drawable.ph_image, Demo.IMAGE),
-        ToolInfo("stickers", L("الملصقات", "Stickers"), L("ضع ملصقًا جاهزًا على الصفحة، أو اصنع ملصقاتك من صورة أو من رسمك فتبقى محفوظة في التطبيق.", "Put a ready-made sticker on the page, or make your own from a photo or your drawing; they stay saved in the app."), R.drawable.ph_sticker, Demo.IMAGE),
-        ToolInfo("lasso", L("التحديد الحر", "Lasso"), L("أحِط بالقلم حول كتابتك لتحديدها، ثم اسحبها أو كبّرها بالمقبض أو غيّر لونها أو انسخها أو حوّلها إلى نص مكتوب أو احذفها.", "Loop around your writing to select it, then drag it, resize with the handle, recolor, duplicate, convert to typed text or delete."), R.drawable.ph_lasso, Demo.LASSO),
-        ToolInfo("autofont", L("Aa تحويل الكتابة تلقائياً", "Aa Auto-convert handwriting"), L("اكتب بالقلم كالعادة؛ عند إنهاء الجملة تتحول في مكانها إلى الخط الذي تختاره، والتراجع يعيدها لخط يدك.", "Write as usual; when you finish a sentence it turns into the font you chose, in place. Undo brings your handwriting back."), R.drawable.ph_beautify, Demo.TEXT),
-        ToolInfo("shapetool", L("أداة الأشكال", "Shapes tool"), L("ارسم مستطيلًا أو دائرة أو مثلثًا أو معينًا أو خطًا أو سهمًا أو موصلًا بالسحب، مع نمط الخط وسماكته ورؤوس الأسهم.", "Drag to draw rectangles, circles, triangles, diamonds, lines, arrows or connectors, with line style, thickness and arrowheads."), R.drawable.ph_shapes, Demo.SHAPES),
-        ToolInfo("sticky", L("ملاحظة لاصقة", "Sticky note"), L("اختر لونًا وانقر على الصفحة لتضع ملاحظة تكتب عليها بالقلم؛ اسحبها لتحريكها، ومن زاويتها لتكبيرها، واطوها لتصبح مربعًا صغيرًا.", "Pick a color and tap the page to place a note you write on with the pen; drag to move, drag its corner to resize, and collapse it to a small square."), R.drawable.ph_sticky_note, Demo.STICKY),
-        ToolInfo("tape", L("الشريط اللاصق", "Tape"), L("ضع شريطًا فوق الكلمات أو الإجابات لتخفيها، ثم انقر عليه لتكشف ما تحته وانقر مرة ثانية لتخفيه. مفيد للمراجعة واختبار نفسك.", "Put tape over words or answers to hide them, then tap it to reveal what is under it and tap again to hide it. Handy for review and self-testing."), R.drawable.ph_tape, Demo.STICKY),
-        ToolInfo("link", L("رابط إلى صفحة", "Page link"), L("ضع على الصفحة رابطًا إلى صفحة أخرى أو مستند آخر (مثل «جدول المضادات ص 12»)؛ انقر عليه مرتين لتنتقل، ويظهر زر للرجوع.", "Place a link to another page or document (e.g. “antibiotics table p. 12”); tap it twice to jump, with a Back button."), R.drawable.ph_link, Demo.NAV),
-        ToolInfo("record", L("تسجيل المحاضرة", "Lecture recording"), L("سجّل الصوت أثناء الكتابة؛ كل خط يُربط بلحظته، فتحدد الكتابة لاحقًا وتسمع ما قيل وقتها.", "Record audio while writing; every stroke is linked to its moment, so you can lasso writing later and hear what was said."), R.drawable.ph_mic, Demo.NAV),
-        ToolInfo("split", L("مستندان جنبًا إلى جنب", "Split view"), L("اعرض مستندًا آخر بجانب الحالي (مثل الكتاب والملخص) واسحب الفاصل لتغيير العرض.", "Show another document next to this one (e.g. book and notes) and drag the divider to resize."), R.drawable.ph_split, Demo.NAV),
-        ToolInfo("zoomwin", L("نافذة الكتابة المكبّرة", "Zoom writing window"), L("اكتب بخط كبير في نافذة أسفل الشاشة فيظهر صغيرًا ومرتبًا على الصفحة. انقر الصفحة بإصبعك لنقل المنطقة.", "Write large in a window at the bottom; it appears small and neat on the page. Tap the page with a finger to move the area."), R.drawable.ph_zoom_write, Demo.ZOOMWIN),
-        ToolInfo("night", L("القراءة الليلية", "Night reading"), L("صفحات داكنة ونص فاتح للمذاكرة ليلًا، مع بقاء ألوان كتابتك وتظليلك.", "Dark pages with light text for night study; your ink and highlight colors are kept."), R.drawable.ph_moon, Demo.NIGHT),
-        ToolInfo("text", L("مربع نص", "Text box"), L("اكتب بلوحة المفاتيح في أي مكان من الصفحة.", "Type with the keyboard anywhere on the page."), R.drawable.ph_text, Demo.TEXT),
-        ToolInfo("addpage", L("إضافة صفحات", "Add pages"), L("أضف صفحة فارغة (مسطرة أو مربعات) أو صفحات من ملف PDF آخر.", "Add a blank page (lined or grid) or pages from another PDF."), R.drawable.ph_add_page, Demo.ADD_PAGE),
-        ToolInfo("search", L("البحث", "Search"), L("ابحث عن كلمة داخل المستند وتنقّل بين النتائج.", "Find a word in the document and move between results."), R.drawable.ph_search, Demo.SEARCH),
-        ToolInfo("export", L("الحفظ PDF", "Save as PDF"), L("احفظ المستند مع كتابتك وتظليلك، أو احفظ الملخص وحده كملف PDF.", "Save the document with your writing and highlights, or save the summary alone as a PDF."), R.drawable.ph_export, Demo.EXPORT),
-        ToolInfo("undo", L("التراجع والإعادة", "Undo and redo"), L("تراجع عن آخر تعديل أو أعده. أو انقر الصفحة بإصبعين للتراجع وبثلاثة للإعادة.", "Undo or redo the last change. Or tap the page with two fingers to undo and three to redo."), R.drawable.ph_undo, Demo.UNDO),
-        ToolInfo("zoom", L("التكبير والتصغير", "Zoom"), L("كبّر أو صغّر بإصبعين؛ تظهر النسبة في الزاوية اليمنى السفلى مع − و+، ونقرة على الرقم تعيدها إلى 100%.", "Pinch with two fingers to zoom; the level shows in the bottom-right corner with − and +, and tapping the number resets to 100%."), R.drawable.ph_zoom_in, Demo.ZOOM, tourOnly = true),
-        ToolInfo("fit", L("ملاءمة الصفحة", "Fit page"), L("اعرض الصفحة كاملة على الشاشة، ونقرة ثانية تعيد ملء العرض.", "Show the whole page on screen; tap again to fill the width."), R.drawable.ph_fit, Demo.FIT),
-        ToolInfo("focus", L("وضع القراءة فقط", "Read-only mode"), L("زر العين يوقف الكتابة: القلم يمرّر الصفحة ولا يكتب ولا يمسح، فتقرأ دون أن تخطّ شيئًا بالخطأ. اختر أي أداة أو اضغط العين مرة ثانية للعودة. وضع التركيز (إخفاء الأشرطة) في قائمة «⋮».", "The eye button stops writing: the pen scrolls the page and never writes or erases, so you can read without stray marks. Pick any tool or tap the eye again to return. Focus mode (hide all bars) is in the “⋮” menu."), R.drawable.ph_eye, Demo.FOCUS),
-        ToolInfo("summary", L("الملخصات", "Summaries"), L("كل ما تلتقطه بالهايلايتر يُجمع مرتبًا في درج «ملخصات»: عناوين وفقرات وجداول تعدّلها بنفسك.", "Everything you snap with the highlighter is collected in the “Summaries” drawer: headings, paragraphs and tables you can edit."), R.drawable.ph_summary, Demo.SUMMARY, tourOnly = true),
-        ToolInfo("presets", L("أقلامي المفضلة", "Favorite pens"), L("النجمة في شريط الأقلام تفتح أقلامك المفضلة تحته: «+» يحفظ القلم الحالي بلونه وحجمه، ونقرة على قلم تعيده. اضغط مطولًا على قلم لحذفه.", "The star in the pen bar opens your favorite pens below it: “+” saves the current pen with its color and size, and tapping a pen brings it back. Long-press a pen to remove it."), R.drawable.ph_star, Demo.PEN, tourOnly = true),
-        ToolInfo("outline", L("فهرس المحاضرة", "Lecture contents"), L("إن كان في ملف PDF فهرس عناوين يظهر في درج الصفحات تحت «الفهرس»، والنقر ينقلك للفصل.", "If the PDF has a table of contents it appears under “Contents” in the pages drawer; tap to jump."), R.drawable.ph_list, Demo.NAV, tourOnly = true),
-        ToolInfo("pages", L("ترتيب الصفحات", "Arrange pages"), L("اضغط مطولًا على صفحة في درج الصفحات لتحريكها أو نسخها أو حذفها.", "Long-press a page in the pages drawer to move, duplicate or delete it."), R.drawable.ph_pages, Demo.ADD_PAGE, tourOnly = true),
-        ToolInfo("translate", L("الترجمة", "Translation"), L("حدد نصًا بالضغط المطول واختر «ترجمة»: يُترجم على جهازك إلى لغة الترجمة التي تختارها من الإعدادات.", "Long-press to select text and choose “Translate”: it’s translated on your device into the translation language you pick in Settings."), R.drawable.ph_translate, Demo.TEXT, tourOnly = true),
-        ToolInfo("exam", L("موعد الامتحان", "Exam countdown"), L("اضغط مطولًا على الموضوع واختر «موعد الامتحان»: ترى الأيام المتبقية وكم صفحة تحتاج يوميًا.", "Long-press a topic and choose “Exam date”: see days left and pages needed per day."), R.drawable.ph_timer, Demo.TIMER, tourOnly = true),
-        ToolInfo("cards", L("البطاقات", "Cards"), L("اصنع بطاقة بعنوان ومحتوى تكتبهما بنفسك، واقلبها للمراجعة. من «بطاقات» في درج الملخصات.", "Make cards with your own title and content and flip them to review. From “Cards” in the summaries drawer."), R.drawable.ph_cards, Demo.CARDS, tourOnly = true)
+        ToolInfo("pen", L("الأقلام", "Pens"), L("اكتب وارسم بقلم جاف أو حبر أو رصاص، بأي لون وحجم. الضغط على القلم يغيّر سماكة الخط.", "Write and draw with a ballpoint, fountain pen or pencil in any color and size. Pen pressure changes the line width."), R.drawable.ph_pen_nib, essential = true),
+        ToolInfo("highlighter", L("الهايلايتر", "Highlighter"), L("ظلّل الجمل المهمة. بحواف دائرية ناعمة ويظهر خلف النص فيبقى النص واضحًا.", "Highlight important sentences. Soft rounded edges, drawn behind the text so it stays clear."), R.drawable.ph_highlighter, essential = true),
+        ToolInfo("eraser", L("الممحاة", "Eraser"), L("تمسح الكتابة أو الكلمات المظللة التي تلمسها فقط، والباقي يبقى كما هو.", "Erases only the writing or highlighted words it touches; everything else stays."), R.drawable.ph_eraser, essential = true),
+        ToolInfo("laser", L("مؤشر الليزر", "Laser pointer"), L("للشرح أمام غيرك: نقطة متوهجة أو خط يختفي وحده دون أن يُحفظ.", "For presenting: a glowing dot or a line that fades by itself and is never saved."), R.drawable.ph_laser, essential = true),
+        ToolInfo("shapes", L("الأشكال", "Shapes"), L("ارسم خطًا أو سهمًا أو مستطيلًا أو دائرة ثم أبقِ القلم ثابتًا لحظة في النهاية: يصبح شكلًا مرتبًا.", "Draw a line, arrow, rectangle or circle, then hold the pen still for a moment at the end: it becomes a neat shape."), R.drawable.ph_shapes, essential = true, tourOnly = true),
+        ToolInfo("bookmark", L("العلامة المرجعية", "Bookmark"), L("علّم الصفحات المهمة بشريط ذهبي، وتجدها في «العلامات» داخل درج الصفحات.", "Mark important pages with a gold ribbon; find them under “Bookmarks” in the pages drawer."), R.drawable.ph_bookmark),
+        ToolInfo("timer", L("مؤقت الدراسة", "Study timer"), L("جلسة دراسة ثم راحة بالمدة التي تختارها في الإعدادات. أوقفه مؤقتًا أو أنهه متى شئت، ووقته يُحسب في إحصاءاتك.", "A study session then a break, with durations you choose in Settings. Pause or stop it anytime; its time counts in your stats."), R.drawable.ph_timer),
+        ToolInfo("image", L("إضافة صورة", "Add image"), L("أضف صورة فوق الصفحة، ثم حرّكها وغيّر حجمها.", "Place an image on the page, then move and resize it."), R.drawable.ph_image),
+        ToolInfo("stickers", L("الملصقات", "Stickers"), L("ضع ملصقًا جاهزًا على الصفحة، أو اصنع ملصقاتك من صورة أو من رسمك فتبقى محفوظة في التطبيق.", "Put a ready-made sticker on the page, or make your own from a photo or your drawing; they stay saved in the app."), R.drawable.ph_sticker),
+        ToolInfo("lasso", L("التحديد الحر", "Lasso"), L("أحِط بالقلم حول كتابتك لتحديدها، ثم اسحبها أو كبّرها بالمقبض أو غيّر لونها أو انسخها أو حوّلها إلى نص مكتوب أو احذفها.", "Loop around your writing to select it, then drag it, resize with the handle, recolor, duplicate, convert to typed text or delete."), R.drawable.ph_lasso),
+        ToolInfo("autofont", L("Aa تحويل الكتابة تلقائياً", "Aa Auto-convert handwriting"), L("اكتب بالقلم كالعادة؛ عند إنهاء الجملة تتحول في مكانها إلى الخط الذي تختاره، والتراجع يعيدها لخط يدك.", "Write as usual; when you finish a sentence it turns into the font you chose, in place. Undo brings your handwriting back."), R.drawable.ph_beautify),
+        ToolInfo("shapetool", L("أداة الأشكال", "Shapes tool"), L("ارسم مستطيلًا أو دائرة أو مثلثًا أو معينًا أو خطًا أو سهمًا أو موصلًا بالسحب، مع نمط الخط وسماكته ورؤوس الأسهم.", "Drag to draw rectangles, circles, triangles, diamonds, lines, arrows or connectors, with line style, thickness and arrowheads."), R.drawable.ph_shapes),
+        ToolInfo("sticky", L("ملاحظة لاصقة", "Sticky note"), L("اختر لونًا وانقر على الصفحة لتضع ملاحظة تكتب عليها بالقلم؛ اسحبها لتحريكها، ومن زاويتها لتكبيرها، واطوها لتصبح مربعًا صغيرًا.", "Pick a color and tap the page to place a note you write on with the pen; drag to move, drag its corner to resize, and collapse it to a small square."), R.drawable.ph_sticky_note),
+        ToolInfo("tape", L("الشريط اللاصق", "Tape"), L("ضع شريطًا فوق الكلمات أو الإجابات لتخفيها، ثم انقر عليه لتكشف ما تحته وانقر مرة ثانية لتخفيه. مفيد للمراجعة واختبار نفسك.", "Put tape over words or answers to hide them, then tap it to reveal what is under it and tap again to hide it. Handy for review and self-testing."), R.drawable.ph_tape),
+        ToolInfo("link", L("رابط إلى صفحة", "Page link"), L("ضع على الصفحة رابطًا إلى صفحة أخرى أو مستند آخر (مثل «جدول المضادات ص 12»)؛ انقر عليه مرتين لتنتقل، ويظهر زر للرجوع.", "Place a link to another page or document (e.g. “antibiotics table p. 12”); tap it twice to jump, with a Back button."), R.drawable.ph_link),
+        ToolInfo("record", L("تسجيل المحاضرة", "Lecture recording"), L("سجّل الصوت أثناء الكتابة؛ كل خط يُربط بلحظته، فتحدد الكتابة لاحقًا وتسمع ما قيل وقتها.", "Record audio while writing; every stroke is linked to its moment, so you can lasso writing later and hear what was said."), R.drawable.ph_mic),
+        ToolInfo("split", L("مستندان جنبًا إلى جنب", "Split view"), L("اعرض مستندًا آخر بجانب الحالي (مثل الكتاب والملخص) واسحب الفاصل لتغيير العرض.", "Show another document next to this one (e.g. book and notes) and drag the divider to resize."), R.drawable.ph_split),
+        ToolInfo("zoomwin", L("نافذة الكتابة المكبّرة", "Zoom writing window"), L("اكتب بخط كبير في نافذة أسفل الشاشة فيظهر صغيرًا ومرتبًا على الصفحة. انقر الصفحة بإصبعك لنقل المنطقة.", "Write large in a window at the bottom; it appears small and neat on the page. Tap the page with a finger to move the area."), R.drawable.ph_zoom_write),
+        ToolInfo("night", L("القراءة الليلية", "Night reading"), L("صفحات داكنة ونص فاتح للمذاكرة ليلًا، مع بقاء ألوان كتابتك وتظليلك.", "Dark pages with light text for night study; your ink and highlight colors are kept."), R.drawable.ph_moon),
+        ToolInfo("text", L("مربع نص", "Text box"), L("اكتب بلوحة المفاتيح في أي مكان من الصفحة.", "Type with the keyboard anywhere on the page."), R.drawable.ph_text),
+        ToolInfo("addpage", L("إضافة صفحات", "Add pages"), L("أضف صفحة فارغة (مسطرة أو مربعات) أو صفحات من ملف PDF آخر.", "Add a blank page (lined or grid) or pages from another PDF."), R.drawable.ph_add_page),
+        ToolInfo("search", L("البحث", "Search"), L("ابحث عن كلمة داخل المستند وتنقّل بين النتائج.", "Find a word in the document and move between results."), R.drawable.ph_search),
+        ToolInfo("export", L("الحفظ PDF", "Save as PDF"), L("احفظ المستند مع كتابتك وتظليلك، أو احفظ الملخص وحده كملف PDF.", "Save the document with your writing and highlights, or save the summary alone as a PDF."), R.drawable.ph_export),
+        ToolInfo("undo", L("التراجع والإعادة", "Undo and redo"), L("تراجع عن آخر تعديل أو أعده. أو انقر الصفحة بإصبعين للتراجع وبثلاثة للإعادة.", "Undo or redo the last change. Or tap the page with two fingers to undo and three to redo."), R.drawable.ph_undo),
+        ToolInfo("fit", L("ملاءمة الصفحة", "Fit page"), L("اعرض الصفحة كاملة على الشاشة، ونقرة ثانية تعيد ملء العرض.", "Show the whole page on screen; tap again to fill the width."), R.drawable.ph_fit),
+        ToolInfo("focus", L("وضع القراءة فقط", "Read-only mode"), L("زر العين يوقف الكتابة: القلم يمرّر الصفحة ولا يكتب ولا يمسح، فتقرأ دون أن تخطّ شيئًا بالخطأ. اختر أي أداة أو اضغط العين مرة ثانية للعودة. وضع التركيز (إخفاء الأشرطة) في قائمة «⋮».", "The eye button stops writing: the pen scrolls the page and never writes or erases, so you can read without stray marks. Pick any tool or tap the eye again to return. Focus mode (hide all bars) is in the “⋮” menu."), R.drawable.ph_eye),
+        ToolInfo("summary", L("الملخصات", "Summaries"), L("كل ما تلتقطه بالهايلايتر يُجمع مرتبًا في درج «ملخصات»: عناوين وفقرات وجداول تعدّلها بنفسك.", "Everything you snap with the highlighter is collected in the “Summaries” drawer: headings, paragraphs and tables you can edit."), R.drawable.ph_summary, tourOnly = true),
+        ToolInfo("presets", L("أقلامي المفضلة", "Favorite pens"), L("النجمة في شريط الأقلام تفتح أقلامك المفضلة تحته: «+» يحفظ القلم الحالي بلونه وحجمه، ونقرة على قلم تعيده. اضغط مطولًا على قلم لحذفه.", "The star in the pen bar opens your favorite pens below it: “+” saves the current pen with its color and size, and tapping a pen brings it back. Long-press a pen to remove it."), R.drawable.ph_star, tourOnly = true),
+        ToolInfo("outline", L("فهرس المحاضرة", "Lecture contents"), L("إن كان في ملف PDF فهرس عناوين يظهر في درج الصفحات تحت «الفهرس»، والنقر ينقلك للفصل.", "If the PDF has a table of contents it appears under “Contents” in the pages drawer; tap to jump."), R.drawable.ph_list, tourOnly = true),
+        ToolInfo("pages", L("ترتيب الصفحات", "Arrange pages"), L("اضغط مطولًا على صفحة في درج الصفحات ثم اسحبها إلى مكانها الجديد. تكرار الصفحة وحذفها في قائمة «⋮».", "Long-press a page in the pages drawer, then drag it to its new place. Duplicating and deleting a page are in the “⋮” menu."), R.drawable.ph_pages, tourOnly = true),
+        ToolInfo("translate", L("الترجمة", "Translation"), L("حدد نصًا بالضغط المطول واختر «ترجمة»: يُترجم على جهازك إلى لغة الترجمة التي تختارها من الإعدادات.", "Long-press to select text and choose “Translate”: it’s translated on your device into the translation language you pick in Settings."), R.drawable.ph_translate, tourOnly = true),
+        ToolInfo("exam", L("موعد الامتحان", "Exam countdown"), L("اضغط مطولًا على الموضوع واختر «الامتحان» ثم اليوم: تظهر الأيام المتبقية بجانب اسمه.", "Long-press a topic, tap “Exam” and pick the day: the days left show next to its name."), R.drawable.ph_timer, tourOnly = true),
+        ToolInfo("cards", L("البطاقات", "Cards"), L("اصنع بطاقة بعنوان ومحتوى تكتبهما بنفسك، واقلبها للمراجعة. من «بطاقات» في درج الملخصات.", "Make cards with your own title and content and flip them to review. From “Cards” in the summaries drawer."), R.drawable.ph_cards, tourOnly = true)
     )
     val tour get() = all
-    val essentials get() = all.filter { it.essential }
+    /** الأزرار الأساسية في الشريط (الأشكال أساسية لكنها ليست زرًا). */
+    val essentials get() = all.filter { it.essential && !it.tourOnly }
     val optional get() = all.filter { !it.essential && !it.tourOnly }
+
+    /** عنوان المجموعة إن كانت الأداة أولها، وإلا null. الترتيب: الأساسية، ثم الاختيارية، ثم بقية المزايا. */
+    fun headingAt(i: Int): String? {
+        fun group(t: ToolInfo) = if (t.essential) 0 else if (!t.tourOnly) 1 else 2
+        val g = group(all[i])
+        if (i > 0 && group(all[i - 1]) == g) return null
+        return when (g) {
+            0 -> L("الأساسية", "Basics")
+            1 -> L("أدوات اختيارية", "Optional tools")
+            else -> L("المزيد في التطبيق", "More in the app")
+        }
+    }
 }
 
 // ---------------------------------------------------------------- نافذة الإعدادات
@@ -666,6 +656,15 @@ private fun SettingsPane(
                             }
                         }
                     }
+                    GroupLabel(L("مساعدة", "Help"))
+                    SettingsGroup {
+                        GroupRow(
+                            R.drawable.ph_hand_pointing, TileBlue,
+                            L("جولة في التطبيق", "App tour"),
+                            L("اعرض الخطوات الأولى مرة أخرى", "Show the first steps again"),
+                            onClick = { onClose(); c.activate(null); AppTour.begin() }
+                        ) { Chevron() }
+                    }
                     GroupLabel(L("قانوني", "Legal"))
                     SettingsGroup {
                         GroupRow(
@@ -868,7 +867,7 @@ private fun PenKeyLearnRow() {
 
 /** نافذة «شريط الأدوات»: تبويب للتخصيص (معاينة حية، الشكل، الأدوات) وتبويب للتعرّف على الأدوات. */
 @Composable
-private fun ToolbarCustomizeDialog(onDismiss: () -> Unit) {
+internal fun ToolbarCustomizeDialog(onDismiss: () -> Unit) {
     val c = AppController
     var learnIndex by remember { mutableStateOf(0) }
     OriginDialog(onDismiss = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) { close ->
@@ -964,7 +963,7 @@ private fun StyleChoice(style: ToolbarStyle, title: String, desc: String) {
     }
 }
 
-/** قائمة كل الأدوات: الأساسية «دائمًا ظاهرة»، والإضافية بمفتاح تشغيل؛ الضغط على السطر يعرض شرح الأداة. */
+/** قائمة كل الأدوات بعناوين: الأساسية «دائمًا ظاهرة»، ثم الاختيارية بمفتاح تشغيل، ثم بقية المزايا؛ الضغط على السطر يعرض شرح الأداة. */
 @Composable
 private fun ToolSwitchList(index: Int, modifier: Modifier, inline: Boolean, onSelect: (Int) -> Unit) {
     val c = AppController
@@ -981,6 +980,13 @@ private fun ToolSwitchList(index: Int, modifier: Modifier, inline: Boolean, onSe
             val t = tools[i]
             val on = if (inline) i == open else i == index
             Column {
+                ToolCatalog.headingAt(i)?.let { h ->
+                    if (i > 0) Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(1.dp).background(Palette.Divider))
+                    Text(
+                        h, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Palette.TextSecondary,
+                        modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = if (i > 0) 11.dp else 7.dp, bottom = 6.dp)
+                    )
+                }
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp))
                         .background(if (on) Palette.NavySoft else Color.Transparent)
@@ -1105,7 +1111,7 @@ private fun ToolExplainer(index: Int, modifier: Modifier, showNav: Boolean = tru
     val t = tools[index]
     val shape = RoundedCornerShape(18.dp)
     Column(modifier.clip(shape).background(Palette.Surface).border(1.dp, Palette.Divider, shape).let { if (showNav) it.verticalScroll(rememberScrollState()) else it }.padding(18.dp)) {
-        ToolDemo(t.demo, Modifier.fillMaxWidth().height(220.dp))
+        ToolDemo(t.id, Modifier.fillMaxWidth().aspectRatio(2f))
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -1413,483 +1419,6 @@ private fun StylePreview(style: ToolbarStyle) {
 
 // ---------------------------------------------------------------- جولة الأدوات المتحركة
 
-@OptIn(ExperimentalFoundationApi::class)
-private val DemoYellow = Color(0xFFFFE066)
-private val DemoGreen = Color(0xFF9BE7B4)
-private val DemoInk = Color(0xFF1F3A5F)
-private val DemoRed = Color(0xFFE5484D)
-private val DemoLine = Color(0xFFCBD2DC)
-
-private fun ease(x: Float): Float {
-    val v = x.coerceIn(0f, 1f)
-    return v * v * (3f - 2f * v)
-}
-
-/** مرحلة بين a و b من التقدم t (0..1). */
-private fun phase(t: Float, a: Float, b: Float): Float = ease((t - a) / (b - a))
-
-/** رسم متحرك يشرح الأداة، يتكرر كل 3 ثوانٍ. */
-@Composable
-fun ToolDemo(demo: Demo, modifier: Modifier) {
-    val t by rememberInfiniteTransition(label = "demo").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(3200, easing = LinearEasing), RepeatMode.Restart), label = "t"
-    )
-    Canvas(modifier.clip(RoundedCornerShape(14.dp)).background(Palette.Ivory)) {
-        when (demo) {
-            Demo.PEN -> demoPen(t)
-            Demo.HIGHLIGHT -> demoHighlight(t)
-            Demo.SNAP -> demoSnap(t)
-            Demo.NO_SUMMARY -> demoToSummary(t, withExcluded = true)
-            Demo.SUMMARY -> demoToSummary(t, withExcluded = false)
-            Demo.ERASER -> demoEraser(t)
-            Demo.LASER -> demoLaser(t)
-            Demo.SHAPES -> demoShapes(t)
-            Demo.NAV -> demoNav(t)
-            Demo.BOOKMARK -> demoBookmark(t)
-            Demo.TIMER -> demoTimer(t)
-            Demo.IMAGE -> demoImage(t)
-            Demo.TEXT -> demoText(t)
-            Demo.ADD_PAGE -> demoAddPage(t)
-            Demo.OCR -> demoOcr(t)
-            Demo.SEARCH -> demoSearch(t)
-            Demo.EXPORT -> demoExport(t)
-            Demo.UNDO -> demoUndo(t)
-            Demo.ZOOM -> demoZoom(t)
-            Demo.FIT -> demoFit(t)
-            Demo.FOCUS -> demoFocus(t)
-            Demo.CARDS -> demoCards(t)
-            Demo.LASSO -> demoLasso(t)
-            Demo.STICKY -> demoSticky(t)
-            Demo.ZOOMWIN -> demoZoomWin(t)
-            Demo.NIGHT -> demoNight(t)
-        }
-    }
-}
-
-/** صفحة بيضاء صغيرة في وسط المساحة؛ تعيد إطارها (يسار، أعلى، عرض، ارتفاع). */
-private fun DrawScope.page(cx: Float = size.width / 2f, scale: Float = 1f): FloatArray {
-    val ph = size.height * 0.84f * scale
-    val pw = ph * 0.74f
-    val l = cx - pw / 2f
-    val tp = (size.height - ph) / 2f
-    drawRoundRect(Color.White, Offset(l, tp), Size(pw, ph), CornerRadius(6f))
-    drawRoundRect(DemoLine.copy(alpha = 0.6f), Offset(l, tp), Size(pw, ph), CornerRadius(6f), style = Stroke(1.5f))
-    return floatArrayOf(l, tp, pw, ph)
-}
-
-/** أسطر نص رمادية داخل إطار. */
-private fun DrawScope.textLines(f: FloatArray, n: Int = 6, color: Color = DemoLine): List<Pair<Offset, Float>> {
-    val out = ArrayList<Pair<Offset, Float>>()
-    val lh = f[3] / (n + 2)
-    for (i in 0 until n) {
-        val y = f[1] + lh * (i + 1.2f)
-        val wFrac = if (i % 3 == 2) 0.55f else 0.82f
-        val x = f[0] + f[2] * 0.09f
-        val w = f[2] * wFrac
-        drawRoundRect(color, Offset(x, y), Size(w, lh * 0.32f), CornerRadius(lh * 0.16f))
-        out.add(Offset(x, y) to w)
-    }
-    return out
-}
-
-private fun wave(x0: Float, x1: Float, y: Float, amp: Float, upto: Float, n: Int = 60): Path {
-    val p = Path()
-    val k = (n * upto).toInt().coerceAtLeast(1)
-    for (i in 0..k) {
-        val f = i / n.toFloat()
-        val x = x0 + (x1 - x0) * f
-        val yy = y + amp * sin(f * 4f * PI.toFloat())
-        if (i == 0) p.moveTo(x, yy) else p.lineTo(x, yy)
-    }
-    return p
-}
-
-private fun DrawScope.demoPen(t: Float) {
-    val f = page()
-    textLines(f, 3)
-    val prog = phase(t, 0.05f, 0.75f)
-    val y = f[1] + f[3] * 0.72f
-    drawPath(
-        wave(f[0] + f[2] * 0.1f, f[0] + f[2] * 0.9f, y, f[3] * 0.06f, prog),
-        DemoInk, style = Stroke(4.5f, cap = StrokeCap.Round)
-    )
-    val x = f[0] + f[2] * (0.1f + 0.8f * prog)
-    val yy = y + f[3] * 0.06f * sin(prog * 4f * PI.toFloat())
-    drawLine(Palette.Gold, Offset(x, yy), Offset(x + 26f, yy - 34f), 7f, StrokeCap.Round)
-}
-
-private fun DrawScope.demoHighlight(t: Float) {
-    val f = page()
-    val lines = textLines(f)
-    val (o, w) = lines[2]
-    val lh = f[3] / 8f
-    val prog = phase(t, 0.1f, 0.6f)
-    val hh = lh * 0.62f
-    drawRoundRect(
-        DemoYellow, Offset(o.x - 4f, o.y - hh * 0.32f), Size((w + 8f) * prog, hh),
-        CornerRadius(hh * 0.32f), blendMode = BlendMode.Multiply
-    )
-}
-
-private fun DrawScope.demoSnap(t: Float) {
-    val f = page()
-    val lines = textLines(f)
-    val (o, w) = lines[3]
-    val lh = f[3] / 8f
-    val hh = lh * 0.62f
-    // خط يدوي مائل ثم يستقر كمستطيل منتظم على السطر
-    val draw = phase(t, 0.05f, 0.45f)
-    val snap = phase(t, 0.5f, 0.68f)
-    if (snap < 1f) {
-        drawPath(
-            wave(o.x, o.x + w, o.y + hh * 0.15f, hh * 0.35f, draw),
-            DemoYellow.copy(alpha = 0.9f * (1f - snap)),
-            style = Stroke(hh * 0.9f, cap = StrokeCap.Round), blendMode = BlendMode.Multiply
-        )
-    }
-    if (snap > 0f) {
-        drawRoundRect(
-            DemoYellow.copy(alpha = snap), Offset(o.x - 4f, o.y - hh * 0.32f), Size(w + 8f, hh),
-            CornerRadius(hh * 0.32f), blendMode = BlendMode.Multiply
-        )
-    }
-}
-
-private fun DrawScope.demoToSummary(t: Float, withExcluded: Boolean) {
-    val f = page(cx = size.width * 0.3f)
-    val lines = textLines(f)
-    val lh = f[3] / 8f
-    val hh = lh * 0.62f
-    val grow = phase(t, 0.05f, 0.35f)
-    val (a, aw) = lines[1]
-    val (b, bw) = lines[4]
-    drawRoundRect(DemoYellow, Offset(a.x - 4f, a.y - hh * 0.32f), Size((aw + 8f) * grow, hh), CornerRadius(hh * 0.32f), blendMode = BlendMode.Multiply)
-    drawRoundRect(
-        if (withExcluded) DemoGreen else DemoYellow, Offset(b.x - 4f, b.y - hh * 0.32f), Size((bw + 8f) * grow, hh),
-        CornerRadius(hh * 0.32f), blendMode = BlendMode.Multiply
-    )
-    // درج الملخص على اليمين
-    val sx = size.width * 0.58f
-    val sw = size.width * 0.34f
-    val sy = size.height * 0.12f
-    drawRoundRect(Color.White, Offset(sx, sy), Size(sw, size.height * 0.76f), CornerRadius(10f))
-    drawRoundRect(Palette.Gold, Offset(sx + 10f, sy + 12f), Size(sw * 0.4f, 7f), CornerRadius(4f))
-    // السطر الأول ينتقل إلى الملخص
-    val fly = phase(t, 0.42f, 0.7f)
-    val tx = sx + 12f
-    val ty = sy + 36f
-    val x = a.x + (tx - a.x) * fly
-    val y = a.y + (ty - a.y) * fly
-    val ww = aw + (sw - 24f - aw) * fly
-    if (fly > 0f) drawRoundRect(DemoYellow.copy(alpha = 0.95f), Offset(x, y - hh * 0.3f), Size(ww, hh * 0.8f), CornerRadius(hh * 0.3f))
-    if (!withExcluded) {
-        val fly2 = phase(t, 0.55f, 0.83f)
-        val ty2 = ty + hh * 1.4f
-        if (fly2 > 0f) {
-            drawRoundRect(
-                DemoYellow.copy(alpha = 0.95f),
-                Offset(b.x + (tx - b.x) * fly2, b.y + (ty2 - b.y) * fly2 - hh * 0.3f),
-                Size(bw + (sw - 24f - bw) * fly2, hh * 0.8f), CornerRadius(hh * 0.3f)
-            )
-        }
-    } else {
-        // السطر الأخضر يبقى على الصفحة: علامة «لا» بجانبه
-        val no = phase(t, 0.55f, 0.7f)
-        if (no > 0f) {
-            val cx = b.x + bw + 22f
-            val cy = b.y + hh * 0.1f
-            val r = 11f * no
-            drawCircle(DemoRed, r + 3f, Offset(cx, cy), style = Stroke(3f))
-            drawLine(DemoRed, Offset(cx - r * 0.7f, cy + r * 0.7f), Offset(cx + r * 0.7f, cy - r * 0.7f), 3f)
-        }
-    }
-}
-
-private fun DrawScope.demoEraser(t: Float) {
-    val f = page()
-    textLines(f, 3)
-    val y = f[1] + f[3] * 0.7f
-    val x0 = f[0] + f[2] * 0.1f
-    val x1 = f[0] + f[2] * 0.9f
-    val pos = phase(t, 0.15f, 0.75f)
-    val ex = x0 + (x1 - x0) * pos
-    clipRect(left = ex, top = 0f, right = size.width, bottom = size.height) {
-        drawPath(wave(x0, x1, y, f[3] * 0.06f, 1f), DemoInk, style = Stroke(4.5f, cap = StrokeCap.Round))
-    }
-    if (t > 0.1f && t < 0.85f) {
-        drawCircle(Color.White, 18f, Offset(ex, y))
-        drawCircle(Palette.TextSecondary, 18f, Offset(ex, y), style = Stroke(2.5f))
-    }
-}
-
-private fun DrawScope.demoLaser(t: Float) {
-    page()
-    val cx = size.width / 2f
-    val cy = size.height / 2f
-    fun at(p: Float) = Offset(
-        cx + size.height * 0.36f * sin(p * 2f * PI.toFloat()),
-        cy + size.height * 0.22f * sin(p * 4f * PI.toFloat())
-    )
-    for (k in 14 downTo 1) {
-        val p = t - k * 0.012f
-        drawCircle(DemoRed.copy(alpha = 0.5f * (1f - k / 15f)), 6f * (1f - k / 18f), at(p))
-    }
-    drawCircle(DemoRed.copy(alpha = 0.25f), 16f, at(t))
-    drawCircle(DemoRed, 7f, at(t))
-}
-
-private fun DrawScope.demoShapes(t: Float) {
-    page()
-    val cx = size.width / 2f
-    val cy = size.height / 2f
-    val hw = size.height * 0.3f
-    val hh = size.height * 0.2f
-    val neat = listOf(Offset(cx - hw, cy - hh), Offset(cx + hw, cy - hh), Offset(cx + hw, cy + hh), Offset(cx - hw, cy + hh))
-    val shaky = listOf(
-        Offset(cx - hw - 8f, cy - hh + 6f), Offset(cx + hw + 5f, cy - hh - 9f),
-        Offset(cx + hw - 10f, cy + hh + 7f), Offset(cx - hw + 6f, cy + hh - 4f)
-    )
-    val draw = phase(t, 0.05f, 0.45f)
-    val snap = phase(t, 0.52f, 0.66f)
-    val pts = neat.indices.map { i ->
-        Offset(shaky[i].x + (neat[i].x - shaky[i].x) * snap, shaky[i].y + (neat[i].y - shaky[i].y) * snap)
-    }
-    val p = Path()
-    val total = 4f * draw
-    p.moveTo(pts[0].x, pts[0].y)
-    for (i in 1..4) {
-        val seg = (total - (i - 1)).coerceIn(0f, 1f)
-        if (seg <= 0f) break
-        val a = pts[i - 1]
-        val b = pts[i % 4]
-        p.lineTo(a.x + (b.x - a.x) * seg, a.y + (b.y - a.y) * seg)
-    }
-    drawPath(p, DemoInk, style = Stroke(4f, cap = StrokeCap.Round))
-}
-
-private fun DrawScope.demoNav(t: Float) {
-    val ph = size.height * 0.7f
-    val gap = ph * 1.12f
-    val shift = phase(t, 0.2f, 0.7f) * gap
-    clipRect {
-        for (k in 0..2) {
-            val pw = ph * 0.74f
-            val l = size.width / 2f - pw / 2f
-            val tp = size.height * 0.15f + k * gap - shift
-            drawRoundRect(Color.White, Offset(l, tp), Size(pw, ph), CornerRadius(6f))
-            for (i in 0 until 4) drawRoundRect(DemoLine, Offset(l + pw * 0.1f, tp + ph * (0.15f + i * 0.17f)), Size(pw * 0.7f, 6f), CornerRadius(3f))
-        }
-    }
-    val chip = Size(64f, 30f)
-    drawRoundRect(Palette.Navy, Offset(size.width * 0.82f - chip.width / 2f, size.height * 0.1f), chip, CornerRadius(15f))
-}
-
-private fun DrawScope.demoBookmark(t: Float) {
-    val f = page()
-    textLines(f)
-    val drop = phase(t, 0.15f, 0.45f)
-    val bw = f[2] * 0.12f
-    val bh = f[3] * 0.28f * drop
-    val x = f[0] + f[2] * 0.75f
-    val y = f[1]
-    if (bh > 1f) {
-        val p = Path().apply {
-            moveTo(x, y); lineTo(x + bw, y); lineTo(x + bw, y + bh)
-            lineTo(x + bw / 2f, y + bh - bw * 0.45f); lineTo(x, y + bh); close()
-        }
-        drawPath(p, Palette.Gold)
-    }
-}
-
-private fun DrawScope.demoTimer(t: Float) {
-    val cx = size.width / 2f
-    val cy = size.height / 2f
-    val r = size.height * 0.32f
-    drawCircle(Color.White, r + 10f, Offset(cx, cy))
-    drawCircle(DemoLine, r, Offset(cx, cy), style = Stroke(10f))
-    drawArc(
-        Palette.NavyText, -90f, 360f * t, false, Offset(cx - r, cy - r), Size(2 * r, 2 * r),
-        style = Stroke(10f, cap = StrokeCap.Round)
-    )
-    val a = (-90f + 360f * t) * PI.toFloat() / 180f
-    drawCircle(Palette.Gold, 9f, Offset(cx + r * cos(a), cy + r * sin(a)))
-    // زر إيقاف مؤقت
-    drawRoundRect(Palette.Navy, Offset(cx - 13f, cy - 16f), Size(9f, 32f), CornerRadius(3f))
-    drawRoundRect(Palette.Navy, Offset(cx + 4f, cy - 16f), Size(9f, 32f), CornerRadius(3f))
-}
-
-private fun DrawScope.demoImage(t: Float) {
-    val f = page()
-    textLines(f, 2)
-    val s = 0.6f + 0.4f * phase(t, 0.1f, 0.5f)
-    val a = phase(t, 0.05f, 0.3f)
-    val w = f[2] * 0.7f * s
-    val h = f[3] * 0.4f * s
-    val l = f[0] + (f[2] - w) / 2f
-    val tp = f[1] + f[3] * 0.45f
-    drawRoundRect(Color(0xFFDDEBF7).copy(alpha = a), Offset(l, tp), Size(w, h), CornerRadius(6f))
-    val m = Path().apply {
-        moveTo(l + w * 0.1f, tp + h * 0.9f); lineTo(l + w * 0.4f, tp + h * 0.4f)
-        lineTo(l + w * 0.6f, tp + h * 0.7f); lineTo(l + w * 0.75f, tp + h * 0.5f)
-        lineTo(l + w * 0.92f, tp + h * 0.9f); close()
-    }
-    drawPath(m, Color(0xFF5B8DB8).copy(alpha = a))
-    drawCircle(Palette.Gold.copy(alpha = a), h * 0.12f, Offset(l + w * 0.78f, tp + h * 0.25f))
-    drawRoundRect(Palette.Navy.copy(alpha = a), Offset(l, tp), Size(w, h), CornerRadius(6f), style = Stroke(2.5f))
-}
-
-private fun DrawScope.demoText(t: Float) {
-    val f = page()
-    val l = f[0] + f[2] * 0.1f
-    val tp = f[1] + f[3] * 0.3f
-    val w = f[2] * 0.8f
-    val h = f[3] * 0.36f
-    drawRoundRect(Palette.Navy, Offset(l, tp), Size(w, h), CornerRadius(6f), style = Stroke(2f))
-    val typed = phase(t, 0.1f, 0.8f) * 3f
-    for (i in 0 until 3) {
-        val frac = (typed - i).coerceIn(0f, 1f)
-        if (frac > 0f) drawRoundRect(DemoInk, Offset(l + 12f, tp + 16f + i * h * 0.28f), Size((w - 24f) * frac * (if (i == 2) 0.6f else 1f), 7f), CornerRadius(3f))
-    }
-}
-
-private fun DrawScope.demoAddPage(t: Float) {
-    val ph = size.height * 0.62f
-    val pw = ph * 0.74f
-    val y = (size.height - ph) / 2f
-    for (k in 0..1) {
-        drawRoundRect(Color.White, Offset(size.width * 0.18f + k * pw * 1.15f, y), Size(pw, ph), CornerRadius(6f))
-    }
-    val slide = phase(t, 0.15f, 0.55f)
-    val x = size.width + 10f - (size.width + 10f - (size.width * 0.18f + 2 * pw * 1.15f)) * slide
-    drawRoundRect(Color.White, Offset(x, y), Size(pw, ph), CornerRadius(6f))
-    drawRoundRect(Palette.Gold, Offset(x, y), Size(pw, ph), CornerRadius(6f), style = Stroke(3f))
-    drawLine(Palette.Gold, Offset(x + pw / 2f, y + ph * 0.38f), Offset(x + pw / 2f, y + ph * 0.62f), 4f, StrokeCap.Round)
-    drawLine(Palette.Gold, Offset(x + pw * 0.34f, y + ph / 2f), Offset(x + pw * 0.66f, y + ph / 2f), 4f, StrokeCap.Round)
-}
-
-private fun DrawScope.demoOcr(t: Float) {
-    val f = page()
-    val lines = textLines(f)
-    val scanY = f[1] + f[3] * phase(t, 0.05f, 0.8f)
-    for ((o, w) in lines) {
-        if (o.y < scanY) drawRoundRect(DemoInk, o, Size(w, f[3] / 8f * 0.32f), CornerRadius(4f))
-    }
-    drawLine(Palette.Gold, Offset(f[0], scanY), Offset(f[0] + f[2], scanY), 4f)
-    drawRect(Palette.Gold.copy(alpha = 0.12f), Offset(f[0], scanY - 24f), Size(f[2], 24f))
-}
-
-private fun DrawScope.demoSearch(t: Float) {
-    val f = page()
-    val lines = textLines(f)
-    val (o, w) = lines[3]
-    val found = t > 0.55f
-    if (found) {
-        drawRoundRect(Color(0x99FF9800), Offset(o.x + w * 0.3f - 4f, o.y - 6f), Size(w * 0.3f, 18f), CornerRadius(6f))
-    }
-    val p = phase(t, 0.05f, 0.55f)
-    val cx = f[0] + f[2] * (0.15f + 0.4f * p)
-    val cy = f[1] + f[3] * (0.2f + 0.25f * p)
-    drawCircle(Palette.Navy, 20f, Offset(cx, cy), style = Stroke(4f))
-    drawLine(Palette.NavyText, Offset(cx + 14f, cy + 14f), Offset(cx + 30f, cy + 30f), 6f, StrokeCap.Round)
-}
-
-private fun DrawScope.demoExport(t: Float) {
-    val move = phase(t, 0.3f, 0.7f)
-    val f = page(scale = 1f - 0.25f * move)
-    textLines(f, 4)
-    drawRoundRect(DemoYellow, Offset(f[0] + f[2] * 0.08f, f[1] + f[3] * 0.3f), Size(f[2] * 0.6f, 12f), CornerRadius(6f), blendMode = BlendMode.Multiply)
-    val tag = phase(t, 0.55f, 0.75f)
-    if (tag > 0f) {
-        val w = f[2] * 0.55f
-        drawRoundRect(DemoRed.copy(alpha = tag), Offset(f[0] + f[2] - w * 0.8f, f[1] + f[3] * 0.72f), Size(w, 30f), CornerRadius(6f))
-    }
-    val ay = size.height * (0.2f + 0.5f * move)
-    drawLine(Palette.NavyText, Offset(size.width * 0.85f, ay - 30f), Offset(size.width * 0.85f, ay + 10f), 5f, StrokeCap.Round)
-    drawLine(Palette.NavyText, Offset(size.width * 0.85f - 12f, ay - 2f), Offset(size.width * 0.85f, ay + 12f), 5f, StrokeCap.Round)
-    drawLine(Palette.NavyText, Offset(size.width * 0.85f + 12f, ay - 2f), Offset(size.width * 0.85f, ay + 12f), 5f, StrokeCap.Round)
-}
-
-private fun DrawScope.demoUndo(t: Float) {
-    val f = page()
-    textLines(f, 3)
-    val y = f[1] + f[3] * 0.72f
-    val prog = if (t < 0.45f) phase(t, 0.05f, 0.4f) else 1f - phase(t, 0.55f, 0.8f)
-    drawPath(
-        wave(f[0] + f[2] * 0.1f, f[0] + f[2] * 0.9f, y, f[3] * 0.06f, prog),
-        DemoInk, style = Stroke(4.5f, cap = StrokeCap.Round)
-    )
-    if (t > 0.48f && t < 0.85f) {
-        val cx = size.width * 0.85f
-        val cy = size.height * 0.25f
-        drawArc(Palette.Gold, 200f, 260f, false, Offset(cx - 18f, cy - 18f), Size(36f, 36f), style = Stroke(5f, cap = StrokeCap.Round))
-    }
-}
-
-private fun DrawScope.demoZoom(t: Float) {
-    val z = 1f + 0.5f * sin(t * PI.toFloat()).let { it * it }
-    withTransform({ scale(z, z, Offset(size.width / 2f, size.height / 2f)) }) {
-        val f = page()
-        textLines(f)
-    }
-}
-
-private fun DrawScope.demoFit(t: Float) {
-    val fit = phase(t, 0.2f, 0.55f) * (1f - phase(t, 0.8f, 0.95f))
-    val s = 1.5f - 0.5f * fit
-    clipRect {
-        withTransform({ scale(s, s, Offset(size.width / 2f, size.height / 2f)) }) {
-            val f = page()
-            textLines(f)
-        }
-    }
-    val c = 22f
-    val m = 10f
-    listOf(
-        Offset(m, m) to Offset(1f, 1f), Offset(size.width - m, m) to Offset(-1f, 1f),
-        Offset(m, size.height - m) to Offset(1f, -1f), Offset(size.width - m, size.height - m) to Offset(-1f, -1f)
-    ).forEach { (p, d) ->
-        drawLine(Palette.Gold, p, Offset(p.x + c * d.x, p.y), 4f, StrokeCap.Round)
-        drawLine(Palette.Gold, p, Offset(p.x, p.y + c * d.y), 4f, StrokeCap.Round)
-    }
-}
-
-private fun DrawScope.demoFocus(t: Float) {
-    val hide = phase(t, 0.3f, 0.55f) * (1f - phase(t, 0.85f, 0.98f))
-    val f = page(scale = 0.86f + 0.14f * hide)
-    textLines(f)
-    val a = 1f - hide
-    if (a > 0f) {
-        drawRoundRect(Color.White.copy(alpha = a), Offset(size.width * 0.15f, 6f), Size(size.width * 0.7f, 22f), CornerRadius(11f))
-        drawRoundRect(Palette.Navy.copy(alpha = a), Offset(size.width * 0.18f, 13f), Size(size.width * 0.3f, 8f), CornerRadius(4f))
-        drawCircle(Color.White.copy(alpha = a), 14f, Offset(22f, size.height / 2f))
-        drawCircle(Color.White.copy(alpha = a), 14f, Offset(size.width - 22f, size.height / 2f))
-    }
-    // المؤقت يبقى ظاهرًا
-    drawRoundRect(Color.White, Offset(size.width - 92f, size.height - 34f), Size(80f, 24f), CornerRadius(12f))
-    drawRoundRect(Palette.Navy, Offset(size.width - 82f, size.height - 26f), Size(40f, 8f), CornerRadius(4f))
-}
-
-private fun DrawScope.demoCards(t: Float) {
-    val flip = phase(t, 0.3f, 0.6f) * (1f - phase(t, 0.85f, 0.98f))
-    val sx = abs(cos(flip * PI.toFloat()))
-    val back = flip > 0.5f
-    val w = size.width * 0.5f
-    val h = size.height * 0.7f
-    val cx = size.width / 2f
-    val l = cx - w * sx / 2f
-    val tp = (size.height - h) / 2f
-    drawRoundRect(if (back) Color(0xFFFFF8E7) else Color.White, Offset(l, tp), Size(w * sx, h), CornerRadius(14f))
-    drawRoundRect(if (back) Palette.Gold else DemoLine, Offset(l, tp), Size(w * sx, h), CornerRadius(14f), style = Stroke(2.5f))
-    if (sx > 0.3f) {
-        if (!back) {
-            drawRoundRect(Palette.Navy, Offset(cx - w * sx * 0.3f, tp + h * 0.45f), Size(w * sx * 0.6f, 12f), CornerRadius(6f))
-        } else {
-            drawRoundRect(Palette.Gold, Offset(cx - w * sx * 0.15f, tp + h * 0.2f), Size(w * sx * 0.3f, 6f), CornerRadius(3f))
-            for (i in 0 until 3) drawRoundRect(DemoLine, Offset(cx - w * sx * 0.35f, tp + h * (0.4f + i * 0.14f)), Size(w * sx * 0.7f, 7f), CornerRadius(3f))
-        }
-    }
-}
-
 // ---------------------------------------------------------------- التذكير اليومي
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -1942,93 +1471,6 @@ private fun ReminderRow() {
             dismissButton = { androidx.compose.material3.TextButton(onClick = { picking = false }) { Text(L("إلغاء", "Cancel")) } }
         )
     }
-}
-
-// ---------------------------------------------------------------- رسوم الأدوات الجديدة
-
-private fun DrawScope.demoLasso(t: Float) {
-    val f = page()
-    val cx = f[0] + f[2] * 0.5f
-    val cy = f[1] + f[3] * 0.45f
-    val shift = phase(t, 0.6f, 0.85f) * f[2] * 0.12f
-    // كتابة داخل الحلقة
-    drawPath(wave(cx - f[2] * 0.22f + shift, cx + f[2] * 0.22f + shift, cy, f[3] * 0.04f, 1f), DemoInk, style = Stroke(4f, cap = StrokeCap.Round))
-    // الحلقة ترسم نفسها ثم يظهر الإطار
-    val loop = phase(t, 0.05f, 0.45f)
-    val p = Path()
-    val n = 48
-    for (i in 0..(n * loop).toInt()) {
-        val a = i / n.toFloat() * 2f * PI.toFloat()
-        val x = cx + f[2] * 0.3f * cos(a)
-        val y = cy + f[3] * 0.12f * sin(a)
-        if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
-    }
-    if (t < 0.5f) drawPath(p, Palette.Navy, style = Stroke(2.5f, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(9f, 7f))))
-    else {
-        val l = cx - f[2] * 0.25f + shift
-        drawRect(Palette.Navy, Offset(l, cy - f[3] * 0.07f), Size(f[2] * 0.5f, f[3] * 0.14f),
-            style = Stroke(2f, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(9f, 7f))))
-        drawCircle(Palette.Navy, 7f, Offset(l + f[2] * 0.5f, cy + f[3] * 0.07f))
-    }
-}
-
-private fun DrawScope.demoSticky(t: Float) {
-    val f = page()
-    textLines(f)
-    val open = phase(t, 0.3f, 0.5f) * (1f - phase(t, 0.82f, 0.95f))
-    val ix = f[0] + f[2] * 0.72f
-    val iy = f[1] + f[3] * 0.1f
-    val s = f[2] * 0.14f
-    drawRoundRect(Color(0xFFFFE27A), Offset(ix, iy), Size(s, s), CornerRadius(6f))
-    if (open > 0f) {
-        val w = size.width * 0.42f * open
-        val h = size.height * 0.5f * open
-        val l = size.width * 0.55f - w / 2f
-        val tp = size.height * 0.3f
-        drawRoundRect(Color(0xFFFFF3B8), Offset(l, tp), Size(w, h), CornerRadius(10f))
-        for (i in 0 until 3) {
-            drawRoundRect(Color(0xFF6B4E00).copy(alpha = 0.6f * open), Offset(l + 14f, tp + 16f + i * h * 0.26f), Size((w - 28f).coerceAtLeast(0f), 6f), CornerRadius(3f))
-        }
-    }
-}
-
-private fun DrawScope.demoZoomWin(t: Float) {
-    val f = page(cx = size.width * 0.25f, scale = 0.9f)
-    textLines(f, 3)
-    // المنطقة على الصفحة
-    val bx = f[0] + f[2] * 0.15f
-    val by = f[1] + f[3] * 0.62f
-    val bw = f[2] * 0.6f
-    val bh = f[3] * 0.12f
-    drawRect(Palette.Gold, Offset(bx, by), Size(bw, bh), style = Stroke(2f))
-    val prog = phase(t, 0.1f, 0.75f)
-    // النافذة المكبّرة
-    val px = size.width * 0.5f
-    val py = size.height * 0.3f
-    val pw = size.width * 0.46f
-    val ph = size.height * 0.42f
-    drawRoundRect(Color.White, Offset(px, py), Size(pw, ph), CornerRadius(10f))
-    drawRoundRect(Palette.Gold, Offset(px, py), Size(pw, ph), CornerRadius(10f), style = Stroke(2.5f))
-    drawPath(wave(px + pw * 0.08f, px + pw * 0.92f, py + ph * 0.55f, ph * 0.14f, prog), DemoInk, style = Stroke(5f, cap = StrokeCap.Round))
-    drawPath(wave(bx + bw * 0.08f, bx + bw * 0.92f, by + bh * 0.55f, bh * 0.14f, prog), DemoInk, style = Stroke(1.6f, cap = StrokeCap.Round))
-}
-
-private fun DrawScope.demoNight(t: Float) {
-    val dark = phase(t, 0.25f, 0.45f) * (1f - phase(t, 0.85f, 0.98f))
-    val f = page()
-    drawRoundRect(Color(0xFF1E232B).copy(alpha = dark), Offset(f[0], f[1]), Size(f[2], f[3]), CornerRadius(6f))
-    val lineCol = Color(
-        DemoLine.red + (0.85f - DemoLine.red) * dark,
-        DemoLine.green + (0.87f - DemoLine.green) * dark,
-        DemoLine.blue + (0.9f - DemoLine.blue) * dark
-    )
-    val lines = textLines(f, 6, lineCol)
-    val (o, w) = lines[2]
-    val hh = f[3] / 8f * 0.62f
-    drawRoundRect(
-        Color(0xFFFFE066).copy(alpha = 0.55f + 0.2f * (1f - dark)), Offset(o.x - 4f, o.y - hh * 0.32f), Size(w + 8f, hh),
-        CornerRadius(hh * 0.32f), blendMode = if (dark > 0.5f) BlendMode.Screen else BlendMode.Multiply
-    )
 }
 
 /** خيارات المؤقت: المراحل، والتنبيه، والنافذة خارج التطبيق. */

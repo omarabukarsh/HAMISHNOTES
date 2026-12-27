@@ -426,6 +426,8 @@ object AppController {
     fun setAccount(email: String, name: String?) {
         accountEmail = email
         accountName = name
+        // أول فتح للتطبيق فقط: جولة التعريف تبدأ في المكتبة
+        if (!loginSeen) AppTour.begin()
         loginSeen = true
         prefs.edit().putString("acct_email", email).putString("acct_name", name).putBoolean("login_seen", true).apply()
         Premium.onAccountChanged()
@@ -440,6 +442,7 @@ object AppController {
     }
 
     fun skipLogin() {
+        if (!loginSeen) AppTour.begin()
         loginSeen = true
         prefs.edit().putBoolean("login_seen", true).apply()
     }
@@ -1491,6 +1494,7 @@ object AppController {
         accountEmail = prefs.getString("acct_email", null)
         accountName = prefs.getString("acct_name", null)
         loginSeen = prefs.getBoolean("login_seen", false)
+        AppTour.load(prefs)
         try {
             val arr = org.json.JSONArray(prefs.getString("folders", "[]") ?: "[]")
             for (i in 0 until arr.length()) folders.add(arr.getString(i))
@@ -1632,7 +1636,7 @@ object AppController {
     val tabStrip: Boolean get() = openAsTabs && tabs.isNotEmpty()
 
     /** المستند الذي اكتمل ظهوره (بعد زوال غطاء الانتقال)، ومتى ضُغط تبويبه. */
-    @Volatile var shownTab: String? = null
+    var shownTab by mutableStateOf<String?>(null)
     private var activatedAt = 0L
     private var switchSave: Job? = null
 

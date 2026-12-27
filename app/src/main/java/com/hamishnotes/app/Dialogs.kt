@@ -81,7 +81,8 @@ fun AppDialog(
     icon: Int,
     title: String,
     subtitle: String? = null,
-    confirm: String,
+    /** null = بلا أزرار سفلية (الاختيار من المحتوى نفسه، والإغلاق من ✕). */
+    confirm: String?,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     confirmEnabled: Boolean = true,
@@ -117,6 +118,7 @@ fun AppDialog(
                 Spacer(Modifier.height(18.dp))
                 content()
             }
+            if (confirm == null) return@Column
             Spacer(Modifier.height(20.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 DlgButton(dismissLabel, primary = false, modifier = Modifier.weight(1f), onClick = onDismissButton)

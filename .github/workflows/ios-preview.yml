@@ -14,7 +14,7 @@ on:
         default: "all"
 
 concurrency:
-  group: ios-preview-${{ github.ref }}
+  group: ios-preview-${{ github.ref }}-${{ inputs.shots }}
   cancel-in-progress: true
 
 jobs:

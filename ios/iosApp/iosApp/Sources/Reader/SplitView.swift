@@ -243,7 +243,8 @@ struct SplitReaders: View {
                         .frame(width: 40, height: 40).contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("split-close")
-                .padding(.top, joined ? barH : 0)
+                // تحت شريط القلم وأدوات الإدراج الطافية فلا تغطيه
+                .padding(.top, joined ? barH + 62 : 0)
                 Spacer()
             }
         }
@@ -254,6 +255,7 @@ struct SplitReaders: View {
         .gesture(DragGesture(coordinateSpace: .global)
             .updating($drag) { v, st, _ in st = v.translation.width }
             .onEnded { v in frac = max(0.25, min(0.75, frac + v.translation.width / max(1, w))) })
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("split-divider")
     }
 }

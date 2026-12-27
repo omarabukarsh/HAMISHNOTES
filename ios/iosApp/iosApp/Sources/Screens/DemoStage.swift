@@ -103,9 +103,13 @@ struct DemoStage {
     }
 
     func icon(_ name: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat = 17, _ color: Color = .white) {
-        var im = g.resolve(Image(name).renderingMode(.template))
-        im.shading = .color(color)
-        g.draw(im, in: CGRect(x: x - size / 2, y: y - size / 2, width: size, height: size))
+        // shading للصورة المحلولة يبقى على لون أول استعمال للأيقونة نفسها: اللون يُملأ فوق شكلها في طبقة
+        let r = CGRect(x: x - size / 2, y: y - size / 2, width: size, height: size)
+        g.drawLayer { l in
+            l.draw(Image(name).renderingMode(.template), in: r)
+            l.blendMode = .sourceIn
+            l.fill(Path(r.insetBy(dx: -1, dy: -1)), with: .color(color))
+        }
     }
 
     // ------------------------------------------------ نسخ من المسرح

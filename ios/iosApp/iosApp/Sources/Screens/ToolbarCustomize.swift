@@ -165,7 +165,7 @@ struct ToolbarCustomizeSheet: View {
     private func toolRow(_ t: ToolInfo, _ on: Bool) -> some View {
         HStack(spacing: 12) {
             PhIcon(t.icon, Palette.textPrimary, 19).frame(width: 24, height: 32)
-            Text(t.name).font(Fonts.sans(13.5, .bold)).foregroundColor(Palette.textPrimary).lineLimit(1).minimumScaleFactor(0.8)
+            Text(t.name).font(Fonts.sans(13.5, .bold)).foregroundColor(Palette.textPrimary).lineLimit(2).minimumScaleFactor(0.9)
             Spacer(minLength: 4)
             rowControl(t)
         }
@@ -248,22 +248,25 @@ struct ToolbarCustomizeSheet: View {
         let light = ThemeState.light
         let stage = light ? [Color(hex: 0xFFE9EDF3), Color(hex: 0xFFDDE3EC)] : [Color(hex: 0xFF15171C), Color(hex: 0xFF101114)]
         let stageShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let bar = HStack(spacing: 4) {
+            ForEach(Array(onBar.enumerated()), id: \.element.id) { i, t in
+                if i == essentialsOnBar { Rectangle().fill(Palette.chromeLine).frame(width: 1, height: 24).padding(.horizontal, 4) }
+                PhIcon(t.icon, i == 0 ? Palette.chromeOnChip : Palette.chromeFg, 20).frame(width: 38, height: 38)
+                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(i == 0 ? Palette.chromeChip : Color.clear))
+            }
+            if hasInsert {
+                Rectangle().fill(Palette.chromeLine).frame(width: 1, height: 24).padding(.horizontal, 4)
+                PhIcon("ph_caret_down", Palette.chromeFg, 18).frame(width: 38, height: 38)
+            }
+        }
+        .padding(.horizontal, 8).padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Palette.chromeBg).shadow(color: .black.opacity(0.12), radius: 6, y: 2))
+        .padding(4)
         return VStack(spacing: 8) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 4) {
-                        ForEach(Array(onBar.enumerated()), id: \.element.id) { i, t in
-                            if i == essentialsOnBar { Rectangle().fill(Palette.chromeLine).frame(width: 1, height: 24).padding(.horizontal, 4) }
-                            PhIcon(t.icon, i == 0 ? Palette.chromeOnChip : Palette.chromeFg, 20).frame(width: 38, height: 38)
-                                .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(i == 0 ? Palette.chromeChip : Color.clear))
-                        }
-                        if hasInsert {
-                            Rectangle().fill(Palette.chromeLine).frame(width: 1, height: 24).padding(.horizontal, 4)
-                            PhIcon("ph_caret_down", Palette.chromeFg, 18).frame(width: 38, height: 38)
-                        }
-                    }
-                    .padding(.horizontal, 8).padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Palette.chromeBg).shadow(color: .black.opacity(0.12), radius: 6, y: 2))
-                    .padding(4)
+                // في الوسط، ويُمرَّر إن كثرت الأدوات
+                ViewThatFits(in: .horizontal) {
+                    bar
+                    ScrollView(.horizontal, showsIndicators: false) { bar }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 Text(L("معاينة حية", "Live preview")).font(Fonts.sans(12)).foregroundColor(Palette.textSecondary)

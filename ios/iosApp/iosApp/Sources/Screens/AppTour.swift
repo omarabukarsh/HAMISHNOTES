@@ -218,7 +218,7 @@ struct AppTourLayer: View {
         return keys.compactMap { k in
             guard var r = tour.rects[k] else { return nil }
             // قائمة مواضيع طويلة: أولها فقط
-            if k == "topics" { r.size.height = min(r.height, 200) }
+            if k == "topics" { r.size.height = min(r.height, 182) }
             return r
         }
     }

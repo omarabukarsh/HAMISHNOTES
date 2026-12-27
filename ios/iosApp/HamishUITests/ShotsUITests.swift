@@ -751,8 +751,10 @@ final class ShotsUITests: XCTestCase {
             sleep(2)
             XCTAssertNotEqual(second(), "", "الملصق لم يصل إلى المستند الثاني \(tag)")
             save("385-split-dropped" + tag)
-            el(a, "tray-close").tap()
+            // الفاصل تحته يجعل isHittable خطأ: لمسة حقيقية في مكانه
+            el(a, "tray-close").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             sleep(1)
+            XCTAssertFalse(el(a, "tray-close").exists, "زر إغلاق الدرج لا يعمل فوق الفاصل")
             // الملصق المحدد في الثاني يُسحب إلى الأول: الأصل يبقى
             let kept = second()
             let from = a.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5))
@@ -763,8 +765,7 @@ final class ShotsUITests: XCTestCase {
             sleep(1)
             save("387-split-copied" + tag)
             XCTAssertEqual(second(), kept, "الأصلية تغيّرت")
-            // التراجع بعد لمس الثاني يعمل عليه وحده
-            el(a, "split-close").tap()
+            el(a, "split-close").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             sleep(2)
             XCTAssertFalse(el(a, "split-close").exists)
             save("388-split-closed" + tag)

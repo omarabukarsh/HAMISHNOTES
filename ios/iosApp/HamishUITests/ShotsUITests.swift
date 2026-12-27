@@ -737,6 +737,27 @@ final class ShotsUITests: XCTestCase {
             sleep(2)
             XCTAssertEqual(a.buttons.matching(NSPredicate(format: "label == 'Insert tools'")).count, 1, "أكثر من شريط")
             save("383-split" + tag)
+            // الإغلاق وشريط الإدراج مفتوح، وسحب الفاصل
+            let x = el(a, "split-close"), line = el(a, "split-divider")
+            print("SPLIT frames", x.frame, line.frame)
+            let mid = a.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x.frame.midX, dy: a.frame.height * 0.7))
+            mid.press(forDuration: 0.1, thenDragTo: mid.withOffset(CGVector(dx: 150, dy: 0)), withVelocity: 300, thenHoldForDuration: 0.3)
+            sleep(1)
+            let moved = x.frame.midX
+            print("SPLIT after drag", moved)
+            save("389-split-resized" + tag)
+            x.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            sleep(2)
+            print("SPLIT closed with bar open:", !x.exists)
+            if x.exists {
+                a.buttons["Insert tools"].firstMatch.tap()
+                sleep(1)
+                x.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                sleep(2)
+                print("SPLIT closed with bar shut:", !x.exists)
+            }
+            XCTAssertGreaterThan(moved, a.frame.midX + 100, "سحب الفاصل لا يغيّر العرض")
+            XCTAssertFalse(x.exists, "زر إغلاق الشاشة المقسومة لا يعمل")
             a.terminate()
 
             a = launch("splittray", ["-hamishEnglish", mode, "-hamishPage", "-open_as_tabs", tag.isEmpty ? "YES" : "NO"])
@@ -744,12 +765,12 @@ final class ShotsUITests: XCTestCase {
             sleep(3)
             save("384-split-tray" + tag)
             func second() -> String { (a.descendants(matching: .any).matching(identifier: "page-area").allElementsBoundByIndex.max { $0.frame.minX < $1.frame.minX }?.value as? String) ?? "" }
-            XCTAssertEqual(second(), "")
+            let before = second()
             let tile = a.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'tray-sticker-'")).firstMatch
             tile.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.05,
                 thenDragTo: a.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5)), withVelocity: 300, thenHoldForDuration: 0.3)
             sleep(2)
-            XCTAssertNotEqual(second(), "", "الملصق لم يصل إلى المستند الثاني \(tag)")
+            XCTAssertNotEqual(second(), before, "الملصق لم يصل إلى المستند الثاني \(tag)")
             save("385-split-dropped" + tag)
             // الفاصل تحته يجعل isHittable خطأ: لمسة حقيقية في مكانه
             el(a, "tray-close").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()

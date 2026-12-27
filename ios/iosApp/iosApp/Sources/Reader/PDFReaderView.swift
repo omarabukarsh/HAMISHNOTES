@@ -128,8 +128,6 @@ final class ReaderHostView: UIView {
 
     /// أول لمسة: الصفحة الحية هي التي تستجيب.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        // الشاشة المقسومة: آخر مستند لُمس
-        if event?.type == .touches, let d = docId { SplitTouch.began(d) }
         if event?.type == .touches, cover != nil {
             buildNow()
             dropCover()

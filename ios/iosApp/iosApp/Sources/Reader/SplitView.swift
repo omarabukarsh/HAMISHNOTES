@@ -124,6 +124,18 @@ final class TouchEndRecognizer: UIGestureRecognizer {
         state = .failed
     }
 
+    /// اللمسة التي وصلت إلى الصفحة نفسها وحدها: لمس الشريط أو لوحاته فوق صفحة لا ينقل الشريط إليها.
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        var v = touches.first?.view
+        while let x = v {
+            if let h = x as? ReaderHostView {
+                if let d = h.docId { SplitTouch.began(d) }
+                return
+            }
+            v = x.superview
+        }
+    }
+
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { check(event) }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { check(event) }
     override func canPrevent(_ g: UIGestureRecognizer) -> Bool { false }
@@ -234,7 +246,8 @@ struct SplitReaders: View {
     private func divider(_ w: CGFloat) -> some View {
         let light = ThemeState.light
         return ZStack {
-            light ? Color(hex: 0xFFC5D3E8) : Color(hex: 0xFF26282E)
+            // زر الإغلاق أعرض من الخط: لون الخط بعرضه هو لا بعرض الزر
+            (light ? Color(hex: 0xFFC5D3E8) : Color(hex: 0xFF26282E)).frame(width: 10)
             Capsule().fill(light ? Color(hex: 0xFF8495B5) : Color(hex: 0xFF8A8F99)).frame(width: 4, height: 44)
             VStack {
                 Button { app.closeSplit() } label: {

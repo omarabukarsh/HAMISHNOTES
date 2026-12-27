@@ -234,7 +234,7 @@ struct SplitReaders: View {
                 }
             }
             if joined, let s = app.session(app.focusId) {
-                ReaderScreen(session: s, part: .chrome, onBar: { barH = $0 })
+                ReaderScreen(session: s, part: .chrome, onBar: { barH = $0 }).zIndex(2)
             }
         }
     }
@@ -262,8 +262,8 @@ struct SplitReaders: View {
             }
         }
         .frame(width: 10)
-        // مساحة لمس أوسع من الخط المرسوم
-        .contentShape(Rectangle().inset(by: -8))
+        // مساحة لمس أوسع من الخط المرسوم (للمس وحده: وإلا أخذ زر الإغلاق إطار الفاصل كله في VoiceOver)
+        .contentShape(.interaction, Rectangle().inset(by: -8))
         .zIndex(1)
         .gesture(DragGesture(coordinateSpace: .global)
             .updating($drag) { v, st, _ in st = v.translation.width }

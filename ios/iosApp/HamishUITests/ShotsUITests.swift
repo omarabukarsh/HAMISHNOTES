@@ -746,16 +746,10 @@ final class ShotsUITests: XCTestCase {
             let moved = x.frame.midX
             print("SPLIT after drag", moved)
             save("389-split-resized" + tag)
+            print("SPLIT close", x.frame, "insert hittable", a.buttons["Insert tools"].firstMatch.isHittable)
+            XCTAssertLessThan(x.frame.height, 60, "إطار زر الإغلاق هو إطار الفاصل")
             x.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             sleep(2)
-            print("SPLIT closed with bar open:", !x.exists)
-            if x.exists {
-                a.buttons["Insert tools"].firstMatch.tap()
-                sleep(1)
-                x.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-                sleep(2)
-                print("SPLIT closed with bar shut:", !x.exists)
-            }
             XCTAssertGreaterThan(moved, a.frame.midX + 100, "سحب الفاصل لا يغيّر العرض")
             XCTAssertFalse(x.exists, "زر إغلاق الشاشة المقسومة لا يعمل")
             a.terminate()

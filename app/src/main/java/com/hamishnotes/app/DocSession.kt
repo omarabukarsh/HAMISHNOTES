@@ -1350,6 +1350,9 @@ class DocSession(entry: DocEntry) {
         images = images + (page to list.map { if (it.id == imageId) transform(it) else it })
     }
 
+    /** الصور كما كانت عند beginEdit: العنصر يعود إلى مكانه، ولا خطوة تراجع بعدها. */
+    fun revertImages() { snapshot?.let { images = it.images } }
+
     fun deleteSelectedImage() {
         val imageId = selectedImageId ?: return
         val page = images.entries.firstOrNull { e -> e.value.any { it.id == imageId } }?.key

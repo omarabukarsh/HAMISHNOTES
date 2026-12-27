@@ -167,7 +167,7 @@ fun StickyBar() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // اللون: نقرة تختاره (ثم نقرة على الصفحة)، أو ضغطة مطوّلة وسحب إلى المكان على الصفحة
-                val session = AppController.tabs.firstOrNull { it.id == AppController.activeId }
+                val session = AppController.tabs.firstOrNull { it.id == AppController.focusedId }
                 StickyColors.forEach { col ->
                     val sel = PenPrefs.stickyColor == col
                     val payload = remember(col) { TrayPayload.Sticky(col) }

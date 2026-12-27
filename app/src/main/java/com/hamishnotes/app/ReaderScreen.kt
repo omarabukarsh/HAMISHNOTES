@@ -220,14 +220,6 @@ fun ReaderScreen(session: DocSession) {
     }
 }
 
-/** هل تظهر نافذة التسجيل في هذا القارئ؟ مع الشاشة المقسومة قارئان، والنافذة في واحد منهما فقط. */
-internal fun showsRecording(id: String, recording: String?, active: String?, split: String?): Boolean = when {
-    recording == null -> false
-    split == null || recording == id -> true
-    recording == active || recording == split -> false
-    else -> id == active
-}
-
 /** أعلى منطقة الصفحات في آخر مستند عُرض: الصفحة تظهر أثناء الفتح في مكانها نفسه فلا تتحرك بعده. */
 internal object PagesTop {
     private val prefs by lazy { AppController.appContext.getSharedPreferences("hamish_ui", android.content.Context.MODE_PRIVATE) }
@@ -252,6 +244,7 @@ internal fun OpeningPage(s: DocSession, doc: PdfDoc?) {
     val density = LocalDensity.current
     val widthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val night = AppController.nightPages
+    val split = LocalSplitPane.current
     val pic = s.openingPictureNow()?.takeIf { it.page == s.openingPage() }
     val first = s.openingPage().coerceIn(0, maxOf(0, (doc?.count ?: Int.MAX_VALUE) - 1))
     var myTop by remember { mutableStateOf(0f) }
@@ -306,7 +299,7 @@ internal fun OpeningPage(s: DocSession, doc: PdfDoc?) {
                 }
             }
             if (pic != null) drawPicture(pic, Offset(pad, bar + pad), pageW)
-            if (FloatBar.on) { if (!AppController.focusMode) drawFloatBar(bar) } else if (bar > 0f) drawRect(rail, size = androidx.compose.ui.geometry.Size(size.width, bar))
+            if (FloatBar.on) { if (!AppController.focusMode && !split) drawFloatBar(bar) } else if (bar > 0f) drawRect(rail, size = androidx.compose.ui.geometry.Size(size.width, bar))
         }
         if (pic == null) CircularProgressIndicator(Modifier.align(Alignment.BottomCenter).padding(24.dp).size(28.dp), strokeWidth = 3.dp)
     }
@@ -355,14 +348,10 @@ private fun ReaderContent(s: DocSession) {
             }
     }
     val context = LocalContext.current
-    val docSaver = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/pdf")
-    ) { uri: Uri? -> if (uri != null) c.exportDocument(context, s, uri) }
     val summarySaver = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/pdf")
     ) { uri: Uri? -> if (uri != null) c.exportSummary(context, s, uri) }
     val safeTitle = s.title.replace(Regex("[\\\\/:*?\"<>|]"), "-").trim().ifEmpty { L("مستند", "Document") }
-    val exportDoc: () -> Unit = { docSaver.launch(L("$safeTitle - مع التعليقات.pdf", "{1} - annotated.pdf", safeTitle)) }
     val exportSummary: () -> Unit = {
         if (s.allMarks().isEmpty()) c.say(MsgKind.ERROR, L("لا توجد ملخصات لحفظها بعد", "No summaries to save yet"))
         else summarySaver.launch(L("ملخص $safeTitle.pdf", "Summary {1}.pdf", safeTitle))
@@ -380,47 +369,18 @@ private fun ReaderContent(s: DocSession) {
     val inset = if (float && !c.focusMode) FloatBar.height(screen.density) else 0
     // مع شريط التصدير تنزل الأشرطة الأخرى تحته، ولا تتحرك الصفحة
     var topGroup by remember { mutableIntStateOf(0) }
-    val topBars: @Composable () -> Unit = {
-              // حجم أشرطة الأدوات (من الإعدادات): كثافة مكبّرة/مصغّرة لهذه الأشرطة فقط
-              val baseDensity = androidx.compose.ui.platform.LocalDensity.current
-              // المظهر الفاتح: الشريط العلوي (تبويبات + أدوات) على لون واحد ينتهي أسفل شريط الأدوات مباشرة
-              Box(if (float) Modifier.fillMaxWidth().onSizeChanged { FloatBar.measured(it.height) } else Modifier.fillMaxWidth().background(Palette.ChromeRail)) {
-              androidx.compose.runtime.CompositionLocalProvider(
-                  androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
-                      baseDensity.density * UiPrefs.toolbarScale, baseDensity.fontScale
-                  )
-              ) {
-                ReaderTopBar(s, pdf.count, exportDoc, exportSummary)
-              }
-              }
-                c.exporting?.let { ExportStatusBar(it) }
-    }
+    // مستندان جنبًا إلى جنب: الأشرطة واحدة فوق الاثنين (SplitReaders)، وهنا الصفحات ولوحاتها فقط
+    val split = LocalSplitPane.current
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().background(Palette.ReaderDesk)) {
-            if (!c.focusMode && !float) topBars()
+            if (!split && !c.focusMode && !float) ReaderChrome(s, pdf.count)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 PageArea(s, pdf, inset, exportSummary)
                 Box(Modifier.fillMaxSize().padding(top = with(screen) { (if (inset > 0) maxOf(inset, topGroup) else 0).toDp() })) {
-                // الأشرطة العائمة فوق الصفحة (دالة مستقلة: تحريكها لا يعيد بناء الصفحات)
-                // البحث يظهر حتى في وضع القراءة والتركيز
-                if ((!c.focusMode && !c.readOnly) || s.searchOpen) FloatingBars(s, pdf.count, Modifier.align(Alignment.TopCenter))
-                // نافذة التراجع والإعادة: عائمة في أقصى اليسار دائمًا (في العربية والإنجليزية)
-                // في الهاتف: فوق الشريط السفلي يسارًا، قرب الإبهام
                 val phone = isPhoneWidth()
                 // الهاتف: قائمة ⋮ تغطي الشريط السفلي، فيختفي تحتها شريط القلم والتراجع ورقم الصفحة
                 val menuCovers = phone && s.pageMenuOpen
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = undoWindowShown(s) && !(phone && c.readOnly) && !menuCovers,
-                    modifier = if (phone) Modifier.align(androidx.compose.ui.AbsoluteAlignment.BottomLeft).padding(bottom = PHONE_DOCK_SPACE - 18.dp)
-                        else Modifier.align(androidx.compose.ui.AbsoluteAlignment.TopLeft),
-                    enter = fadeIn(tween(Motion.ENTER)), exit = fadeOut(tween(Motion.EXIT))
-                ) { UndoRedoWindow(s) }
-                // الهاتف: أدوات الكتابة في شريط سفلي عائم قرب الإبهام
-                if (phone && !c.focusMode && !c.readOnly && !menuCovers) PhoneDock(s, Modifier.align(Alignment.BottomCenter))
-                // نافذة مؤقت الدراسة العائمة (تُسحب إلى أي مكان فوق الصفحة)
-                if (!c.focusMode) FloatingTimerWindow()
-                // نافذة التسجيل العائمة، ومع الشاشة المقسومة تظهر مرة واحدة: في مستند التسجيل إن كان ظاهرًا
-                if (!c.focusMode && showsRecording(s.id, AudioNotes.recordingDoc, c.activeId, c.splitId)) FloatingRecordingWindow()
+                if (!split) ReaderFloats(s, pdf.count)
                 // رقم الصفحة في نافذة عائمة صغيرة (تُسحب، وتبهت حين لا تمرير)
                 if (!c.focusMode && !menuCovers) PageIndicator(s, pdf.count)
                 // نسبة التكبير: تظهر في الزاوية اليمنى السفلى أثناء التكبير والتصغير فقط، وتختفي بعد ثانيتين
@@ -428,7 +388,7 @@ private fun ReaderContent(s: DocSession) {
                 // علامات نتائج البحث على حافة الشاشة
                 SearchHitRail(s)
                 }
-                if (float && !c.focusMode) Column(Modifier.fillMaxWidth().onSizeChanged { topGroup = it.height }) { topBars() }
+                if (!split && float && !c.focusMode) Column(Modifier.fillMaxWidth().onSizeChanged { topGroup = it.height }) { ReaderChrome(s, pdf.count) }
             }
             // نافذة الكتابة المكبّرة
             if (s.zoomBox != null && !c.focusMode) ZoomPanel(s, pdf)
@@ -443,7 +403,7 @@ private fun ReaderContent(s: DocSession) {
             )
         }
         // رجوع بعد تتبّع رابط
-        c.linkBack?.let { (backId, backPage) ->
+        c.linkBack?.takeIf { !split || s.id == c.focusedId }?.let { (backId, backPage) ->
             run {
                 val backName = c.library.firstOrNull { it.id == backId }?.name ?: ""
                 Row(
@@ -461,8 +421,10 @@ private fun ReaderContent(s: DocSession) {
             }
         }
         // درج الملصقات والصور الجانبي، وصورة العنصر المسحوب منه
-        if (!c.focusMode) SideTray(s)
-        TrayDragGhost(s)
+        if (!split) {
+            if (!c.focusMode) SideTray(s)
+            TrayDragGhost(s)
+        }
     }
 
     val req = s.textDialog
@@ -483,17 +445,91 @@ private fun ReaderContent(s: DocSession) {
     }
 }
 
+/** داخل أحد مستندين معروضين جنبًا إلى جنب: أشرطة الأدوات مشتركة فوق الاثنين فلا تُرسم هنا. */
+internal val LocalSplitPane = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/** شريط الأدوات العلوي بعرض الشاشة، وتحته شريط التصدير أثناءه. */
+@Composable
+internal fun ReaderChrome(s: DocSession, count: Int) {
+    // حجم أشرطة الأدوات (من الإعدادات): كثافة مكبّرة/مصغّرة لهذه الأشرطة فقط
+    val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+    // المظهر الفاتح: الشريط العلوي (تبويبات + أدوات) على لون واحد ينتهي أسفل شريط الأدوات مباشرة
+    Box(if (FloatBar.on) Modifier.fillMaxWidth().onSizeChanged { FloatBar.measured(it.height) } else Modifier.fillMaxWidth().background(Palette.ChromeRail)) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
+                baseDensity.density * UiPrefs.toolbarScale, baseDensity.fontScale
+            )
+        ) {
+            ReaderTopBar(s, count)
+        }
+    }
+    AppController.exporting?.let { ExportStatusBar(it) }
+}
+
+/**
+ * ما يطفو فوق الصفحة من أدوات: أشرطة الأقلام والإدراج، نافذة التراجع، شريط الهاتف السفلي، المؤقت والتسجيل.
+ * [sides]: ما تشغله اللوحات المفتوحة من طرفي العرض. [undoFree]: لا لوحة مفتوحة مكان نافذة التراجع.
+ */
+@Composable
+internal fun BoxScope.ReaderFloats(s: DocSession, count: Int, sides: BarSides = panelSides(s), undoFree: Boolean = !s.drawerOpen) {
+    val c = AppController
+    // الأشرطة العائمة فوق الصفحة (دالة مستقلة: تحريكها لا يعيد بناء الصفحات)
+    // البحث يظهر حتى في وضع القراءة والتركيز
+    if ((!c.focusMode && !c.readOnly) || s.searchOpen) FloatingBars(s, count, sides, undoFree, Modifier.align(Alignment.TopCenter))
+    // نافذة التراجع والإعادة: عائمة في أقصى اليسار دائمًا (في العربية والإنجليزية)
+    // في الهاتف: فوق الشريط السفلي يسارًا، قرب الإبهام
+    val phone = isPhoneWidth()
+    val menuCovers = phone && s.pageMenuOpen
+    androidx.compose.animation.AnimatedVisibility(
+        visible = undoWindowShown(undoFree) && !(phone && c.readOnly) && !menuCovers,
+        modifier = if (phone) Modifier.align(androidx.compose.ui.AbsoluteAlignment.BottomLeft).padding(bottom = PHONE_DOCK_SPACE - 18.dp)
+            else Modifier.align(androidx.compose.ui.AbsoluteAlignment.TopLeft),
+        enter = fadeIn(tween(Motion.ENTER)), exit = fadeOut(tween(Motion.EXIT))
+    ) { UndoRedoWindow(s) }
+    // الهاتف: أدوات الكتابة في شريط سفلي عائم قرب الإبهام
+    if (phone && !c.focusMode && !c.readOnly && !menuCovers) PhoneDock(s, Modifier.align(Alignment.BottomCenter))
+    // نافذة مؤقت الدراسة العائمة (تُسحب إلى أي مكان فوق الصفحة)
+    if (!c.focusMode) FloatingTimerWindow()
+    // نافذة التسجيل العائمة، ومع الشاشة المقسومة تظهر مرة واحدة
+    if (!c.focusMode && AudioNotes.recordingDoc != null) FloatingRecordingWindow()
+}
+
+/** ما تشغله اللوحات المفتوحة من بداية العرض ونهايته، فلا تظهر الأشرطة العائمة فوقها. */
+internal data class BarSides(val start: androidx.compose.ui.unit.Dp, val end: androidx.compose.ui.unit.Dp)
+
+/** لوحات مستند: الصفحات في البداية، والملخصات أو خيارات الصفحة في النهاية. */
+internal fun panelSides(s: DocSession) = BarSides(
+    if (s.drawerOpen) (PAGES_PANEL_W + 12).dp else 0.dp,
+    when {
+        s.summaryOpen && UiPrefs.summariesOn -> 432.dp
+        s.pageMenuOpen -> 392.dp
+        else -> 0.dp
+    }
+)
+
+/**
+ * لوحات مستندين جنبًا إلى جنب، عرض الأول [w1] والثاني [w2] وبينهما [gap]: لوحة في وسط الشاشة تُبعد الأشرطة عن نصفها كله.
+ * إن لم يبق للأشرطة مكان كافٍ تأخذ العرض كاملًا.
+ */
+internal fun splitSides(
+    a: BarSides, b: BarSides, w1: androidx.compose.ui.unit.Dp, w2: androidx.compose.ui.unit.Dp, gap: androidx.compose.ui.unit.Dp
+): BarSides {
+    val start = if (a.end > 0.dp) w1 + gap else a.start
+    val end = if (b.start > 0.dp) w2 + gap else b.end
+    return if (w1 + w2 + gap - start - end < 120.dp) BarSides(0.dp, 0.dp) else BarSides(start, end)
+}
+
 /**
  * الأشرطة العائمة فوق الصفحة (القلم، الأشكال، الملاحظات، الشريط اللاصق، البحث): لا تدفع الصفحة للأسفل،
  * ولا تحجب منها إلا حدودها، وتتوسط المساحة المتبقية للصفحة فقط (لا تظهر فوق اللوحات الجانبية).
  */
 @Composable
-private fun FloatingBars(s: DocSession, count: Int, modifier: Modifier = Modifier) {
-    androidx.compose.runtime.CompositionLocalProvider(LocalOnFloatingBar provides true) { FloatingBarsContent(s, count, modifier) }
+private fun FloatingBars(s: DocSession, count: Int, sides: BarSides, undoFree: Boolean, modifier: Modifier = Modifier) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalOnFloatingBar provides true) { FloatingBarsContent(s, count, sides, undoFree, modifier) }
 }
 
 @Composable
-private fun FloatingBarsContent(s: DocSession, count: Int, modifier: Modifier = Modifier) {
+private fun FloatingBarsContent(s: DocSession, count: Int, sides: BarSides, undoFree: Boolean, modifier: Modifier = Modifier) {
                 // الأشرطة العائمة فوق الصفحة: لا تدفعها للأسفل، ولا تحجب منها إلا حدودها
                 // تتوسط المساحة المتبقية للصفحة فقط: لا تظهر فوق لوحة الصفحات أو الملخصات أو خيارات الصفحة
     val c = AppController
@@ -525,19 +561,11 @@ private fun FloatingBarsContent(s: DocSession, count: Int, modifier: Modifier = 
     LaunchedEffect(c.insertBarOpen) {
         if (c.insertBarOpen && s.searchOpen) { insertBeforeSearch = false; s.closeSearch() }
     }
-    val barStart = androidx.compose.animation.core.animateDpAsState(
-                    if (s.drawerOpen) (PAGES_PANEL_W + 12).dp else 0.dp, tween(240), label = "barStart"
-                )
-    val barEnd = androidx.compose.animation.core.animateDpAsState(
-                    when {
-                        s.summaryOpen && UiPrefs.summariesOn -> 432.dp
-                        s.pageMenuOpen -> 392.dp
-                        else -> 0.dp
-                    }, tween(240), label = "barEnd"
-                )
+    val barStart = androidx.compose.animation.core.animateDpAsState(sides.start, tween(240), label = "barStart")
+    val barEnd = androidx.compose.animation.core.animateDpAsState(sides.end, tween(240), label = "barEnd")
     // نافذة التراجع في أعلى اليسار (التابلت فقط): الأشرطة لا تدخل تحتها. تُحسب بكثافة الشاشة لأن النافذة لا تتبع مقياس الأشرطة
     val undoSpace = androidx.compose.animation.core.animateIntAsState(
-        if (!isPhoneWidth() && undoWindowShown(s)) with(androidx.compose.ui.platform.LocalDensity.current) { UNDO_WINDOW_SPACE.roundToPx() } else 0,
+        if (!isPhoneWidth() && undoWindowShown(undoFree)) with(androidx.compose.ui.platform.LocalDensity.current) { UNDO_WINDOW_SPACE.roundToPx() } else 0,
         tween(240), label = "undoSpace"
     )
     // الإزاحة تُقرأ وقت التخطيط فقط (لا تعيد التركيب في كل إطار من حركة فتح اللوحة)
@@ -993,7 +1021,7 @@ private fun ToolScale(fitAll: Boolean, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onExportSummary: () -> Unit) {
+private fun ReaderTopBar(s: DocSession, count: Int) {
     val c = AppController
     val scope = rememberCoroutineScope()
     var settingsFor by remember { mutableStateOf<String?>(null) }
@@ -1100,7 +1128,7 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (float) {
                             // الاسم حيث يتسع العرض، وإلا فالأيقونة وحدها كي لا تضيق أدوات الكتابة
-                            FloatLibraryButton(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 900 && c.splitId == null)
+                            FloatLibraryButton(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 900)
                             ToolbarSep()
                         }
         // زر درج الصفحات
@@ -1327,8 +1355,8 @@ private fun ReaderTopBar(s: DocSession, count: Int, onExportDoc: () -> Unit, onE
 }
 
 /** هل تظهر نافذة التراجع والإعادة الآن؟ (الأشرطة العائمة في التابلت تبدأ بعدها) */
-private fun undoWindowShown(s: DocSession): Boolean =
-    !AppController.focusMode && AppController.toolVisible("undo") && !s.drawerOpen
+private fun undoWindowShown(free: Boolean): Boolean =
+    !AppController.focusMode && AppController.toolVisible("undo") && free
 
 /** ما تشغله نافذة التراجع من يسار الصفحة (12 + عرضها 96 + حدّاها) ومعه مسافة تفصل عنها الشريط. */
 private val UNDO_WINDOW_SPACE = 116.dp
@@ -3328,7 +3356,7 @@ private fun PageView(
             }
             .shadow(6.dp, paper)
             .background(if (night) nightOf(paperColor) else paperColor)
-            .then(if (TrayDrag.overPage == index && TrayDrag.payload?.isSticker != true) Modifier.border(3.dp, Color(0xFF16A34A), paper) else Modifier)
+            .then(if (TrayDrag.overPage == index && TrayDrag.payload?.isSticker != true && (TrayDrag.overDoc ?: session) === session) Modifier.border(3.dp, Color(0xFF16A34A), paper) else Modifier)
     ) {
         val b = bmp
         if (b != null) {
@@ -4435,8 +4463,10 @@ private fun PageView(
                                 down.consume()
                                 if (grip == 4) knobUp.value = up
                                 session.beginEdit()
-                                var last = down.position
+                                var from = down.position
                                 var imgMoved = false
+                                // فوق المستند الآخر في الشاشة المقسومة: تُنسخ إليه، والأصل يعود إلى مكانه
+                                val carried = if (grip < 0 && AppController.splitShown) TrayPayload.PageImage(session.id, selItem) else null
                                 try {
                                     while (true) {
                                         val e = awaitPointerEvent()
@@ -4444,17 +4474,34 @@ private fun PageView(
                                         if (!ch.pressed) {
                                             // ضغطة مطوّلة على الصورة بلا تحريك: يظهر شريطها مرة أخرى
                                             if (!imgMoved && ch.uptimeMillis - down.uptimeMillis >= 450L) session.barHidden = false
+                                            if (carried != null && TrayDrag.payload === carried) TrayDrag.hit(session)?.let {
+                                                ch.consume()
+                                                session.selectedImageId = null
+                                                TrayDrag.drop(it.doc, carried, TrayDrag.thumb, it.page, it.at)
+                                            }
                                             break
                                         }
                                         if (!imgMoved) {
                                             if ((ch.position - down.position).getDistance() < viewConfiguration.touchSlop) continue
                                             imgMoved = true
-                                            last = ch.position
+                                            from = ch.position
                                             session.barHidden = true
                                         }
-                                        val dx = (ch.position.x - last.x) / w
-                                        val dy = (ch.position.y - last.y) / w
-                                        last = ch.position
+                                        if (carried != null) {
+                                            val win = (session.pageWindowRects[index]?.topLeft ?: Offset.Zero) + ch.position
+                                            if (TrayDrag.under(session, win).let { it != null && it !== session }) {
+                                                if (TrayDrag.payload !== carried) {
+                                                    session.revertImages()
+                                                    TrayDrag.payload = carried
+                                                    TrayDrag.thumb = bitmaps[selItem.file]
+                                                }
+                                                TrayDrag.pos = win
+                                                TrayDrag.track(session)
+                                                ch.consume()
+                                                continue
+                                            }
+                                            if (TrayDrag.payload === carried) TrayDrag.cancel()
+                                        }
                                         if (grip >= 0) {
                                             val p = Offset(ch.position.x / w, ch.position.y / w)
                                             session.updateImage(selItem.id) {
@@ -4463,13 +4510,14 @@ private fun PageView(
                                             }
                                         } else {
                                             session.updateImage(selItem.id) {
-                                                it.copy(x = it.x + dx, y = it.y + dy)
+                                                it.copy(x = selItem.x + (ch.position.x - from.x) / w, y = selItem.y + (ch.position.y - from.y) / w)
                                             }
                                         }
                                         ch.consume()
                                     }
                                 } finally {
                                     knobUp.value = null
+                                    if (carried != null && TrayDrag.payload === carried) TrayDrag.cancel()
                                     session.endEdit()
                                 }
                                 return@awaitEachGesture

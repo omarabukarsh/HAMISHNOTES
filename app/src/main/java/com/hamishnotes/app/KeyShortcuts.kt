@@ -33,7 +33,7 @@ object KeyShortcuts {
             c.activeId?.let { c.closeTab(it); return true }
             return false
         }
-        val s = c.tabs.firstOrNull { it.id == c.activeId }
+        val s = c.tabs.firstOrNull { it.id == c.focusedId }
         if (s == null) return library?.invoke(e) ?: false
         return reader(s, e, ctrl)
     }

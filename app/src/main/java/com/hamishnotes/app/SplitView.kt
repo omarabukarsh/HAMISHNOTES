@@ -30,23 +30,30 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
@@ -60,29 +67,75 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** مستندان جنبًا إلى جنب بفاصل قابل للسحب. */
+private val SPLIT_GAP = 14.dp
+
+/**
+ * مستندان جنبًا إلى جنب بفاصل قابل للسحب، وفوقهما شريط أدوات واحد بعرض الشاشة.
+ * الأداة المختارة تكتب على الاثنين مباشرة، وأزرار المستند (التراجع، الصفحات، البحث…) تعمل على آخر مستند لُمس.
+ */
 @Composable
 fun SplitReaders(first: DocSession, second: DocSession) {
     val c = AppController
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val total = constraints.maxWidth.toFloat().coerceAtLeast(1f)
-        Row(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(c.splitFrac).fillMaxHeight()) { key(first.id) { ReaderScreen(first) } }
-            Box(
-                Modifier.width(14.dp).fillMaxHeight().background(Palette.Desk)
-                    .pointerInput(Unit) {
-                        detectHorizontalDragGestures { ch, dx ->
-                            ch.consume()
-                            val d = (if (rtl) -dx else dx) / total
-                            c.splitFrac = (c.splitFrac + d).coerceIn(0.25f, 0.75f)
+    val density = LocalDensity.current
+    val focused = if (c.focusedId == second.id) second else first
+    // الشريط لمستند جاهز: الخريطة الذهنية وما لم يُفتح بعد لا أدوات لهما
+    val s = listOf(focused, first, second).firstOrNull { !it.isMap && it.shownPdf != null }
+    val count = s?.shownPdf?.count ?: 0
+    val float = FloatBar.on
+    var topGroup by remember { mutableIntStateOf(0) }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().background(Palette.ReaderDesk)) {
+            if (s != null && !float) ReaderChrome(s, count)
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val total = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+                CompositionLocalProvider(LocalSplitPane provides true) {
+                    Row(Modifier.fillMaxSize()) {
+                        Box(Modifier.weight(c.splitFrac).fillMaxHeight().clipToBounds().focusOnTouch(first.id)) { key(first.id) { ReaderScreen(first) } }
+                        Box(
+                            Modifier.width(SPLIT_GAP).fillMaxHeight().background(Palette.ReaderDesk)
+                                .pointerInput(Unit) {
+                                    detectHorizontalDragGestures { ch, dx ->
+                                        ch.consume()
+                                        val d = (if (rtl) -dx else dx) / total
+                                        c.splitFrac = (c.splitFrac + d).coerceIn(0.25f, 0.75f)
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(Modifier.width(4.dp).heightIn(min = 48.dp).size(4.dp, 48.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF98A2B3)))
                         }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Box(Modifier.width(4.dp).heightIn(min = 48.dp).size(4.dp, 48.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF98A2B3)))
+                        Box(Modifier.weight(1f - c.splitFrac).fillMaxHeight().clipToBounds().focusOnTouch(second.id)) { key(second.id) { ReaderScreen(second) } }
+                    }
+                }
+                if (s != null) {
+                    val inset = if (float) maxOf(FloatBar.height(density.density), topGroup) else 0
+                    val panes = maxWidth - SPLIT_GAP
+                    val sides = splitSides(panelSides(first), panelSides(second), panes * c.splitFrac, panes * (1f - c.splitFrac), SPLIT_GAP)
+                    Box(Modifier.fillMaxSize().padding(top = with(density) { inset.toDp() })) {
+                        // نافذة التراجع في أقصى اليسار: تختفي إن كانت لوحة الصفحات مفتوحة تحتها
+                        ReaderFloats(s, count, sides, undoFree = !(if (rtl) second else first).drawerOpen)
+                    }
+                    if (float) Column(Modifier.fillMaxWidth().onSizeChanged { topGroup = it.height }) { ReaderChrome(s, count) }
+                }
             }
-            Box(Modifier.weight(1f - c.splitFrac).fillMaxHeight()) { key(second.id) { ReaderScreen(second) } }
+        }
+        if (s != null) {
+            SideTray(s)
+            TrayDragGhost(s)
+        }
+    }
+}
+
+/**
+ * لمس المستند يجعله هدف أزرار الشريط. عند رفع الإصبع أو القلم لا عند نزوله، فلا يُعاد بناء الشريط أثناء الكتابة،
+ * ولا تُستهلك اللمسة.
+ */
+private fun Modifier.focusOnTouch(id: String): Modifier = pointerInput(id) {
+    awaitPointerEventScope {
+        while (true) {
+            val e = awaitPointerEvent(PointerEventPass.Initial)
+            if (e.type == PointerEventType.Release && e.changes.none { it.pressed }) AppController.focusSplit(id)
         }
     }
 }

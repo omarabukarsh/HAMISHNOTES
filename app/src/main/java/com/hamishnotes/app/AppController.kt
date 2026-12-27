@@ -1594,6 +1594,25 @@ object AppController {
     /** نسبة عرض المستند الأول (0.25..0.75). */
     var splitFrac by mutableStateOf(0.5f)
 
+    /** آخر مستند لمسه المستخدم من المستندين المعروضين معًا: أزرار الشريط المشترك تعمل عليه. */
+    private var splitFocus by mutableStateOf<String?>(null)
+    /** المستندان ظاهران الآن معًا (وضع التركيز يعرض الأول وحده). */
+    val splitShown: Boolean get() = splitId != null && !focusMode
+    val focusedId: String? get() = splitFocus?.takeIf { it == splitId && splitShown } ?: activeId
+
+    /** لمسة على مستند منهما. درج الصور والملصقات المفتوح ينتقل معه فلا يُغلق. */
+    fun focusSplit(id: String) {
+        if (splitId == null || id == focusedId || (id != splitId && id != activeId)) return
+        val old = tabs.firstOrNull { it.id == focusedId }
+        val new = tabs.firstOrNull { it.id == id } ?: return
+        if (old != null) {
+            new.trayAnchors.putAll(old.trayAnchors)
+            new.trayMode = old.trayMode
+            old.trayMode = null
+        }
+        splitFocus = id
+    }
+
     fun openSplit(id: String) {
         if (!Premium.confirm()) return
         val entry = library.firstOrNull { it.id == id } ?: return
@@ -1604,6 +1623,7 @@ object AppController {
         if (id == activeId) return
         if (tabs.none { it.id == id }) openSession(entry, activate = false)
         splitId = id
+        splitFocus = null
         closeHidden()
         updateEntry(id) { it.copy(lastOpened = System.currentTimeMillis()) }
     }
@@ -1951,6 +1971,29 @@ object AppController {
                 say(MsgKind.ERROR, L("تعذر إضافة الصورة", "Could not add the image"))
             } finally {
                 onDone?.invoke()
+            }
+        }
+    }
+
+    /** نسخة من صورة في مستند إلى صفحة في مستند آخر، وسطها عند [at]. الأصل يبقى مكانه. */
+    fun copyImage(s: DocSession, fromDoc: String, item: ImageItem, page: Int, at: androidx.compose.ui.geometry.Offset, onDone: () -> Unit) {
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val dst = repo.imageFile(s.id, item.file)
+                    if (!dst.exists()) { dst.parentFile?.mkdirs(); repo.imageFile(fromDoc, item.file).copyTo(dst) }
+                }
+                val pageH = 1f / (s.pdf?.ratio(page) ?: 0.707f)
+                val h = item.w / item.aspect
+                s.addImage(item.copy(
+                    id = UUID.randomUUID().toString(), page = page,
+                    x = (at.x - item.w / 2f).coerceIn(0f, (1f - item.w).coerceAtLeast(0f)),
+                    y = (at.y - h / 2f).coerceIn(0f, (pageH - h).coerceAtLeast(0f))
+                ))
+            } catch (t: Throwable) {
+                say(MsgKind.ERROR, L("تعذر إضافة الصورة", "Could not add the image"))
+            } finally {
+                onDone()
             }
         }
     }

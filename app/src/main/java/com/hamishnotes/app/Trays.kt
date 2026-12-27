@@ -89,6 +89,8 @@ sealed class TrayPayload {
     class Photo(val uri: Uri) : TrayPayload()
     /** ملاحظة لاصقة تُسحب من شريط ألوانها. */
     class Sticky(val color: Int) : TrayPayload()
+    /** صورة على صفحة في مستند، تُسحب إلى المستند المعروض بجانبه: تُنسخ إليه ويبقى الأصل. */
+    class PageImage(val doc: String, val item: ImageItem) : TrayPayload()
 
     val isSticker get() = this is BuiltinSticker || this is MySticker
 }
@@ -100,6 +102,9 @@ object TrayDrag {
     var thumb by mutableStateOf<ImageBitmap?>(null)
     /** الصفحة تحت الإصبع الآن (لإظهار أنها هدف الإسقاط). */
     var overPage by mutableStateOf(-1)
+    /** ومستندها (مع مستندين جنبًا إلى جنب قد يكون الآخر). */
+    var overDoc by mutableStateOf<DocSession?>(null)
+        private set
     /** مكان الدرج في النافذة: الإفلات فوقه يلغي السحب. */
     var trayRect = androidx.compose.ui.geometry.Rect.Zero
     /** مكان الشريط العائم الذي سُحب منه العنصر (مثل شريط الملاحظات): الإفلات فوقه يلغي السحب أيضًا. */
@@ -112,7 +117,7 @@ object TrayDrag {
      * بعد الإفلات: العنصر يبقى ظاهراً حيث أُفلت حتى يُضاف فعلاً إلى الصفحة
      * (نسخ الصورة يأخذ لحظة)، فلا يختفي ثم يظهر فجأة.
      */
-    class Landing(val payload: TrayPayload, val thumb: ImageBitmap?, val page: Int, val at: Offset) {
+    class Landing(val payload: TrayPayload, val thumb: ImageBitmap?, val doc: DocSession, val page: Int, val at: Offset) {
         var done by mutableStateOf(false)
     }
     var landing by mutableStateOf<Landing?>(null)
@@ -148,22 +153,45 @@ object TrayDrag {
     /** يضع العنصر على الصفحة ثم يستدعي onDone (يُستبدل في الاختبارات). */
     internal var placer: (DocSession, TrayPayload, Int, Offset, () -> Unit) -> Unit = ::placePayload
 
+    /** مكان الإسقاط: المستند والصفحة والنقطة. */
+    class Hit(val doc: DocSession, val page: Int, val at: Offset)
+
+    /** المستند الذي تقع النقطة فوق صفحاته: [s]، أو المعروض بجانبه في الشاشة المقسومة. */
+    fun under(s: DocSession, at: Offset = pos): DocSession? {
+        val c = AppController
+        if (!c.splitShown) return s
+        return c.tabs.firstOrNull { (it.id == c.activeId || it.id == c.splitId) && it.pagesViewport.contains(at) }
+    }
+
     /** الصفحة ونقطة الإسقاط تحت الإصبع (null فوق الدرج أو خارج الصفحات). */
-    fun target(s: DocSession): Pair<Int, Offset>? = if (overCancel()) null else s.pageAt(pos)
+    fun hit(s: DocSession): Hit? {
+        if (overCancel()) return null
+        val doc = under(s) ?: return null
+        return doc.pageAt(pos)?.let { Hit(doc, it.first, it.second) }
+    }
+
+    /** الإصبع تحرك: الصفحة التي تحته الآن. */
+    fun track(s: DocSession) {
+        val h = hit(s)
+        overDoc = h?.doc
+        overPage = h?.page ?: -1
+    }
 
     fun cancel() {
         payload = null
         thumb = null
         overPage = -1
+        overDoc = null
         scrollArmed = false
     }
 
     /** إفلات العنصر على الصفحة: يبقى ظاهراً في مكانه حتى تكتمل إضافته. */
     fun drop(s: DocSession, p: TrayPayload, img: ImageBitmap?, page: Int, at: Offset) {
-        val land = Landing(p, img, page, at)
+        val land = Landing(p, img, s, page, at)
         landing = land
         cancel()
         s.activePage = page
+        AppController.focusSplit(s.id)
         placer(s, p, page, at) { land.done = true }
     }
 }
@@ -181,6 +209,7 @@ private fun placePayload(s: DocSession, p: TrayPayload, page: Int, at: Offset, o
         is TrayPayload.BuiltinSticker -> { StickerStore.used(p.b.id); StickerStore.place(s, p.b, page, at, onDone) }
         is TrayPayload.MySticker -> { StickerStore.used(StickerStore.idOf(p.f)); StickerStore.place(s, p.f, page, at, onDone) }
         is TrayPayload.Photo -> AppController.insertImage(s, p.uri, page, width = 0.45f, at = at, onDone = onDone)
+        is TrayPayload.PageImage -> AppController.copyImage(s, p.doc, p.item, page, at, onDone)
         is TrayPayload.Sticky -> {
             val pageH = 1f / (s.pdf?.ratio(page) ?: 0.707f)
             s.addNote(newStickyAt(page, at.x, at.y, pageH))
@@ -198,6 +227,7 @@ private fun placedSize(p: TrayPayload, thumb: ImageBitmap?): Pair<Float, Float> 
         is TrayPayload.BuiltinSticker -> (if (aspect > 1.5f) 0.26f else 0.16f) to aspect
         is TrayPayload.MySticker -> 0.16f to aspect
         is TrayPayload.Sticky -> 0.2f to 1f
+        is TrayPayload.PageImage -> p.item.w to p.item.aspect
     }
 }
 
@@ -292,14 +322,14 @@ fun Modifier.dragToPage(
                         if (!ch.pressed) break
                         if (!moved && (ch.position - down.position).getDistance() > slop) moved = true
                         TrayDrag.pos = c.localToWindow(ch.position)
-                        TrayDrag.overPage = TrayDrag.target(s)?.first ?: -1
+                        TrayDrag.track(s)
                     }
-                    val hit = TrayDrag.target(s)
+                    val hit = TrayDrag.hit(s)
                     if (!moved) {
                         TrayDrag.cancel()
                         onLongStill?.invoke()
                     } else if (hit != null) {
-                        TrayDrag.drop(s, payload, TrayDrag.thumb ?: img, hit.first, hit.second)
+                        TrayDrag.drop(hit.doc, payload, TrayDrag.thumb ?: img, hit.page, hit.at)
                     } else {
                         TrayDrag.cancel()
                     }
@@ -505,19 +535,20 @@ fun BoxScope.TrayDragGhost(s: DocSession) {
     // وفقط ما دام الإصبع عند الحافة والصفحات تستطيع التحرك
     val zone = with(density) { 72.dp.toPx() }
     val maxSpeed = with(density) { 18.dp.toPx() }
-    val speedNow = if (dragging != null && !TrayDrag.overCancel()) edgeSpeed(TrayDrag.pos, s.pagesViewport, zone, maxSpeed) else 0f
-    if (dragging != null && speedNow == 0f && s.pagesViewport.contains(TrayDrag.pos)) TrayDrag.scrollArmed = true
+    val doc = if (dragging != null) TrayDrag.under(s) ?: s else s
+    val speedNow = if (dragging != null && !TrayDrag.overCancel()) edgeSpeed(TrayDrag.pos, doc.pagesViewport, zone, maxSpeed) else 0f
+    if (dragging != null && speedNow == 0f && doc.pagesViewport.contains(TrayDrag.pos)) TrayDrag.scrollArmed = true
     val scrolling = speedNow != 0f && TrayDrag.scrollArmed
-    LaunchedEffect(scrolling) {
+    LaunchedEffect(scrolling, doc) {
         if (!scrolling) return@LaunchedEffect
         while (TrayDrag.payload != null) {
             androidx.compose.runtime.withFrameNanos { }
             if (TrayDrag.overCancel()) break
-            val dy = edgeSpeed(TrayDrag.pos, s.pagesViewport, zone, maxSpeed)
+            val dy = edgeSpeed(TrayDrag.pos, doc.pagesViewport, zone, maxSpeed)
             if (dy == 0f) break
-            if (dy > 0f && !s.listState.canScrollForward || dy < 0f && !s.listState.canScrollBackward) break
-            s.listState.scrollBy(dy)
-            TrayDrag.overPage = TrayDrag.target(s)?.first ?: -1
+            if (dy > 0f && !doc.listState.canScrollForward || dy < 0f && !doc.listState.canScrollBackward) break
+            doc.listState.scrollBy(dy)
+            TrayDrag.track(s)
         }
     }
     // بعد إضافة العنصر: لحظة قصيرة حتى تُرسم صورته على الصفحة، ثم يختفي الظل (وحد أقصى إن تأخرت الإضافة)
@@ -536,12 +567,12 @@ fun BoxScope.TrayDragGhost(s: DocSession) {
     val target: androidx.compose.ui.geometry.Rect
     val onPage: Boolean
     if (dragging != null) {
-        val pr = TrayDrag.overPage.takeIf { it >= 0 }?.let { s.pageWindowRects[it] }
+        val pr = TrayDrag.overPage.takeIf { it >= 0 }?.let { doc.pageWindowRects[it] }
         onPage = pr != null && pr.width > 0f
         target = if (onPage) ghostRect(TrayDrag.pos, wu * pr!!.width, hu * pr.width)
         else ghostRect(TrayDrag.pos, small, small)
     } else {
-        val pr = s.pageWindowRects[land!!.page] ?: return
+        val pr = land!!.doc.pageWindowRects[land.page] ?: return
         if (pr.width <= 0f) return
         onPage = true
         target = landedRect(pr, land.at, wu, hu)
@@ -560,6 +591,8 @@ fun BoxScope.TrayDragGhost(s: DocSession) {
     val green = Color(0xFF16A34A)
     val stickyColor = (p as? TrayPayload.Sticky)?.let { Color(it.color) }
     val bare = p.isSticker
+    val photo = p is TrayPayload.Photo || p is TrayPayload.PageImage
+    val turn = (p as? TrayPayload.PageImage)?.item?.rot ?: 0f
     val shape = RoundedCornerShape(if (onPage) 4.dp else 12.dp)
     Box(
         Modifier.align(AbsoluteAlignment.TopLeft)
@@ -567,10 +600,10 @@ fun BoxScope.TrayDragGhost(s: DocSession) {
             .size(with(density) { gw.toDp() }, with(density) { gh.toDp() })
             .testTag("trayGhost")
             // الملصق وحده تحت الإصبع: بلا ظل ولا بطاقة ولا إطار
-            .then(if (bare) Modifier else Modifier.graphicsLayer { alpha = if (dragging != null) 0.9f else 1f }
+            .then(if (bare) Modifier else Modifier.graphicsLayer { alpha = if (dragging != null) 0.9f else 1f; rotationZ = turn }
             .shadow(if (dragging != null) 10.dp else 0.dp, shape)
             .clip(shape)
-            .background(stickyColor ?: if (onPage) Color.Transparent else if (p is TrayPayload.Photo) Palette.SoftFill else Color.White.copy(alpha = 0.85f))
+            .background(stickyColor ?: if (onPage) Color.Transparent else if (photo) Palette.SoftFill else Color.White.copy(alpha = 0.85f))
             .then(
                 if (dragging == null) Modifier
                 else if (onPage) Modifier.drawWithContent {
@@ -588,10 +621,10 @@ fun BoxScope.TrayDragGhost(s: DocSession) {
         if (thumb != null && stickyColor == null) {
             Image(
                 thumb, null,
-                Modifier.fillMaxSize().padding(if (onPage || p is TrayPayload.Photo) 0.dp else 6.dp),
+                Modifier.fillMaxSize().padding(if (onPage || photo) 0.dp else 6.dp),
                 contentScale = when {
                     onPage -> ContentScale.FillBounds
-                    p is TrayPayload.Photo -> ContentScale.Crop
+                    photo -> ContentScale.Crop
                     else -> ContentScale.Fit
                 }
             )

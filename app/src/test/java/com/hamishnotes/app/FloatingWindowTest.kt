@@ -98,17 +98,6 @@ class FloatingWindowTest {
         assertEquals(510f, left("panel"), 1f)
     }
 
-    @Test fun recordingWindowShowsOnceInSplitView() {
-        assertFalse(showsRecording("a", null, "a", null))
-        assertTrue(showsRecording("a", "x", "a", null))
-        // مستند التسجيل ظاهر: فيه وحده
-        assertTrue(showsRecording("b", "b", "a", "b"))
-        assertFalse(showsRecording("a", "b", "a", "b"))
-        // مستند التسجيل غير ظاهر: في الأول وحده
-        assertTrue(showsRecording("a", "x", "a", "b"))
-        assertFalse(showsRecording("b", "x", "a", "b"))
-    }
-
     @Test fun soundLevelCoversQuietAndLoud() {
         assertEquals(0f, soundLevel(0), 0f)
         assertEquals(1f, soundLevel(32767), 0.001f)

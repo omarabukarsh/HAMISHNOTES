@@ -249,7 +249,7 @@ fun EraserAdvancedSection() {
         Text(L("مسح الصفحة", "Clear page"), color = Palette.Danger, fontWeight = FontWeight.Bold)
     }
     if (confirm) {
-        val s = c.tabs.firstOrNull { it.id == c.activeId }
+        val s = c.tabs.firstOrNull { it.id == c.focusedId }
         val page = s?.currentPage() ?: 0
         AlertDialog(
             onDismissRequest = { confirm = false },

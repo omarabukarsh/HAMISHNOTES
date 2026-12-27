@@ -233,8 +233,10 @@ struct SplitReaders: View {
                     pane(second)
                 }
             }
+            .accessibilityElement(children: .contain)
             if joined, let s = app.session(app.focusId) {
-                ReaderScreen(session: s, part: .chrome, onBar: { barH = $0 }).zIndex(2)
+                ReaderScreen(session: s, part: .chrome, onBar: { barH = $0 })
+                    .accessibilityElement(children: .contain).zIndex(2)
             }
         }
     }
@@ -246,29 +248,29 @@ struct SplitReaders: View {
     private func divider(_ w: CGFloat) -> some View {
         let light = ThemeState.light
         return ZStack {
-            // زر الإغلاق أعرض من الخط: لون الخط بعرضه هو لا بعرض الزر
-            (light ? Color(hex: 0xFFC5D3E8) : Color(hex: 0xFF26282E)).frame(width: 10)
+            light ? Color(hex: 0xFFC5D3E8) : Color(hex: 0xFF26282E)
             Capsule().fill(light ? Color(hex: 0xFF8495B5) : Color(hex: 0xFF8A8F99)).frame(width: 4, height: 44)
-            VStack {
-                Button { app.closeSplit() } label: {
-                    PhIcon("ph_close", .white, 12, L("إغلاق عرض مستندين", "Close split view"))
-                        .frame(width: 24, height: 24).background(Circle().fill(Palette.navy))
-                        .frame(width: 40, height: 40).contentShape(Rectangle())
-                }
-                .accessibilityIdentifier("split-close")
-                // تحت شريط القلم وأدوات الإدراج الطافية فلا تغطيه
-                .padding(.top, joined ? barH + 62 : 0)
-                Spacer()
-            }
         }
         .frame(width: 10)
-        // مساحة لمس أوسع من الخط المرسوم (للمس وحده: وإلا أخذ زر الإغلاق إطار الفاصل كله في VoiceOver)
-        .contentShape(.interaction, Rectangle().inset(by: -8))
-        .zIndex(1)
+        // مساحة لمس أوسع من الخط المرسوم
+        .contentShape(Rectangle().inset(by: -8))
         .gesture(DragGesture(coordinateSpace: .global)
             .updating($drag) { v, st, _ in st = v.translation.width }
             .onEnded { v in frac = max(0.25, min(0.75, frac + v.translation.width / max(1, w))) })
-        .accessibilityElement(children: .contain)
+        .accessibilityElement()
         .accessibilityIdentifier("split-divider")
+        // زر الإغلاق فوق الفاصل لا داخله: لو كان داخله لأخذ إطار الفاصل كله (VoiceOver يضغط وسط الإطار)
+        .overlay(alignment: .top) {
+            Button { app.closeSplit() } label: {
+                PhIcon("ph_close", .white, 12, L("إغلاق عرض مستندين", "Close split view"))
+                    .frame(width: 24, height: 24).background(Circle().fill(Palette.navy))
+                    .frame(width: 40, height: 40).contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("split-close")
+            .fixedSize()
+            // تحت شريط القلم وأدوات الإدراج الطافية فلا تغطيه
+            .padding(.top, joined ? barH + 62 : 0)
+        }
+        .zIndex(1)
     }
 }

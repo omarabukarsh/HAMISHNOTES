@@ -137,6 +137,7 @@ final class ReaderHostView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        widthWillChange()
         pdfView.frame = bounds
         applyInset()
         night.frame = bounds
@@ -153,6 +154,39 @@ final class ReaderHostView: UIView {
             pdfView.maxScaleFactor = fit * 5
             pdfView.minScaleFactor = fit * 0.5
         }
+        if fit > 0 { fitScale = fit }
+    }
+
+    // ---------- تغيّر العرض (فاصل الشاشة المقسومة) ----------
+
+    private var fitScale: CGFloat = 0
+    private var refit: DispatchWorkItem?
+
+    /// صفحة كانت تملأ العرض تعود فتملؤه بعد أن يستقر العرض الجديد؛ والتكبير الذي اختاره المستخدم يبقى.
+    private func widthWillChange() {
+        let old = pdfView.frame.width
+        guard old > 1, bounds.width > 1, abs(old - bounds.width) > 0.5 else { return }
+        let filled = refit != nil || pdfView.autoScales || (fitScale > 0 && abs(pdfView.scaleFactor / fitScale - 1) < 0.01)
+        guard filled else { return }
+        refit?.cancel()
+        let w = DispatchWorkItem { [weak self] in
+            self?.refit = nil
+            self?.fillWidth()
+        }
+        refit = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: w)
+    }
+
+    private func fillWidth() {
+        let fit = pdfView.scaleFactorForSizeToFit
+        guard fit > 0, abs(pdfView.scaleFactor / fit - 1) > 0.005, let sv = PDFCoordinator.scrollView(in: pdfView) else { return }
+        let top = sv.adjustedContentInset.top
+        let at = (sv.contentOffset.y + top) / max(1, sv.contentSize.height)
+        pdfView.scaleFactor = fit
+        pdfView.autoScales = true
+        pdfView.layoutIfNeeded()
+        let end = max(-top, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
+        sv.setContentOffset(CGPoint(x: 0, y: min(max(-top, at * sv.contentSize.height - top), end)), animated: false)
     }
 }
 

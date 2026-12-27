@@ -1932,6 +1932,7 @@ private struct PageProbe: View {
             let _ = geo.tick
             if let r = session.anchorHook?(.page(0, CGRect(origin: .zero, size: session.pageSize(0)))) {
                 Color.clear.frame(width: r.width, height: r.height).accessibilityElement().accessibilityIdentifier("page-area")
+                    .accessibilityLabel("\(session.data.images.count)")
                     .accessibilityValue(session.data.images.last.map { "\(Int($0.w / max(1, session.pageSize(0).width) * 1000)) \(Int($0.rot))" } ?? "")
                     .offset(x: r.minX - o.x, y: r.minY - o.y)
             }

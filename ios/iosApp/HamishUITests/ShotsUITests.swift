@@ -717,7 +717,7 @@ final class ShotsUITests: XCTestCase {
     func testSplit() {
         func el(_ a: XCUIApplication, _ id: String) -> XCUIElement { a.descendants(matching: .any).matching(identifier: id).firstMatch }
         for (mode, tag) in [("-hamishLight", ""), ("-hamishDark", "-dark")] {
-            var a = launch("splitpick", ["-hamishEnglish", mode])
+            var a = launch("splitpick", ["-hamishEnglish", mode, "-hamishPage"])
             let field = el(a, "split-search")
             XCTAssertTrue(field.waitForExistence(timeout: 25), "نافذة الاختيار لم تُفتح")
             sleep(2)
@@ -747,6 +747,14 @@ final class ShotsUITests: XCTestCase {
             print("SPLIT after drag", moved)
             save("389-split-resized" + tag)
             print("SPLIT close", x.frame, "insert hittable", a.buttons["Insert tools"].firstMatch.isHittable)
+            let pages = a.descendants(matching: .any).matching(identifier: "page-area").allElementsBoundByIndex.map { $0.frame }.sorted { $0.minX < $1.minX }
+            print("SPLIT pages", pages)
+            XCTAssertEqual(pages.count, 2)
+            if pages.count == 2 {
+                XCTAssertGreaterThan(pages[0].width, moved - 60, "الأولى لا تملأ عرضها الجديد")
+                XCTAssertLessThanOrEqual(pages[1].maxX, a.frame.maxX + 2, "الثانية مقصوصة")
+                XCTAssertGreaterThan(pages[1].width, a.frame.maxX - moved - 60, "الثانية لا تملأ عرضها الجديد")
+            }
             XCTAssertLessThan(x.frame.height, 60, "إطار زر الإغلاق هو إطار الفاصل")
             x.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             sleep(2)
@@ -758,7 +766,7 @@ final class ShotsUITests: XCTestCase {
             XCTAssertTrue(el(a, "sticker-tab-medical").waitForExistence(timeout: 25))
             sleep(3)
             save("384-split-tray" + tag)
-            func second() -> String { (a.descendants(matching: .any).matching(identifier: "page-area").allElementsBoundByIndex.max { $0.frame.minX < $1.frame.minX }?.value as? String) ?? "" }
+            func second() -> String { (a.descendants(matching: .any).matching(identifier: "page-area").allElementsBoundByIndex.max { $0.frame.minX < $1.frame.minX }?.label) ?? "" }
             let before = second()
             let tile = a.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'tray-sticker-'")).firstMatch
             tile.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.05,

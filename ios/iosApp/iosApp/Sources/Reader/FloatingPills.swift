@@ -159,15 +159,15 @@ struct PagePill: View {
                 .gesture(
                     DragGesture(minimumDistance: 4, coordinateSpace: .global)
                         .onChanged { v in
-                            if dragFrom == nil { dragFrom = pos; touch += 1 }
+                            if dragFrom == nil { app.focusSplit(s.id); dragFrom = pos; touch += 1 }
                             let start = dragFrom ?? pos
                             let p = clamp(CGPoint(x: start.x + v.translation.width, y: start.y + v.translation.height), in: area)
                             if area.width > 0, area.height > 0 { app.pagePillFrac = CGPoint(x: p.x / area.width, y: p.y / area.height) }
                         }
                         .onEnded { _ in dragFrom = nil; touch += 1 }
                 )
-                .onTapGesture { touch += 1; sheet = .jump }
-                .onLongPressGesture(minimumDuration: 0.45) { touch += 1; withAnimation(Motion.enter) { s.drawerOpen = true } }
+                .onTapGesture { app.focusSplit(s.id); touch += 1; sheet = .jump }
+                .onLongPressGesture(minimumDuration: 0.45) { app.focusSplit(s.id); touch += 1; withAnimation(Motion.enter) { s.drawerOpen = true } }
                 .accessibilityLabel(L("الصفحة \(s.currentPage + 1) من \(s.pageCount)", "Page \(s.currentPage + 1) of \(s.pageCount)"))
                 .accessibilityAddTraits(.isButton)
         }

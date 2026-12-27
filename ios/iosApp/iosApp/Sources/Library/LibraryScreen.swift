@@ -362,6 +362,7 @@ struct LibraryScreen: View {
                 NewMenuButton(onNewNote: { sheet = .newNote }, onImport: { importingSubject = false; importing = true },
                               onScan: { sheet = .scan }, onNewMap: { sheet = .newMap }, onCards: { sheet = .cardsChoice },
                               onPhotoNote: { photoPicking = true })
+                    .tourAnchor("new")
             }
         }
         .padding(.horizontal, wide ? 28 : 20)
@@ -603,6 +604,8 @@ private struct Spine: View {
             ScrollViewReader { proxy in
                 ScrollView(showsIndicators: false) {
                     FolderSection(sheet: $sheet)
+                        .tourAnchor("topics")
+                        .onDisappear { AppTour.shared.forget("topics") }
                         .padding(.bottom, 12)
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(SubjectDrag.space)).maxY } action: { subjectsBottom = $0 }
                 }

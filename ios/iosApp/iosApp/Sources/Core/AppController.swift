@@ -61,6 +61,8 @@ final class AppController: ObservableObject {
     @Published var tabs: [DocSession] = []
     @Published var activeId: String? = nil
     @Published var splitId: String? = nil
+    /// آخر مستند لُمس في الشاشة المقسومة (انظر focusId).
+    @Published var splitFocusId: String? = nil
     @Published var focusMode = false
     /// وضع القراءة فقط: القلم لا يكتب ولا يمسح (يمرّر الصفحة كالإصبع)، وتُخفى الأشرطة كلها كوضع التركيز.
     @Published var readOnly = false
@@ -330,6 +332,7 @@ final class AppController: ObservableObject {
         theme = AppTheme(rawValue: p.string(forKey: "theme") ?? "") ?? .navy
         ThemeState.theme = theme
         themeFollowsSystem = p.bool(forKey: "theme_system")
+        AppTour.decide(p, hasLibrary: repo.hasLibrary)
         lang = AppController.firstLang(p, existing: repo.hasLibrary)
         I18n.lang = lang
         p.set(lang.rawValue, forKey: "app_lang")
@@ -481,7 +484,7 @@ final class AppController: ObservableObject {
             stickyActive = false
             tapeActive = false
             textActive = false
-            if let s = tabs.first(where: { $0.id == activeId }) {
+            for s in tabs {
                 s.trayMode = nil
                 s.pendingPlace = nil
             }
@@ -1443,7 +1446,11 @@ final class AppController: ObservableObject {
         tabs[i].keepPicture()
         tabs[i].closed()
         tabs.remove(at: i)
-        if splitId == id { splitId = nil }
+        if splitId == id {
+            if let a = activeId, a != id { focusSplit(a) }
+            splitFocusId = nil
+            splitId = nil
+        }
         if activeId == id {
             activate(tabs.isEmpty ? nil : tabs[max(0, i - 1)].id)
         }
@@ -1459,11 +1466,17 @@ final class AppController: ObservableObject {
 
     func openSplit(_ id: String) {
         openDocument(id, activate: false)
+        // ملف لم يُفتح (مقفل أو تالف): لا شاشة مقسومة
+        guard id != activeId, tabs.contains(where: { $0.id == id }) else { return }
+        if let a = activeId { focusSplit(a) }
+        splitFocusId = nil
         withAnimation(Motion.enter) { splitId = id }
         if !openAsTabs { keepOnly(activeId) }
     }
 
     func closeSplit() {
+        if let a = activeId { focusSplit(a) }
+        splitFocusId = nil
         withAnimation(Motion.enter) { splitId = nil }
         if !openAsTabs { keepOnly(activeId) }
     }
@@ -1617,7 +1630,9 @@ final class AppController: ObservableObject {
     static let edgeTools = ["bookmark", "timer", "focus", "fit"]
 
     func resetToolbar() {
-        hiddenTools = Self.defaultHiddenTools
+        // عداد وقت القراءة إعداد في «المذاكرة» لا أداة في الشريط: يبقى كما اختاره المستخدم
+        let counter = toolVisible("readtimer")
+        hiddenTools = Self.defaultHiddenTools.filter { !(counter && $0 == "readtimer") }
         toolbarStyle = .penBar
     }
 
@@ -1676,7 +1691,7 @@ final class AppController: ObservableObject {
 
     /// كل 5 ثوانٍ: إن كان مستند مفتوحًا والمستخدم تفاعل خلال دقيقتين، يُضاف الوقت.
     private func tickReading() {
-        guard visible, let id = activeId, nowMs() - lastInteraction < 120_000 else { return }
+        guard visible, let id = focusId, nowMs() - lastInteraction < 120_000 else { return }
         // الوقت يُجمع هنا ويُضاف كل نصف دقيقة: لا تُكتب المكتبة ولا تُعاد رسم الواجهة كل 5 ثوانٍ
         pendingRead[id, default: 0] += 5000
         pendingTicks += 1

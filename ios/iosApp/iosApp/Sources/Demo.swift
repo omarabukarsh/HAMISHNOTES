@@ -57,6 +57,22 @@ enum Demo {
         SubjectPackage.runImport(u, m, target: SubjectPackage.freeName(subject, taken: c.folders), merge: false, addCards: false)
     }
 
+    /// مستندات في مواضيع مختلفة وأيام مختلفة لنافذة «فتح جنبًا إلى جنب».
+    private static func splitDocs(besides e: DocEntry) {
+        let c = AppController.shared, en = I18n.english
+        let list: [(String, String, UInt32)] = [
+            (en ? "Lecture 7" : "المحاضرة 7", en ? "Anatomy" : "التشريح", 0xFF1F6F6B), (en ? "Lecture 6" : "المحاضرة 6", en ? "Anatomy" : "التشريح", 0xFF1F6F6B),
+            (en ? "Chapter 3 summary" : "ملخص الفصل 3", en ? "Physiology" : "علم وظائف الأعضاء", 0xFF7A3E48), (en ? "Study plan" : "خطة الدراسة", "", 0xFFC9962B),
+            (en ? "Lab report" : "تقرير المختبر", en ? "Physiology" : "علم وظائف الأعضاء", 0xFF7A3E48), (en ? "Old exam" : "امتحان سابق", en ? "Anatomy" : "التشريح", 0xFF3B4F7A)]
+        for (i, d) in list.enumerated() where !c.library.contains(where: { $0.name == d.0 }) {
+            guard var n = c.repo.createNote(name: d.0, choice: PaperChoice(kind: "lined", color: 0xFFFFFFFF, size: "a4", landscape: false), folder: d.1) else { continue }
+            n.coverColor = d.2
+            n.addedAt = nowMs() - Int64(i) * 86_400_000
+            n.lastOpened = n.addedAt
+            c.library.append(n)
+        }
+    }
+
     /// أمثلة على المستند والمكتبة.
     private static func seed(_ e: DocEntry) {
         let c = AppController.shared
@@ -373,6 +389,20 @@ enum Demo {
         // شكل المكتبة مع شريط التبويبات الأزرق
         if ProcessInfo.processInfo.arguments.contains("-hamishTab") { c.openDocument(e.id); c.activate(nil) }
         if screen == "library" { return }
+        // خطوات الجولة: 1–3 في المكتبة، والباقي في المستند
+        if screen.hasPrefix("tour-"), let n = Int(screen.dropFirst(5)), let st = AppTour.Step(rawValue: n - 1) {
+            if st.inLibrary { c.libraryFolder = nil; c.libraryFilter = .recent; c.activate(nil) } else { c.openDocument(e.id) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { AppTour.shared.show(st) }
+            return
+        }
+        if screen.hasPrefix("toolbarcustom-"), let i = ToolCatalog.all.firstIndex(where: { $0.id == screen.dropFirst(14) }) {
+            ToolbarCustomizeSheet.startTool = i
+            c.activate(nil)
+            SettingsView.demoToolbar = true
+            c.settingsOpen = true
+            return
+        }
+        if screen == "settings-about" { c.activate(nil); SettingsView.startPage = .about; c.settingsOpen = true; return }
         if screen == "libnotabs" { c.tabs.map { $0.id }.forEach { c.closeTab($0, wait: false) }; return }
         if screen == "liball" { c.libraryFolder = nil; c.libraryFilter = .all; return }
         if screen == "libfav" || screen == "librecent" { c.libraryFolder = nil; c.libraryFilter = screen == "libfav" ? .favorites : .recent; return }
@@ -541,6 +571,21 @@ enum Demo {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { s.summaryFocus = s.allMarks().last?.id }
             case "split":
                 if let n = c.library.first(where: { $0.isNote }) { c.openSplit(n.id) }
+                c.selectTool(.fountain); c.penBarOpen = false
+            case "splitpen", "splitpages", "splittray":
+                if let n = c.library.first(where: { $0.isNote }) { c.openSplit(n.id) }
+                c.penBarOpen = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    if screen == "splitpen" { c.selectTool(.fountain); c.penBarOpen = true }
+                    if screen == "splitpages" { s.drawerOpen = true }
+                    if screen == "splittray" { s.openTray("stickers") }
+                }
+            case "splitpick", "splitsearch":
+                splitDocs(besides: e)
+                if screen == "splitsearch" { SplitPickerSheet.demoQuery = I18n.english ? "anat" : "التشر" }
+                s.insertBarOpen = true
+                ReaderScreen.demoSplitPick = true
+                c.objectWillChange.send()
             case "search": s.openSearch(); s.searchQuery = "penicillin"; s.runSearch()
             // شريط الإدراج مفتوحًا، ونافذة المؤقت، وكبسولة التكبير (تظهر أثناء التكبير فقط)
             case "insert": s.insertBarOpen = true

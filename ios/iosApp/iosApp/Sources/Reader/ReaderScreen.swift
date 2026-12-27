@@ -11,6 +11,15 @@ enum ReaderSheet: Identifiable {
 struct ReaderScreen: View {
     @ObservedObject var session: DocSession
     @EnvironmentObject var app: AppController
+    var part: ReaderPart = .whole
+    /// ارتفاع الشريط المشترك فوق هذه الصفحة (part == .page).
+    var barTop: CGFloat = 0
+    /// ارتفاع الشريط حين يُقاس (part == .chrome).
+    var onBar: ((CGFloat) -> Void)? = nil
+    /// آخر ارتفاع لشريط الأدوات: فلا يتغير مقاس العارض بعد أول رسم.
+    static var lastBar: CGFloat = 66
+    /// لقطات العرض: تفتح نافذة اختيار المستند الثاني.
+    static var demoSplitPick = false
 
     var body: some View {
         if let f = session.failed {
@@ -28,13 +37,16 @@ struct ReaderScreen: View {
         } else if session.isMap {
             MindMapView(session: session, standalone: true)
         } else {
-            ReaderContent(session: session)
+            ReaderContent(session: session, part: part, barTop: barTop, onBar: onBar)
         }
     }
 }
 
 private struct ReaderContent: View {
     @ObservedObject var session: DocSession
+    let part: ReaderPart
+    let barTop: CGFloat
+    let onBar: ((CGFloat) -> Void)?
     @EnvironmentObject var app: AppController
     @ObservedObject var audio = AudioNotes.shared
     @ObservedObject var af = AutoFont.shared
@@ -50,12 +62,14 @@ private struct ReaderContent: View {
     @State private var drawerPad: CGFloat = 0
     @State private var drawerToken = 0
     /// ارتفاع شريط الأدوات وهو عائم فوق الصفحة (آخر قياس: فلا يتغير مقاس العارض بعد أول رسم).
-    @State private var barH = ReaderContent.lastBar
-    private static var lastBar: CGFloat = 66
+    @State private var barH = ReaderScreen.lastBar
 
     /// بلا تبويبات: الشريط عائم والصفحة تمر تحته.
     private var floating: Bool { !app.openAsTabs }
-    private var under: CGFloat { floating && !app.focusMode ? barH : 0 }
+    private var under: CGFloat { floating && !app.focusMode ? (part == .page ? barTop : barH) : 0 }
+    /// الصفحة نفسها وما يتبعها هنا، والشريط ولوحاته هنا (في الشاشة المقسومة كلٌّ وحده).
+    private var hasPage: Bool { part != .chrome }
+    private var hasChrome: Bool { part != .page }
 
     /// نافذة تسجيل المحاضرة (زرها في شريط الإدراج، وعدّادها في شريط الأدوات).
 
@@ -99,9 +113,11 @@ private struct ReaderContent: View {
         let s = session
         ZStack {
             // اختصارات لوحة المفاتيح للتبويب الظاهر فقط
-            if app.activeId == s.id { ReaderKeyCommands(session: s) }
+            if hasChrome && app.focusId == s.id { ReaderKeyCommands(session: s) }
             VStack(spacing: 0) {
-                if !app.focusMode {
+                // الشاشة المقسومة: مكان الشريط المشترك فوق الصفحة
+                if !hasChrome { Color.clear.frame(height: barTop).allowsHitTesting(false) }
+                if !app.focusMode && hasChrome {
                     ReaderTopBar(session: s, sheet: $sheet)
                         .scaleEffect(app.toolbarScale, anchor: .top)
                         // خلف بطاقة الأدوات وحولها: نفس كحلي شريط الحالة والتبويبات (مثل أندرويد)
@@ -118,8 +134,10 @@ private struct ReaderContent: View {
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
                             guard h > 1, h != barH else { return }
                             barH = h
-                            Self.lastBar = h
+                            ReaderScreen.lastBar = h
+                            onBar?(h)
                         }
+                        .onAppear { onBar?(barH) }
                         .zIndex(2)
                     if s.ocrRunning {
                         VStack(spacing: 0) {
@@ -134,132 +152,50 @@ private struct ReaderContent: View {
                 }
                 ZStack {
                     // على الشاشة العريضة: المستند ينزاح بجانب درج الصفحات بدل أن يُغطّى (انظر drawerMoved)
+                    if hasPage {
                     PDFReaderView(session: s, topInset: under)
                         .padding(.leading, drawerPad)
                         .offset(x: drawerShift)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .clipped()
                         .padding(.top, -under)
-                        .onChange(of: s.drawerOpen) { _, open in drawerMoved(open) }
-                        .onAppear { if s.drawerOpen { drawerPad = drawerSpace } }
+                        .onChange(of: s.drawerOpen) { _, open in if part == .whole { drawerMoved(open) } }
+                        .onAppear { if s.drawerOpen && part == .whole { drawerPad = drawerSpace } }
+                    }
                     #if DEBUG
                     // اختبار التصغير: مساحة داخل الصفحة يقع فيها الإصبعان معًا
-                    if ProcessInfo.processInfo.arguments.contains("-hamishPinch") {
+                    if ProcessInfo.processInfo.arguments.contains("-hamishPinch") && hasPage {
                         Color.clear.frame(width: 640, height: 640).allowsHitTesting(false)
                             .accessibilityElement().accessibilityIdentifier("pinch-area")
                     }
                     // اختبار الأشكال: مكان الصفحة على الشاشة
-                    if ProcessInfo.processInfo.arguments.contains("-hamishPage") { PageProbe(session: s) }
+                    if ProcessInfo.processInfo.arguments.contains("-hamishPage") && hasPage { PageProbe(session: s) }
                     #endif
-                    if !s.summaryOpen && !s.pageMenuOpen {
+                    if hasPage && (part == .page || (!s.summaryOpen && !s.pageMenuOpen)) {
                         PageScrubber(session: s).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     }
-                    if !s.drawerOpen && app.toolVisible("readtimer") {
+                    if hasPage && !s.drawerOpen && app.toolVisible("readtimer") {
                         ReaderTimerBadge(docId: s.id).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                     }
-                    // الأدراج
-                    HStack(spacing: 0) {
-                        // تنزلق من حافتها مع تلاشٍ، والإغلاق أسرع (نفس Motion.drawerEnter/drawerExit في أندرويد)
-                        if s.drawerOpen { PagesDrawer(session: s).transition(.drawer(.leading)) }
-                        Spacer(minLength: 0)
-                        if s.summaryOpen { SummaryDrawer(session: s).transition(.drawer(.trailing)) }
-                        if s.pageMenuOpen { PageMenuDrawer(session: s, sheet: $sheet).transition(.drawer(.trailing)) }
-                    }
-                    .animation(Motion.enter, value: s.drawerOpen)
-                    .animation(Motion.enter, value: s.summaryOpen)
-                    .animation(Motion.enter, value: s.pageMenuOpen)
-                    // نافذة الصور والملصقات تخرج من فتحة عند زرها وتنثني عائدة إليها (مثل نوافذ الشريط)
-                    // تخرج من زرها (أسفل وسطه)، وإن لم يُعرف مكانه فمن مكان اللمسة
-                    let photosFrom = TrayAnchors.shared.rect(s.id, "photos").map { CGPoint(x: $0.midX, y: $0.maxY) } ?? trayOrigins.point("photos", shown: s.trayMode == "photos")
-                    let stickersFrom = TrayAnchors.shared.rect(s.id, "stickers").map { CGPoint(x: $0.midX, y: $0.maxY) } ?? trayOrigins.point("stickers", shown: s.trayMode == "stickers")
-                    // النافذة وحدها هي التي تنثني (لا الشاشة كلها)، ومكانها تحت زرها (trayPlacement في أندرويد)
-                    ZStack {
-                        if let mode = s.trayMode {
-                            SideTray(session: s, mode: mode).id(mode)
-                                .transition(.edgeTray(mode == "photos" ? photosFrom : stickersFrom))
-                        }
-                    }
-                    .modifier(TrayPlacement(doc: s.id, mode: s.trayMode ?? lastTray))
-                    .animation(Motion.enter, value: s.trayMode)
-                    .onChange(of: s.trayMode) { _, m in if let m { lastTray = m } }
-                    let undoShown = !app.focusMode && app.toolVisible("undo") && !s.drawerOpen
-                    // الأشرطة العائمة فوق الصفحة: لا تدفعها للأسفل، ولا تحجب منها إلا حدودها
-                    // البحث يظهر حتى في وضع القراءة فقط والتركيز
-                    if !app.focusMode || s.searchOpen {
-                        VStack(spacing: 0) {
-                            // شريط البحث العائم: في مكان شريط الإدراج وبنفس حركته
-                            if s.searchOpen {
-                                ReaderSearchBar(session: s).padding(.top, 10).transition(.barExpand)
-                            }
-                            if app.focusMode {
-                                EmptyView()
-                            } else if insertShown {
-                                InsertBar(session: s, sheet: $sheet, undoShown: undoShown).padding(.top, 10).transition(.barExpand)
-                            } else {
-                                if penBarWanted {
-                                    PenBar(sheet: $sheet, undoShown: undoShown).padding(.top, 10).transition(.barExpand)
-                                }
-                                // كل شريط يتمدد من الأعلى ويدفع ما تحته بنعومة (Motion.barEnter/barExit في أندرويد)
-                                if app.shapeActive && !app.lassoActive { FloatingBarSlot(undo: undoShown, scale: app.toolbarScale) { ShapeBar() }.padding(.top, 10).transition(.barExpand) }
-                                if app.stickyActive { FloatingBarSlot(undo: undoShown, scale: app.toolbarScale) { StickyBar(session: s) }.padding(.top, 10).transition(.barExpand) }
-                                if app.tapeActive { FloatingBarSlot(undo: undoShown, scale: app.toolbarScale) { TapeBar(session: s) }.padding(.top, 10).transition(.barExpand) }
-                            }
-                        }
-                        // عرض ثابت بعرض الشاشة: كان عرض الحاوية يتغير من صفر (في الوسط) إلى العرض الكامل مع الحركة،
-                        // فيدخل الشريط منزلقًا من الجانب ويخرج إليه. الآن يظهر في مكانه وينزل من أعلاه فقط
-                        // هامش 10 فوق كل شريط جزء منه (كما في أندرويد: padding(top = 10.dp) داخل الشريط)،
-                        // فيُكشف مع الشريط ويظهر الشريط بعده بلحظة، وبين شريطين متتاليين 10 أيضًا
-                        .frame(maxWidth: .infinity, alignment: .top)
-                        .scaleEffect(app.toolbarScale, anchor: .top)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                        // تتوسط المساحة المتبقية للصفحة فقط: لا تظهر فوق لوحة الصفحات أو الملخصات أو خيارات الصفحة
-                        .padding(.leading, s.drawerOpen ? PagesDrawer.width + 12 : 0)
-                        .padding(.trailing, s.summaryOpen ? 420 * Fonts.base + 12 : (s.pageMenuOpen ? 380 * Fonts.base + 12 : 0))
-                        .animation(Motion.shift, value: s.drawerOpen)
-                        .animation(Motion.shift, value: s.summaryOpen)
-                        .animation(Motion.shift, value: s.pageMenuOpen)
-                        .animation(Motion.enter, value: app.penBarOpen)
-                        .animation(Motion.enter, value: s.insertBarOpen)
-                        .animation(Motion.enter, value: s.searchOpen)
-                        .animation(Motion.enter, value: app.shapeActive)
-                        .animation(Motion.enter, value: app.stickyActive)
-                        .animation(Motion.enter, value: app.tapeActive)
-                        .animation(Motion.enter, value: app.tool)
-                        .animation(Motion.enter, value: app.lassoActive)
-                        // تفعيل أداة لها شريط (أو اختيار قلم وشريطه مطلوب) يُغلق شريط الإدراج فيظهر شريطها
-                        .onChange(of: penBarWanted) { _, on in closeInsert(on) }
-                        .onChange(of: app.shapeActive) { _, on in closeInsert(on) }
-                        .onChange(of: app.stickyActive) { _, on in closeInsert(on) }
-                        .onChange(of: app.tapeActive) { _, on in closeInsert(on) }
-                        .onChange(of: app.leftToolPick) { _, _ in closeInsert(penBarWanted) }
-                    }
-                    // التراجع والإعادة: نافذة عائمة في أقصى يسار الصفحة دائمًا، تختفي مع درج الصفحات
-                    ZStack {
-                        if undoShown {
-                            UndoRedoWindow(session: s)
-                                .environment(\.layoutDirection, .leftToRight)
-                                .padding(.leading, 12).padding(.top, 10)
-                                .scaleEffect(app.toolbarScale, anchor: .topLeading)
-                                .transition(.opacity)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .environment(\.layoutDirection, .leftToRight)
-                    .animation(Motion.enter, value: s.drawerOpen)
+                    if hasChrome { chromeLayers }
                     // نافذة مؤقت الدراسة العائمة (تُسحب إلى أي مكان فوق الصفحة).
                     // المؤقت واحد للتطبيق: في عرض مستندين تظهر نافذته في المستند النشط وحده
-                    if !app.focusMode && s.id == app.activeId { FloatingTimerWindow() }
-                    if !app.focusMode && AudioNotes.showsWindow(s.id, recording: audio.recordingDoc, active: app.activeId, split: app.splitId) { FloatingRecordingWindow() }
+                    if hasChrome && !app.focusMode && s.id == app.focusId { FloatingTimerWindow() }
+                    if hasChrome && !app.focusMode && (part == .chrome ? audio.recordingDoc != nil
+                        : AudioNotes.showsWindow(s.id, recording: audio.recordingDoc, active: app.focusId, split: app.focusMode ? nil : app.splitId)) { FloatingRecordingWindow() }
                     // علامات نتائج البحث على حافة الصفحة (بجانب شريط التمرير)
+                    if hasPage {
                     SearchHitRail(session: s)
-                        .padding(.trailing, s.summaryOpen ? 420 * Fonts.base + 12 : (s.pageMenuOpen ? 380 * Fonts.base + 12 : 0))
+                        .padding(.trailing, sidePad)
                     // رقم الصفحة في كبسولة عائمة تُسحب وتبهت حين لا تمرير
                     if !app.focusMode { PagePill(session: s, sheet: $sheet) }
                     // نسبة التكبير: تظهر أثناء التكبير فقط وتختفي بعد ثانيتين
                     ZoomPill(session: s)
-                        .padding(.trailing, s.summaryOpen ? 420 * Fonts.base + 12 : (s.pageMenuOpen ? 380 * Fonts.base + 12 : 0))
+                        .padding(.trailing, sidePad)
+                    }
                 }
-                if s.zoomBox != nil && !app.focusMode { ZoomPanel(session: s) }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if hasPage && s.zoomBox != nil && !app.focusMode { ZoomPanel(session: s) }
             }
             if app.focusMode {
                 HStack(spacing: 4) {
@@ -277,58 +213,8 @@ private struct ReaderContent: View {
                 .padding(14)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             }
-            // أشرطة العنصر المحدد: فوق العنصر مباشرة (وتحته إن لم يتسع فوقه)، وتتبعه مع التمرير والتكبير
-            ZStack {
-                if let sel = s.lassoSel, let idx = s.index(of: sel.pageId), let r = s.lassoBounds() {
-                    AnchoredBar(session: s, anchor: .page(idx, r), visible: !s.barHidden, room: sel.strokes.isEmpty ? 0 : LassoFrame.gap + 8) { LassoBar(session: s, sheet: $sheet) }
-                } else if let a = s.lassoArea, let idx = s.index(of: a.pageId) {
-                    AnchoredBar(session: s, anchor: .page(idx, a.box)) { AreaBar(session: s) }
-                }
-                if let ts = s.textSel {
-                    AnchoredBar(session: s, anchor: .selection(ts), visible: !s.selecting) { TextSelectionBar(session: s) }
-                } else if let ws = s.wordSel, let r = s.wordSelRect(ws) {
-                    AnchoredBar(session: s, anchor: .page(ws.page, r), visible: !s.selecting) { TextSelectionBar(session: s) }
-                }
-                if let ap = s.altPopup, let ar = s.altRect(ap) {
-                    AnchoredBar(session: s, anchor: .page(ar.0, ar.1)) { AltWordBar(session: s, popup: ap) }
-                }
-                if let pp = s.pasteAt, s.lassoSel == nil {
-                    AnchoredBar(session: s, anchor: .page(pp.page, CGRect(x: pp.at.x, y: pp.at.y - 8, width: 0, height: 8))) { PasteBar(session: s, point: pp) }
-                }
-                if let id = s.selectedImage, let im = s.data.images.first(where: { $0.id == id }), let idx = s.index(of: im.page) {
-                    AnchoredBar(session: s, anchor: .page(idx, im.bounds), visible: !s.barHidden, room: ImageSelectionView.reach) { ImageBar(session: s) }
-                }
-                if s.inlineEditId == nil, let id = s.selectedBox, let b = s.data.boxes.first(where: { $0.id == id }), let idx = s.index(of: b.page) {
-                    AnchoredBar(session: s, anchor: .page(idx, CGRect(x: b.x, y: b.y, width: b.w, height: s.boxHeight(b))), visible: !s.barHidden) { TextBoxBar(session: s) }
-                }
-                if let id = s.selectedNote, let n = s.data.notes.first(where: { $0.id == id }), let idx = s.index(of: n.page) {
-                    AnchoredBar(session: s, anchor: .page(idx, CGRect(x: n.x, y: n.y, width: n.w, height: n.h)), visible: !s.barHidden) { NoteBar(session: s) }
-                }
-                // «تم التحويل»: تحت السطر الذي حُوّل؛ وبقية حالات التحويل صغيرة أسفل الشاشة
-                if AutoFont.shared.preview == nil, let lb = AutoFont.shared.lastBox, lb.0 == s.id,
-                   let b = s.data.boxes.first(where: { $0.id == lb.1 }), let idx = s.index(of: b.page) {
-                    AnchoredBar(session: s, anchor: .page(idx, CGRect(x: b.x, y: b.y, width: b.w, height: s.boxHeight(b))), preferBelow: true) { AutoFontChip(session: s) }
-                } else {
-                    AutoFontChip(session: s)
-                        .frame(maxHeight: .infinity, alignment: .bottom).padding(12)
-                        .padding(.bottom, s.zoomBox != nil ? 230 : 0)
-                }
-            }
-            // سحب عنصر يخفي شريطه، وضغطة مطوّلة عليه تُظهره مرة أخرى
-            .onReceive(NotificationCenter.default.publisher(for: .itemDragBegan)) { _ in if !s.barHidden { s.barHidden = true } }
-            .onReceive(NotificationCenter.default.publisher(for: .itemHold)) { _ in if s.barHidden { s.barHidden = false } }
-            // أداة أخرى: شريط العنصر المحدد (نص، ملاحظة، صورة) يُغلق، فلا تتراكم الأشرطة فوق بعضها
-            .onChange(of: "\(app.tool)|\(app.lassoActive)|\(app.shapeActive)|\(app.stickyActive)|\(app.tapeActive)") { _, _ in
-                if s.selectedBox != nil { s.selectedBox = nil }
-                if s.selectedNote != nil { s.selectedNote = nil }
-                if s.selectedImage != nil { s.selectedImage = nil }
-                if !app.lassoActive && s.lassoSel != nil { s.lassoSel = nil }
-                if !app.lassoActive && s.lassoArea != nil { s.lassoArea = nil }
-            }
-            if let rec = audio.playing, rec.0 == s.id {
-                AudioPlayerBar(docId: s.id, rec: rec.1).frame(maxHeight: .infinity, alignment: .bottom).padding(16)
-            }
-            if let back = app.linkBack {
+            if hasPage { pageBars }
+            if hasChrome, let back = app.linkBack {
                 HStack(spacing: 2) {
                     Button {
                         app.linkBack = nil
@@ -346,10 +232,10 @@ private struct ReaderContent: View {
             }
         }
         // قبل أول تسجيل فقط: تنبيه الإذن بالتسجيل
-        .appDialog(isPresented: Binding(get: { s.demoTranslate != nil }, set: { if !$0 { s.demoTranslate = nil } })) { close in
+        .appDialog(isPresented: Binding(get: { hasPage && s.demoTranslate != nil }, set: { if !$0 { s.demoTranslate = nil } })) { close in
             TranslateWindow(text: s.demoTranslate ?? "", close: close).environmentObject(app)
         }
-        .appDialog(isPresented: Binding(get: { audio.noticeFor === s }, set: { if !$0 && audio.noticeFor === s { audio.noticeFor = nil } })) { close in
+        .appDialog(isPresented: Binding(get: { hasPage && audio.noticeFor === s }, set: { if !$0 && audio.noticeFor === s { audio.noticeFor = nil } })) { close in
             NoticeCard(icon: "ph_mic", title: L("قبل أن تسجّل", "Before you record"),
                        text: L("تأكد أن لديك إذنًا بالتسجيل من المحاضر أو وفق أنظمة جامعتك.", "Make sure you have permission to record from the lecturer or under your university's rules."),
                        sub: L("كل ما تكتبه أثناء التسجيل يُربط بلحظته.", "Everything you write while recording is linked to its moment."),
@@ -357,7 +243,7 @@ private struct ReaderContent: View {
         }
         // القوائم المنسدلة تحت أزرار الأدوات (إعدادات الأداة، الأحجام، التحديد، الأشكال)
         .dropdownHost()
-        .background(Palette.readerDesk)
+        .background { if hasPage { Palette.readerDesk } }
         .onChange(of: app.lassoActive) { _, on in if !on { s.lassoSel = nil; s.lassoArea = nil } }
         // إضافة صفحة: نافذة كبيرة مثل أندرويد
         .bigSheet(isPresented: Binding(get: { sheet?.id == "addPage" }, set: { if !$0 { sheet = nil } }), width: 0.92, height: 0.9, maxHeight: 900, maxWidth: 1040) {
@@ -369,18 +255,27 @@ private struct ReaderContent: View {
             }
             .environmentObject(app)
         }
+        .onReceive(app.objectWillChange) { _ in
+            guard ReaderScreen.demoSplitPick, hasChrome else { return }
+            ReaderScreen.demoSplitPick = false
+            sheet = .split
+        }
+        // المستند الثاني للشاشة المقسومة
+        .bigSheet(isPresented: Binding(get: { sheet?.id == "split" }, set: { if !$0 { sheet = nil } }), width: 0.9, height: 0.9, maxHeight: 690, maxWidth: 560) {
+            SplitPickerSheet(current: s.id) { app.openSplit($0) }.environmentObject(app)
+        }
         // تجميل خط اليد: نافذة في وسط الشاشة بتصميم البطاقات (مثل أندرويد)
         .bigSheet(isPresented: Binding(get: { sheet?.id == "autoFont" }, set: { if !$0 { sheet = nil } }), width: 0.94, height: 0.9, maxHeight: 900, maxWidth: 560) {
             AutoFontSheet().environmentObject(app)
         }
-        .sheet(item: Binding(get: { ["addPage", "audio", "autoFont"].contains(sheet?.id ?? "") ? nil : sheet }, set: { sheet = $0 })) { sh in
+        .sheet(item: Binding(get: { ["addPage", "audio", "autoFont", "split"].contains(sheet?.id ?? "") ? nil : sheet }, set: { sheet = $0 })) { sh in
             Group {
                 switch sh {
                 case .jump: PageJumpSheet(session: s)
                 case .addPage: EmptyView()
                 case .link: LinkSheet(session: s)
                 case .audio: EmptyView()
-                case .split: SplitPickerSheet(session: s)
+                case .split: EmptyView()
                 case .export: ShareExportSheet(docIds: [s.id])
                 case .colorPicker: ColorPickerSheet()
                 case .toText: HandwritingSheet(session: s)
@@ -392,10 +287,10 @@ private struct ReaderContent: View {
             .environmentObject(app)
             .environment(\.layoutDirection, .leftToRight)
         }
-        .sheet(item: Binding(get: { s.editingBox }, set: { s.editingBox = $0 })) { b in
+        .sheet(item: Binding(get: { hasPage ? s.editingBox : nil }, set: { s.editingBox = $0 })) { b in
             TextBoxSheet(session: s, box: b).environment(\.layoutDirection, .leftToRight)
         }
-        .sheet(isPresented: Binding(get: { s.fontPickRequest }, set: { s.fontPickRequest = $0 })) {
+        .sheet(isPresented: Binding(get: { hasPage && s.fontPickRequest }, set: { s.fontPickRequest = $0 })) {
             FontLibrarySheet(sample: L("الميتوكوندريا", "Mitochondria"), current: TextPrefs.shared.font) { f in
                 guard !f.isEmpty else { return }
                 TextPrefs.shared.font = f
@@ -403,16 +298,172 @@ private struct ReaderContent: View {
             }
             .environmentObject(app)
         }
-        .sheet(item: Binding(get: { s.editingNote }, set: { s.editingNote = $0 })) { n in
+        .sheet(item: Binding(get: { hasPage ? s.editingNote : nil }, set: { s.editingNote = $0 })) { n in
             NoteSheet(session: s, note: n).environment(\.layoutDirection, .leftToRight)
         }
-        .fullScreenCover(isPresented: Binding(get: { s.mapOpen }, set: { s.mapOpen = $0; if !$0 { s.mapPlacing = nil } })) {
+        .fullScreenCover(isPresented: Binding(get: { hasPage && s.mapOpen }, set: { s.mapOpen = $0; if !$0 { s.mapPlacing = nil } })) {
             MindMapView(session: s, standalone: false, placing: s.mapPlacing, onClose: { s.mapOpen = false; s.mapPlacing = nil })
                 .environmentObject(app)
                 .environment(\.layoutDirection, .leftToRight)
         }
         .fileImporter(isPresented: $pdfPicker, allowedContentTypes: [.pdf]) { r in
             if case .success(let u) = r { s.addPdfPages(from: u, after: pdfAfter) }
+        }
+    }
+
+    /// ما تغطيه لوحة الملخصات أو خيارات الصفحة من يمين هذه الصفحة.
+    private var sidePad: CGFloat {
+        guard part == .whole else { return 0 }
+        return session.summaryOpen ? 420 * Fonts.base + 12 : (session.pageMenuOpen ? 380 * Fonts.base + 12 : 0)
+    }
+
+    /// لوحات الشريط وأشرطته العائمة: الأدراج، نافذة الصور، شريط الأقلام والإدراج، التراجع.
+    @ViewBuilder private var chromeLayers: some View {
+        let s = session
+        // الأدراج
+        HStack(spacing: 0) {
+            // تنزلق من حافتها مع تلاشٍ، والإغلاق أسرع (نفس Motion.drawerEnter/drawerExit في أندرويد)
+            if s.drawerOpen { PagesDrawer(session: s).transition(.drawer(.leading)) }
+            Spacer(minLength: 0)
+            if s.summaryOpen { SummaryDrawer(session: s).transition(.drawer(.trailing)) }
+            if s.pageMenuOpen { PageMenuDrawer(session: s, sheet: $sheet).transition(.drawer(.trailing)) }
+        }
+        .animation(Motion.enter, value: s.drawerOpen)
+        .animation(Motion.enter, value: s.summaryOpen)
+        .animation(Motion.enter, value: s.pageMenuOpen)
+        // نافذة الصور والملصقات تخرج من فتحة عند زرها وتنثني عائدة إليها (مثل نوافذ الشريط)
+        // تخرج من زرها (أسفل وسطه)، وإن لم يُعرف مكانه فمن مكان اللمسة
+        let photosFrom = TrayAnchors.shared.rect("photos").map { CGPoint(x: $0.midX, y: $0.maxY) } ?? trayOrigins.point("photos", shown: s.trayMode == "photos")
+        let stickersFrom = TrayAnchors.shared.rect("stickers").map { CGPoint(x: $0.midX, y: $0.maxY) } ?? trayOrigins.point("stickers", shown: s.trayMode == "stickers")
+        // النافذة وحدها هي التي تنثني (لا الشاشة كلها)، ومكانها تحت زرها (trayPlacement في أندرويد)
+        ZStack {
+            if let mode = s.trayMode {
+                SideTray(session: s, mode: mode).id(mode)
+                    .transition(.edgeTray(mode == "photos" ? photosFrom : stickersFrom))
+            }
+        }
+        .modifier(TrayPlacement(mode: s.trayMode ?? lastTray))
+        .animation(Motion.enter, value: s.trayMode)
+        .onChange(of: s.trayMode) { _, m in if let m { lastTray = m } }
+        let undoShown = !app.focusMode && app.toolVisible("undo") && !s.drawerOpen
+        // الأشرطة العائمة فوق الصفحة: لا تدفعها للأسفل، ولا تحجب منها إلا حدودها
+        // البحث يظهر حتى في وضع القراءة فقط والتركيز
+        if !app.focusMode || s.searchOpen {
+            VStack(spacing: 0) {
+                // شريط البحث العائم: في مكان شريط الإدراج وبنفس حركته
+                if s.searchOpen {
+                    ReaderSearchBar(session: s).padding(.top, 10).transition(.barExpand)
+                }
+                if app.focusMode {
+                    EmptyView()
+                } else if insertShown {
+                    InsertBar(session: s, sheet: $sheet, undoShown: undoShown).padding(.top, 10).transition(.barExpand)
+                } else {
+                    if penBarWanted {
+                        PenBar(sheet: $sheet, undoShown: undoShown).padding(.top, 10).transition(.barExpand)
+                    }
+                    // كل شريط يتمدد من الأعلى ويدفع ما تحته بنعومة (Motion.barEnter/barExit في أندرويد)
+                    if app.shapeActive && !app.lassoActive { FloatingBarSlot(undo: undoShown, scale: app.toolbarScale) { ShapeBar() }.padding(.top, 10).transition(.barExpand) }
+                    if app.stickyActive { FloatingBarSlot(undo: undoShown, scale: app.toolbarScale) { StickyBar(session: s) }.padding(.top, 10).transition(.barExpand) }
+                    if app.tapeActive { FloatingBarSlot(undo: undoShown, scale: app.toolbarScale) { TapeBar(session: s) }.padding(.top, 10).transition(.barExpand) }
+                }
+            }
+            // عرض ثابت بعرض الشاشة: كان عرض الحاوية يتغير من صفر (في الوسط) إلى العرض الكامل مع الحركة،
+            // فيدخل الشريط منزلقًا من الجانب ويخرج إليه. الآن يظهر في مكانه وينزل من أعلاه فقط
+            // هامش 10 فوق كل شريط جزء منه (كما في أندرويد: padding(top = 10.dp) داخل الشريط)،
+            // فيُكشف مع الشريط ويظهر الشريط بعده بلحظة، وبين شريطين متتاليين 10 أيضًا
+            .frame(maxWidth: .infinity, alignment: .top)
+            .scaleEffect(app.toolbarScale, anchor: .top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            // تتوسط المساحة المتبقية للصفحة فقط: لا تظهر فوق لوحة الصفحات أو الملخصات أو خيارات الصفحة
+            .padding(.leading, s.drawerOpen ? PagesDrawer.width + 12 : 0)
+            .padding(.trailing, s.summaryOpen ? 420 * Fonts.base + 12 : (s.pageMenuOpen ? 380 * Fonts.base + 12 : 0))
+            .animation(Motion.shift, value: s.drawerOpen)
+            .animation(Motion.shift, value: s.summaryOpen)
+            .animation(Motion.shift, value: s.pageMenuOpen)
+            .animation(Motion.enter, value: app.penBarOpen)
+            .animation(Motion.enter, value: s.insertBarOpen)
+            .animation(Motion.enter, value: s.searchOpen)
+            .animation(Motion.enter, value: app.shapeActive)
+            .animation(Motion.enter, value: app.stickyActive)
+            .animation(Motion.enter, value: app.tapeActive)
+            .animation(Motion.enter, value: app.tool)
+            .animation(Motion.enter, value: app.lassoActive)
+            // تفعيل أداة لها شريط (أو اختيار قلم وشريطه مطلوب) يُغلق شريط الإدراج فيظهر شريطها
+            .onChange(of: penBarWanted) { _, on in closeInsert(on) }
+            .onChange(of: app.shapeActive) { _, on in closeInsert(on) }
+            .onChange(of: app.stickyActive) { _, on in closeInsert(on) }
+            .onChange(of: app.tapeActive) { _, on in closeInsert(on) }
+            .onChange(of: app.leftToolPick) { _, _ in closeInsert(penBarWanted) }
+        }
+        // التراجع والإعادة: نافذة عائمة في أقصى يسار الصفحة دائمًا، تختفي مع درج الصفحات
+        ZStack {
+            if undoShown {
+                UndoRedoWindow(session: s)
+                    .environment(\.layoutDirection, .leftToRight)
+                    .padding(.leading, 12).padding(.top, 10)
+                    .scaleEffect(app.toolbarScale, anchor: .topLeading)
+                    .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .environment(\.layoutDirection, .leftToRight)
+        .animation(Motion.enter, value: s.drawerOpen)
+    }
+
+    /// أشرطة العناصر المحددة في الصفحة، ومشغّل التسجيل.
+    @ViewBuilder private var pageBars: some View {
+        let s = session
+        // أشرطة العنصر المحدد: فوق العنصر مباشرة (وتحته إن لم يتسع فوقه)، وتتبعه مع التمرير والتكبير
+        ZStack {
+            if let sel = s.lassoSel, let idx = s.index(of: sel.pageId), let r = s.lassoBounds() {
+                AnchoredBar(session: s, anchor: .page(idx, r), visible: !s.barHidden, room: sel.strokes.isEmpty ? 0 : LassoFrame.gap + 8) { LassoBar(session: s, sheet: $sheet) }
+            } else if let a = s.lassoArea, let idx = s.index(of: a.pageId) {
+                AnchoredBar(session: s, anchor: .page(idx, a.box)) { AreaBar(session: s) }
+            }
+            if let ts = s.textSel {
+                AnchoredBar(session: s, anchor: .selection(ts), visible: !s.selecting) { TextSelectionBar(session: s) }
+            } else if let ws = s.wordSel, let r = s.wordSelRect(ws) {
+                AnchoredBar(session: s, anchor: .page(ws.page, r), visible: !s.selecting) { TextSelectionBar(session: s) }
+            }
+            if let ap = s.altPopup, let ar = s.altRect(ap) {
+                AnchoredBar(session: s, anchor: .page(ar.0, ar.1)) { AltWordBar(session: s, popup: ap) }
+            }
+            if let pp = s.pasteAt, s.lassoSel == nil {
+                AnchoredBar(session: s, anchor: .page(pp.page, CGRect(x: pp.at.x, y: pp.at.y - 8, width: 0, height: 8))) { PasteBar(session: s, point: pp) }
+            }
+            if let id = s.selectedImage, let im = s.data.images.first(where: { $0.id == id }), let idx = s.index(of: im.page) {
+                AnchoredBar(session: s, anchor: .page(idx, im.bounds), visible: !s.barHidden, room: ImageSelectionView.reach) { ImageBar(session: s) }
+            }
+            if s.inlineEditId == nil, let id = s.selectedBox, let b = s.data.boxes.first(where: { $0.id == id }), let idx = s.index(of: b.page) {
+                AnchoredBar(session: s, anchor: .page(idx, CGRect(x: b.x, y: b.y, width: b.w, height: s.boxHeight(b))), visible: !s.barHidden) { TextBoxBar(session: s) }
+            }
+            if let id = s.selectedNote, let n = s.data.notes.first(where: { $0.id == id }), let idx = s.index(of: n.page) {
+                AnchoredBar(session: s, anchor: .page(idx, CGRect(x: n.x, y: n.y, width: n.w, height: n.h)), visible: !s.barHidden) { NoteBar(session: s) }
+            }
+            // «تم التحويل»: تحت السطر الذي حُوّل؛ وبقية حالات التحويل صغيرة أسفل الشاشة
+            if AutoFont.shared.preview == nil, let lb = AutoFont.shared.lastBox, lb.0 == s.id,
+               let b = s.data.boxes.first(where: { $0.id == lb.1 }), let idx = s.index(of: b.page) {
+                AnchoredBar(session: s, anchor: .page(idx, CGRect(x: b.x, y: b.y, width: b.w, height: s.boxHeight(b))), preferBelow: true) { AutoFontChip(session: s) }
+            } else {
+                AutoFontChip(session: s)
+                    .frame(maxHeight: .infinity, alignment: .bottom).padding(12)
+                    .padding(.bottom, s.zoomBox != nil ? 230 : 0)
+            }
+        }
+        // سحب عنصر يخفي شريطه، وضغطة مطوّلة عليه تُظهره مرة أخرى
+        .onReceive(NotificationCenter.default.publisher(for: .itemDragBegan)) { _ in if !s.barHidden { s.barHidden = true } }
+        .onReceive(NotificationCenter.default.publisher(for: .itemHold)) { _ in if s.barHidden { s.barHidden = false } }
+        // أداة أخرى: شريط العنصر المحدد (نص، ملاحظة، صورة) يُغلق، فلا تتراكم الأشرطة فوق بعضها
+        .onChange(of: "\(app.tool)|\(app.lassoActive)|\(app.shapeActive)|\(app.stickyActive)|\(app.tapeActive)") { _, _ in
+            if s.selectedBox != nil { s.selectedBox = nil }
+            if s.selectedNote != nil { s.selectedNote = nil }
+            if s.selectedImage != nil { s.selectedImage = nil }
+            if !app.lassoActive && s.lassoSel != nil { s.lassoSel = nil }
+            if !app.lassoActive && s.lassoArea != nil { s.lassoArea = nil }
+        }
+        if let rec = audio.playing, rec.0 == s.id {
+            AudioPlayerBar(docId: s.id, rec: rec.1).frame(maxHeight: .infinity, alignment: .bottom).padding(16)
         }
     }
 }
@@ -465,6 +516,7 @@ private struct ReaderTopBar: View {
         .background(RoundedRectangle(cornerRadius: Chrome.toolbarRadius, style: .continuous).fill(Palette.chromeBg)
             .shadow(color: .black.opacity(app.openAsTabs ? 0 : 0.24), radius: 7, y: 3))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cardWidth = $0 }
+        .tourAnchor("toolbar")
         .padding(.horizontal, 12).padding(.top, app.openAsTabs ? 0 : 4).padding(.bottom, app.openAsTabs ? 8 : 4)
         // أداة من اليسار: الدرج ومربع النص المفتوح يُغلقان (النص والملاحظة أطفأهما AppController)
         .onChange(of: app.leftToolPick) { _, _ in
@@ -477,7 +529,7 @@ private struct ReaderTopBar: View {
     private var startGroup: some View {
         HStack(spacing: 0) {
             // بلا تبويبات: العودة إلى المكتبة من هنا
-            if !app.openAsTabs && s.id == app.activeId {
+            if !app.openAsTabs && s.id == app.focusId {
                 Button { app.activate(nil) } label: {
                     HStack(spacing: 7) {
                         PhIcon("ph_books_fill", Palette.chromeFg, 20)
@@ -562,16 +614,12 @@ private struct ReaderTopBar: View {
                         TBtn(selected: writing, action: {
                             if !writing { app.pickLeft(); app.shapeActive = false; app.selectTool(shown); app.penBarOpen = true } else { app.penBarOpen.toggle() }
                         }) { ToolGlyph(tool: shown, selected: writing) }
+                        .tourAnchor("pen")
                     } else {
                         let penSel = app.tool.isPen && !app.lassoActive && !app.shapeActive && !app.tapeActive && !insertOn
                         let shownPen = app.tool.isPen ? app.tool : app.lastPen
-                        toolSlot(shownPen, id: "pen", selected: penSel)
+                        toolSlot(shownPen, id: "pen", selected: penSel).tourAnchor("pen")
                         toolSlot(.highlighter, id: "hl", selected: app.tool == .highlighter && !app.lassoActive && !insertOn)
-                        if app.tool == .highlighter && v("snap") {
-                            TBtn(selected: app.highlightSnap && pm.active, locked: !pm.active, action: { if pm.require(.snap) { app.highlightSnap.toggle() } }) {
-                                PhIcon("ph_snap", chromeTint(app.highlightSnap))
-                            }
-                        }
                     }
                     toolSlot(.eraser, id: "er", selected: app.tool == .eraser && !app.lassoActive && !insertOn)
                     toolSlot(.laser, id: "ls", selected: app.tool == .laser && !app.lassoActive && !insertOn)
@@ -645,7 +693,8 @@ private struct ReaderTopBar: View {
             TBtn(selected: s.insertBarOpen, toggle: true, action: {
                 withAnimation(Motion.enter) { s.toggleInsert() }
             }) { PhIcon(s.insertBarOpen ? "ph_caret_up" : "ph_caret_down", Palette.chromeFg, 20, L("أدوات الإدراج", "Insert tools")) }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { TrayAnchors.shared.set(s.id, "arrow", $0) }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { TrayAnchors.shared.set("arrow", $0) }
+            .tourAnchor("insert")
         }
     }
     /// «⋮» خيارات الصفحة والإعدادات: ثابت دائمًا في آخر الشريط.
@@ -723,6 +772,7 @@ private struct PenBar: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
+                .tourAnchor("penBar")
                 // شريط الأقلام المفضلة يأخذ عرض هذا الشريط نفسه
                 if app.favPensOpen && barWidth > 0 { FavPensBar().frame(width: barWidth).transition(.barExpand) }
             }
@@ -791,6 +841,7 @@ private struct InsertBar: View {
                 ScrollView(.horizontal, showsIndicators: false) { row }.modifier(BarCapsule())
             }
             .fixedSize(horizontal: false, vertical: true)
+            .tourAnchor("insertBar")
         }
         // أداة من اليسار: نافذة النص المفتوحة تُغلق
         .onChange(of: app.leftToolPick) { _, _ in textMenu = false }
@@ -823,13 +874,13 @@ private struct InsertBar: View {
                 TBtn(selected: s.trayMode == "photos", action: { openTray("photos") }) {
                     PhIcon("ph_image", barTint(s.trayMode == "photos"), 22, L("صورة", "Image"))
                 }
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { TrayAnchors.shared.set(s.id, "photos", $0) }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { TrayAnchors.shared.set("photos", $0) }
             }
             if v("stickers") {
                 TBtn(selected: s.trayMode == "stickers", action: { openTray("stickers") }) {
                     PhIcon("ph_sticker", barTint(s.trayMode == "stickers"), 22, L("ملصقات", "Stickers"))
                 }
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { TrayAnchors.shared.set(s.id, "stickers", $0) }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { TrayAnchors.shared.set("stickers", $0) }
             }
             if v("text") {
                 // نقرة تفعّل أداة النص، ونقرة ثانية (أو أثناء الكتابة في مربع) تفتح نافذة مربع النص
@@ -1833,33 +1884,6 @@ private struct LinkSheet: View {
             }
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 10).fill(sel ? Palette.navySoft : CardBg))
-        }
-    }
-}
-
-/// اختيار المستند الثاني لعرضين جنبًا إلى جنب.
-private struct SplitPickerSheet: View {
-    @EnvironmentObject var app: AppController
-    @ObservedObject var session: DocSession
-    @Environment(\.dismiss) private var dismiss
-    var body: some View {
-        SheetScaffold(title: L("مستند بجانب هذا", "A document beside this one")) {
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 16)], spacing: 16) {
-                    ForEach(app.library.filter { $0.id != session.id && !$0.isMap }) { e in
-                        Button {
-                            dismiss()
-                            app.openSplit(e.id)
-                        } label: {
-                            VStack(spacing: 6) {
-                                NotebookCover(entry: e, compact: true)
-                                Text(e.name).font(Fonts.sans(13, .bold)).foregroundColor(Palette.textPrimary).lineLimit(1)
-                            }
-                        }
-                    }
-                }
-                .padding(22)
-            }
         }
     }
 }

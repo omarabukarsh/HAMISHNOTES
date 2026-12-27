@@ -60,6 +60,7 @@ struct TouchOriginInstaller: UIViewRepresentable {
             super.didMoveToWindow()
             guard let w = window, !(w.gestureRecognizers ?? []).contains(where: { $0 is TouchOriginRecognizer }) else { return }
             w.addGestureRecognizer(TouchOriginRecognizer())
+            w.addGestureRecognizer(TouchEndRecognizer())
         }
     }
 }

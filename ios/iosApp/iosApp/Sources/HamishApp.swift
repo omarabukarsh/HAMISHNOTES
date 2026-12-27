@@ -109,6 +109,8 @@ struct RootView: View {
                         if let sid = app.splitId, sid != id, let second = app.tabs.first(where: { $0.id == sid }), !app.focusMode {
                             SplitReaders(first: active, second: second)
                         } else {
+                            // وضع القراءة فقط من الشاشة المقسومة: المستند الذي لُمس آخرًا
+                            let active = app.session(app.focusId) ?? active
                             ReaderScreen(session: active).id(active.id).transition(Self.tabSwitch(ready: PagePictures.shared.get(active) != nil))
                         }
                     } else {
@@ -170,6 +172,25 @@ struct RootView: View {
         .onChange(of: app.unlockRequest) { _, id in
             if let id = id { app.requestUnlock(id) }
         }
+        // جولة المستخدم الجديد
+        .overlay { AppTourLayer() }
+        .modifier(AppTourHost())
+    }
+}
+
+/// يبدأ الجولة حين تُفتح شاشتها، ويحمل نافذة «تعرّف على الأدوات» التي تفتحها آخر خطوة.
+private struct AppTourHost: ViewModifier {
+    @EnvironmentObject var app: AppController
+    @ObservedObject private var tour = AppTour.shared
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { tour.check() }
+            .onChange(of: app.activeId) { _, _ in tour.screenChanged() }
+            .onChange(of: app.settingsOpen) { _, open in if !open { tour.check() } }
+            .bigSheet(isPresented: $tour.toolsOpen, width: 0.92, height: 0.9) {
+                ToolbarCustomizeSheet().environmentObject(app).environment(\.layoutDirection, .leftToRight)
+            }
     }
 }
 
@@ -353,37 +374,6 @@ private struct TabPressStyle: ButtonStyle {
 }
 
 // ---------------------------------------------------------------- مستندان جنبًا إلى جنب
-
-private struct SplitReaders: View {
-    @EnvironmentObject var app: AppController
-    let first: DocSession
-    let second: DocSession
-    @State private var frac: CGFloat = 0.5
-    @GestureState private var drag: CGFloat = 0
-
-    var body: some View {
-        GeometryReader { g in
-            let w = g.size.width
-            let f = max(0.25, min(0.75, frac + drag / max(1, w)))
-            HStack(spacing: 0) {
-                ReaderScreen(session: first).id(first.id).frame(width: w * f - 5)
-                ZStack {
-                    Palette.tabRail
-                    Capsule().fill(Color.white.opacity(0.85)).frame(width: 4, height: 44)
-                    VStack {
-                        Button { app.closeSplit() } label: { PhIcon("ph_close", .white, 12).frame(width: 22, height: 22).background(Circle().fill(Palette.navy)) }
-                            .padding(.top, 8)
-                        Spacer()
-                    }
-                }
-                .frame(width: 10)
-                .gesture(DragGesture().updating($drag) { v, st, _ in st = app.english ? v.translation.width : -v.translation.width }
-                    .onEnded { v in frac = max(0.25, min(0.75, frac + (app.english ? v.translation.width : -v.translation.width) / max(1, w))) })
-                ReaderScreen(session: second).id(second.id)
-            }
-        }
-    }
-}
 
 // ---------------------------------------------------------------- رمز القفل
 

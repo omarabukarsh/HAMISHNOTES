@@ -679,32 +679,32 @@ final class TrayAnchors: ObservableObject {
     @Published private var rects: [String: CGRect] = [:]
 
     /// button: "photos" أو "stickers" أو "arrow" (سهم شريط الإدراج).
-    func set(_ doc: String, _ button: String, _ r: CGRect) {
-        let k = doc + "." + button
+    /// الشريط واحد على الشاشة (ومشترك في الشاشة المقسومة)، فمكان الزر لا يتبع المستند.
+    func set(_ button: String, _ r: CGRect) {
+        let k = button
         if rects[k] != r { rects[k] = r }
     }
 
     /// الزر الذي تحته النافذة. زرها غير ظاهر (أُخفي من الإعدادات، أو لم يُرسم بعد): السهم، وتحته شريط الإدراج فتنزل النافذة عنه.
-    func rect(_ doc: String, _ mode: String) -> CGRect? {
-        if AppController.shared.toolVisible(mode == "photos" ? "image" : "stickers"), let r = rects[doc + "." + mode] { return r }
-        return rects[doc + ".arrow"].map { CGRect(x: $0.minX, y: $0.minY, width: $0.width, height: $0.height + 66) }
+    func rect(_ mode: String) -> CGRect? {
+        if AppController.shared.toolVisible(mode == "photos" ? "image" : "stickers"), let r = rects[mode] { return r }
+        return rects["arrow"].map { CGRect(x: $0.minX, y: $0.minY, width: $0.width, height: $0.height + 66) }
     }
 }
 
 /// النافذة تحت زرها: وسطها على الزر، داخل الشاشة بهامش 12. بلا زر معروف: وسط الشاشة.
 struct TrayPlacement: ViewModifier {
     @ObservedObject private var anchors = TrayAnchors.shared
-    let doc: String
     let mode: String
 
-    init(doc: String, mode: String) { self.doc = doc; self.mode = mode }
+    init(mode: String) { self.mode = mode }
 
     @Environment(\.layoutDirection) private var dir
 
     func body(content: Content) -> some View {
         GeometryReader { g in
             let f = g.frame(in: .global)
-            let anchor = anchors.rect(doc, mode)
+            let anchor = anchors.rect(mode)
             let w = 290 * Fonts.base
             let margin: CGFloat = 12
             let ax = anchor.map { $0.midX - f.minX } ?? g.size.width / 2
@@ -810,6 +810,7 @@ struct SideTray: View {
         .background(RoundedRectangle(cornerRadius: 22).fill(Palette.drawerBg))
         .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
         .onAppear { TrayDrag.shared.session = session }
+        .onChange(of: session.id) { _, _ in TrayDrag.shared.session = session }
         .onChange(of: store.mine.count) { was, now in
             // ملصق جديد: أول «ملصقاتي» فورًا
             if now > was, let f = store.mine.first { recent.insert("mine:" + f, at: 0); tab = "mine" }
@@ -851,6 +852,7 @@ struct SideTray: View {
     /// انقر العنصر ثم انقر الصفحة حيث تريد وضعه (كما في أندرويد 1.0.271).
     private func place(_ p: DocSession.PendingPlace) {
         session.pendingPlace = p
+        app.setPending(p)
         app.say(.tip, L("انقر الصفحة حيث تريد وضعه", "Tap the page where you want to place it"))
     }
 

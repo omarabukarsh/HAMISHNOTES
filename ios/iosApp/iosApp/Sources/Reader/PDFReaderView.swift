@@ -14,6 +14,7 @@ struct PDFReaderView: UIViewRepresentable {
     func makeUIView(context: Context) -> ReaderHostView {
         let host = ReaderHostView()
         host.topInset = topInset
+        host.docId = session.id
         let v = host.pdfView
         v.displayMode = .singlePageContinuous
         v.displayDirection = .vertical
@@ -79,6 +80,7 @@ final class ReaderHostView: UIView {
     required init?(coder: NSCoder) { fatalError() }
 
     /// هامش أعلى المحتوى. صفر: لا نلمس هوامش العارض.
+    var docId: String?
     var topInset: CGFloat = 0 { didSet { if topInset != oldValue { applyInset() } } }
     private var ownInset: CGFloat = 0
 
@@ -126,6 +128,8 @@ final class ReaderHostView: UIView {
 
     /// أول لمسة: الصفحة الحية هي التي تستجيب.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        // الشاشة المقسومة: آخر مستند لُمس
+        if event?.type == .touches, let d = docId { SplitTouch.began(d) }
         if event?.type == .touches, cover != nil {
             buildNow()
             dropCover()
@@ -313,7 +317,7 @@ final class PDFCoordinator: NSObject, PDFPageOverlayViewProvider {
         // كل ما يغيّر أداة الرسم: ومنه إعدادات الشكل (رؤوس الأسهم، النمط، السماكة، اللون، الزوايا)
         let key = "\(c.tool)|\(c.colorFor(c.tool))|\(c.sizeFor(c.tool))|\(c.lassoActive)|\(c.shapeActive)|\(c.shapeKind)|\(c.textActive)|\(c.stickyActive)|\(c.fingerWrites)|\(c.eraserMode)|\(c.laserMode)"
             + "|\(c.arrowStart)|\(c.arrowEnd)|\(c.shapeStyle)|\(c.shapeSize)|\(c.shapeColor)|\(c.shapeRounded)|\(c.shapeAngles)|\(c.lassoRect)"
-            + "|\(session.trayMode ?? "-")|\(session.pendingPlace != nil)"
+            + "|\(c.trayShown || session.trayMode != nil)|\(session.pendingPlace != nil)"
             + "|\(c.shapeFill)|\(c.shapeFillAlpha)|\(c.penStyle)|\(c.penPressure)|\(c.penSharpness)|\(c.penStabilize)|\(c.hlStabilize)|\(c.hlStraight)|\(c.tapeActive)|\(c.readOnly)"
         guard key != lastToolKey else { return }
         lastToolKey = key

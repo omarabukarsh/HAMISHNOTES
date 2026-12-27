@@ -48,6 +48,7 @@ struct PageScrubber: View {
                                     if let hook = session.scrubHook { hook(dragY / range) } else { session.goTo(page: dragPage) }
                                 }
                                 .onEnded { _ in
+                                    AppController.shared.focusSplit(session.id)
                                     withAnimation(Motion.exit) { dragging = false }
                                 }
                         )

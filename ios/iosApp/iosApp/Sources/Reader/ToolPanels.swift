@@ -217,7 +217,7 @@ struct ToolSettingsPanel: View {
         .alert(L("مسح الصفحة؟", "Clear page?"), isPresented: $confirmClear) {
             Button(L("إلغاء", "Cancel"), role: .cancel) {}
             Button(L("مسح", "Clear"), role: .destructive) {
-                if let s = app.tabs.first(where: { $0.id == app.activeId }) { s.clearPage(s.currentPage) }
+                if let s = app.tabs.first(where: { $0.id == app.focusId }) { s.clearPage(s.currentPage) }
             }
         } message: {
             Text(L("تُحذف الكتابة والتمييز والنصوص والصور من هذه الصفحة. يمكنك التراجع.",

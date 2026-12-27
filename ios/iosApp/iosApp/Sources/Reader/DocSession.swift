@@ -70,7 +70,10 @@ final class DocSession: ObservableObject, Identifiable {
     private var insertBeforeSearch = false
     /// آخر كلمة بُحث عنها: خانة البحث لا تعيد البحث نفسه (فلا تقفز النتائج بعد فتح نتيجة من المكتبة).
     private(set) var lastSearched = ""
-    @Published var trayMode: String? = nil      // "stickers" أو "photos"
+    @Published var trayMode: String? = nil {      // "stickers" أو "photos"
+        // الشاشة المقسومة: الدرج واحد، فأدوات المستند الآخر تتبعه
+        didSet { if trayMode != oldValue, AppController.shared.splitId != nil { AppController.shared.objectWillChange.send() } }
+    }
     /// يفتح نافذة الصور أو الملصقات من أي مكان: شريط الإدراج يظهر معها لتكون تحت زرها.
     func openTray(_ mode: String) {
         insertBarOpen = true

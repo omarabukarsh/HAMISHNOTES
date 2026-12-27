@@ -23,7 +23,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: return L("اللغة والمستندات وطريقة فتح التطبيق.", "Language, documents and how the app opens.")
         case .pen: return L("Apple Pencil، والكتابة بالقلم أو الإصبع، وشريط الأدوات.", "Apple Pencil, pen or finger writing, and the toolbar.")
         case .highlights: return L("كيف يعمل الهايلايتر والملخصات.", "How the highlighter and summaries work.")
-        case .study: return L("مؤقت الدراسة والتذكير اليومي.", "Study timer and your daily reminder.")
+        case .study: return L("مؤقت الدراسة ووقت القراءة والتذكير اليومي.", "Study timer, reading time and your daily reminder.")
         case .appearance: return L("اجعل Special notebook يبدو كما تحب.", "Make Special notebook look and feel the way you like.")
         case .privacy: return L("قفل المستندات وما يحفظه التطبيق.", "Document lock and what the app stores.")
         case .about: return L("الإصدار والتراخيص والشروط.", "Version, licenses and terms.")
@@ -330,6 +330,12 @@ struct SettingsView: View {
                           desc: L("إيقاف مؤقت أو استئناف من الشريحة الصغيرة", "Pause or resume from the small chip"),
                           isOn: Binding(get: { app.pomoDoubleTap }, set: { app.setPomoOption("pomo_dbl", $0) }))
             }
+            GroupLabel(L("وقت القراءة", "Reading time"))
+            SettingsGroup {
+                SwitchRow(icon: "ph_timer", color: TileGreen, title: L("عداد وقت القراءة", "Reading time counter"),
+                          desc: L("يظهر في الزاوية كم قضيت في قراءة هذا المستند.", "Shows in the corner how long you have spent reading this document."),
+                          isOn: Binding(get: { app.toolVisible("readtimer") }, set: { app.setToolVisible("readtimer", $0) }))
+            }
             GroupLabel(L("التذكير اليومي", "Daily reminder"))
             SettingsGroup {
                 SwitchRow(icon: "ph_recent", color: TileBlue, title: L("ذكّرني بالمذاكرة كل يوم", "Remind me to study every day"),
@@ -408,6 +414,11 @@ struct SettingsView: View {
                     Spacer()
                 }
                 .padding(18)
+            }
+            GroupLabel(L("المساعدة", "Help"))
+            SettingsGroup {
+                GroupRow(icon: "ph_hand_pointing", color: TileBlue, title: L("جولة في التطبيق", "App tour"),
+                         desc: L("اعرض الخطوات الأولى مرة أخرى", "Show the first steps again"), action: { AppTour.shared.restart() }) { Chevron() }
             }
             GroupLabel(L("قانوني", "Legal"))
             SettingsGroup {

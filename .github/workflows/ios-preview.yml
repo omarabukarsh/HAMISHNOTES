@@ -216,6 +216,18 @@ jobs:
           shot 125-toolbar-custom toolbarcustom -hamishLight
           shot 135-toolbar-custom-dark toolbarcustom -hamishDark
           shot 136-mind-map-dark map -hamishDark
+          for t in split tape record exam pages; do
+            shot 400-tool-$t toolbarcustom-$t -hamishEnglish -hamishLight
+            shot 401-tool-$t-dark toolbarcustom-$t -hamishEnglish -hamishDark
+          done
+          shot 402-tools toolbarcustom -hamishEnglish -hamishLight
+          shot 403-tools-dark toolbarcustom -hamishEnglish -hamishDark
+          shot 404-split-pen splitpen -hamishEnglish -hamishLight
+          shot 405-split-pen-dark splitpen -hamishEnglish -hamishDark
+          shot 406-split-no-tabs splitpen -hamishEnglish -hamishLight -open_as_tabs NO
+          shot 407-split-pages splitpages -hamishEnglish -hamishLight
+          shot 408-settings-about settings-about -hamishEnglish -hamishLight
+          shot 409-settings-reading settings-study -hamishEnglish -hamishLight
           shot 126-settings-study settings-study -hamishLight
           shot 127-timer-window timer -hamishLight
           shot 128-study-stats stats -hamishLight
@@ -330,7 +342,7 @@ jobs:
           grep -q "TEST SUCCEEDED" signin.log
       # علامات التسجيل وشريط التحديد (170)، والتصغير بإصبعين مع تصوير الشاشة (180)
       - name: Audio marks and zoom (UI tests)
-        if: ${{ contains(format(' {0} ', inputs.shots), ' 170 ') || contains(format(' {0} ', inputs.shots), ' 180 ') || contains(format(' {0} ', inputs.shots), ' 190 ') || contains(format(' {0} ', inputs.shots), ' 230 ') || contains(format(' {0} ', inputs.shots), ' 250 ') || contains(format(' {0} ', inputs.shots), ' 290 ') || contains(format(' {0} ', inputs.shots), ' 300 ') || contains(format(' {0} ', inputs.shots), ' 320 ') || contains(format(' {0} ', inputs.shots), ' 340 ') || contains(format(' {0} ', inputs.shots), ' 360 ') }}
+        if: ${{ contains(format(' {0} ', inputs.shots), ' 170 ') || contains(format(' {0} ', inputs.shots), ' 180 ') || contains(format(' {0} ', inputs.shots), ' 190 ') || contains(format(' {0} ', inputs.shots), ' 230 ') || contains(format(' {0} ', inputs.shots), ' 250 ') || contains(format(' {0} ', inputs.shots), ' 290 ') || contains(format(' {0} ', inputs.shots), ' 300 ') || contains(format(' {0} ', inputs.shots), ' 320 ') || contains(format(' {0} ', inputs.shots), ' 340 ') || contains(format(' {0} ', inputs.shots), ' 360 ') || contains(format(' {0} ', inputs.shots), ' 380 ') || contains(format(' {0} ', inputs.shots), ' 390 ') }}
         working-directory: ios/iosApp
         shell: bash
         run: |
@@ -361,6 +373,8 @@ jobs:
           if [[ "$S" == *" 320 "* ]]; then ui testStickers; fi
           if [[ "$S" == *" 340 "* ]]; then ui testFolders; fi
           if [[ "$S" == *" 360 "* ]]; then ui testNoTabs; fi
+          if [[ "$S" == *" 380 "* ]]; then ui testSplit; fi
+          if [[ "$S" == *" 390 "* ]]; then ui testTour; fi
           if [[ "$S" == *" 250 "* ]]; then
             xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$GITHUB_WORKSPACE/shots/250-tabs.mp4" &
             TV=$!

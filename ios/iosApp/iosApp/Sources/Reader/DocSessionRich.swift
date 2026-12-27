@@ -199,7 +199,7 @@ extension DocSession {
     @MainActor private var richMustWait: Bool {
         if Date() < RichState.quietAt || -PageReader.touched.timeIntervalSinceNow < 1.2 || RichReader.deviceBusy { return true }
         let app = AppController.shared
-        guard let open = app.tabs.first(where: { $0.id == app.activeId }), open !== self else { return false }
+        guard let open = app.tabs.first(where: { $0.id == app.focusId }), open !== self else { return false }
         return open.rich.running
     }
 

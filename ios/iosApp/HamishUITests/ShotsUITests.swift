@@ -713,6 +713,106 @@ final class ShotsUITests: XCTestCase {
         a.terminate()
     }
 
+    /// الشاشة المقسومة: شريط واحد، ونافذة الاختيار، والسحب من الدرج إلى المستند الثاني، ومن مستند إلى آخر.
+    func testSplit() {
+        func el(_ a: XCUIApplication, _ id: String) -> XCUIElement { a.descendants(matching: .any).matching(identifier: id).firstMatch }
+        for (mode, tag) in [("-hamishLight", ""), ("-hamishDark", "-dark")] {
+            var a = launch("splitpick", ["-hamishEnglish", mode])
+            let field = el(a, "split-search")
+            XCTAssertTrue(field.waitForExistence(timeout: 25), "نافذة الاختيار لم تُفتح")
+            sleep(2)
+            XCTAssertEqual(a.keyboards.count, 0, "لوحة المفاتيح ظهرت وحدها")
+            save("380-split-picker" + tag)
+            field.tap()
+            field.typeText("anat")
+            sleep(1)
+            save("381-split-search" + tag)
+            XCTAssertFalse(el(a, "split-doc-Study plan").exists)
+            field.typeText("zz")
+            sleep(1)
+            save("382-split-none" + tag)
+            a.buttons["Clear search"].firstMatch.tap()
+            el(a, "split-doc-Lecture 7").tap()
+            XCTAssertTrue(el(a, "split-close").waitForExistence(timeout: 8), "لم تُقسم الشاشة")
+            sleep(2)
+            XCTAssertEqual(a.buttons.matching(NSPredicate(format: "label == 'Insert tools'")).count, 1, "أكثر من شريط")
+            save("383-split" + tag)
+            a.terminate()
+
+            a = launch("splittray", ["-hamishEnglish", mode, "-hamishPage", "-open_as_tabs", tag.isEmpty ? "YES" : "NO"])
+            XCTAssertTrue(el(a, "sticker-tab-medical").waitForExistence(timeout: 25))
+            sleep(3)
+            save("384-split-tray" + tag)
+            func second() -> String { (a.descendants(matching: .any).matching(identifier: "page-area").allElementsBoundByIndex.max { $0.frame.minX < $1.frame.minX }?.value as? String) ?? "" }
+            XCTAssertEqual(second(), "")
+            let tile = a.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'tray-sticker-'")).firstMatch
+            tile.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.05,
+                thenDragTo: a.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5)), withVelocity: 300, thenHoldForDuration: 0.3)
+            sleep(2)
+            XCTAssertNotEqual(second(), "", "الملصق لم يصل إلى المستند الثاني \(tag)")
+            save("385-split-dropped" + tag)
+            el(a, "tray-close").tap()
+            sleep(1)
+            // الملصق المحدد في الثاني يُسحب إلى الأول: الأصل يبقى
+            let kept = second()
+            let from = a.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5))
+            let e = expectation(description: "carry")
+            DispatchQueue.global().async { for i in 1...3 { usleep(1_300_000); self.save("386-split-carry\(tag)-\(i)") }; e.fulfill() }
+            from.press(forDuration: 0.05, thenDragTo: a.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.6)), withVelocity: 300, thenHoldForDuration: 3)
+            wait(for: [e], timeout: 20)
+            sleep(1)
+            save("387-split-copied" + tag)
+            XCTAssertEqual(second(), kept, "الأصلية تغيّرت")
+            // التراجع بعد لمس الثاني يعمل عليه وحده
+            el(a, "split-close").tap()
+            sleep(2)
+            XCTAssertFalse(el(a, "split-close").exists)
+            save("388-split-closed" + tag)
+            a.terminate()
+        }
+    }
+
+    /// الجولة: المكتبة خطوتان ثم المستند أربع، والأزرار تعمل، وآخر خطوة تفتح قائمة الأدوات.
+    func testTour() {
+        func el(_ a: XCUIApplication, _ id: String) -> XCUIElement { a.buttons.matching(identifier: id).firstMatch }
+        for (mode, tag, lang) in [("-hamishLight", "", "-hamishEnglish"), ("-hamishDark", "-dark", "-hamishEnglish"), ("-hamishLight", "-ar", "-hamishTab")] {
+            var a = launch("tour-1", [lang, mode])
+            XCTAssertTrue(el(a, "tour-next").waitForExistence(timeout: 25), "الترحيب لم يظهر")
+            sleep(2)
+            save("390-tour-welcome" + tag)
+            el(a, "tour-next").tap()
+            sleep(1)
+            save("391-tour-new" + tag)
+            el(a, "tour-next").tap()
+            sleep(1)
+            save("392-tour-topics" + tag)
+            XCTAssertFalse(el(a, "tour-skip").exists, "«تخطي» في آخر خطوة")
+            el(a, "tour-back").tap()
+            sleep(1)
+            el(a, "tour-next").tap()
+            sleep(1)
+            el(a, "tour-next").tap()
+            sleep(1)
+            XCTAssertFalse(el(a, "tour-next").exists, "الجولة لم تنته")
+            a.terminate()
+
+            a = launch("tour-4", [lang, mode, "-open_as_tabs", tag == "-dark" ? "NO" : "YES"])
+            XCTAssertTrue(el(a, "tour-next").waitForExistence(timeout: 25), "جولة المستند لم تظهر")
+            sleep(4)
+            for n in ["393-tour-pen", "394-tour-undo", "395-tour-more", "396-tour-toolbar"] {
+                save(n + tag)
+                if n.hasPrefix("396") { break }
+                el(a, "tour-next").tap()
+                sleep(2)
+            }
+            el(a, "tour-tools").tap()
+            sleep(3)
+            save("397-tour-tools" + tag)
+            XCTAssertTrue(a.descendants(matching: .any).matching(identifier: "tool-pen").firstMatch.exists, "قائمة الأدوات لم تُفتح")
+            a.terminate()
+        }
+    }
+
     /// بلا تبويبات: شريط الأدوات عائم وفيه زر المكتبة، ونافذتا الملصقات والصور تحت زرهما.
     func testNoTabs() {
         /// زر إغلاق مرئي (اختصار لوحة المفاتيح بالاسم نفسه مخفي)

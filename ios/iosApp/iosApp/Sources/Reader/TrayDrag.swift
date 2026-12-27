@@ -170,15 +170,22 @@ final class TraySidewaysPan: UIPanGestureRecognizer, UIGestureRecognizerDelegate
     }
 
     /// الصفحة والنقطة تحت الإصبع (بنقاط الصفحة)، أو لا شيء فوق الدرج نفسه أو خارج الصفحات.
-    private func dropTarget(at p: CGPoint, done: Bool) -> (Int, CGPoint)? {
-        guard let s = TrayDrag.shared.session else { return nil }
-        if let v = view, v.convert(v.bounds, to: nil).contains(p) { _ = s.trayDropHook?(nil, done); return nil }
-        return s.trayDropHook?(p, done)
+    private func dropTarget(at p: CGPoint, done: Bool) -> (DocSession, Int, CGPoint)? {
+        // الشاشة المقسومة: أي من المستندين تحت الإصبع
+        let shown = AppController.shared.visibleSessions
+        let all = shown.isEmpty ? [TrayDrag.shared.session].compactMap { $0 } : shown
+        let onTray = view.map { $0.convert($0.bounds, to: nil).contains(p) } ?? false
+        var hit: (DocSession, Int, CGPoint)?
+        for s in all {
+            if let (page, at) = s.trayDropHook?(onTray ? nil : p, done) { hit = (s, page, at) }
+        }
+        return hit
     }
 
     private func finish(at p: CGPoint) {
-        guard let s = TrayDrag.shared.session, let pl = payload, let hit = dropTarget(at: p, done: true) else { return returnPreview() }
-        let (page, at) = hit
+        guard let pl = payload, let hit = dropTarget(at: p, done: true) else { return returnPreview() }
+        let (s, page, at) = hit
+        AppController.shared.focusSplit(s.id)
         switch pl {
         case .sticker(let k):
             s.insertSticker(k, page: page, at: at)

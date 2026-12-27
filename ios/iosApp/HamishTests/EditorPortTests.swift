@@ -105,7 +105,29 @@ final class EditorPortTests: XCTestCase {
         XCTAssertFalse(optional.contains("nav"), "رقم الصفحة ظاهر دائمًا")
         XCTAssertFalse(optional.contains("zoom"), "كبسولة التكبير تظهر أثناء التكبير")
         XCTAssertFalse(optional.contains("ocr"))
-        XCTAssertTrue(ToolCatalog.all.contains { $0.id == "nav" }, "ما زال في «تعرّف على الأدوات»")
+        // ميزاتها باقية، لكنها ليست أدوات في القائمة
+        for id in ["nav", "ocr", "readtimer", "zoom", "snap"] { XCTAssertFalse(ToolCatalog.all.contains { $0.id == id }, id) }
+    }
+
+    func testToolListOrderAndEveryToolHasItsDrawing() {
+        XCTAssertEqual(ToolCatalog.essentials.map { $0.id }, ["pen", "highlighter", "eraser", "laser", "shapes"])
+        XCTAssertEqual(ToolCatalog.optional.map { $0.id }, ["bookmark", "timer", "image", "stickers", "lasso", "autofont", "shapetool", "sticky", "tape", "link",
+            "record", "split", "zoomwin", "night", "text", "addpage", "search", "export", "undo", "fit", "focus"])
+        XCTAssertEqual(ToolCatalog.all.suffix(7).map { $0.id }, ["summary", "presets", "outline", "pages", "translate", "exam", "cards"])
+        XCTAssertEqual(ToolCatalog.all.count, 33)
+        XCTAssertEqual(ToolScenes.ids, Set(ToolCatalog.all.map { $0.id }))
+    }
+
+    @MainActor func testResetKeepsTheReadingTimeChoice() {
+        let c = AppController.shared
+        let was = (c.hiddenTools, c.toolbarStyle)
+        defer { c.hiddenTools = was.0; c.toolbarStyle = was.1 }
+        c.setToolVisible("readtimer", true)
+        c.resetToolbar()
+        XCTAssertTrue(c.toolVisible("readtimer"))
+        c.setToolVisible("readtimer", false)
+        c.resetToolbar()
+        XCTAssertFalse(c.toolVisible("readtimer"))
     }
 
     func testNearWhiteIsTooLightForPaper() {

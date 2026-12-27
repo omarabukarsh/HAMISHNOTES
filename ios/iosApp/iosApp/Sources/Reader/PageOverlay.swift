@@ -528,7 +528,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
     /// أداة إدراج من القسم الأوسط نشطة (درج الصور أو الملصقات، النص، الملاحظة).
     var insertOn: Bool {
         let c = AppController.shared
-        return c.textActive || c.stickyActive || session?.trayMode != nil || session?.pendingPlace != nil
+        return c.textActive || c.stickyActive || session?.trayMode != nil || c.trayShown || session?.pendingPlace != nil
     }
 
     /// يطبّق الأداة المختارة على الكانفاس.
@@ -957,6 +957,11 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
                 picked?.center = c
                 picked?.transform = CGAffineTransform(rotationAngle: angle)
             }
+            // فوق المستند الآخر في الشاشة المقسومة: تُنسخ إليه
+            f.onCarry = { [weak s] g, size, angle in
+                guard let s else { return false }
+                return ImageCarry.shared.step(g, from: s, item: im, size: size, angle: angle)
+            }
             f.onChange = { [weak self] c, size, angle in
                 guard let self = self else { return }
                 var m = im
@@ -1243,6 +1248,11 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
             s.zoomBox = b
             return
         }
+        // الشاشة المقسومة: نقرة على المستند الآخر تغلق لوحة الشريط المفتوحة كذلك
+        if lastTouchType == .direct, let o = c.visibleSessions.first(where: { $0 !== s && ($0.drawerOpen || $0.summaryOpen || $0.pageMenuOpen) }) {
+            withAnimation(Motion.exit) { o.drawerOpen = false; o.summaryOpen = false; o.pageMenuOpen = false }
+            return
+        }
         // نقرة بالإصبع خارج الأدراج تغلقها
         if lastTouchType == .direct, s.drawerOpen || s.summaryOpen || s.pageMenuOpen {
             withAnimation(Motion.exit) { s.drawerOpen = false; s.summaryOpen = false; s.pageMenuOpen = false }
@@ -1257,6 +1267,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         // عنصر من الدرج: يوضع حيث نقرت
         if let pend = s.pendingPlace, let idx = s.index(of: pageId) {
             s.pendingPlace = nil
+            c.setPending(nil)
             switch pend {
             case .sticker(let key): s.insertSticker(key, page: idx, at: pp)
             case .images(let imgs): for (i, im) in imgs.enumerated() { s.insertImage(im, page: idx, at: pp, index: i, select: i == imgs.count - 1) }
@@ -2484,6 +2495,8 @@ final class ImageSelectionView: UIView {
     /// أثناء الحركة، ثم عند رفع الإصبع: الوسط والحجم والزاوية (راديان).
     var onLive: ((CGPoint, CGSize, CGFloat) -> Void)?
     var onChange: ((CGPoint, CGSize, CGFloat) -> Void)?
+    /// السحب فوق المستند الآخر: true فتبقى الصورة هنا في مكانها.
+    var onCarry: ((UIPanGestureRecognizer, CGSize, CGFloat) -> Bool)?
     private(set) var angle: CGFloat
     /// حدود الصفحة: ما خرج عنها لا يُلمس، فينتقل مقبض التدوير إلى الجهة الأخرى.
     private let area: CGRect
@@ -2613,6 +2626,7 @@ final class ImageSelectionView: UIView {
 
     @objc private func dragMove(_ g: UIPanGestureRecognizer) {
         if g.state == .began { begin(g); NotificationCenter.default.post(name: .itemDragBegan, object: nil) }
+        if onCarry?(g, start.size, start.angle) == true { return set(start.center, start.size, start.angle) }
         let t = g.translation(in: superview)
         set(CGPoint(x: start.center.x + t.x, y: start.center.y + t.y), start.size, start.angle)
         finish(g)

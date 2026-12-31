@@ -936,7 +936,10 @@ internal fun FloatingBarSlot(side: androidx.compose.ui.unit.Dp = 64.dp, content:
 internal val BarShape = RoundedCornerShape(16.dp)
 
 /** زاوية شريط الأدوات العلوي. */
-internal val ToolbarShape = RoundedCornerShape(18.dp)
+internal val ToolbarShape = RoundedCornerShape(TAB_R)
+
+/** بُعد شريط الأدوات عن حافتي الشاشة؛ التبويبات تنتهي قبل زاويته. */
+internal val TOOLBAR_EDGE = 12.dp
 
 /**
  * مقاس موحّد لكل عنصر في الأشرطة: 40×40 مع 3 على كل جانب (الشريط نفسه حشوته 1 على الجانبين)،
@@ -1022,7 +1025,7 @@ private fun ReaderTopBar(s: DocSession, count: Int) {
     val penKnown = remember { PenInput.hasStylusHardware() } || PenInput.pens.isNotEmpty()
     val insertKeys = listOf("image", "stickers", "text", "sticky", "link", "split", "record", "zoomwin", "addpage", "search", "export")
     val float = FloatBar.on
-    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = if (float) FloatBar.TOP else 0.dp, bottom = if (float) 0.dp else 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = TOOLBAR_EDGE, end = TOOLBAR_EDGE, top = if (float) FloatBar.TOP else 0.dp, bottom = if (float) 0.dp else 8.dp)) {
         Row(
             Modifier.fillMaxWidth().then(
                 if (float) Modifier.shadow(8.dp, ToolbarShape, clip = false, ambientColor = Palette.Ink, spotColor = Palette.Ink).overCover(ToolbarShape).blockTouches() else Modifier

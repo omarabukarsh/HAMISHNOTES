@@ -93,8 +93,29 @@ object AppController {
     /** «كل المستندات»: true = التي ليست في أي مادة فقط. */
     var allLooseOnly by mutableStateOf(false)
 
+    /** لون كل مجلد اختير له لون (بمساره)؛ غير الموجود أزرق. تقرؤه الصفحة والقائمة الجانبية معًا. */
+    val folderColors = mutableStateMapOf<String, FolderColor>()
+
+    fun folderColor(path: String): FolderColor = folderColors[path] ?: FolderColor.BLUE
+
+    fun setFolderColor(path: String, color: FolderColor) {
+        if (color == FolderColor.BLUE) folderColors.remove(path) else folderColors[path] = color
+        saveFolders()
+    }
+
+    /** ألوان مجلدات لم تعد موجودة. */
+    private fun pruneFolderColors() {
+        if (folderColors.isEmpty()) return
+        val known = HashSet<String>(folders).apply { addAll(sections) }
+        folderColors.keys.filter { it !in known }.forEach { folderColors.remove(it) }
+    }
+
     internal fun saveFolders() {
-        prefs.edit().putString("folders", org.json.JSONArray(folders.toList()).toString())
+        pruneFolderColors()
+        val colors = org.json.JSONObject()
+        folderColors.forEach { (k, v) -> colors.put(k, v.name) }
+        prefs.edit().putString("folder_colors", colors.toString())
+            .putString("folders", org.json.JSONArray(folders.toList()).toString())
             .putString("sections", org.json.JSONArray(sections.toList()).toString())
             .putString("expanded_subjects", org.json.JSONArray(expandedSubjects.toList()).toString())
             .remove("page_order")
@@ -103,11 +124,12 @@ object AppController {
 
     private fun cleanName(name: String) = name.trim().replace("/", "-")
 
-    fun addFolder(name: String): String? {
+    fun addFolder(name: String, color: FolderColor = FolderColor.BLUE): String? {
         val n = cleanName(name)
         if (n.isEmpty()) return null
         if (n !in folders) {
             folders.add(n)
+            if (color != FolderColor.BLUE) folderColors[n] = color
             saveFolders()
         }
         return n
@@ -182,6 +204,9 @@ object AppController {
         expandedSubjects.forEach { p -> (m(p) ?: p).takeIf { it.isNotEmpty() }?.let { ne.add(it) } }
         expandedSubjects.clear(); expandedSubjects.addAll(ne)
         for (k in library.indices) m(library[k].folder)?.let { library[k] = library[k].copy(folder = it) }
+        val nc = folderColors.toMap()
+        folderColors.clear()
+        nc.forEach { (p, v) -> folderColors[m(p) ?: p] = v }
         libraryFolder?.let { lf -> m(lf)?.let { libraryFolder = it.ifEmpty { null } } }
         CardDeck.remapFolders { m(it) }
     }
@@ -194,9 +219,11 @@ object AppController {
         if (parent.isEmpty()) {
             val i = folders.indexOf(old)
             if (i < 0) return
-            if (n in folders) folders.removeAt(i) else folders[i] = n
+            // دمج في موضوع موجود: يبقى لون الموجود
+            if (n in folders) { folders.removeAt(i); folderColors.remove(old) } else folders[i] = n
             examDates.remove(old)?.let { examDates[n] = it; saveExamDates() }
         } else if (old !in sections) return
+        else if (path in sections) folderColors.remove(old)
         remapPrefix(old, path)
         selection.moved(old, path)
         saveFolders()
@@ -211,6 +238,7 @@ object AppController {
         val snapExpanded = expandedSubjects.toList()
         val snapDocs = library.associate { it.id to it.folder }
         val snapExam = examDates.toMap()
+        val snapColors = folderColors.toMap()
         val snapLib = libraryFolder
         val snapCards = CardDeck.looseFolders()
         return {
@@ -219,6 +247,7 @@ object AppController {
             expandedSubjects.clear(); expandedSubjects.addAll(snapExpanded)
             for (k in library.indices) snapDocs[library[k].id]?.let { f -> if (library[k].folder != f) library[k] = library[k].copy(folder = f) }
             examDates.clear(); examDates.putAll(snapExam)
+            folderColors.clear(); folderColors.putAll(snapColors)
             libraryFolder = snapLib
             CardDeck.restoreLooseFolders(snapCards)
             saveExamDates()
@@ -262,7 +291,10 @@ object AppController {
         pendingDocs.addAll(gone)
         savePendingIds()
         val removedLoose = CardDeck.removeLooseIds(CardDeck.loose.filter { inside(it.folder) }.map { it.card.id }.toSet())
-        if (everything) sections.removeAll { s -> paths.any { s.startsWith("$it/") } }
+        if (everything) {
+            sections.removeAll { s -> paths.any { s.startsWith("$it/") } }
+            pruneFolderColors()
+        }
         paths.forEach { deleteFolder(it) }
         val n = gone.size
         val one = paths.singleOrNull()?.takeIf { docs.isEmpty() }
@@ -292,6 +324,7 @@ object AppController {
         // مجلد داخلي: مستنداته ومجلداته الفرعية تصعد إلى المجلد الأب، ولا يُحذف شيء منها
         val parent = parentOf(name)
         if (parent.isNotEmpty()) {
+            folderColors.remove(name)
             remapPrefix(name, parent)
             saveFolders()
             saveLibrary()
@@ -325,6 +358,7 @@ object AppController {
         if (!canMoveFolder(path, newParent)) return false
         val leaf = leafOf(path)
         val dest = if (newParent.isEmpty()) leaf else "$newParent/$leaf"
+        if (dest in folders || dest in sections) folderColors.remove(path)
         if ('/' !in path) {
             folders.remove(path)
             if (examDates.remove(path) != null) saveExamDates()
@@ -1500,6 +1534,8 @@ object AppController {
             for (i in 0 until arr.length()) folders.add(arr.getString(i))
             val sec = org.json.JSONArray(prefs.getString("sections", "[]") ?: "[]")
             for (i in 0 until sec.length()) sections.add(sec.getString(i))
+            val fc = org.json.JSONObject(prefs.getString("folder_colors", "{}") ?: "{}")
+            for (k in fc.keys()) FolderColor.of(fc.optString(k)).let { if (it != FolderColor.BLUE) folderColors[k] = it }
             val ex = org.json.JSONArray(prefs.getString("expanded_subjects", "[]") ?: "[]")
             for (i in 0 until ex.length()) expandedSubjects.add(ex.getString(i))
         } catch (e: Throwable) {

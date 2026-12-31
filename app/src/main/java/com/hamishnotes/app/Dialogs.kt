@@ -89,6 +89,8 @@ fun AppDialog(
     dismissLabel: String = L("إلغاء", "Cancel"),
     onDismissButton: () -> Unit = onDismiss,
     danger: Boolean = false,
+    /** بدل الأيقونة الخطية. */
+    leading: (@Composable () -> Unit)? = null,
     content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -99,7 +101,7 @@ fun AppDialog(
                 .padding(22.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                PhIcon(icon, DlgColors.icon, 28.dp)
+                if (leading != null) leading() else PhIcon(icon, DlgColors.icon, 28.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(title, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = DlgColors.text, maxLines = 2, overflow = TextOverflow.Ellipsis)

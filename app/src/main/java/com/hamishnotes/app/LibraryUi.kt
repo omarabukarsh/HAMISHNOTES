@@ -43,6 +43,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Brush
@@ -116,7 +117,7 @@ fun NotebookCover(entry: DocEntry, modifier: Modifier = Modifier, compact: Boole
 @Composable
 fun FolderTile(
     name: String, count: Int, selected: Boolean, modifier: Modifier = Modifier,
-    section: Boolean = false, small: Boolean = false,
+    section: Boolean = false, small: Boolean = false, color: FolderColor = FolderColor.BLUE,
     selecting: Boolean = false, picked: Boolean = false, inside: Int = 0, onToggle: () -> Unit = {},
     menu: @Composable (Boolean, () -> Unit) -> Unit = { _, _ -> },
     onClick: () -> Unit
@@ -160,18 +161,20 @@ fun FolderTile(
             }
             if (section) {
                 // قسم: ظهر أزرق فاتح ووجه فاتح بإطار أزرق، فيُعرف أنه داخل المادة
-                drawPath(back, Color(0xFF5B8FE0))
-                val face = if (ThemeState.light) Color(0xFFE3EDFC) else Color(0xFF12264A)
+                val blue = color == FolderColor.BLUE
+                drawPath(back, if (blue) Color(0xFF5B8FE0) else lerp(color.face, Color.White, 0.3f))
+                val face = if (blue) (if (ThemeState.light) Color(0xFFE3EDFC) else Color(0xFF12264A))
+                    else if (ThemeState.light) lerp(color.face, Color.White, 0.88f) else lerp(color.face, Color.Black, 0.7f)
                 drawRoundRect(face, Offset(8f * sx, 24f * sy), Size(114f * sx, 68f * sy), CornerRadius(6f * sx))
                 val bw = 2.dp.toPx()
                 drawRoundRect(
-                    Color(0xFF1265DB), Offset(8f * sx + bw / 2, 24f * sy + bw / 2), Size(114f * sx - bw, 68f * sy - bw),
+                    color.face, Offset(8f * sx + bw / 2, 24f * sy + bw / 2), Size(114f * sx - bw, 68f * sy - bw),
                     CornerRadius(6f * sx), style = Stroke(bw)
                 )
-                drawRoundRect(Color(0xFF1265DB), Offset(20f * sx, 72f * sy), Size(34f * sx, 6f * sy), CornerRadius(3f * sy))
+                drawRoundRect(color.face, Offset(20f * sx, 72f * sy), Size(34f * sx, 6f * sy), CornerRadius(3f * sy))
             } else {
-                drawPath(back, Color(0xFF0E52B4))
-                drawRoundRect(Color(0xFF1265DB), Offset(8f * sx, 24f * sy), Size(114f * sx, 68f * sy), CornerRadius(6f * sx))
+                drawPath(back, color.back)
+                drawRoundRect(color.face, Offset(8f * sx, 24f * sy), Size(114f * sx, 68f * sy), CornerRadius(6f * sx))
                 drawRoundRect(Color.White.copy(alpha = 0.85f), Offset(20f * sx, 72f * sy), Size(34f * sx, 6f * sy), CornerRadius(3f * sy))
             }
         }

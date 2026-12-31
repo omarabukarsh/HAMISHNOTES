@@ -314,12 +314,18 @@ fun LibraryScreen() {
                 if (selecting) c.libraryFolder?.let { f ->
                     Box(Modifier.padding(start = if (wide) 28.dp else if (phone) 16.dp else 20.dp, end = 16.dp, bottom = 6.dp)) { FolderBreadcrumb(f) }
                 }
-                if (phone) PhoneCardsRow() else if (!wide) FilterRow()
+                if (!wide && !phone) FilterRow()
+                val allCards = folder == null && c.libraryFilter != LibraryFilter.FAVORITES
+                if (allCards) Row(Modifier.fillMaxWidth().padding(
+                    start = if (wide) 28.dp else if (phone) 16.dp else 20.dp, end = 16.dp, top = 4.dp, bottom = if (wide) 4.dp else 10.dp
+                )) {
+                    CardsPill(L("كل البطاقات", "All cards"), CardDeck.ALL)
+                }
                 c.libraryFolder?.let { f ->
                     SubjectCardsButton(f)
                 }
                 // ثابت فوق القائمة المتمررة
-                if (wide) SideLine(28.dp, Modifier.padding(top = if (c.libraryFolder != null) 6.dp else 0.dp, bottom = 4.dp))
+                if (wide) SideLine(28.dp, Modifier.padding(top = if (c.libraryFolder != null || allCards) 6.dp else 0.dp, bottom = 4.dp))
                 if (c.importing) {
                     LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = Lib.accent)
                 }
@@ -590,21 +596,14 @@ private val FRAME_DROP = 5.dp
 /** نصف القوس عند حافة الشاشة: طوله عليها (r·sin45). */
 internal val FRAME_EDGE = FRAME_R * 0.70711f
 
-/** تبويب «المكتبة» كما وُضع في شريط التبويبات: يلتف خط الإطار حوله. */
+/** مقاسات شريط التبويبات فوق المكتبة والمستند. */
 internal object LibraryTab {
     val X = 26.dp
     val H = 40.dp
-    /** القاعدة المقعّرة من جهة حافة الشاشة: تنتهي حيث يبدأ نصف قوس القائمة. */
-    val FOOT = X - FRAME_EDGE
-    /** عرضه بالبكسل. يُقرأ عند الرسم فقط. */
-    var width by mutableIntStateOf(0)
 }
 
-/**
- * خط إطار المكتبة: من حافة الشاشة، حول تبويب المكتبة إن وُجد ([tab] عرضه، أو 0)، ثم على أعلى القائمة وحول زاويتها وحتى أسفلها.
- * الصفر الرأسي أعلى القائمة وما فوقه في شريط التبويبات، فيرسم كل منهما ما يقع في مساحته من المسار نفسه.
- */
-internal fun androidx.compose.ui.unit.Density.libraryLine(tab: Int, height: Float): androidx.compose.ui.graphics.Path {
+/** خط إطار المكتبة: من حافة الشاشة، على أعلى القائمة وحول زاويتها وحتى أسفلها. */
+private fun androidx.compose.ui.unit.Density.libraryLine(height: Float): androidx.compose.ui.graphics.Path {
     val r = FRAME_R.toPx()
     val e = FRAME_EDGE.toPx()
     val w = SPINE_W.toPx()
@@ -616,17 +615,6 @@ internal fun androidx.compose.ui.unit.Density.libraryLine(tab: Int, height: Floa
         // من حافة الشاشة تمامًا
         moveTo(e - d - half, r - d + half)
         arcTo(around(e, r, r - half), 225f, 45f, false)
-        if (tab > 0) {
-            val x0 = LibraryTab.X.roundToPx().toFloat()
-            val x1 = x0 + tab
-            val top = -LibraryTab.H.roundToPx().toFloat()
-            val t = TAB_R.toPx()
-            val foot = LibraryTab.FOOT.toPx()
-            arcTo(around(x0 - foot, -foot, foot + half), 90f, -90f, false)
-            arcTo(around(x0 + t, top + t, t - half), 180f, 90f, false)
-            arcTo(around(x1 - t, top + t, t - half), -90f, 90f, false)
-            arcTo(around(x1 + t, -t, t + half), 180f, -90f, false)
-        }
         arcTo(around(w - r, r, r - half), -90f, 90f, false)
         arcTo(around(w - r, height - e, r - half), 0f, 45f, false)
         // حتى حافة الشاشة تمامًا
@@ -660,7 +648,7 @@ private fun Modifier.libraryFrame(bar: Color) = drawWithCache {
         lineTo(sw, sh)
         close()
     }
-    val edge = libraryLine(if (AppController.tabStrip) LibraryTab.width else 0, sh)
+    val edge = libraryLine(sh)
     val line = Lib.divider
     val stroke = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())
     val bg = Lib.bg
@@ -706,21 +694,19 @@ private fun SpineContent(width: Dp, onSelect: (() -> Unit)?) {
         if (fixed) SideLine(8.dp, Modifier.padding(top = 14.dp, bottom = 12.dp)) else Spacer(Modifier.height(22.dp))
 
         val noFolder = c.libraryFolder == null
-        SpineItem(L("الأحدث", "Recent"), R.drawable.ph_recent, null, noFolder && c.libraryFilter == LibraryFilter.RECENT) {
+        SpineItem(L("الأحدث", "Recent"), R.drawable.ph_recent, null, noFolder && c.libraryFilter == LibraryFilter.RECENT, big = true) {
             c.libraryFolder = null
             c.libraryFilter = LibraryFilter.RECENT
         }
-        SpineItem(L("كل المستندات", "All documents"), R.drawable.ph_books, c.library.size, noFolder && c.libraryFilter == LibraryFilter.ALL, filled = true, tint = Lib.iconBlue) {
+        SpineItem(L("كل المستندات", "All documents"), R.drawable.ph_books, c.library.size, noFolder && c.libraryFilter == LibraryFilter.ALL, filled = true, big = true) {
             c.libraryFolder = null
             c.libraryFilter = LibraryFilter.ALL
         }
-        SpineItem(L("المفضلة", "Favorites"), R.drawable.ph_star, favCount, noFolder && c.libraryFilter == LibraryFilter.FAVORITES, filled = true, tint = Lib.iconBlue) {
+        SpineItem(L("المفضلة", "Favorites"), R.drawable.ph_star, favCount, noFolder && c.libraryFilter == LibraryFilter.FAVORITES, filled = true, big = true) {
             c.libraryFolder = null
             c.libraryFilter = LibraryFilter.FAVORITES
         }
-        SpineItem(L("كل البطاقات", "All cards"), R.drawable.ph_cards, null, false, tint = CardTeal) { CardDeck.openDeck = CardDeck.ALL }
-        SpineItem(L("الإعدادات", "Settings"), R.drawable.ph_sliders, null, false) { c.settingsOpen = true }
-        if (onSelect != null) SpineItem(L("تحديد مستندات", "Select documents"), R.drawable.ph_check, null, false) { onSelect() }
+        if (onSelect != null) SpineItem(L("تحديد مستندات", "Select documents"), R.drawable.ph_check, null, false, big = true) { onSelect() }
 
         // المواد
         if (fixed) SideLine(8.dp, Modifier.padding(top = 10.dp))
@@ -793,7 +779,10 @@ private fun SpineItem(
     examDays: Long? = null,
     filled: Boolean = false,
     tint: Color = Lib.text,
-    folderIcon: Boolean = false,
+    /** مجلد موضوع بلونه. */
+    folder: FolderColor? = null,
+    /** أقسام المكتبة الرئيسية: أيقونة أكبر. */
+    big: Boolean = false,
     onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(14.dp)
@@ -808,10 +797,10 @@ private fun SpineItem(
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (folderIcon) {
-            Image(androidx.compose.ui.res.painterResource(R.drawable.ic_folder_yellow), null, Modifier.size(22.dp))
+        if (folder != null) {
+            FolderIcon(folder, 22.dp)
         } else {
-            PhIcon(if (filled) filledOf(icon) else icon, tint, 20.dp)
+            PhIcon(if (filled) filledOf(icon) else icon, tint, if (big) 27.dp else 20.dp)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -865,7 +854,7 @@ private fun FolderSection(scroll: androidx.compose.foundation.ScrollState) {
                 Box(Modifier.weight(1f).reorderHandle(drag, f) { menu = it }) {
                     SpineItem(
                         f, R.drawable.ph_folder, c.countIn(f), c.libraryFolder == f,
-                        onLongClick = { if (!drag.touching) menu = true }, examDays = c.daysToExam(f), folderIcon = true
+                        onLongClick = { if (!drag.touching) menu = true }, examDays = c.daysToExam(f), folder = c.folderColor(f)
                     ) {
                         c.libraryFolder = f
                         c.libraryFilter = LibraryFilter.ALL
@@ -878,7 +867,7 @@ private fun FolderSection(scroll: androidx.compose.foundation.ScrollState) {
     } }
     }
     if (adding) {
-        NameDialog(L("موضوع جديد", "New topic"), "", onSave = { c.addFolder(it); adding = false }, onDismiss = { adding = false })
+        NewTopicDialog { adding = false }
     }
 }
 
@@ -964,7 +953,7 @@ private fun SidebarSubfolder(path: String, depth: Int, drag: ReorderState, scrol
     Row(Modifier.padding(start = (20 * depth.coerceAtMost(5)).dp), verticalAlignment = Alignment.CenterVertically) {
         ExpandArrow(subs.isNotEmpty(), open) { c.toggleSubjectExpanded(path) }
         Box(Modifier.weight(1f).reorderHandle(drag, path) { menu = it }) {
-            SpineItem(leafOf(path), R.drawable.ph_folder, c.countIn(path), c.libraryFolder == path, onLongClick = { if (!drag.touching) menu = true }) {
+            SpineItem(leafOf(path), R.drawable.ph_folder, c.countIn(path), c.libraryFolder == path, onLongClick = { if (!drag.touching) menu = true }, tint = folderTint(path, Lib.text)) {
                 c.libraryFolder = path
                 c.libraryFilter = LibraryFilter.ALL
             }
@@ -981,7 +970,7 @@ private fun FolderMenu(expanded: Boolean, onDismiss: () -> Unit, path: String) {
     val c = AppController
     val act = FolderActions::run
     FolderActionMenu(
-        expanded, onDismiss, leafOf(path),
+        expanded, onDismiss, path, leafOf(path),
         docsCountLabel(c.countIn(path)) + L(" · في ${folderLabel(parentOf(path))}", " · in {1}", folderLabel(parentOf(path))),
         quick = listOf(
             MenuQuick(R.drawable.ph_export, L("مشاركة", "Share")) { act(FolderAct.SHARE, path) },
@@ -1007,7 +996,7 @@ private fun SubjectMenu(
     val c = AppController
     val act = FolderActions::run
     FolderActionMenu(
-        expanded, onDismiss, f, docsCountLabel(c.countIn(f)), c.daysToExam(f)?.let { examLabel(it) },
+        expanded, onDismiss, f, f, docsCountLabel(c.countIn(f)), c.daysToExam(f)?.let { examLabel(it) },
         quick = listOf(
             MenuQuick(R.drawable.ph_cards, L("البطاقات", "Cards")) { CardDeck.openDeck = f },
             MenuQuick(R.drawable.ph_export, L("مشاركة", "Share")) { act(FolderAct.SHARE, f) },
@@ -1114,20 +1103,26 @@ fun ExamDateDialog(folder: String, onDismiss: () -> Unit) {
     }
 }
 
+/** زر البطاقات الأخضر تحت العنوان: كلها، أو بطاقات موضوع ([deck]). */
+@Composable
+private fun CardsPill(label: String, deck: String) {
+    Row(
+        Modifier.clip(RoundedCornerShape(20.dp)).background(CardTeal)
+            .clickable { CardDeck.openDeck = deck }.padding(horizontal = 16.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PhIcon(R.drawable.ph_cards, Color.White, 17.dp)
+        Spacer(Modifier.width(6.dp))
+        Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
+    }
+}
+
 /** بطاقة المادة المختارة: العد التنازلي للامتحان وخطة القراءة اليومية. */
 /** زر «بطاقات المادة» داخل المادة: يفتح بطاقاتها فقط. */
 @Composable
 private fun SubjectCardsButton(folder: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 4.dp)) {
-        Row(
-            Modifier.clip(RoundedCornerShape(20.dp)).background(CardTeal)
-                .clickable { CardDeck.openDeck = folder }.padding(horizontal = 16.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            PhIcon(R.drawable.ph_cards, Color.White, 17.dp)
-            Spacer(Modifier.width(6.dp))
-            Text(L("بطاقات الموضوع", "Topic cards"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
-        }
+        CardsPill(L("بطاقات الموضوع", "Topic cards"), folder)
         // موعد الامتحان في زر صغير: «موعد الامتحان» قبل تحديده، و«الامتحان بعد … يومًا» بعده
         run {
             val days = AppController.daysToExam(folder)
@@ -1195,6 +1190,29 @@ private fun NameDialog(title: String, initial: String, onSave: (String) -> Unit,
     }
 }
 
+/** موضوع جديد: اسمه ولون مجلده. */
+@Composable
+internal fun NewTopicDialog(onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var color by remember { mutableStateOf(FolderColor.BLUE) }
+    fun save() { if (name.isNotBlank()) { AppController.addFolder(name, color); onDismiss() } }
+    AppDialog(
+        icon = R.drawable.ph_folder,
+        title = L("موضوع جديد", "New topic"),
+        confirm = L("حفظ", "Save"),
+        confirmEnabled = name.isNotBlank(),
+        onConfirm = { save() },
+        onDismiss = onDismiss,
+        leading = { FolderIcon(color, 32.dp) }
+    ) {
+        DlgTextField(name, { name = it.replace("/", "") }, L("الاسم", "Name"), onDone = { save() })
+        Spacer(Modifier.height(14.dp))
+        Text(L("لون المجلد", "Folder color"), fontSize = 12.5.sp, color = DlgColors.sub)
+        Spacer(Modifier.height(6.dp))
+        FolderColorRow(color, DlgColors.text) { color = it }
+    }
+}
+
 /** نقل مستند (أو عدة مستندات) إلى مادة أو مجلد، موجود أو جديد، أو إزالته من مادته. */
 @Composable
 internal fun MoveToFolderDialog(entries: List<DocEntry>, onDismiss: () -> Unit) {
@@ -1245,22 +1263,12 @@ private fun StudyCard() {
 
 // ---------------------------------------------------------------- الترويسة والتصفية
 
-/** الهاتف: «الأحدث / الكل / المفضلة» أزرار متصلة، وتحتها صف: كل البطاقات | + مادة ثم المواد (ضغطة طويلة = قائمة المادة). */
-@Composable
-private fun PhoneCardsRow() {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        LibChip(L("كل البطاقات", "All cards"), R.drawable.ph_cards, Lib.card, Lib.text, border = Lib.line, small = true) {
-            CardDeck.openDeck = CardDeck.ALL
-        }
-    }
-}
-
 /** بلاطة مادة أو مجلد في الصفحة: النقاط الثلاث لخياراتها، والضغط المطوّل يحددها ([dragToSelectFolders]). */
 @Composable
 private fun PageFolderTile(path: String, sel: LibrarySelection, spots: FolderSpots, modifier: Modifier, small: Boolean = false) {
     val c = AppController
     FolderTile(
-        leafOf(path), c.countIn(path), c.libraryFolder == path, modifier.folderSpot(spots, path), section = '/' in path, small = small,
+        leafOf(path), c.countIn(path), c.libraryFolder == path, modifier.folderSpot(spots, path), section = '/' in path, small = small, color = c.folderColor(path),
         selecting = sel.on, picked = sel.on && sel.hasFolder(path), inside = if (sel.on) sel.inside(path) else 0,
         onToggle = { sel.toggleFolder(path) },
         menu = { open, close -> FolderOptions(path, open, close) }
@@ -1330,16 +1338,12 @@ private fun FilterRow() {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            LibChip(L("كل البطاقات", "All cards"), R.drawable.ph_cards, Lib.card, Lib.text, border = Lib.line) {
-                CardDeck.openDeck = CardDeck.ALL
-            }
-            Box(Modifier.width(1.dp).height(22.dp).background(Lib.line))
             LibChip(L("موضوع", "Topic"), R.drawable.ph_plus, Color.Transparent, Lib.accent, dashed = true, bold = true) { adding = true }
             order.forEach { f -> key(f) { SubjectChip(f, drag) } }
         }
     }
     if (adding) {
-        NameDialog(L("موضوع جديد", "New topic"), "", onSave = { c.addFolder(it); adding = false }, onDismiss = { adding = false })
+        NewTopicDialog { adding = false }
     }
 }
 
@@ -1348,7 +1352,7 @@ private fun FilterRow() {
 @Composable
 private fun LibChip(
     label: String, icon: Int, bg: Color, fg: Color, border: Color? = null, dashed: Boolean = false, bold: Boolean = false,
-    onLongClick: (() -> Unit)? = null, small: Boolean = false, onClick: () -> Unit
+    onLongClick: (() -> Unit)? = null, iconTint: Color = fg, onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(18.dp)
     val dash = fg
@@ -1369,12 +1373,12 @@ private fun LibChip(
                 } else Modifier
             )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = if (small) 11.dp else 13.dp, vertical = if (small) 6.dp else 7.dp),
+            .padding(horizontal = 13.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        PhIcon(icon, fg, if (small) 15.dp else 16.dp)
+        PhIcon(icon, iconTint, 16.dp)
         Spacer(Modifier.width(6.dp))
-        Text(label, fontSize = if (small) 13.sp else 14.sp, color = fg, maxLines = 1, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
+        Text(label, fontSize = 14.sp, color = fg, maxLines = 1, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
     }
 }
 
@@ -1387,7 +1391,8 @@ private fun SubjectChip(f: String, drag: ReorderState) {
     Box(Modifier.reorderSlot(drag, f).reorderHandle(drag, f) { menu = it }) {
         LibChip(
             f, R.drawable.ph_book, if (on) Lib.accent else Lib.accentSoft, if (on) Color.White else Lib.accentDeep,
-            bold = on, onLongClick = { if (!drag.touching) menu = true }
+            bold = on, onLongClick = { if (!drag.touching) menu = true },
+            iconTint = if (on) Color.White else folderTint(f, Lib.accentDeep)
         ) {
             c.libraryFolder = f
             c.libraryFilter = LibraryFilter.ALL
@@ -1429,14 +1434,11 @@ private fun LibraryHeader(
                 }
                 c.libraryFolder?.let { FolderBreadcrumb(it) }
             }
-            // أيقونات بلا إطار: بحث، الإعدادات (في الهاتف)، تحديد
+            // أيقونات بلا إطار: الإعدادات، بحث، تحديد (في الهاتف: التحديد في القائمة الجانبية)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 BgTaskRing()
+                IconPlainButton(R.drawable.ph_sliders, L("الإعدادات", "Settings")) { c.settingsOpen = true }
                 IconPlainButton(R.drawable.ph_search, L("بحث", "Search"), onClick = onSearch)
-                // الهاتف: الإعدادات والتحديد في القائمة الجانبية
-                if (!wide && !phone) {
-                    IconPlainButton(R.drawable.ph_sliders, L("الإعدادات", "Settings")) { c.settingsOpen = true }
-                }
                 if (!phone) IconPlainButton(R.drawable.ph_check, L("تحديد", "Select"), onClick = onSelect)
             }
             Box(Modifier.tourAnchor("new")) { NewMenuButton(onNewNote, onImport, onNewMap, onNewCard, compact = phone) }

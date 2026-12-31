@@ -41,6 +41,7 @@ class MenuQuick(val icon: Int, val label: String, val onClick: () -> Unit)
 fun FolderActionMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
+    path: String,
     title: String,
     info: String,
     infoAlert: String? = null,
@@ -57,7 +58,7 @@ fun FolderActionMenu(
         modifier = Modifier.width(330.dp)
     ) {
         Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { PhIcon(R.drawable.ph_folder, Lib.text, 26.dp) }
+            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { FolderIcon(AppController.folderColor(path), 32.dp) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -86,6 +87,11 @@ fun FolderActionMenu(
                 }
             }
         }
+        MenuDivider()
+        // القائمة تبقى مفتوحة ليُرى اللون في المجلد نفسه
+        Text(L("لون المجلد", "Folder color"), fontSize = 12.5.sp, color = Lib.muted, modifier = Modifier.padding(start = 18.dp, top = 4.dp, bottom = 4.dp))
+        FolderColorRow(AppController.folderColor(path), Lib.text, Modifier.padding(horizontal = 12.dp)) { AppController.setFolderColor(path, it) }
+        Spacer(Modifier.height(4.dp))
         MenuDivider()
         items()
     }

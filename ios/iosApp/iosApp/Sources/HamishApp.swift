@@ -92,6 +92,7 @@ struct RootView: View {
                 main
             }
         }
+        .background(StatusBarInk(light: barVisible && !(Cloud.loginOn && !app.loginSeen)))
         .preferredColorScheme(app.themeFollowsSystem ? nil : (app.theme == .light ? .light : .dark))
         // «تلقائي»: يتبع مظهر الجهاز ويتغير وحده معه
         .onAppear { if app.themeFollowsSystem { app.applySystemTheme(dark: deviceScheme == .dark) } }
@@ -99,12 +100,15 @@ struct RootView: View {
         .onChange(of: app.themeFollowsSystem) { _, on in if on { app.applySystemTheme(dark: deviceScheme == .dark) } }
     }
 
+    /// شريط التبويبات ظاهر الآن (يختفي في وضع التركيز داخل المستند).
+    private var barVisible: Bool { app.tabBarShown && !(app.focusMode && app.activeId != nil) }
+
     private var main: some View {
         ZStack(alignment: .bottom) {
             ImportProgressOverlay()
                 .zIndex(10)
             // الشريط فوق الشاشتين، ولكل شاشة مكانها الثابت تحته: ارتفاعه يتغير بينهما بنعومة ولا تتحرك صفحة المستند
-            let bar = app.tabBarShown && !(app.focusMode && app.activeId != nil)
+            let bar = barVisible
             ZStack(alignment: .top) {
                 ZStack {
                     if let id = app.activeId, let active = app.tabs.first(where: { $0.id == id }) {
@@ -132,8 +136,7 @@ struct RootView: View {
                 if bar { TabBar(activeId: app.activeId).barScaled(app.toolbarScale) }
             }
             .background {
-                // شريط التبويبات أزرق داكن في المظهرين، أما نص شريط الحالة فيتبع المظهر (داكن في الفاتح):
-                // في الفاتح تبقى المنطقة خلف شريط الحالة فاتحة (لون الدرج كما في أندرويد) كي تُقرأ الساعة والبطارية
+                // شريط التبويبات أزرق داكن في المظهرين، ويمتد خلف الساعة والبطارية (بيضاوان فوقه، انظر StatusBarInk)
                 // بلا تبويبات: لا أزرق في الأعلى، بل لون ما تحته (المكتبة، أو ما حول الصفحة، أو رأس الخريطة)
                 let bar = app.tabBarShown
                 let open = app.tabs.first { $0.id == app.activeId }
@@ -141,7 +144,7 @@ struct RootView: View {
                 let base = bar ? Palette.tabRail : plain
                 GeometryReader { g in
                     VStack(spacing: 0) {
-                        (ThemeState.light && bar ? Scheme.drawer : base).frame(height: g.safeAreaInsets.top)
+                        (ThemeState.light && bar && !barVisible ? Scheme.drawer : base).frame(height: g.safeAreaInsets.top)
                         base
                     }
                     .ignoresSafeArea()

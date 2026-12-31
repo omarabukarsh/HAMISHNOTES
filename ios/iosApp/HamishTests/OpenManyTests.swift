@@ -142,6 +142,19 @@ import XCTest
         XCTAssertTrue(TabShape(r: 18, from: -500, to: -1).path(in: r).isEmpty)
     }
 
+    /// الساعة والبطارية بيضاوان فوق الشريط الأزرق.
+    func testStatusBarInk() {
+        let a = UIHostingController(rootView: Text("a")), b = UIHostingController(rootView: Text("b"))
+        StatusBarInk.set(a, .lightContent)
+        XCTAssertEqual(a.preferredStatusBarStyle, .lightContent)
+        XCTAssertNil(a.childForStatusBarStyle)
+        XCTAssertEqual(b.preferredStatusBarStyle, .default)
+        StatusBarInk.set(b, .lightContent)
+        StatusBarInk.set(a, .default)
+        XCTAssertEqual(a.preferredStatusBarStyle, .default)
+        XCTAssertEqual(b.preferredStatusBarStyle, .lightContent)
+    }
+
     func testBarHeights() {
         XCTAssertEqual(HomeTab.total(library: false), 56)
         XCTAssertEqual(HomeTab.total(library: true), 47)

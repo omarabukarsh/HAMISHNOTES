@@ -98,6 +98,7 @@ private struct AppDialogModifier<C: View>: ViewModifier {
             .fullScreenCover(isPresented: $cover) {
                 DialogHost(leaving: leaving, onClosed: finish, content: content)
                     .environmentObject(AppController.shared)
+                    .background(StatusBarInk(light: nil))
                     .presentationBackground(.clear)
             }
             .onChange(of: isPresented) { _, v in

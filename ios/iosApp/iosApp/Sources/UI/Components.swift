@@ -509,6 +509,7 @@ struct BigSheet<C: View>: ViewModifier {
                 }
             }
             .environment(\.colorScheme, .light)
+            .background(StatusBarInk(light: nil))
             .presentationBackground(.clear)
             // الإطار الأول يبني محتوى النافذة الثقيل (مثل الإعدادات) ثم تبدأ الحركة: لا تسقط أول إطاراتها
             .onAppear { DispatchQueue.main.async { withAnimation(Motion.origin) { p = 1 } } }

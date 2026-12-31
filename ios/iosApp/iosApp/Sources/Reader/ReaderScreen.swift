@@ -501,11 +501,7 @@ private struct ReaderTopBar: View {
                             HStack(spacing: 0) { coreGroup; insertArrow }
                         }
                         .fixedSize(horizontal: false, vertical: true)
-                        .mask(HStack(spacing: 0) {
-                            LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: 18)
-                            Color.black
-                            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 18)
-                        })
+                        .mask { EdgeFade(width: 18) }
                     }
                 }
             }

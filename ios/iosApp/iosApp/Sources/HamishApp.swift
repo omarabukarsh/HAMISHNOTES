@@ -262,13 +262,11 @@ private struct TabBar: View {
                     if let id { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(id) } }
                 }
                 // تلاشٍ على الطرف إن كانت هناك تبويبات مخفية
-                .mask(HStack(spacing: 0) {
-                    LinearGradient(colors: [.black.opacity(content > avail + 1 ? 0 : 1), .black], startPoint: .leading, endPoint: .trailing).frame(width: 30)
-                    Color.black
-                    LinearGradient(colors: [.black, .black.opacity(content > avail + 1 ? 0 : 1)], startPoint: .leading, endPoint: .trailing).frame(width: 30)
+                .mask {
+                    EdgeFade(width: 30, faded: content > avail + 1)
+                        // التبويب النشط ينزل فوق الشريط الذي تحته
+                        .padding(.bottom, -TabShape.overlap)
                 }
-                // التبويب النشط ينزل فوق الشريط الذي تحته
-                .padding(.bottom, -TabShape.overlap))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { avail = $0 }

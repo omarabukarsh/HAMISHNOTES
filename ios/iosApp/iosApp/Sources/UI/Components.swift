@@ -89,6 +89,21 @@ struct ScaledSlot: Layout {
     }
 }
 
+/// قناع يتلاشى عند الطرفين. تدرّج واحد عمدًا: القطع المتلاصقة تظهر بينها شعرة حين لا يكون حجم الأشرطة 100%.
+struct EdgeFade: View {
+    let width: CGFloat
+    var faded = true
+    var body: some View {
+        GeometryReader { g in
+            let f = min(0.5, width / max(1, g.size.width))
+            let edge = Color.black.opacity(faded ? 0 : 1)
+            LinearGradient(stops: [.init(color: edge, location: 0), .init(color: .black, location: f),
+                                   .init(color: .black, location: 1 - f), .init(color: edge, location: 1)],
+                           startPoint: .leading, endPoint: .trailing)
+        }
+    }
+}
+
 func tintFor(_ selected: Bool) -> Color { selected ? Palette.navy : Palette.textSecondary }
 /// لون أيقونة على الشريط الأزرق: داكنة على الشريحة البيضاء عند الاختيار، وبيضاء خافتة دونها.
 func chromeTint(_ selected: Bool) -> Color { selected ? Palette.chromeOnChip : Palette.chromeMuted }

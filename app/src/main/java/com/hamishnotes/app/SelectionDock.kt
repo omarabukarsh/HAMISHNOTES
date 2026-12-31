@@ -50,6 +50,8 @@ internal fun SelectionDock(
     enabled: Boolean,
     /** لا مواضيع في المحدد: «مفضلة» و«نسخة» للمستندات فقط. */
     docsOnly: Boolean,
+    onOpen: () -> Unit,
+    canOpen: Boolean,
     onShare: () -> Unit,
     onFavorite: () -> Unit,
     onMove: () -> Unit,
@@ -79,6 +81,7 @@ internal fun SelectionDock(
             verticalAlignment = Alignment.CenterVertically
         ) {
             val cell = Modifier.weight(1f)
+            SelAction(R.drawable.ph_book, L("فتح", "Open"), enabled && canOpen, onOpen, modifier = cell)
             SelAction(R.drawable.ph_export, L("مشاركة", "Share"), enabled, onShare, modifier = cell)
             SelAction(R.drawable.ph_star, L("مفضلة", "Favorite"), enabled && docsOnly, onFavorite, modifier = cell)
             SelAction(R.drawable.ph_folder, L("نقل", "Move"), enabled, onMove, modifier = cell)

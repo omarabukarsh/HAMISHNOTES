@@ -170,6 +170,8 @@ class DocSession(entry: DocEntry) {
     var title by mutableStateOf(entry.name)
     var status by mutableStateOf<SessionStatus>(SessionStatus.Loading)
     var pdf by mutableStateOf<PdfDoc?>(null)
+    /** تبويب فُتح مع غيره ولم يُضغط بعد: لا يُحمَّل ولا ينتظره أحد. */
+    var parked by mutableStateOf(false)
 
     // ---- التكبير والتحريك ----
     var scale by mutableStateOf(1f)

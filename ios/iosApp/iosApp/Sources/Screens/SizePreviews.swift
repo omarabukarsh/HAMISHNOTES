@@ -38,13 +38,18 @@ struct BarsPreview: View {
                 Text(L("محاضرة 1", "Lecture 1")).font(Fonts.sans(14, .bold)).foregroundColor(Palette.chromeFg)
             }
             .padding(.horizontal, 18).frame(height: Chrome.bar)
-            .background(UnevenRoundedRectangle(topLeadingRadius: 18, topTrailingRadius: 18, style: .continuous).fill(Palette.chromeBg))
+            // كالتبويب الحقيقي: زاويتاه السفليتان مقعّرتان فينساب في الشريط تحته
+            .background {
+                TabFillets(r: HomeTab.radius).fill(Palette.chromeBg)
+                UnevenRoundedRectangle(topLeadingRadius: HomeTab.radius, topTrailingRadius: HomeTab.radius, style: .continuous).fill(Palette.chromeBg)
+            }
             Text(L("محاضرة 2", "Lecture 2")).font(Fonts.sans(14)).foregroundColor(Palette.chromeRail.luminance < 0.4 ? Palette.chromeMuted : Palette.textSecondary)
                 .padding(.horizontal, 18)
             Spacer(minLength: 0)
         }
         .lineLimit(1)
-        .padding(.leading, 28).padding(.top, 8)
+        // بعد زاوية الشريط (10 + 18) وزاوية التبويب (18)
+        .padding(.leading, 46).padding(.top, 8)
         .background(Palette.chromeRail)
     }
 

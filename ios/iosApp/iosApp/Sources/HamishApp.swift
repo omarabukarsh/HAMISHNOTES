@@ -295,7 +295,7 @@ private struct TabSeparator: View {
 }
 
 /// زاويتان مقعّرتان أسفل التبويب النشط فينساب في البطاقة التي تحته بلا زوايا حادة.
-private struct TabFillets: Shape {
+struct TabFillets: Shape {
     let r: CGFloat
     func path(in rect: CGRect) -> Path {
         var p = Path()

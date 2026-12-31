@@ -1,7 +1,0 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <!-- مجلد أزرق مسطّح صغير لقائمة المواد -->
-    <path android:fillColor="#0E52B4" android:pathData="M2.5,6a1.5,1.5 0 0 1 1.5,-1.5h5.2q0.8,0 1.2,0.6l1,1.4H20a1.5,1.5 0 0 1 1.5,1.5V18a1.5,1.5 0 0 1 -1.5,1.5H4A1.5,1.5 0 0 1 2.5,18z"/>
-    <path android:fillColor="#1265DB" android:pathData="M2.5,9.5a1.5,1.5 0 0 1 1.5,-1.5h16a1.5,1.5 0 0 1 1.5,1.5V18a1.5,1.5 0 0 1 -1.5,1.5H4A1.5,1.5 0 0 1 2.5,18z"/>
-    <path android:fillColor="#D9E7FC" android:pathData="M5,15.5h5.5v1.4H5z"/>
-</vector>

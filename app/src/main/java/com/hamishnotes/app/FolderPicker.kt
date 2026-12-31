@@ -1,6 +1,5 @@
 package com.hamishnotes.app
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,7 +37,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -121,8 +119,8 @@ fun FolderPickDialog(
                         expand = if (q.isEmpty() && p in hasKids) (p !in collapsed) else null,
                         onToggle = { if (p in collapsed) collapsed.remove(p) else collapsed.add(p) },
                         icon = {
-                            if (root) Image(painterResource(R.drawable.ic_folder_yellow), null, Modifier.size(20.dp))
-                            else PhIcon(R.drawable.ph_folder, Lib.accentDeep, 18.dp)
+                            if (root) FolderIcon(c.folderColor(p), 20.dp)
+                            else PhIcon(R.drawable.ph_folder, folderTint(p, Lib.accentDeep), 18.dp)
                         }
                     ) { onPick(p) }
                 }

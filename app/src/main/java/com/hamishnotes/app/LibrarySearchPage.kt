@@ -202,7 +202,7 @@ fun LibrarySearchPage(onClose: () -> Unit) {
                                 .padding(vertical = 6.dp, horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            PhIcon(R.drawable.ph_folder, Lib.accent, 30.dp)
+                            PhIcon(R.drawable.ph_folder, folderTint(f, Lib.accent), 30.dp)
                             Spacer(Modifier.width(12.dp))
                             Text(
                                 folderLabel(f), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Lib.text,

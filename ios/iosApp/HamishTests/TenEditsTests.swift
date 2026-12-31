@@ -69,6 +69,7 @@ import XCTest
         XCTAssertEqual(ExamClock.sentence(.days(4, 8), false), "الامتحان بعد 4 أيام و8 س")
         XCTAssertEqual(ExamClock.sentence(.days(2), false), "الامتحان بعد يومين")
         XCTAssertEqual(ExamClock.sentence(.hours(5, 20), false), "الامتحان بعد 5 س و20 د")
+        I18n.lang = .en
         XCTAssertEqual(ExamClock.timeText(14 * 60, hour12: false), "14:00")
         XCTAssertEqual(ExamClock.timeText(9 * 60 + 5, hour12: false), "09:05")
         XCTAssertEqual(ExamClock.timeText(14 * 60 + 5, hour12: true), "2:05 PM")

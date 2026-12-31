@@ -227,6 +227,10 @@ jobs:
           shot 406-split-no-tabs splitpen -hamishEnglish -hamishLight -open_as_tabs NO
           shot 407-split-pages splitpages -hamishEnglish -hamishLight
           shot 408-settings-about settings-about -hamishEnglish -hamishLight
+          for m in stroke area; do
+            shot 410-erase-$m erase$m -hamishEnglish -hamishLight
+            shot 411-erase-$m-dark erase$m -hamishEnglish -hamishDark
+          done
           shot 409-settings-reading settings-study -hamishEnglish -hamishLight
           shot 126-settings-study settings-study -hamishLight
           shot 127-timer-window timer -hamishLight

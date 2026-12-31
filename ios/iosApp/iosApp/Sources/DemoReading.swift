@@ -50,7 +50,7 @@ extension Demo {
                 s.setInk(pid, InkDrawing(strokes: [shape(.rect, (0.1, 0.2), (0.6, 0.5), rounded: false), shape(.triangle, (0.2, 0.65), (0.8, 1.05))]), record: false)
                 c.shapeAngles = false; c.shapeKind = .joint; c.shapeActive = true
             }
-        case "rubbefore", "rubwait", "rubdone", "rubundo", "rubempty":
+        case "rubbefore", "rubwait", "rubdone", "rubundo", "rubempty", "erasestroke", "erasearea":
             // «المسح بالخربشة»: كلمتان وشكل وهايلايتر، والخربشة فوق الأولى
             func pen(_ v: [(CGFloat, CGFloat)], _ tool: Tool = .fountain, _ col: UInt32 = 0xFF1A1A1A, _ w: CGFloat = 2.5) -> InkStroke {
                 var pts: [InkPt] = []
@@ -77,6 +77,15 @@ extension Demo {
             c.eraserMode = .stroke
             c.selectTool(.fountain)
             guard kind != "rubbefore" else { return }
+            if kind.hasPrefix("erase") {
+                // الممحاة والقلم ما زال على الشاشة: دائرتها ظاهرة بحجم ما تمسحه
+                c.selectTool(.eraser)
+                c.eraserMode = kind == "erasearea" ? .area : .stroke
+                if kind == "erasearea" { c.setSize(Sizes.count - 1) }
+                let path = (0...30).map { CGPoint(x: (0.5 + 0.007 * CGFloat($0)) * W, y: 0.32 * W) }
+                after(1) { NotificationCenter.default.post(name: PageOverlayView.demoHold, object: pid, userInfo: ["pts": path, "rub": false]) }
+                return
+            }
             let (x, y): (CGFloat, CGFloat) = kind == "rubempty" ? (0.17, 0.6) : (0.155, 0.27)
             var pts: [CGPoint] = []
             for i in 0..<9 { for j in 0..<12 {
@@ -168,7 +177,7 @@ extension Demo {
         // خطوط متصلة، سهم قرب شكل، مسح الملء، مقابض التحديد، وقلم الرصاص: صفحة فارغة والإصبع يكتب
         case "shapejoint", "shapejointdark", "shapejointall", "shapearrow", "shapeelbow", "shapecurve", "shapeerase", "shapelasso", "pencil",
              "shaperect", "shapetriangle", "shapediamond", "shapeangles", "shapeonshape", "shapeonshapedark", "shapehold",
-             "rubbefore", "rubwait", "rubdone", "rubundo", "rubempty":
+             "rubbefore", "rubwait", "rubdone", "rubundo", "rubempty", "erasestroke", "erasearea":
             guard let n = c.repo.createNote(name: L("الأشكال", "Shapes"), choice: PaperChoice(kind: "plain", color: parts[0].hasPrefix("shape") && parts[0].hasSuffix("dark") ? 0xFF1E232B : 0xFFFFFFFF, size: "a4", landscape: false), folder: "") else { return true }
             c.library.append(n)
             c.openDocument(n.id)

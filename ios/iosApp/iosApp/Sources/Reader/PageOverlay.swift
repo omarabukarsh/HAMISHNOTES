@@ -17,7 +17,7 @@ final class PassThroughView: UIView {
 }
 
 /// يتابع حركة القلم دون أن يعترضها: هل بقي القلم ثابتًا لحظة قبل رفعه؟ («ارسم وأبقِ»)
-/// ويبلّغ بموضعه (لدائرة الممحاة) وبثباته والقلم ما زال على الشاشة (لمعاينة الشكل المرتب مباشرة).
+/// ويبلّغ بموضعه (للشكل المرتب والأشرطة) وبثباته والقلم ما زال على الشاشة (لمعاينة الشكل المرتب مباشرة).
 final class HoldTracker: UIGestureRecognizer {
     private(set) var held = false
     private var lastMove: CFTimeInterval = 0
@@ -127,7 +127,6 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
     private let heldAngles = JointOverlay()
     private let holdPreview = CAShapeLayer()
     private let holdFill = CAShapeLayer()
-    private let eraserCursor = CAShapeLayer()
     private let dropLayer = CAShapeLayer()
     private let wordSelLayer = CAShapeLayer()
     /// تظليل تحديد نص الكتاب (نرسمه بأنفسنا فلا نعتمد على رسم PDFKit له).
@@ -204,7 +203,7 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         // القلم يكتب فوق النصوص والملاحظات والصور مع أدوات الكتابة؛ مع التحديد وأدوات الإدراج يلمس العناصر
         topLayer.pencilPasses = { [weak self] in !AppController.shared.lassoActive && !(self?.insertOn ?? false) }
         hold.onHold = { [weak self] pts in self?.showHoldPreview(pts) }
-        hold.onTrack = { [weak self] p in self?.showEraserCursor(p); self?.resizeHeld(p); self?.trackTapeErase(p) }
+        hold.onTrack = { [weak self] p in self?.resizeHeld(p); self?.trackTapeErase(p) }
         content.addSubview(topLayer)
         tapeView.pageW = size.width
         tapeView.onTape = { [weak self] pts, w in
@@ -297,16 +296,15 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         knobLayer.strokeColor = UIColor(Dlg.primary).cgColor
         marksView.layer.addSublayer(knobLayer)
         // معاينة الشكل المرتب والقلم ما زال على الشاشة، ودائرة الممحاة، وإطار الإفلات
-        for l in [holdFill, holdPreview, eraserCursor, dropLayer] {
+        for l in [holdFill, holdPreview, dropLayer] {
             l.zPosition = 50
             content.layer.addSublayer(l)
         }
+        // الكانفاس بحجم الحاوية نفسها، فالدائرة في موضعها، وتظهر فوق الملاحظات والصور
+        content.layer.addSublayer(canvas.eraserRing)
         holdPreview.fillColor = UIColor.clear.cgColor
         holdPreview.lineCap = .round
         holdPreview.lineJoin = .round
-        eraserCursor.fillColor = UIColor.white.withAlphaComponent(0.35).cgColor
-        eraserCursor.strokeColor = UIColor(Palette.textSecondary).cgColor
-        eraserCursor.lineWidth = 1.2
         dropLayer.fillColor = UIColor.clear.cgColor
         dropLayer.strokeColor = UIColor(argb: 0xFF2E7D32).cgColor
         dropLayer.lineWidth = 4
@@ -398,11 +396,6 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         let xs = p.map { $0.x }, ys = p.map { $0.y }
         let diag = hypot((xs.max() ?? 0) - (xs.min() ?? 0), (ys.max() ?? 0) - (ys.min() ?? 0))
         return hypot(a.x - b.x, a.y - b.y) <= max(2, diag * 0.05) ? p : nil
-    }
-
-    /// دائرة الممحاة أُلغيت (لا مؤشر يتبع القلم): تبقى الدالة فارغة كي لا يتغير غيرها.
-    private func showEraserCursor(_ p: CGPoint?) {
-        eraserCursor.path = nil
     }
 
     /// الممحاة على الأشرطة اللاصقة: الشريط الذي تلمسه يختفي، ويُزال عند رفع القلم (خطوة تراجع واحدة).
@@ -537,7 +530,6 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         let finger = c.fingerWrites
         canvas.fingerWrites = finger
         hold.fingerWrites = finger
-        if c.tool != .eraser { eraserCursor.path = nil }
         laser.fingerWrites = finger
         shapes.fingerWrites = finger
         // وضع القراءة فقط: لا أداة تلتقط القلم، فيمرّر الصفحة كالإصبع
@@ -643,7 +635,6 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
     private func inkEnded() {
         AutoFont.shared.penUp()
         dropHeld()
-        eraserCursor.path = nil
         // الرجوع إلى القلم تلقائيًا بعد المسح
         let c = AppController.shared
         if c.tool == .eraser && c.autoDeselect {

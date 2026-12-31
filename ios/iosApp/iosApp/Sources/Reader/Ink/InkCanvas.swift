@@ -212,6 +212,8 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
     private var eraseChanged = false
     private var lastErase: CGPoint?
     private var active = false
+    /// حدود الممحاة حول القلم أو الإصبع أثناء المسح، بحجم ما يُمسح فعلًا. تضعها الصفحة فوق الملاحظات والصور.
+    let eraserRing = EraserRing()
     /// ما رُسم من ذيل خط قلم الرصاص (مع التنبؤ)، وعدد نقاطه: يُعاد رسمه في الحركة التالية.
     private var liveTail = CGRect.null
     private var liveShown = 0
@@ -239,6 +241,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
             l.actions = ["path": NSNull(), "opacity": NSNull(), "strokeColor": NSNull(), "fillColor": NSNull(), "lineWidth": NSNull()]
             layer.addSublayer(l)
         }
+        layer.addSublayer(eraserRing)
         // الخروج من التطبيق والقلم على الشاشة قد لا يوصل «انتهت اللمسة»: نصفّر حالة الكتابة العالقة عند الرجوع
         // (لا عند ترك التطبيق: سحب مركز الإشعارات أثناء الكتابة لا يلغي الخط)
         NotificationCenter.default.addObserver(self, selector: #selector(resetInput), name: UIApplication.didBecomeActiveNotification, object: nil)
@@ -341,11 +344,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         downAt = t.timestamp
         rawPts = [p]
         if config.tool == .eraser {
-            erasing = true
-            eraseStart = drawing.strokes
-            eraseChanged = false
-            lastErase = nil
-            eraseTo(p)
+            beginErase(p)
             return
         }
         erasing = false
@@ -366,6 +365,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         let all = event.coalescedTouches(for: t) ?? [t]
         if erasing {
             for c in all { eraseTo(pagePoint(c)) }
+            showRing()
             return
         }
         if frozen { return }
@@ -394,12 +394,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         guard active else { return }
         active = false
         if erasing {
-            erasing = false
-            lastErase = nil
-            if eraseChanged { onErase?(drawing) }
-            onEraseEnd?(true)
-            staticView.layer.displayIfNeeded()
-            onEnd?()
+            finishErase()
             return
         }
         // آخر نقطة في موضع القلم الحقيقي حتى لا يقصر الخط بعد التثبيت
@@ -433,7 +428,15 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
     func demoStroke(_ path: [(CGPoint, CGFloat)], lift: Bool = true) {
         guard let first = path.first, !active else { return }
         if let p = configProvider { config = p() }
-        guard config.tool != .eraser else { return }
+        if config.tool == .eraser {
+            active = true
+            onBegin?()
+            beginErase(first.0)
+            for (q, _) in path.dropFirst() { eraseTo(q) }
+            showRing()
+            if lift { active = false; finishErase() }
+            return
+        }
         onBegin?()
         rawPts = path.map { $0.0 }
         smooth = first.0
@@ -475,6 +478,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         active = false
         if erasing {
             erasing = false
+            eraserRing.hide()
             // المسح الملغى يُعاد كما كان
             if eraseChanged { setDrawing(InkDrawing(strokes: eraseStart)) }
             onEraseEnd?(false)
@@ -649,6 +653,31 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
 
     // ---------------------------------------------------------------- الممحاة
 
+    private func beginErase(_ p: CGPoint) {
+        erasing = true
+        eraseStart = drawing.strokes
+        eraseChanged = false
+        lastErase = nil
+        eraseTo(p)
+        showRing()
+    }
+
+    private func finishErase() {
+        erasing = false
+        lastErase = nil
+        eraserRing.hide()
+        if eraseChanged { onErase?(drawing) }
+        onEraseEnd?(true)
+        staticView.layer.displayIfNeeded()
+        onEnd?()
+    }
+
+    /// الدائرة عند آخر نقطة مُسحت، ونصف قطرها نصف قطر المسح نفسه.
+    private func showRing() {
+        guard erasing, let p = lastErase else { return }
+        eraserRing.show(at: p.applying(toLayer), radius: config.eraserRadius * k)
+    }
+
     private func eraseTo(_ p: CGPoint) {
         let r = config.eraserRadius
         // نقاط بين الموضع السابق والحالي حتى لا تقفز الممحاة فوق خط رفيع
@@ -678,6 +707,54 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         drawing.strokes = cur
         staticView.strokes = cur
         redraw(dirty)
+    }
+}
+
+/// دائرة حدود الممحاة: خط داكن حوله هالة بيضاء، فتظهر على الورق الأبيض والداكن وفوق الحبر، في المظهرين.
+final class EraserRing: CALayer {
+    private let halo = CAShapeLayer()
+    private let line = CAShapeLayer()
+    private(set) var radius: CGFloat = 0
+
+    override init() {
+        super.init()
+        zPosition = 50
+        isHidden = true
+        halo.fillColor = UIColor.white.withAlphaComponent(0.45).cgColor
+        halo.strokeColor = UIColor.white.withAlphaComponent(0.9).cgColor
+        halo.lineWidth = 4
+        line.fillColor = UIColor.clear.cgColor
+        line.strokeColor = UIColor(argb: 0xFF4A5568).cgColor
+        line.lineWidth = 1.5
+        addSublayer(halo)
+        addSublayer(line)
+    }
+
+    /// نسخة العرض التي ينشئها النظام.
+    override init(layer: Any) { super.init(layer: layer) }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func show(at p: CGPoint, radius r: CGFloat) {
+        guard p.x.isFinite, p.y.isFinite, r.isFinite, r > 0 else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if abs(r - radius) > 0.01 {
+            radius = r
+            let c = CGPath(ellipseIn: CGRect(x: -r, y: -r, width: r * 2, height: r * 2), transform: nil)
+            halo.path = c
+            line.path = c
+        }
+        position = p
+        isHidden = false
+        CATransaction.commit()
+    }
+
+    func hide() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        isHidden = true
+        CATransaction.commit()
     }
 }
 

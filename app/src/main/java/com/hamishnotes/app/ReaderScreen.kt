@@ -1940,6 +1940,7 @@ private fun ToolSettingsPanel(onCustomColor: () -> Unit) {
                 PenPrefs.changeDrawAndHold(it)
             }
             if (RubErase.worksWith(t)) CompactSwitch(L("المسح بالخربشة", "Scribble to erase"), PenPrefs.rubErase) { PenPrefs.changeRubErase(it) }
+            if (t == Tool.FOUNTAIN || t == Tool.BRUSH) CompactSwitch(L("انتشار الحبر", "Ink spread"), PenPrefs.inkSpread) { PenPrefs.changeInkSpread(it) }
             PenAdvancedSection(t)
         }
         if (t == Tool.LASER) {
@@ -3013,6 +3014,7 @@ private class LiveInk {
     var predP: Float = 0.5f
     var style: Int = LineStyle.SOLID
     var sharp: Boolean = false
+    var spreads: Boolean = false
 }
 
 /** صورة الخطوط المحددة أثناء سحبها (تُرسم مرة واحدة). */
@@ -3198,14 +3200,35 @@ private fun PageView(
     val markTapAt = remember { arrayOfNulls<Offset>(1) }
     val markTapMark = remember { arrayOfNulls<String>(1) }
     val live = remember { LiveInk() }
-    /** موضع حدود الممحاة (بالبكسل) ونصف قطرها النسبي؛ null = مخفية. */
-    val eraserCursor = remember { arrayOfNulls<Offset>(1) }
-    val eraserR = remember { floatArrayOf(0f) }
+    /** موضع دائرة الممحاة (بالبكسل)؛ غير محدد = مخفية. لها طبقة وحدها (EraserRing). */
+    val eraserCursor = remember { mutableStateOf(Offset.Unspecified) }
     val livePts = remember { ArrayList<Pt>() }
     /** الخط الحي مرسومًا تراكميًا (LiveInk.kt)، ورقم الخط الحالي. */
     val liveRaster = remember { LiveInkRaster() }
     val pencilStills = remember { PencilStills() }
     val liveGen = remember { intArrayOf(0) }
+    /** انتشار الحبر (InkSpread.kt): خطوط رُفع عنها القلم وآخرها ما زال ينتشر، وإطارات الحركة. */
+    val spreadTails = remember { ArrayList<SpreadTail>() }
+    var spreadTick by remember { mutableIntStateOf(0) }
+    val spreadJob = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
+    /** إطارات ما دام شيء ينتشر، ثم لا شيء. */
+    fun runSpread() {
+        if (spreadJob[0]?.isActive == true) return
+        spreadJob[0] = scope.launch {
+            val period = 1000f / (view.display?.refreshRate ?: 60f).coerceAtLeast(30f)
+            var last = 0L
+            // نقطة وصلت الآن تُحسب مع الرسم التالي، فيُنتظر إطار آخر قبل التوقف
+            var idle = 0
+            while (idle < 2) {
+                val at = withFrameNanos { it }
+                if (last != 0L) InkSpread.frame((at - last) / 1e6f, period)
+                last = at
+                spreadTails.removeAll { !it.growing() }
+                if (spreadTails.isEmpty() && !liveRaster.growing()) idle++ else idle = 0
+                spreadTick++
+            }
+        }
+    }
     DisposableEffect(liveRaster) { onDispose { liveRaster.release() } }
     /** خطوط رُفع القلم عنها ولم تظهر بعد في صورة الخطوط: تبقى مرسومة هنا حتى تظهر هناك. */
     val pendingInk = remember { ArrayList<Ink>() }
@@ -3687,11 +3710,7 @@ private fun PageView(
                             }
                             if (hv != null && !hv.pressed) {
                                 val showCur = toolNow == Tool.ERASER || hv.type == PointerType.Eraser
-                                val nextCur = if (showCur && ev.type != PointerEventType.Exit) hv.position else null
-                                if (nextCur != eraserCursor[0]) {
-                                    eraserCursor[0] = nextCur
-                                    tick++
-                                }
+                                eraserCursor.value = if (showCur && ev.type != PointerEventType.Exit) hv.position else Offset.Unspecified
                             }
 
                             // نقرة إصبع على شريط لاصق تكشفه أو تخفيه (بأي أداة)؛ لا تمنع التمرير
@@ -4045,15 +4064,21 @@ private fun PageView(
                                 PenInput.pressureFor(c.type, c.pressure, live.tool, speedW, c.position.x, c.position.y, c.uptimeMillis, w)
                             // الممحاة بالإصبع تبدأ بعد حركة واضحة (حتى لا تمسح لمسة بداية تمرير بإصبعين)
                             var eraseArmed = !byFinger
+                            /** آخر موضع مُسح: المسح التالي يبدأ منه فلا يبقى حبر بين الموضعين. */
+                            var erasedTo = Offset(down.position.x / w, down.position.y / w)
+                            /** انتشار الحبر لهذا الخط (الملاحظة اللاصقة ترسم خطوطها بنفسها، فبلا حركة). */
+                            val spreads = !erasing && noteTarget == null && (live.tool == Tool.FOUNTAIN || live.tool == Tool.BRUSH) &&
+                                liveRaster.handles(live.style, live.sharp) && InkSpread.allowed(view.context)
+                            live.spreads = spreads
                             if (erasing) {
-                                if (eraseArmed) session.eraseAt(index, Offset(down.position.x / w, down.position.y / w), eraseR)
-                                eraserCursor[0] = down.position
-                                eraserR[0] = eraseR
-                                tick++
+                                // الدائرة أولًا، ثم حساب المسح
+                                eraserCursor.value = down.position
+                                if (eraseArmed) session.eraseAt(index, erasedTo, eraseR)
                             } else {
                                 liveGen[0]++
                                 livePts.add(Pt(down.position.x / w, down.position.y / w, pressureAt(down)))
                                 tick++
+                                if (spreads) runSpread()
                             }
                             down.consume()
                             // تثبيت الخط: كل نقطة تقترب من موضع القلم بنسبة (أقل = أنعم)
@@ -4169,12 +4194,13 @@ private fun PageView(
                                         continue
                                     }
                                     if (erasing) {
-                                        for (h in ch.historical) {
-                                            session.eraseAt(index, Offset(h.position.x / w, h.position.y / w), eraseR)
-                                        }
-                                        session.eraseAt(index, Offset(ch.position.x / w, ch.position.y / w), eraseR)
-                                        eraserCursor[0] = ch.position
-                                        tick++
+                                        eraserCursor.value = ch.position
+                                        val path = ArrayList<Offset>(ch.historical.size + 2)
+                                        path.add(erasedTo)
+                                        for (h in ch.historical) path.add(Offset(h.position.x / w, h.position.y / w))
+                                        erasedTo = Offset(ch.position.x / w, ch.position.y / w)
+                                        path.add(erasedTo)
+                                        session.eraseAlong(index, path, eraseR)
                                     } else {
                                         // النقاط التاريخية بلا ضغط خاص بها: تدرّج من ضغط آخر نقطة إلى الحالي (لا قفزات في السماكة)
                                         val hist = ch.historical
@@ -4200,6 +4226,7 @@ private fun PageView(
                                         live.hasPred = false
                                         rubLive()
                                         tick++
+                                        if (spreads) runSpread()
                                         trySnapLive()
                                     }
                                     ch.consume()
@@ -4209,10 +4236,7 @@ private fun PageView(
                                 live.sharp = false
                                 liveShape[0] = null
                                 // بعد رفع القلم تختفي الحدود (وتعود مع التحويم إن دعمه الجهاز)
-                                if (erasing) {
-                                    eraserCursor[0] = null
-                                    tick++
-                                }
+                                if (erasing) eraserCursor.value = Offset.Unspecified
                                 // «إلغاء التحديد تلقائيًا»: بعد المسح بالممحاة يعود آخر قلم
                                 val backToPen = erasing && toolNow == Tool.ERASER && PenPrefs.autoDeselect
                                 // «ارسم وأبقِ»: القلم بقي ثابتًا لحظة قبل الرفع
@@ -4258,6 +4282,8 @@ private fun PageView(
                                                 Unit
                                             } else {
                                                 pendingInk.add(ink)
+                                                // آخر الخط يكمل انتشاره بعد رفع القلم، ثم يدخل صورة الصفحة
+                                                if (spreads && shaped == null && !rubFade) liveRaster.lift(ink)?.let { spreadTails.add(it); runSpread() }
                                                 session.addInk(index, ink)
                                                 // «Aa تلقائي»: الجملة تتحول إلى الخط المختار عند إنهائها
                                                 if (shaped == null) AutoFont.onStroke(session, index, ink)
@@ -4657,7 +4683,7 @@ private fun PageView(
                 }
         ) {
             @Suppress("UNUSED_VARIABLE")
-            val t = tick
+            val t = tick + spreadTick
             val extra = if (live.hasPred) Pt(live.predX, live.predY, live.predP) else null
             if (lassoDrawing[0]) {
                 // حلقة التحديد الحر: خط متقطع
@@ -4703,7 +4729,11 @@ private fun PageView(
                     if (!it.inOverlay() || (rubFade && rubbed.any { r -> r === it })) return@forEach
                     val col = if (night) nightOf(it.color) else it.color
                     ReadyInk.drawMissing(this, "${session.id}:$index", it, size.width) {
-                        if (!it.isPencil()) { drawStroke(it, col); return@drawMissing }
+                        if (!it.isPencil()) {
+                            val tail = if (spreadTails.isEmpty()) null else spreadTails.firstOrNull { s -> s.ink === it }
+                            if (tail?.draw(this, col, visRect.value) != true) drawStroke(it, col)
+                            return@drawMissing
+                        }
                         val under = ReadyInk.density("${session.id}:$index", without = it)
                         if (it.shape || it.style != LineStyle.SOLID) drawStroke(it, col, density = under, keep = false)
                         else if (livePts.isEmpty() && liveRaster.holds(it.pts))
@@ -4722,7 +4752,7 @@ private fun PageView(
                     drawInk(livePts, lc, live.width, live.tool, null, style = live.style, sharp = live.sharp)
                     drawContext.canvas.nativeCanvas.restore()
                 } else if (livePts.isNotEmpty() && extra == null && liveRaster.handles(live.style, live.sharp)) {
-                    liveRaster.draw(this, livePts, lc, live.width, live.tool, visRect.value, liveGen[0], pencilUnder)
+                    liveRaster.draw(this, livePts, lc, live.width, live.tool, visRect.value, liveGen[0], pencilUnder, live.spreads)
                 } else {
                     drawInk(livePts, lc, live.width, live.tool, if (live.sharp) null else extra, style = live.style, sharp = live.sharp, density = pencilUnder, keep = false)
                 }
@@ -4799,13 +4829,6 @@ private fun PageView(
                 drawRect(Palette.Gold, Offset(zb.x * w, zb.y * w), Size(zb.w * w, zb.h * w), style = Stroke(2.dp.toPx()))
             }
 
-            // حدود الممحاة
-            eraserCursor[0]?.let { pos ->
-                val r = (if (toolNow == Tool.ERASER) eraserNow else eraserR[0]) * size.width
-                drawCircle(Color.White.copy(alpha = 0.45f), r, pos)
-                drawCircle(Color(0xFF4A5568), r, pos, style = Stroke(1.5.dp.toPx()))
-            }
-
             // ليزر: نقطة حمراء متوهجة، مع أثر قصير جدًا داخل المقطع الواحد فقط
             if (laser.isNotEmpty()) {
                 val w = size.width
@@ -4878,6 +4901,9 @@ private fun PageView(
                 drawCircle(Color.White.copy(alpha = 0.92f * headAlpha), r * 0.38f, center)
             }
         }
+
+        // دائرة الممحاة: طبقة وحدها فوق الصفحة، تحريكها لا يعيد رسم شيء
+        EraserRing(eraserCursor, eraserNow * wPx, (if (night) nightOf(paperColor) else paperColor).luminance() < 0.4f)
 
         if (session.pageBusy == index) {
             Row(

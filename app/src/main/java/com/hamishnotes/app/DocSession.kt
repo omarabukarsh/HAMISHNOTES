@@ -32,17 +32,18 @@ sealed interface SessionStatus {
 }
 
 /** يمسح كل خط تلمسه الممحاة كاملًا. يعيد القائمة نفسها إن لم يتغير شيء. */
-fun eraseStrokes(list: List<Ink>, at: Offset, radius: Float, canErase: (Ink) -> Boolean = { true }): List<Ink> {
+fun eraseStrokes(list: List<Ink>, at: Offset, radius: Float, canErase: (Ink) -> Boolean = { true }): List<Ink> =
+    eraseStrokes(list, EraserPath(listOf(at), radius), canErase)
+
+internal fun eraseStrokes(list: List<Ink>, path: EraserPath, canErase: (Ink) -> Boolean): List<Ink> {
     var changed = false
     val out = ArrayList<Ink>(list.size)
     for (s in list) {
-        val hit = canErase(s) && when {
-            s.fill -> InkFill.hit(s.pts, at.x, at.y, radius, s.width)
-            // الشكل: خطه كله، لا رؤوسه فقط
-            s.shape -> outlineDist(s.pts, at.x, at.y) < radius
-            else -> s.pts.any { hypot(it.x - at.x, it.y - at.y) < radius }
+        if (s.pts.isEmpty() || !canErase(s) || !path.near(s.pts, s.width)) {
+            out.add(s); continue
         }
-        val inside = !hit && canErase(s) && s.shapeFill && InkFill.winding(at.x, at.y, listOf(s.pts)) != 0
+        val hit = if (s.fill) path.centers.any { InkFill.hit(s.pts, it.x, it.y, path.r, s.width) } else path.touches(s, ink = true)
+        val inside = !hit && s.shapeFill && path.centers.any { InkFill.winding(it.x, it.y, listOf(s.pts)) != 0 }
         when {
             hit || (inside && s.isArrowHead()) -> changed = true
             // داخل شكل مملوء: يزول الملء كله ويبقى الخط الخارجي
@@ -54,67 +55,46 @@ fun eraseStrokes(list: List<Ink>, at: Offset, radius: Float, canErase: (Ink) -> 
 }
 
 /**
- * يمسح الجزء الذي تلمسه الممحاة فقط: يُقسم الخط عند دائرة الممحاة إلى قطعتين ويبقى الباقي.
- * تُضاف نقاط وسيطة أولًا حتى لا تعبر الممحاة بين نقطتين متباعدتين دون أن تقطع الخط.
+ * يمسح الجزء الذي تلمسه الممحاة فقط: يُقص الخط عند حد دائرتها تمامًا ويبقى الباقي.
+ * [ink]: تُحسب سماكة الخط، فلا يبقى طرفه الدائري داخل الدائرة.
  */
-fun eraseStrokesArea(list: List<Ink>, at: Offset, radius: Float, canErase: (Ink) -> Boolean = { true }): List<Ink> {
-    fun inside(p: Pt) = hypot(p.x - at.x, p.y - at.y) < radius
+fun eraseStrokesArea(list: List<Ink>, at: Offset, radius: Float, ink: Boolean = true, canErase: (Ink) -> Boolean = { true }): List<Ink> =
+    eraseStrokesArea(list, EraserPath(listOf(at), radius), ink, canErase)
+
+internal fun eraseStrokesArea(list: List<Ink>, path: EraserPath, ink: Boolean, canErase: (Ink) -> Boolean): List<Ink> {
     var changed = false
     val out = ArrayList<Ink>(list.size + 2)
     for (s in list) {
-        if (!canErase(s)) {
+        if (s.pts.isEmpty() || !canErase(s) || !path.near(s.pts, s.width)) {
             out.add(s); continue
         }
         // حرف مملوء (تجميل الخط): يُقص منه ما مرت عليه الممحاة فقط
         if (s.fill) {
-            val parts = InkCut.cut(s, at.x, at.y, radius)
-            if (parts == null) out.add(s) else { changed = true; out.addAll(parts) }
+            var parts = listOf(s)
+            for (c in path.centers) {
+                var hit = false
+                val next = ArrayList<Ink>(parts.size)
+                for (p in parts) {
+                    val cut = InkCut.cut(p, c.x, c.y, path.r)
+                    if (cut == null) next.add(p) else { hit = true; next.addAll(cut) }
+                }
+                if (hit) { parts = next; changed = true }
+            }
+            out.addAll(parts)
             continue
         }
-        // رفض سريع بالمستطيل المحيط
-        var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
-        for (p in s.pts) {
-            if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x
-            if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y
-        }
-        if (at.x < minX - radius || at.x > maxX + radius || at.y < minY - radius || at.y > maxY + radius) {
-            out.add(s); continue
-        }
-        val step = (radius * 0.4f).coerceAtLeast(1e-4f)
-        val dense = ArrayList<Pt>(s.pts.size * 2)
-        for (i in s.pts.indices) {
-            val b = s.pts[i]
-            if (i > 0) {
-                val a = s.pts[i - 1]
-                val d = hypot(b.x - a.x, b.y - a.y)
-                val n = (d / step).toInt().coerceAtMost(200)
-                for (k in 1 until n) {
-                    val f = k.toFloat() / n
-                    dense.add(Pt(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, a.p + (b.p - a.p) * f))
-                }
-            }
-            dense.add(b)
-        }
-        if (dense.none { inside(it) }) {
+        val parts = path.cut(s, ink)
+        if (parts == null) {
             // داخل شكل مملوء دون لمس خطه: يزول الملء كله ويبقى الخط الخارجي
-            if (s.shapeFill && !s.isArrowHead() && InkFill.winding(at.x, at.y, listOf(s.pts)) != 0) {
+            if (s.shapeFill && !s.isArrowHead() && path.centers.any { InkFill.winding(it.x, it.y, listOf(s.pts)) != 0 }) {
                 changed = true
                 out.add(s.copy(shapeFill = false))
             } else out.add(s)
             continue
         }
         changed = true
-        var cur = ArrayList<Pt>()
-        for (p in dense) {
-            if (inside(p)) {
-                // الشكل المقطوع لم يعد مغلقاً: بلا ملء
-                if (cur.size >= 2) out.add(s.copy(pts = cur, shapeFill = false))
-                cur = ArrayList()
-            } else {
-                cur.add(p)
-            }
-        }
-        if (cur.size >= 2) out.add(s.copy(pts = cur, shapeFill = false))
+        // الشكل المقطوع لم يعد مغلقاً: بلا ملء
+        for (p in parts) out.add(s.copy(pts = p, shapeFill = false))
     }
     return if (changed) out else list
 }
@@ -1190,36 +1170,36 @@ class DocSession(entry: DocEntry) {
         else updateNote(note) { n -> n.copy(ink = n.ink.flatMap { s -> gone[s]?.map { n.toLocal(it) } ?: listOf(s) }) }
     }
 
-    fun eraseAt(page: Int, at: Offset, radius: Float) {
+    fun eraseAt(page: Int, at: Offset, radius: Float) = eraseAlong(page, listOf(at), radius)
+
+    /** يمسح كل ما مرّت عليه الدائرة بين هذه المواضع المتتالية (EraserSweep.kt). */
+    fun eraseAlong(page: Int, at: List<Offset>, radius: Float) {
+        if (at.isEmpty()) return
+        val path = EraserPath(at, radius)
         val cur = annotations[page]
         if (cur != null) {
-            val next = if (AppController.eraserMode == EraserMode.AREA) eraseStrokesArea(cur, at, radius, PenPrefs::erasable)
-            else eraseStrokes(cur, at, radius, PenPrefs::erasable)
+            val next = if (AppController.eraserMode == EraserMode.AREA) eraseStrokesArea(cur, path, true, PenPrefs::erasable)
+            else eraseStrokes(cur, path, PenPrefs::erasable)
             if (next !== cur) annotations = annotations + (page to next)
         }
-        eraseNotesAt(page, at, radius)
-        eraseTapesAt(page, at, radius)
+        eraseNotesAt(page, path)
+        eraseTapesAt(page, path)
         // الممحاة تزيل من التمييز الملتقط الكلمات التي تمرّ عليها فقط، ويبقى باقي التمييز ونصه في الملخص
         val ms = marks[page] ?: return
         val words = markWords(page)
         var changed = false
         val next = ms.mapNotNull { m ->
-            val touched = m.rects.any { r ->
-                at.x >= r.l - radius && at.x <= r.r + radius && at.y >= r.t - radius && at.y <= r.b + radius
-            }
-            if (!touched) return@mapNotNull m
+            if (m.rects.none(path::touches)) return@mapNotNull m
             if (words == null) {
                 // بدون كلمات الصفحة: نزيل المقاطع التي لمستها الممحاة فقط
-                val rest = m.rects.filterNot { r ->
-                    at.x >= r.l - radius && at.x <= r.r + radius && at.y >= r.t - radius && at.y <= r.b + radius
-                }
+                val rest = m.rects.filterNot(path::touches)
                 changed = true
                 return@mapNotNull if (rest.isEmpty()) null else m.copy(rects = rest)
             }
             val inside = TextLayout.wordsInside(words, m.rects)
             val erased = inside.filter { i ->
                 val w = words[i]
-                at.x >= w.l - radius && at.x <= w.r + radius && at.y >= w.t - radius && at.y <= w.b + radius
+                path.touches(MarkRect(w.l, w.t, w.r, w.b))
             }.toSet()
             if (erased.isEmpty()) return@mapNotNull m
             changed = true
@@ -1320,16 +1300,15 @@ class DocSession(entry: DocEntry) {
     }
 
     /** الممحاة على الملاحظات: تمسح من خطوطها حسب نمط الممحاة. */
-    fun eraseNotesAt(page: Int, at: Offset, radius: Float) {
+    internal fun eraseNotesAt(page: Int, path: EraserPath) {
         val list = notes[page] ?: return
         var changed = false
         val next = list.map { n ->
-            if (n.collapsed || n.ink.isEmpty() || at.x < n.x - radius || at.x > n.x + n.w + radius || at.y < n.y - radius || at.y > n.y + n.h + radius) n
+            if (n.collapsed || n.ink.isEmpty() || !path.near(n.x, n.y, n.x + n.w, n.y + n.h, 0f)) n
             else {
-                val local = Offset((at.x - n.x) / n.w, (at.y - n.y) / n.w)
-                val r = radius / n.w
-                val ink = if (AppController.eraserMode == EraserMode.AREA) eraseStrokesArea(n.ink, local, r, PenPrefs::erasable)
-                else eraseStrokes(n.ink, local, r, PenPrefs::erasable)
+                val local = path.inside(n.x, n.y, n.w)
+                val ink = if (AppController.eraserMode == EraserMode.AREA) eraseStrokesArea(n.ink, local, true, PenPrefs::erasable)
+                else eraseStrokes(n.ink, local, PenPrefs::erasable)
                 if (ink !== n.ink) { changed = true; n.copy(ink = ink) } else n
             }
         }

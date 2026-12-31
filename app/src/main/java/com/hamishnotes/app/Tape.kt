@@ -231,9 +231,9 @@ fun DocSession.removeAllTapes(page: Int) {
 }
 
 /** الممحاة تزيل الشريط الذي تلمسه كاملًا (داخل beginEdit/endEdit الممحاة). */
-fun DocSession.eraseTapesAt(page: Int, at: Offset, radius: Float) {
+internal fun DocSession.eraseTapesAt(page: Int, path: EraserPath) {
     val list = tapes[page] ?: return
-    val next = list.filterNot { it.hits(at.x, at.y, radius) }
+    val next = list.filterNot { t -> path.centers.any { t.hits(it.x, it.y, path.r) } }
     if (next.size != list.size) tapes = tapes + (page to next)
 }
 

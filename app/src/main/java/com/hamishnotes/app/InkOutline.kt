@@ -76,13 +76,17 @@ internal class PathSink(val path: APath = APath()) : OutlineSink {
  * الإحداثيات بالبكسل: نقطة الصفحة × scale.
  */
 internal class PenOutline(private val scale: Float, private val width: Float, tool: Tool) {
-    private val base = if (tool == Tool.BRUSH) 0.15f else 0.4f
-    private val gain = if (tool == Tool.BRUSH) 1.5f else 1f
+    /** انتشار الحبر (InkSpread.kt): كل نقطة تحمل وقت وصولها، وما لم يكتمل عرضه يبقى في الذيل. */
+    var spread = false
+    private val base = baseOf(tool)
+    private val gain = gainOf(tool)
 
     // نقاط القلم المقبولة (بالبكسل) ونصف سماكتها بعد التنعيم
     private var xs = FloatArray(64)
     private var ys = FloatArray(64)
     private var rs = FloatArray(64)
+    /** وقت وصول كل نقطة (انتشار الحبر). */
+    private var bs = FloatArray(64)
     private var n = 0
 
     /** العيّنات النهائية. */
@@ -101,11 +105,11 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
     /** نصف السماكة بالبكسل لضغط p (نفس المعادلة القديمة). */
     fun radiusOf(p: Float): Float = width * scale * (base + gain * p) / 2f
 
-    fun add(pt: Pt) = addPx(pt.x * scale, pt.y * scale, radiusOf(pt.p))
+    fun add(pt: Pt, born: Float = InkSpread.OLD) = addPx(pt.x * scale, pt.y * scale, radiusOf(pt.p), born)
 
-    fun addPx(x: Float, y: Float, rawR: Float) {
+    fun addPx(x: Float, y: Float, rawR: Float, born: Float = InkSpread.OLD) {
         if (n == 0) {
-            push(x, y, max(rawR, MIN_R))
+            push(x, y, max(rawR, MIN_R), born)
             return
         }
         val d = len2(x - xs[n - 1], y - ys[n - 1])
@@ -120,11 +124,14 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
         // نقطة أقرب من نصف سماكة الخط: اهتزاز القلم (خاصة حين يتباطأ في آخر الخط) يقلب اتجاه المسار
         // بين نقطتين متلاصقتين فينقسم الخط وتظهر عُقد. لا تُعتمد، وتبقى «معلّقة» حتى تُرسم نهاية الخط في مكانها.
         if (d < MIN_STEP_R * prev) {
+            if (!hasPend) pendB = InkSpread.follow(bs[n - 1], born, d, prev)
             hasPend = true; pendX = x; pendY = y; pendR = max(r, MIN_R)
             return
         }
+        // القلم توقف (اكتمل عرض آخر الخط) ثم تحرك: العرض ينزل بالتدريج مع المسافة لا دفعة واحدة
+        val b = InkSpread.follow(bs[n - 1], born, d, prev)
         hasPend = false
-        push(x, y, max(r, MIN_R))
+        push(x, y, max(r, MIN_R), b)
     }
 
     // آخر نقطة لم تُعتمد (قريبة جدًا من سابقتها): تُضاف مؤقتًا في الذيل فقط فلا يقصر الخط
@@ -132,44 +139,74 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
     private var pendX = 0f
     private var pendY = 0f
     private var pendR = 0f
+    private var pendB = 0f
 
     private inline fun <T> withPending(block: () -> T): T {
         if (!hasPend) return block()
-        push(pendX, pendY, pendR)
+        push(pendX, pendY, pendR, pendB)
         try { return block() } finally { n-- }
     }
 
-    private fun push(x: Float, y: Float, r: Float) {
+    private fun push(x: Float, y: Float, r: Float, born: Float) {
         if (n == xs.size) {
-            xs = xs.copyOf(n * 2); ys = ys.copyOf(n * 2); rs = rs.copyOf(n * 2)
+            xs = xs.copyOf(n * 2); ys = ys.copyOf(n * 2); rs = rs.copyOf(n * 2); bs = bs.copyOf(n * 2)
         }
-        xs[n] = x; ys[n] = y; rs[n] = r
+        xs[n] = x; ys[n] = y; rs[n] = r; bs[n] = born
         n++
     }
 
-    /** يُخرج الأجزاء النهائية الجديدة فقط. يُرجع true إن أخرج شيئًا. */
-    fun flush(sink: OutlineSink): Boolean {
+    /** هل في الخط ما لم يكتمل عرضه عند [now]؟ */
+    fun growing(now: Float): Boolean {
+        if (!spread || n == 0) return false
+        if (hasPend && InkSpread.growing(pendB, now)) return true
+        // المواقيت متزايدة تقريبًا: تكفي أواخر النقاط
+        for (i in n - 1 downTo max(0, n - 4)) if (InkSpread.growing(bs[i], now)) return true
+        return false
+    }
+
+    /** وقت وصول أحدث نقطة. */
+    fun newest(): Float {
+        var b = if (hasPend) pendB else InkSpread.OLD
+        for (i in n - 1 downTo max(0, n - 4)) b = max(b, bs[i])
+        return b
+    }
+
+    /** كل ما ثبت شكله ومكانه حتى الآن، مسارًا واحدًا (لخط رُفع عنه القلم وآخره ما زال ينتشر). */
+    fun settled(sink: OutlineSink): Boolean {
+        if (pieceFrom < 1) return false
+        emit(smp, 0, pieceFrom, sink)
+        return true
+    }
+
+    /** يُخرج الأجزاء النهائية الجديدة فقط (وعند الانتشار: ما اكتمل عرضه عند [now]). يُرجع true إن أخرج شيئًا. */
+    fun flush(sink: OutlineSink, now: Float = 0f): Boolean {
         // المقطع j نهائي حين توجد النقطة j+2 (يحتاجها المنحنى)
         while (segDone <= n - 3) {
             sample(segDone, smp, start = smp.count == 0)
             segDone++
         }
-        if (smp.count - pieceFrom < 2) return false
-        emit(smp, pieceFrom, smp.count - 1, sink)
-        pieceFrom = smp.count - 1
+        var last = smp.count - 1
+        if (spread) {
+            last = pieceFrom
+            while (last + 1 < smp.count && !InkSpread.growing(smp.born[last + 1], now)) last++
+        }
+        if (last - pieceFrom < 1) return false
+        emit(smp, pieceFrom, last, sink)
+        pieceFrom = last
         return true
     }
 
     /** الجزء الأخير (يتغير مع النقطة التالية): لا يغيّر الحالة. */
-    fun tail(sink: OutlineSink) = withPending {
+    fun tail(sink: OutlineSink, now: Float = 0f) = withPending {
         if (n == 0) return@withPending
         tmp.count = 0
         if (smp.count > 0) tmp.copyFrom(smp, pieceFrom, smp.count - pieceFrom)
         if (n == 1) {
-            tmp.add(xs[0], ys[0], rs[0], 1f, 0f)
+            tmp.add(xs[0], ys[0], rs[0], 1f, 0f, bs[0])
         } else {
             for (j in segDone..n - 2) sample(j, tmp, start = tmp.count == 0)
         }
+        if (spread) for (i in 0 until tmp.count) tmp.buf[i * STRIDE + 2] *= InkSpread.growth(tmp.born[i], now)
         if (tmp.count > 0) emit(tmp, 0, tmp.count - 1, sink)
     }
 
@@ -188,7 +225,7 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
         val out = Samples()
         out.copyFrom(smp, 0, smp.count)
         withPending {
-            if (n == 1) out.add(xs[0], ys[0], rs[0], 1f, 0f)
+            if (n == 1) out.add(xs[0], ys[0], rs[0], 1f, 0f, bs[0])
             else for (j in segDone..n - 2) sample(j, out, start = out.count == 0)
         }
         return out.buf.copyOf(out.count * STRIDE)
@@ -285,7 +322,7 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
             var ty = 3f * u * u * (b1y - p1y) + 6f * u * t * (b2y - b1y) + 3f * t * t * (p2y - b2y)
             val tl = len2(tx, ty)
             if (tl > 1e-5f) { tx /= tl; ty /= tl } else { tx = fx; ty = fy }
-            out.add(x, y, r1 + (r2 - r1) * t, tx, ty)
+            out.add(x, y, r1 + (r2 - r1) * t, tx, ty, bs[j] + (bs[j + 1] - bs[j]) * t)
         }
     }
 
@@ -298,24 +335,28 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
     /** مصفوفة عيّنات قابلة للنمو. */
     internal class Samples {
         var buf = FloatArray(STRIDE * 128)
+        var born = FloatArray(128)
         var count = 0
 
-        fun add(x: Float, y: Float, r: Float, tx: Float, ty: Float) {
+        fun add(x: Float, y: Float, r: Float, tx: Float, ty: Float, b0: Float) {
             ensure(count + 1)
             val b = count * STRIDE
             buf[b] = x; buf[b + 1] = y; buf[b + 2] = r; buf[b + 3] = tx; buf[b + 4] = ty
+            born[count] = b0
             count++
         }
 
         fun copyFrom(o: Samples, from: Int, cnt: Int) {
             if (cnt <= 0) return
             ensure(count + cnt)
+            System.arraycopy(o.born, from, born, count, cnt)
             System.arraycopy(o.buf, from * STRIDE, buf, count * STRIDE, cnt * STRIDE)
             count += cnt
         }
 
         private fun ensure(c: Int) {
             if (c * STRIDE > buf.size) buf = buf.copyOf(max(c * STRIDE, buf.size * 2))
+            if (c > born.size) born = born.copyOf(max(c, born.size * 2))
         }
     }
 
@@ -332,6 +373,12 @@ internal class PenOutline(private val scale: Float, private val width: Float, to
         /** أقصى تغيّر لنصف السماكة لكل بكسل حركة. */
         const val MAX_SLOPE = 0.2f
         const val MIN_R = 0.35f
+
+        private fun baseOf(tool: Tool) = if (tool == Tool.BRUSH) 0.15f else 0.4f
+        private fun gainOf(tool: Tool) = if (tool == Tool.BRUSH) 1.5f else 1f
+
+        /** نصف سماكة الخط لضغط p نسبةً لعرض الصفحة. */
+        fun halfOf(width: Float, tool: Tool, p: Float) = width * (baseOf(tool) + gainOf(tool) * p) / 2f
 
         /** مسار الخط كاملاً (extra نقطة تنبؤية اختيارية في آخره). */
         fun path(pts: List<Pt>, extra: Pt?, width: Float, scale: Float, tool: Tool): APath {

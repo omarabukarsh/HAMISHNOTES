@@ -81,6 +81,9 @@ internal class LiveInkRaster {
     private var done = 0
     /** قلم الحبر والفرشاة: شكل الخط التراكمي، وعدد النقاط التي أُدخلت فيه. */
     private var outline: PenOutline? = null
+    /** انتشار الحبر (InkSpread.kt): بداية توقيت الخط الحالي، وهل ينتشر. */
+    private var t0 = 0L
+    private var spread = false
 
     /** قلم الرصاص: ما اكتمل من مرورات الخط على نفسه (صورة جاهزة)، وتراكمها فوق ما قبلها. */
     private var baked: Bitmap? = null
@@ -172,6 +175,23 @@ internal class LiveInkRaster {
         return true
     }
 
+    /** هل ما زال جزء من الخط الحي ينتشر؟ */
+    fun growing(): Boolean = spread && outline?.growing((InkSpread.clock() - t0).toFloat()) == true
+
+    /** رُفع القلم: آخر الخط يكمل انتشاره وحده، والصورة تعود لخط جديد. null = اكتمل. */
+    fun lift(ink: Ink): SpreadTail? {
+        val o = outline ?: return null
+        if (!spread || done > ink.pts.size) return null
+        val now = (InkSpread.clock() - t0).toFloat()
+        for (i in done until ink.pts.size) o.add(ink.pts[i], if (InkSpread.resting) InkSpread.OLD else now)
+        if (!o.growing(now)) return null
+        outline = null
+        done = 0
+        gen = -1
+        InkSpread.hold(ink, t0 + (o.newest() + InkSpread.MS).toLong() + 1L)
+        return SpreadTail(ink, o, scaleW, t0)
+    }
+
     /** يُرسم تراكميًا فقط الخط المتصل العادي (غير المتقطع، وغير الشكل). */
     fun handles(style: Int, sharp: Boolean): Boolean = style == LineStyle.SOLID && !sharp
 
@@ -190,7 +210,7 @@ internal class LiveInkRaster {
      * يرسم الخط الحي في ds (حجمها حجم الصفحة). visible: الجزء الظاهر من الصفحة بإحداثياتها.
      * gen: رقم الخط الحالي (يتغير مع كل خط جديد). before: تراكم الرصاص المثبّت تحته.
      */
-    fun draw(ds: DrawScope, pts: List<Pt>, color: Color, width: Float, tool: Tool, visible: Rect, gen: Int, before: PencilDensity? = null) {
+    fun draw(ds: DrawScope, pts: List<Pt>, color: Color, width: Float, tool: Tool, visible: Rect, gen: Int, before: PencilDensity? = null, spreads: Boolean = false) {
         val n = pts.size
         if (n == 0) return
         val w = ds.size.width
@@ -199,6 +219,9 @@ internal class LiveInkRaster {
         val r = ceil(visible.right.coerceIn(0f, ds.size.width)).toInt()
         val b = ceil(visible.bottom.coerceIn(0f, ds.size.height)).toInt()
         if (r - l < 1 || b - t < 1) return
+        val fresh = gen != this.gen
+        if (fresh) { t0 = InkSpread.clock(); spread = spreads }
+        val now = if (spread) (InkSpread.clock() - t0).toFloat() else 0f
         var cur = bmp
         if (cur == null || cur.width != r - l || cur.height != b - t) {
             cur?.recycle()
@@ -237,12 +260,14 @@ internal class LiveInkRaster {
         fun start(k: Int) = if (k == 1) at(0) else mid(k - 1)
 
         // قلم الحبر والفرشاة: الأجزاء النهائية الجديدة من الشكل المملوء فقط (InkOutline.kt)
-        val o: PenOutline? = if (pen) outline ?: PenOutline(w, width, tool).also { outline = it; done = 0 } else null
+        val o: PenOutline? = if (pen) outline ?: PenOutline(w, width, tool).also { it.spread = spread; outline = it; done = 0 } else null
         if (o != null) {
-            for (i in done until n) o.add(pts[i])
+            // ما رُسم من قبل (تغيّر الجزء الظاهر) يعود مكتملًا؛ وكذلك إن تأخر الجهاز
+            val born = if (!spread || InkSpread.resting || (done == 0 && !fresh)) InkSpread.OLD else now
+            for (i in done until n) o.add(pts[i], born)
             done = n
             val sink = PathSink()
-            if (o.flush(sink)) {
+            if (o.flush(sink, now)) {
                 val path = sink.path.asComposePath()
                 scope.draw(Density(1f), LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(img!!), Size(cur.width.toFloat(), cur.height.toFloat())) {
                     translate(-l.toFloat(), -t.toFloat()) { drawPath(path, c) }
@@ -273,7 +298,7 @@ internal class LiveInkRaster {
         fun drawTail(d: DrawScope) {
             if (o != null) {
                 val sink = PathSink()
-                o.tail(sink)
+                o.tail(sink, now)
                 d.drawPath(sink.path.asComposePath(), c)
                 return
             }

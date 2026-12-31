@@ -406,7 +406,7 @@ struct LibraryScreen: View {
             let resume = resumeDoc
             let sizes = LibrarySizes.grid(width: width - 56, minimum: (wide ? 176 : 152) * Fonts.base, scale: app.coverScale)
             ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .topLeading), count: sizes.columns), alignment: .leading, spacing: 12) {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(sizes.item), spacing: 12, alignment: .topLeading), count: sizes.columns), alignment: .leading, spacing: 12) {
                     if resume != nil || (wide && app.libraryFolder == nil && !app.folders.isEmpty && query.isEmpty) {
                         Section {
                             EmptyView()
@@ -435,7 +435,6 @@ struct LibraryScreen: View {
                                         else { sheet = .share([e.id]) }
                                     },
                                     onDelete: { app.deleteDocs([e]) })
-                            .frame(maxWidth: sizes.item)
                             // أماكن البطاقات أثناء التحديد (للتحديد بالسحب)
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("libGrid")) } action: { sel.frames[.doc(e.id)] = $0 }
                             .onDisappear { sel.frames[.doc(e.id)] = nil }

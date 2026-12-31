@@ -34,7 +34,7 @@ struct ExamDateSheet: View {
             .overlay { if wheel { Color.clear.contentShape(Rectangle()).onTapGesture { setWheel(false) } } }
             Rectangle().fill(Lib.line).frame(height: 1).padding(.top, 6).padding(.bottom, 12)
             HStack(spacing: 10) {
-                timeButton
+                timeButton.zIndex(1)
                 modeSwitch
             }
             .zIndex(1)
@@ -172,8 +172,9 @@ struct ExamDateSheet: View {
         }
         .buttonStyle(PressScale(scale: 0.97))
         .accessibilityIdentifier("exam-time")
-        .overlay(alignment: .topLeading) {
-            if wheel { wheelCard.alignmentGuide(.top) { $0[.bottom] + 8 }.transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .bottomLeading))) }
+        // فوق الزر تمامًا: يبقى الزر والوقت المختار ظاهرين
+        .overlay(alignment: .bottomLeading) {
+            if wheel { wheelCard.offset(y: -58).transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .bottomLeading))) }
         }
     }
 

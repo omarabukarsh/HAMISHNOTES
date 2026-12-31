@@ -592,7 +592,7 @@ private struct ReaderTopBar: View {
                         Text(n > 99 ? "99" : "\(n)").font(Fonts.sans(9, .bold)).foregroundColor(Palette.chromeOnChip)
                             .frame(width: 18, height: 18).background(Circle().fill(Palette.chromeChip))
                             .overlay(Circle().stroke(Palette.chromeBg, lineWidth: 2))
-                            .offset(x: 2, y: 2)
+                            .offset(x: -1, y: 3)
                     }
                 }
             }

@@ -447,7 +447,7 @@ enum Demo {
             func min(_ d: Date) -> Int { cal.component(.hour, from: d) * 60 + cal.component(.minute, from: d) }
             for (i, f) in c.folders.enumerated() where i < 3 { c.setFolderColor(f, colors[i]) }
             for (i, f) in c.sections.enumerated() where i % 2 == 0 { c.setFolderColor(f, [.red, .teal, .pink][i / 2 % 3]) }
-            let top = subjectOf(e.folder)
+            let top = subjectOf(c.entry(e.id)?.folder ?? e.folder)
             for (i, f) in c.folders.filter({ $0 != top }).enumerated() {
                 let at = i == 0 ? now.addingTimeInterval(4.5 * 3600) : cal.startOfDay(for: now)
                 c.setExamDate(f, at, minute: i == 0 ? min(at) : 0)

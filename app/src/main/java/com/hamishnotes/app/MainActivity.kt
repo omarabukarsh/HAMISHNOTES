@@ -62,9 +62,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -423,7 +425,7 @@ private fun TabBar() {
     val libraryAlpha = androidx.compose.animation.core.animateFloatAsState(if (libraryActive) 0f else 1f, TabSlide, label = "libraryTab")
     Row(
         Modifier.fillMaxWidth().background(railBg)
-            .padding(start = if (phone) 6.dp else LibraryTab.X, end = if (phone) 6.dp else 26.dp, top = 8.dp),
+            .padding(start = if (phone) 6.dp else LibraryTab.X, end = TOOLBAR_EDGE + TAB_R, top = 8.dp),
         verticalAlignment = Alignment.Bottom
     ) {
         // «المكتبة» ثابتة في البداية؛ تبويبات المستندات بعدها تتقاسم العرض ثم تثبت وتُسحب
@@ -452,21 +454,26 @@ private fun TabBar() {
         val scroll = rememberScrollState()
         val density = androidx.compose.ui.platform.LocalDensity.current
         // التبويب النشط يظهر دائمًا (عند فتحه أو التنقل إليه)
-        LaunchedEffect(c.activeId, n) {
+        LaunchedEffect(c.activeId, n, tabW, maxWidth) {
             val i = c.tabs.indexOfFirst { it.id == c.activeId }
             if (i < 0) return@LaunchedEffect
-            val wPx = with(density) { (tabW + 1.dp).toPx() }
-            val start = (i * wPx).toInt()
-            val view = with(density) { maxWidth.toPx() }.toInt()
+            // بعد قياس الشريط بعدد تبويباته الجديد، وإلا توقف التمرير قبل نهاية التبويب الأخير
+            androidx.compose.runtime.withFrameNanos { }
+            val edge = with(density) { TAB_R.toPx() }
+            val left = edge + i * with(density) { (tabW + 1.dp).toPx() }
+            val right = left + with(density) { tabW.toPx() }
+            val view = with(density) { maxWidth.toPx() }
+            // التبويب ومعه زاويتاه المقعّرتان داخل الشريط كاملًا
             val target = when {
-                start < scroll.value -> start
-                start + wPx > scroll.value + view -> (start + wPx - view).toInt()
+                left - edge < scroll.value -> kotlin.math.floor(left - edge)
+                right + edge > scroll.value + view -> kotlin.math.ceil(right + edge - view)
                 else -> return@LaunchedEffect
             }
-            scroll.animateScrollTo(target.coerceIn(0, scroll.maxValue.coerceAtLeast(target)))
+            scroll.animateScrollTo(target.toInt().coerceAtLeast(0))
         }
+        val strip = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
         // هامش بقدر نصف قطر الزاوية كي لا تقصّ حاوية التمرير الزاويتين المقعّرتين خارج حدود التبويب
-        Row(Modifier.horizontalScroll(scroll).scrollFadeH(scroll, railBg).padding(horizontal = 18.dp), verticalAlignment = Alignment.Bottom) {
+        Row(Modifier.onPlaced { strip[0] = it }.horizontalScroll(scroll).padding(horizontal = 18.dp), verticalAlignment = Alignment.Bottom) {
         c.tabs.forEachIndexed { i, s ->
             val prevActive = if (i == 0) libraryActive else c.activeId == c.tabs[i - 1].id
             key(s.id) {
@@ -506,6 +513,16 @@ private fun TabBar() {
                     onClick = { if (c.activeId != s.id) c.activate(s.id) else if (c.tabTapOpensMenu(s.id)) tabMenu = true },
                     onClose = { c.closeTab(s.id) },
                     fixedWidth = tabW,
+                    // ما يظهر من التبويب داخل الشريط، بإحداثياته هو. القراءة في الرسم وحده: السحب لا يعيد التركيب
+                    shown = { tab, edge ->
+                        scroll.value; at.value; if (dragging) dragDx
+                        val view = strip[0]
+                        if (view == null || !view.isAttached || !tab.isAttached) null
+                        else {
+                            val x = view.localPositionOf(tab, Offset.Zero).x
+                            Offset(edge - x, view.size.width - edge - x)
+                        }
+                    },
                     modifier = Modifier
                         .onSizeChanged { widths[s.id] = it.width }
                         .graphicsLayer {
@@ -640,20 +657,6 @@ internal fun TabMenuDivider() {
     Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp).fillMaxWidth().height(1.dp).background(DlgColors.border))
 }
 
-/** تلاشٍ على طرف شريط التبويبات الذي فيه تبويبات مخفية (تُسحب لإظهارها). */
-private fun Modifier.scrollFadeH(state: androidx.compose.foundation.ScrollState, bg: Color): Modifier = this.drawWithContent {
-    drawContent()
-    val f = 36.dp.toPx()
-    if (state.canScrollBackward) drawRect(
-        androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(bg, bg.copy(alpha = 0f)), startX = 0f, endX = f),
-        size = androidx.compose.ui.geometry.Size(f, size.height)
-    )
-    if (state.canScrollForward) drawRect(
-        androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(bg.copy(alpha = 0f), bg), startX = size.width - f, endX = size.width),
-        topLeft = Offset(size.width - f, 0f), size = androidx.compose.ui.geometry.Size(f, size.height)
-    )
-}
-
 /** فاصل رفيع بين تبويبين غير نشطين. */
 @Composable
 private fun TabSeparator() {
@@ -661,6 +664,33 @@ private fun TabSeparator() {
 }
 
 internal val TAB_R = 18.dp
+
+/**
+ * حدود التبويب المفتوح داخل الشريط، و[k] نصف قطر زواياه.
+ * إن وصل طرف الشريط (سحب التبويبات) ينتهي عند [from]..[to]، وإن لم يبقَ له مكان ينخفض حتى يختفي (null).
+ */
+internal class TabBody(val left: Float, val top: Float, val right: Float, val k: Float)
+
+internal fun tabBody(w: Float, h: Float, r: Float, from: Float, to: Float): TabBody? {
+    val left = from.coerceAtLeast(0f)
+    val right = to.coerceAtMost(w)
+    val room = ((right - left) / (2 * r)).coerceIn(0f, 1f)
+    if (room <= 0f) return null
+    val top = h * (1f - room)
+    return TabBody(left, top, right, minOf(r, (right - left) / 2, (h - top) / 2))
+}
+
+/** شكله قطعة واحدة: زاويتان علويتان مستديرتان وزاويتان مقعّرتان تنسابان في الشريط تحته. */
+private fun TabBody.into(path: androidx.compose.ui.graphics.Path, h: Float) {
+    fun arc(l: Float, t: Float, start: Float, sweep: Float) =
+        path.arcTo(androidx.compose.ui.geometry.Rect(l, t, l + 2 * k, t + 2 * k), start, sweep, false)
+    path.moveTo(left - k, h)
+    arc(left - 2 * k, h - 2 * k, 90f, -90f)
+    arc(left, top, 180f, 90f)
+    arc(right - 2 * k, top, 270f, 90f)
+    arc(right, h - 2 * k, 180f, -90f)
+    path.close()
+}
 
 /**
  * تبويب كتبويبات المستندات: غير النشط نص فقط بلا خلفية، والنشط بلون ما تحته
@@ -676,9 +706,12 @@ private fun TabItem(
     onClose: (() -> Unit)?,
     fixedWidth: androidx.compose.ui.unit.Dp? = null,
     iconOnly: Boolean = false,
+    shown: ((androidx.compose.ui.layout.LayoutCoordinates, Float) -> Offset?)? = null,
     modifier: Modifier = Modifier
 ) {
     val r = TAB_R
+    val path = remember { androidx.compose.ui.graphics.Path() }
+    val self = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     // أثر النقر: إضاءة ناعمة داخل شكل التبويب تتلاشى (بدل التموّج المستطيل الحاد)
     val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
@@ -695,26 +728,19 @@ private fun TabItem(
     Column(if (fixedWidth != null) modifier.width(fixedWidth) else modifier.width(IntrinsicSize.Max)) {
         Row(
             Modifier.height(BAR_H).testTag(if (home) "libraryTab" else "docTab")
-                .drawBehind {
-                    if (!active) return@drawBehind
-                    // زاويتان مقعّرتان عند التقاء التبويب بالبطاقة
-                    val h = size.height; val w = size.width
-                    val lp = r.toPx()
-                    val rp = lp
-                    val left = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(0f, h - lp); lineTo(0f, h); lineTo(-lp, h)
-                        arcTo(androidx.compose.ui.geometry.Rect(-2 * lp, h - 2 * lp, 0f, h), 90f, -90f, false)
-                        close()
+                .onPlaced { self[0] = it }
+                .then(
+                    if (!active) Modifier.clip(shape)
+                    else Modifier.drawWithContent {
+                        val edge = r.toPx()
+                        val span = self[0]?.let { shown?.invoke(it, edge) }
+                        val body = tabBody(size.width, size.height, edge, span?.x ?: 0f, span?.y ?: size.width) ?: return@drawWithContent
+                        path.rewind()
+                        body.into(path, size.height)
+                        drawPath(path, bg)
+                        clipPath(path) { this@drawWithContent.drawContent() }
                     }
-                    val right = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(w, h - rp); lineTo(w, h); lineTo(w + rp, h)
-                        arcTo(androidx.compose.ui.geometry.Rect(w, h - 2 * rp, w + 2 * rp, h), 90f, 90f, false)
-                        close()
-                    }
-                    drawPath(left, bg); drawPath(right, bg)
-                }
-                .clip(shape)
-                .background(bg)
+                )
                 .drawBehind {
                     if (glow > 0f) {
                         val inset = 3.dp.toPx()

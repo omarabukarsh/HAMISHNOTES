@@ -1064,6 +1064,16 @@ final class ShotsUITests: XCTestCase {
             last?.tap()
             sleep(4)
             save("468-last-tab" + tag)
+            // التبويب المفتوح نفسه عند الطرفين: يبقى منحنيًا
+            at(w * 0.5).press(forDuration: 0.05, thenDragTo: at(w * 0.5 + 110), withVelocity: 200, thenHoldForDuration: 0.4)
+            sleep(1)
+            save("471-open-right" + tag)
+            let one = button(a, "Slides 6")
+            if one.isHittable { one.tap(); sleep(3) }
+            let left = one.frame.minX - button(a, "Library").frame.maxX
+            at(w * 0.9).press(forDuration: 0.05, thenDragTo: at(w * 0.9 - left - 70), withVelocity: 200, thenHoldForDuration: 0.4)
+            sleep(1)
+            save("472-open-left" + tag)
             button(a, "Library").tap()
             sleep(2)
             save("469-library-many" + tag)

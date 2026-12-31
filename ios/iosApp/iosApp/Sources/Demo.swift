@@ -414,7 +414,10 @@ enum Demo {
         if screen == "libnotabs" { c.tabs.map { $0.id }.forEach { c.closeTab($0, wait: false) }; return }
         // ملاحظات كثيرة، ومجلد فيه أكثر من عشرة: «فتح» في شريط التحديد (testOpenMany)
         if screen == "openmany" {
-            c.addFolder("Slides")
+            // ما تركته لقطة سابقة
+            for x in c.strip where x.id != e.id { c.closeTab(x.id, wait: false) }
+            c.library.removeAll { $0.folder == "Slides" }
+            if !c.folders.contains("Slides") { c.addFolder("Slides") }
             for i in 1...12 {
                 guard let n = c.repo.createNote(name: "Slides \(i)", choice: PaperChoice(kind: "lined", color: 0xFFFFFFFF, size: "a4", landscape: false), folder: "Slides") else { return }
                 c.library.append(n)

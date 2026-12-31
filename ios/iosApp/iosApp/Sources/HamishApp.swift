@@ -369,6 +369,18 @@ private struct TabItem: View {
     let onClose: (() -> Void)?
     let onTap: () -> Void
     static let strip = "tabStrip"
+    /// سُحب حتى خرج اسمه من بداية الشريط: زر إغلاقه وحده يبدو تابعًا لما قبله، فيختفي معه.
+    @State private var nameGone = false
+    @State private var nameW: CGFloat = 100
+
+    /// اسم التبويب غير النشط يتلاشى عند طرفي الشريط، ولا يمس التلاشي ما هو ظاهر كاملًا.
+    @ViewBuilder private var edges: some View {
+        if let stripWidth {
+            GeometryReader { g in
+                EdgeFade(width: HomeTab.radius).frame(width: stripWidth).offset(x: -g.frame(in: .named(Self.strip)).minX)
+            }
+        } else { Rectangle() }
+    }
 
     /// شكل التبويب النشط بقدر ما يظهر منه.
     private func shape(_ fill: Color) -> some View {
@@ -397,7 +409,9 @@ private struct TabItem: View {
                 }
                 if fixedWidth != nil {
                     Text(title).font(Fonts.sans(14, active ? .bold : .regular)).foregroundColor(active ? fg : muted).lineLimit(1)
-                        .truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
+                        .truncationMode(.tail)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { nameW = $0 }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     Text(title).font(Fonts.sans(14, active ? .bold : .regular)).foregroundColor(active ? fg : muted).lineLimit(1)
                         .frame(maxWidth: 200, alignment: .leading).fixedSize(horizontal: true, vertical: false)
@@ -415,12 +429,16 @@ private struct TabItem: View {
             if let close = onClose {
                 Button(action: close) { PhIcon("ph_close", muted, 15, L("إغلاق التبويب", "Close tab")).frame(width: 30, height: 30) }
                     .padding(.trailing, 4)
+                    .opacity(nameGone ? 0 : 1).allowsHitTesting(!nameGone)
             }
         }
         // الاسم لا يتجاوز شكل التبويب حين يُسحب إلى طرف الشريط
-        .mask { if active { shape(.black) } else { Rectangle() } }
+        .mask { if active { shape(.black) } else { edges } }
         .background { if active { shape(activeBg) } }
         .animation(Motion.enter, value: active)
+        .onGeometryChange(for: Bool.self) { g in
+            fixedWidth != nil && g.frame(in: .named(Self.strip)).minX + (active ? 28 : 14) + nameW < HomeTab.radius + 10
+        } action: { gone in withAnimation(.easeOut(duration: 0.15)) { nameGone = gone } }
     }
 }
 

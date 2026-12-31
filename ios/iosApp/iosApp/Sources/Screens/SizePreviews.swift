@@ -11,8 +11,12 @@ struct BarsPreview: View {
         ZStack(alignment: .topLeading) {
             Palette.readerDesk
             VStack(spacing: 0) {
-                tabs.zIndex(1)
-                toolbar.padding(.horizontal, 10).padding(.bottom, 8).background(Palette.chromeRail)
+                // خلفية واحدة للاثنين: خلفيتان متلاصقتان يظهر بينهما خط
+                VStack(spacing: 0) {
+                    tabs.zIndex(1)
+                    toolbar.padding(.horizontal, 10).padding(.bottom, 8)
+                }
+                .background(Palette.chromeRail)
                 HStack(spacing: 10) {
                     row(["ph_undo", "ph_redo"], bar: true).modifier(BarCapsule())
                     Spacer(minLength: 0)
@@ -40,8 +44,7 @@ struct BarsPreview: View {
             .padding(.horizontal, 18).frame(height: Chrome.bar)
             // كالتبويب الحقيقي: زاويتاه السفليتان مقعّرتان فينساب في الشريط تحته
             .background {
-                TabFillets(r: HomeTab.radius).fill(Palette.chromeBg)
-                UnevenRoundedRectangle(topLeadingRadius: HomeTab.radius, topTrailingRadius: HomeTab.radius, style: .continuous).fill(Palette.chromeBg)
+                TabShape(r: HomeTab.radius).fill(Palette.chromeBg)
             }
             Text(L("محاضرة 2", "Lecture 2")).font(Fonts.sans(14)).foregroundColor(Palette.chromeRail.luminance < 0.4 ? Palette.chromeMuted : Palette.textSecondary)
                 .padding(.horizontal, 18)
@@ -50,7 +53,6 @@ struct BarsPreview: View {
         .lineLimit(1)
         // بعد زاوية الشريط (10 + 18) وزاوية التبويب (18)
         .padding(.leading, 46).padding(.top, 8)
-        .background(Palette.chromeRail)
     }
 
     private var toolbar: some View {

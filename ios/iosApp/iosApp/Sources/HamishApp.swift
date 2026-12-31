@@ -268,7 +268,7 @@ private struct TabBar: View {
                     LinearGradient(colors: [.black, .black.opacity(content > avail + 1 ? 0 : 1)], startPoint: .leading, endPoint: .trailing).frame(width: 30)
                 }
                 // التبويب النشط ينزل فوق الشريط الذي تحته
-                .padding(.bottom, -TabFillets.overlap))
+                .padding(.bottom, -TabShape.overlap))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { avail = $0 }
@@ -296,30 +296,40 @@ private struct TabSeparator: View {
     }
 }
 
-/// زاويتان مقعّرتان أسفل التبويب النشط فينساب في البطاقة التي تحته بلا زوايا حادة.
-struct TabFillets: Shape {
+/// شكل التبويب النشط كله بخط واحد: زاويتان علويتان مستديرتان، وسفليتان مقعّرتان ينساب بهما في البطاقة تحته.
+/// قطعة واحدة عمدًا: القطع المتلاصقة تظهر بينها شعرات حين لا يكون حجم الأشرطة 100%.
+struct TabShape: Shape {
     let r: CGFloat
+    /// ينزل بهذا القدر فوق البطاقة التي تحته، فلا يظهر خط بينهما.
+    static let overlap: CGFloat = 1.5
+    /// طول الزاوية المتصلة (كزوايا النظام) نسبةً إلى نصف قطرها.
+    private static let reach: CGFloat = 1.52866
+
     func path(in rect: CGRect) -> Path {
+        let l = rect.minX, t = rect.minY, w = rect.maxX, h = rect.maxY
+        let k = max(0, min(r, (rect.height - r) / Self.reach, rect.width / 2 / Self.reach))
         var p = Path()
-        let h = rect.maxY
-        // اليسار
-        p.move(to: CGPoint(x: rect.minX, y: h - r))
-        p.addLine(to: CGPoint(x: rect.minX, y: h))
-        p.addLine(to: CGPoint(x: rect.minX - r, y: h))
-        p.addArc(center: CGPoint(x: rect.minX - r, y: h - r), radius: r, startAngle: .degrees(90), endAngle: .degrees(0), clockwise: true)
+        p.move(to: CGPoint(x: l - r, y: h + Self.overlap))
+        p.addLine(to: CGPoint(x: l - r, y: h))
+        p.addArc(center: CGPoint(x: l - r, y: h - r), radius: r, startAngle: .degrees(90), endAngle: .degrees(0), clockwise: true)
+        // أعلى اليسار: من الضلع إلى السطح
+        func a(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: l + x * k, y: t + y * k) }
+        p.addLine(to: a(0, Self.reach))
+        p.addCurve(to: a(0.07491, 0.63149), control1: a(0, 1.08849), control2: a(0, 0.86841))
+        p.addCurve(to: a(0.63149, 0.07491), control1: a(0.16906, 0.37282), control2: a(0.37282, 0.16906))
+        p.addCurve(to: a(Self.reach, 0), control1: a(0.86841, 0), control2: a(1.08849, 0))
+        // أعلى اليمين: من السطح إلى الضلع
+        func b(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: w - x * k, y: t + y * k) }
+        p.addLine(to: b(Self.reach, 0))
+        p.addCurve(to: b(0.63149, 0.07491), control1: b(1.08849, 0), control2: b(0.86841, 0))
+        p.addCurve(to: b(0.07491, 0.63149), control1: b(0.37282, 0.16906), control2: b(0.16906, 0.37282))
+        p.addCurve(to: b(0, Self.reach), control1: b(0, 0.86841), control2: b(0, 1.08849))
+        p.addLine(to: CGPoint(x: w, y: h - r))
+        p.addArc(center: CGPoint(x: w + r, y: h - r), radius: r, startAngle: .degrees(180), endAngle: .degrees(90), clockwise: true)
+        p.addLine(to: CGPoint(x: w + r, y: h + Self.overlap))
         p.closeSubpath()
-        // اليمين
-        p.move(to: CGPoint(x: rect.maxX, y: h - r))
-        p.addLine(to: CGPoint(x: rect.maxX, y: h))
-        p.addLine(to: CGPoint(x: rect.maxX + r, y: h))
-        p.addArc(center: CGPoint(x: rect.maxX + r, y: h - r), radius: r, startAngle: .degrees(90), endAngle: .degrees(180), clockwise: false)
-        p.closeSubpath()
-        // ينزل قليلًا فوق الشريط الذي تحته: لا يظهر خط بينهما حين يقع الحد في منتصف نقطة الشاشة (الأحجام غير 100%)
-        p.addRect(CGRect(x: rect.minX - r, y: h, width: rect.width + 2 * r, height: Self.overlap))
-        p.addRect(CGRect(x: rect.minX, y: h - 2, width: rect.width, height: 2))
         return p
     }
-    static let overlap: CGFloat = 1.5
 }
 
 /// تبويب كتبويبات المستندات: غير النشط نص فقط بلا خلفية، والنشط بلون ما تحته بزوايا علوية مستديرة.
@@ -374,8 +384,7 @@ private struct TabItem: View {
         .background(
             ZStack {
                 if active {
-                    TabFillets(r: HomeTab.radius).fill(activeBg)
-                    UnevenRoundedRectangle(topLeadingRadius: HomeTab.radius, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: HomeTab.radius, style: .continuous).fill(activeBg)
+                    TabShape(r: HomeTab.radius).fill(activeBg)
                 }
             }
         )

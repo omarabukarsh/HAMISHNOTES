@@ -340,8 +340,15 @@ private class Raster(
         while (!disposed) {
             if (!needsWork()) return
             val s = wantSpec
-            val strokes = wantStrokes
+            // خط آخره ما زال ينتشر (InkSpread.kt) لا يدخل الصورة بعرضه الكامل قبل أن يكتمل؛ وما قبله يدخل
+            val strokes = InkSpread.ready(wantStrokes)
             val night = wantNight
+            if (strokes !== wantStrokes && drawn.size == strokes.size && extends(drawn, strokes) &&
+                (strokes.isEmpty() || (drawnNight == night && spec == s))
+            ) {
+                delay(InkSpread.wait())
+                continue
+            }
             // لا خطوط أو لا شيء ظاهر: بلا صورة
             if (s == null || strokes.isEmpty()) {
                 show(null, strokes, night, s)

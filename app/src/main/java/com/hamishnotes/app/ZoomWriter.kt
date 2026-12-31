@@ -121,10 +121,14 @@ fun ZoomPanel(s: DocSession, pdf: PdfDoc) {
                             c.lastInkAt = System.currentTimeMillis()
                             s.beginEdit()
                             live.clear()
+                            var rubbedTo: Offset? = null
                             fun add(o: Offset, p: Float) {
                                 val pt = toPage(o)
-                                if (erasing) s.eraseAt(b.page, Offset(pt.x, pt.y), radius)
-                                else live.add(Pt(pt.x, pt.y, p))
+                                if (erasing) {
+                                    val at = Offset(pt.x, pt.y)
+                                    s.eraseAlong(b.page, listOfNotNull(rubbedTo, at), radius)
+                                    rubbedTo = at
+                                } else live.add(Pt(pt.x, pt.y, p))
                             }
                             val speedW = SpeedWidth()
                             fun pressureAt(ch: PointerInputChange): Float =

@@ -30,6 +30,8 @@ object PenPrefs {
     var drawAndHold by mutableStateOf(true); private set
     /** «المسح بالخربشة» (RubErase.kt). */
     var rubErase by mutableStateOf(true); private set
+    /** «انتشار الحبر» أثناء الكتابة بقلم الحبر والفرشاة (InkSpread.kt). */
+    var inkSpread by mutableStateOf(true); private set
     /** لغة خط اليد التي يُقرأ بها (HwLang): الاثنان، أو عربي، أو إنجليزي. */
     var hwLang by mutableStateOf(HwLang.BOTH); private set
 
@@ -109,6 +111,7 @@ object PenPrefs {
         stabilize = sp.getFloat("stabilize", 0f)
         drawAndHold = sp.getBoolean("draw_hold", true)
         rubErase = sp.getBoolean("rub_erase", true)
+        inkSpread = sp.getBoolean("ink_spread", true)
         hwLang = sp.getInt("hw_lang", HwLang.BOTH).coerceIn(0, 2)
         hlStabilize = sp.getFloat("hl_stabilize", 0.3f)
         hlStraight = sp.getBoolean("hl_straight", true)
@@ -154,6 +157,7 @@ object PenPrefs {
     fun changePressure(v: Float) { pressure = v; put("pressure", v) }
     fun changeStabilize(v: Float) { stabilize = v; put("stabilize", v) }
     fun changeRubErase(v: Boolean) { rubErase = v; put("rub_erase", v) }
+    fun changeInkSpread(v: Boolean) { inkSpread = v; put("ink_spread", v) }
     fun changeDrawAndHold(v: Boolean) { drawAndHold = v; put("draw_hold", v) }
     fun changeHwLang(v: Int) {
         hwLang = v.coerceIn(0, 2)

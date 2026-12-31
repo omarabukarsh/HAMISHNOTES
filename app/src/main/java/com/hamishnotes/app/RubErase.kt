@@ -143,7 +143,7 @@ internal class RubErase(private val inks: List<Ink>, private val penWidth: Float
         val gaps = (2 until legs.size).map { dist(path[legs[it].from], path[legs[it - 2].from]) }.sorted()
         val r = maxOf(penWidth, (gaps.getOrNull(gaps.size / 2) ?: 0f) * 0.6f).coerceIn(3f * dp, 9f * dp)
         var out = listOf(ink)
-        for (i in path.indices) for (q in between(path, i, r)) out = eraseStrokesArea(out, Offset(q.x, q.y), r)
+        for (i in path.indices) for (q in between(path, i, r)) out = eraseStrokesArea(out, Offset(q.x, q.y), r, ink = false)
         // فتات أصغر من رأس القلم
         return out.filter { s -> s.fill || s.pts.any { dist(it, s.pts[0]) > 1.5f * dp } }
     }

@@ -276,6 +276,8 @@ jobs:
             shot 438-bars-$m penbar -hamishEnglish -hamish$m
           done
           shot 440-bars80 bars80 -hamishEnglish -hamishLight
+          shot 447-bars95 bars95 -hamishEnglish -hamishLight
+          shot 448-bars105 bars105 -hamishEnglish -hamishDark
           shot 441-bars130 bars130 -hamishEnglish -hamishLight
           shot 442-icons130 bars80-icons -hamishEnglish -hamishLight
           shot 443-lib-small libsmall -hamishEnglish -hamishLight -hamishTab

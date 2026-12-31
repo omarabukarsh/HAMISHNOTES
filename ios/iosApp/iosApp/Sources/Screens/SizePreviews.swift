@@ -11,7 +11,7 @@ struct BarsPreview: View {
         ZStack(alignment: .topLeading) {
             Palette.readerDesk
             VStack(spacing: 0) {
-                tabs
+                tabs.zIndex(1)
                 toolbar.padding(.horizontal, 10).padding(.bottom, 8).background(Palette.chromeRail)
                 HStack(spacing: 10) {
                     row(["ph_undo", "ph_redo"], bar: true).modifier(BarCapsule())

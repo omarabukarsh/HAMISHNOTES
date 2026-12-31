@@ -379,7 +379,7 @@ enum Demo {
         c.nightPages = screen == "night" || ProcessInfo.processInfo.arguments.contains("-hamishNight")
         c.toolbarStyle = screen == "highlighter" ? .classic : .penBar
         // ما تتركه لقطة سابقة: الأحجام والقائمة المغلقة والمواعيد والألوان
-        c.toolbarScale = screen.hasPrefix("bars80") ? 0.8 : (screen.hasPrefix("bars130") ? 1.3 : 1)
+        c.toolbarScale = screen.hasPrefix("bars80") ? 0.8 : (["bars130": 1.3, "bars95": 0.95, "bars105": 1.05][screen] ?? 1)
         c.iconScale = screen == "bars80-icons" ? 1.3 : 1
         c.coverScale = screen == "libsmall" ? 0.8 : (screen == "libbig" ? 1.3 : 1)
         c.sidebarHidden = screen == "libwide"
@@ -590,7 +590,7 @@ enum Demo {
             case "pages": s.drawerOpen = true
             case "summary": s.summaryOpen = true
             case "menu": s.pageMenuOpen = true
-            case "penbar", "bars80", "bars130", "bars80-icons": c.selectTool(.fountain); c.penBarOpen = true
+            case "penbar", "bars80", "bars130", "bars95", "bars105", "bars80-icons": c.selectTool(.fountain); c.penBarOpen = true
             case "highlighter": c.toolbarStyle = .classic; c.selectTool(.highlighter)
             case "stickers": s.openTray("stickers")
             case "map": s.mapOpen = true

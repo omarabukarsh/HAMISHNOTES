@@ -103,7 +103,7 @@ struct RootView: View {
             ImportProgressOverlay()
                 .zIndex(10)
             VStack(spacing: 0) {
-                if app.tabBarShown && !(app.focusMode && app.activeId != nil) { TabBar(activeId: app.activeId).barScaled(app.toolbarScale) }
+                if app.tabBarShown && !(app.focusMode && app.activeId != nil) { TabBar(activeId: app.activeId).barScaled(app.toolbarScale).zIndex(1) }
                 ZStack {
                     if let id = app.activeId, let active = app.tabs.first(where: { $0.id == id }) {
                         if let sid = app.splitId, sid != id, let second = app.tabs.first(where: { $0.id == sid }), !app.focusMode {
@@ -256,6 +256,7 @@ private struct TabBar: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { content = $0 }
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                .scrollClipDisabled()
                 // التبويب النشط يظهر دائمًا (عند فتحه أو التنقل إليه)
                 .onChange(of: activeId) { _, id in
                     if let id { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(id) } }
@@ -265,7 +266,9 @@ private struct TabBar: View {
                     LinearGradient(colors: [.black.opacity(content > avail + 1 ? 0 : 1), .black], startPoint: .leading, endPoint: .trailing).frame(width: 30)
                     Color.black
                     LinearGradient(colors: [.black, .black.opacity(content > avail + 1 ? 0 : 1)], startPoint: .leading, endPoint: .trailing).frame(width: 30)
-                })
+                }
+                // التبويب النشط ينزل فوق الشريط الذي تحته
+                .padding(.bottom, -TabFillets.overlap))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { avail = $0 }
@@ -282,7 +285,6 @@ private struct TabBar: View {
         // دخول المكتبة والخروج منها، وإغلاق تبويب أو تحريكه: تنزلق التبويبات إلى أماكنها
         .animation(Motion.slide, value: libraryActive)
         .animation(Motion.slide, value: app.tabs.map(\.id))
-        .clipped()
         .background(railBg, ignoresSafeAreaEdges: [])
     }
 }
@@ -312,8 +314,12 @@ struct TabFillets: Shape {
         p.addLine(to: CGPoint(x: rect.maxX + r, y: h))
         p.addArc(center: CGPoint(x: rect.maxX + r, y: h - r), radius: r, startAngle: .degrees(90), endAngle: .degrees(180), clockwise: false)
         p.closeSubpath()
+        // ينزل قليلًا فوق الشريط الذي تحته: لا يظهر خط بينهما حين يقع الحد في منتصف نقطة الشاشة (الأحجام غير 100%)
+        p.addRect(CGRect(x: rect.minX - r, y: h, width: rect.width + 2 * r, height: Self.overlap))
+        p.addRect(CGRect(x: rect.minX, y: h - 2, width: rect.width, height: 2))
         return p
     }
+    static let overlap: CGFloat = 1.5
 }
 
 /// تبويب كتبويبات المستندات: غير النشط نص فقط بلا خلفية، والنشط بلون ما تحته بزوايا علوية مستديرة.

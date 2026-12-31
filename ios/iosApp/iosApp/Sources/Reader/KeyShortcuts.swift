@@ -74,7 +74,7 @@ struct ReaderKeyCommands: View {
     }
 
     private func switchTab(_ d: Int) {
-        let ids = app.tabs.map(\.id)
+        let ids = app.strip.map(\.id)
         guard let i = ids.firstIndex(of: session.id), ids.count > 1 else { return }
         app.activate(ids[(i + d + ids.count) % ids.count])
     }

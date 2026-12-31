@@ -9,7 +9,7 @@ enum LibrarySheet: Identifiable {
     case newNote, newMap, newCard, importCards, addFolder, renameFolder(String), exam(String), textSearch, scan
     case newSection(String), moveFolder(String), shareSubject(String), cardsChoice
     case orderFolders(String), deleteCards(String), exported(URL)
-    case moveMany([String], [DocEntry]), deleteMany([String], [DocEntry]), shareMany([String], [DocEntry])
+    case moveMany([String], [DocEntry]), deleteMany([String], [DocEntry]), shareMany([String], [DocEntry]), openMany(OpenPlan)
     var id: String {
         switch self {
         case .rename(let e): return "rename" + e.id
@@ -35,6 +35,7 @@ enum LibrarySheet: Identifiable {
         case .moveMany(let f, let d): return "mm" + (f + d.map { $0.id }).joined()
         case .deleteMany(let f, let d): return "dm" + (f + d.map { $0.id }).joined()
         case .shareMany(let f, let d): return "sm" + (f + d.map { $0.id }).joined()
+        case .openMany(let p): return "om" + (p.folders + p.ids).joined()
         }
     }
 }
@@ -317,7 +318,8 @@ struct LibraryScreen: View {
             let roots = LibrarySelection.roots(sel.folders, tree: app.folderTree())
             return (roots, LibrarySelection.loose(sel.docs, app.library, roots: roots))
         }
-        return SelectionActions(docs: sel.docs.count, folders: sel.folders.count, onShare: {
+        let canOpen = app.library.contains { e in sel.docs.contains(e.id) || sel.folders.contains { inFolder(e.folder, $0) } }
+        return SelectionActions(docs: sel.docs.count, folders: sel.folders.count, canOpen: canOpen, onOpen: openSelection, onShare: {
             let (f, d) = parts()
             if f.isEmpty { sheet = .share(d.map { $0.id }) }
             else if f.count == 1 && d.isEmpty { sheet = .shareSubject(f[0]) }
@@ -336,6 +338,31 @@ struct LibraryScreen: View {
             let (f, d) = parts()
             if f.isEmpty { app.deleteDocs(d); sel.end() } else { sheet = .deleteMany(f, d) }
         })
+    }
+
+    /// كل مستند محدد (وما في المجلدات المحددة) في تبويب، ويظهر الأول.
+    private func openSelection() {
+        let roots = LibrarySelection.roots(sel.folders, tree: app.folderTree())
+        let loose = LibrarySelection.loose(sel.docs, app.library, roots: roots)
+        // بترتيبها في الصفحة، وما حُدد في مجلد آخر بعدها
+        let shown = Dictionary(sel.order.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { a, _ in a })
+        let docs = sortDocs(loose).enumerated().sorted {
+            (shown[.doc($0.element.id)] ?? shown.count + $0.offset) < (shown[.doc($1.element.id)] ?? shown.count + $1.offset)
+        }.map(\.element)
+        let plan = OpenPlan(folders: roots, docs: docs, library: app.library, unlocked: app.unlocked, sort: sortDocs)
+        // مستند واحد مقفل: يُطلب رمزه كفتحه من بطاقته
+        if plan.ids.isEmpty && plan.locked == 1, let e = app.library.first(where: { e in sel.docs.contains(e.id) || roots.contains { inFolder(e.folder, $0) } }) {
+            sel.end()
+            app.openDocument(e.id)
+        } else if plan.ids.isEmpty {
+            app.say(.error, L("كلها مقفلة. افتح كل واحد وحده", "They are all locked. Open them one at a time"))
+        } else if plan.asks(tabs: app.openAsTabs) {
+            sheet = .openMany(plan)
+        } else {
+            sel.end()
+            app.openAll(plan.ids)
+            if plan.locked > 0 { app.say(.tip, L("\(plan.locked) مقفل لن يُفتح معها", "\(plan.locked) locked, won’t be opened with them")) }
+        }
     }
 
     /// المجلدات الظاهرة في الصفحة الآن.
@@ -487,7 +514,7 @@ struct LibraryScreen: View {
 
     static func isNameDialog(_ s: LibrarySheet) -> Bool {
         switch s {
-        case .rename, .addFolder, .renameFolder, .newCard, .importCards, .newSection, .shareSubject, .cardsChoice, .deleteCards, .exam, .deleteMany, .shareMany: return true
+        case .rename, .addFolder, .renameFolder, .newCard, .importCards, .newSection, .shareSubject, .cardsChoice, .deleteCards, .exam, .deleteMany, .shareMany, .openMany: return true
         default: return false
         }
     }
@@ -541,6 +568,12 @@ struct LibraryScreen: View {
                 DeleteSelectionSheet(folders: f, docs: d) { sel.end() }
             case .shareMany(let f, let d):
                 ShareTopicsSheet(folders: f, docs: d) { sel.end() }
+            case .openMany(let p):
+                // بعد أن تختفي النافذة: المستند يحل محل المكتبة
+                OpenManySheet(plan: p) {
+                    sel.end()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { app.openAll(p.ids) }
+                }
             case .exam(let f):
                 ExamDateSheet(folder: f)
             case .textSearch:

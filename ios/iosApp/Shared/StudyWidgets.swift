@@ -296,9 +296,9 @@ struct ExamSoonView: View {
                 switch left {
                 case .today: word(T("اليوم!", "Today!", en), WX.red(s))
                 case .done: word(T("انتهى", "Done", en), WX.muted(s))
-                case .days(let n): count(n, StudyBoard.daysWord(n, en))
+                case .days(let n, _): count(n, StudyBoard.daysWord(n, en))
                 case .tomorrow: count(1, T("غدًا", "tomorrow", en))
-                case .hours(let n): count(n, T("ساعة", "h", en))
+                case .hours(let n, _): count(n, T("ساعة", "h", en))
                 case .minutes(let n): count(n, T("دقيقة", "min", en))
                 }
                 Spacer(minLength: 0)
@@ -311,7 +311,7 @@ struct ExamSoonView: View {
 
     private func days(_ l: ExamLeft) -> Int {
         switch l {
-        case .days(let n): return n
+        case .days(let n, _): return n
         case .tomorrow: return 1
         default: return 0
         }

@@ -60,6 +60,23 @@ final class AppController: ObservableObject {
 
     // ---------- التبويبات ----------
     @Published var tabs: [DocSession] = []
+    /// مستندات لها تبويب ولم تُحمَّل بعد (فُتحت مع مجموعة): تُحمَّل عند ضغط تبويبها.
+    @Published private(set) var waitingTabs: [String] = []
+    /// ترتيب التبويبات كلها، المحمّلة والمنتظرة.
+    @Published private var tabOrder: [String] = []
+
+    struct TabRef: Identifiable, Equatable {
+        let id: String
+        let title: String
+    }
+
+    /// التبويبات كما تظهر في الشريط.
+    var strip: [TabRef] {
+        let all = tabs.map { TabRef(id: $0.id, title: $0.title) } + waitingTabs.compactMap { id in entry(id).map { TabRef(id: id, title: $0.name) } }
+        let at = Dictionary(tabOrder.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { a, _ in a })
+        // ما ليس في الترتيب بعد يأتي في آخره
+        return all.enumerated().sorted { (at[$0.element.id] ?? tabOrder.count + $0.offset) < (at[$1.element.id] ?? tabOrder.count + $1.offset) }.map(\.element)
+    }
     @Published var activeId: String? = nil
     @Published var splitId: String? = nil
     /// آخر مستند لُمس في الشاشة المقسومة (انظر focusId).
@@ -279,6 +296,8 @@ final class AppController: ObservableObject {
     @Published var examShowDate = false { didSet { prefs.set(examShowDate, forKey: "exam_show_date") } }
     @Published var reminderOn = false
     @Published var reminderMinute = 20 * 60
+    /// ما كُتب للنظام آخر مرة.
+    private var reminderPlanned: [String]?
     /// 0 متوقف، 1 دراسة، 2 راحة.
     @Published private(set) var pomoPhase = 0
     @Published private(set) var pomoLeftMs: Int64 = 0
@@ -476,8 +495,15 @@ final class AppController: ObservableObject {
         if resumeLast, var open = p.stringArray(forKey: "open_tabs") {
             // بلا تبويبات: مستند واحد
             if !openAsTabs, let one = p.string(forKey: "active_tab") ?? open.last { open = [one] }
-            for id in open where library.contains(where: { $0.id == id && !$0.locked }) { openDocument(id, activate: false) }
-            if let a = p.string(forKey: "active_tab"), tabs.contains(where: { $0.id == a }) { activeId = a }
+            let waiting = openAsTabs ? Set(p.stringArray(forKey: "waiting_tabs") ?? []) : []
+            let last = p.string(forKey: "active_tab")
+            open = open.filter { id in library.contains { $0.id == id && !$0.locked } }
+            // كلها منتظرة أولًا، فيبقى ترتيبها وهي تُحمَّل
+            waitingTabs = open
+            tabOrder = open
+            for id in open where !waiting.contains(id) { openDocument(id, activate: false) }
+            if let a = last, tabs.contains(where: { $0.id == a }) { activeId = a }
+            saveSession()
         }
         startReadTimer()
         restorePomoState()
@@ -1427,11 +1453,13 @@ final class AppController: ObservableObject {
             // ملف تعذّر فتحه: رسالة بدل شاشة بيضاء
             if !e.isMap && s.pdf == nil {
                 say(.error, L("تعذّر فتح «\(e.name)»", "Couldn’t open “\(e.name)”"))
+                if waitingTabs.contains(id) { waitingTabs.removeAll { $0 == id }; saveSession() }
                 return
             }
             // (لاحقًا: تُفتح المستندات السابقة أثناء إنشاء AppController نفسه)
             DispatchQueue.main.async { [weak s] in s?.warmText() }
             tabs.append(s)
+            waitingTabs.removeAll { $0 == id }
         }
         update(id) { $0.lastOpened = nowMs() }
         if activate {
@@ -1440,6 +1468,16 @@ final class AppController: ObservableObject {
             if !openAsTabs { keepOnly(id) }
         }
         saveSession()
+    }
+
+    /// يفتح مجموعة كل واحد في تبويب ويظهر الأول. الأول وحده يُحمَّل الآن، والمفتوح من قبل لا يتكرر.
+    func openAll(_ ids: [String]) {
+        let ids = ids.filter { id in entry(id).map { !$0.locked || unlocked.contains(id) } ?? false }
+        guard let first = ids.first else { return }
+        if ids.count > 1 && !openAsTabs { openAsTabs = true }
+        for id in ids where !waitingTabs.contains(id) && !tabs.contains(where: { $0.id == id }) { waitingTabs.append(id) }
+        tabOrder = strip.map(\.id)
+        openDocument(first)
     }
 
     func openPage(_ id: String, _ page: Int) {
@@ -1481,6 +1519,8 @@ final class AppController: ObservableObject {
     }
 
     func activate(_ id: String?) {
+        // تبويب لم يُحمَّل بعد
+        if let id, waitingTabs.contains(id) { return openDocument(id) }
         if id != activeId {
             for s in tabs where s.id == activeId || s.id == splitId { s.takePicture() }
         }
@@ -1493,7 +1533,13 @@ final class AppController: ObservableObject {
 
     /// wait = false: من شريط التبويبات، فلا تتوقف الواجهة حتى يُكتب كل شيء (من يقرأ الملف بعدها ينتظره وحده).
     func closeTab(_ id: String, wait: Bool = true) {
+        if waitingTabs.contains(id) {
+            waitingTabs.removeAll { $0 == id }
+            saveSession()
+            return
+        }
         guard let i = tabs.firstIndex(where: { $0.id == id }) else { return }
+        let place = strip.firstIndex { $0.id == id } ?? 0
         tabs[i].finishInlineEdit()
         tabs[i].takePicture()
         tabs[i].flush(wait: wait)
@@ -1506,15 +1552,20 @@ final class AppController: ObservableObject {
             splitId = nil
         }
         if activeId == id {
-            activate(tabs.isEmpty ? nil : tabs[max(0, i - 1)].id)
+            let left = strip
+            activate(left.isEmpty ? nil : left[max(0, place - 1)].id)
+            // الجار لم يُفتح (ملف تالف)
+            if activeId == id { activate(nil) }
         }
         saveSession()
     }
 
     func moveTab(from: Int, to: Int) {
-        guard tabs.indices.contains(from), tabs.indices.contains(to) else { return }
-        let t = tabs.remove(at: from)
-        tabs.insert(t, at: to)
+        var ids = strip.map(\.id)
+        guard ids.indices.contains(from), ids.indices.contains(to) else { return }
+        ids.insert(ids.remove(at: from), at: to)
+        tabOrder = ids
+        tabs.sort { (ids.firstIndex(of: $0.id) ?? 0) < (ids.firstIndex(of: $1.id) ?? 0) }
         saveSession()
     }
 
@@ -1537,11 +1588,15 @@ final class AppController: ObservableObject {
 
     /// يغلق كل المستندات المفتوحة إلا هذا وما يُعرض بجانبه.
     private func keepOnly(_ id: String?) {
+        waitingTabs = []
         for t in tabs.map({ $0.id }) where t != id && t != splitId { closeTab(t, wait: false) }
     }
 
     private func saveSession() {
-        prefs.set(tabs.map { $0.id }, forKey: "open_tabs")
+        let ids = strip.map(\.id)
+        if tabOrder != ids { tabOrder = ids }
+        prefs.set(ids, forKey: "open_tabs")
+        prefs.set(waitingTabs, forKey: "waiting_tabs")
         prefs.set(activeId, forKey: "active_tab")
     }
 
@@ -2171,7 +2226,8 @@ final class AppController: ObservableObject {
         if let m = minute { reminderMinute = m }
         prefs.set(reminderMinute, forKey: "reminder_min")
         let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: ["daily"])
+        center.removePendingNotificationRequests(withIdentifiers: ReminderPlan.ids)
+        reminderPlanned = nil
         guard on else {
             reminderOn = false
             prefs.set(false, forKey: "reminder_on")
@@ -2185,16 +2241,34 @@ final class AppController: ObservableObject {
                     self.say(.error, L("اسمح بالإشعارات من إعدادات الجهاز", "Allow notifications in the device settings"))
                     return
                 }
-                let c = UNMutableNotificationContent()
-                c.title = L("وقت المذاكرة", "Study time")
-                c.body = L("افتح Special notebook وتابع من حيث توقفت", "Open Special notebook and continue where you left off")
-                c.sound = .default
-                var dc = DateComponents()
-                dc.hour = self.reminderMinute / 60
-                dc.minute = self.reminderMinute % 60
-                let req = UNNotificationRequest(identifier: "daily", content: c,
-                                                trigger: UNCalendarNotificationTrigger(dateMatching: dc, repeats: true))
-                center.add(req)
+                self.refreshReminder(force: true)
+            }
+        }
+    }
+
+    /// يكتب نصوص التذكير للأيام القادمة إن تغيّر فيها شيء (موعد امتحان، أو يوم جديد، أو اللغة).
+    func refreshReminder(force: Bool = false) {
+        guard reminderOn, !ProcessInfo.processInfo.arguments.contains("-hamishDemo") else { return }
+        let exams = examDates.map { WExam(subject: $0.key, day: $0.value, minute: examTimes[$0.key], long: "", short: "") }
+        let items = ReminderPlan.items(exams, minute: reminderMinute, now: Date(), en: english)
+        let title = L("وقت المذاكرة", "Study time")
+        let key = items.isEmpty ? [title, ReminderPlan.body, "\(reminderMinute)"] : [title] + items.map { "\($0.at.timeIntervalSince1970) \($0.text)" }
+        guard force || key != reminderPlanned else { return }
+        reminderPlanned = key
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: ReminderPlan.ids)
+        func add(_ id: String, _ text: String, _ when: DateComponents, repeats: Bool) {
+            let c = UNMutableNotificationContent()
+            c.title = title
+            c.body = text
+            c.sound = .default
+            center.add(UNNotificationRequest(identifier: id, content: c, trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: repeats)))
+        }
+        if items.isEmpty {
+            add(ReminderPlan.repeating, ReminderPlan.body, DateComponents(hour: reminderMinute / 60, minute: reminderMinute % 60), repeats: true)
+        } else {
+            for (i, x) in items.enumerated() {
+                add("daily-\(i)", x.text, Calendar(identifier: .gregorian).dateComponents([.year, .month, .day, .hour, .minute], from: x.at), repeats: false)
             }
         }
     }

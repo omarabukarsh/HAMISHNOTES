@@ -393,7 +393,7 @@ enum Demo {
             "nested", "libsearch", "movedoc", "toast", "coversheet", "newnote", "sharesubject", "importcards", "importcards-preview",
             "shareparts", "sharefolder", "subjectimport", "subjectdamaged", "undodoc", "undosubject", "deletesubject", "importcards-wrapped", "newcard",
             "foldermenu", "sectionmenu", "cardschoice", "looseonly", "lockset", "lockopen", "lockopen-ok", "lockchange",
-            "libcolors", "libcolorsub", "libsmall", "libbig", "libwide", "newtopic", "exam", "examwheel", "examdate", "sizes", "liball", "libfav", "librecent", "libnotabs", "anim-settings", "anim-stats", "anim-compose", "docmenu", "toolbarcustom", "widgets-home", "widgets-home-dark"].contains(screen) || screen.hasPrefix("cards-") { c.activate(nil) }
+            "libcolors", "libcolorsub", "libsmall", "libbig", "libwide", "newtopic", "exam", "examwheel", "examdate", "sizes", "liball", "openmany", "libfav", "librecent", "libnotabs", "anim-settings", "anim-stats", "anim-compose", "docmenu", "toolbarcustom", "widgets-home", "widgets-home-dark"].contains(screen) || screen.hasPrefix("cards-") { c.activate(nil) }
         // شكل المكتبة مع شريط التبويبات الأزرق
         if ProcessInfo.processInfo.arguments.contains("-hamishTab") { c.openDocument(e.id); c.activate(nil) }
         if screen == "library" { return }
@@ -412,6 +412,17 @@ enum Demo {
         }
         if screen == "settings-about" { c.activate(nil); SettingsView.startPage = .about; c.settingsOpen = true; return }
         if screen == "libnotabs" { c.tabs.map { $0.id }.forEach { c.closeTab($0, wait: false) }; return }
+        // ملاحظات كثيرة، ومجلد فيه أكثر من عشرة: «فتح» في شريط التحديد (testOpenMany)
+        if screen == "openmany" {
+            c.addFolder("Slides")
+            for i in 1...12 {
+                guard let n = c.repo.createNote(name: "Slides \(i)", choice: PaperChoice(kind: "lined", color: 0xFFFFFFFF, size: "a4", landscape: false), folder: "Slides") else { return }
+                c.library.append(n)
+            }
+            c.saveLibrary()
+            c.libraryFolder = nil; c.libraryFilter = .all
+            return
+        }
         if screen == "liball" { c.libraryFolder = nil; c.libraryFilter = .all; return }
         if screen == "libfav" || screen == "librecent" { c.libraryFolder = nil; c.libraryFilter = screen == "libfav" ? .favorites : .recent; return }
         if screen == "compose" { c.openCompose(demoCompose()); return }

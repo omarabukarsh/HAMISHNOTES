@@ -205,11 +205,14 @@ struct SelectionTopBar: View {
     }
 }
 
-/// أسفل الصفحة أثناء التحديد: مشاركة، مفضلة، نقل، تكرار، حذف. المفضلة والتكرار للمستندات وحدها.
+/// أسفل الصفحة أثناء التحديد: فتح، مشاركة، مفضلة، نقل، تكرار، حذف. المفضلة والتكرار للمستندات وحدها.
 struct SelectionActions: View {
     @Environment(\.colorScheme) private var themeTick // يعيد الرسم عند تغيير الثيم
     let docs: Int
     let folders: Int
+    /// في المحدد مستند واحد على الأقل.
+    let canOpen: Bool
+    let onOpen: () -> Void
     let onShare: () -> Void
     let onFavorite: () -> Void
     let onMove: () -> Void
@@ -219,6 +222,7 @@ struct SelectionActions: View {
     var body: some View {
         let any = docs + folders > 0, only = docs > 0 && folders == 0
         HStack(spacing: 4) {
+            item("ph_folder_open", L("فتح", "Open"), canOpen, onOpen)
             item("ph_export", L("مشاركة", "Share"), any, onShare)
             item("ph_star", L("المفضلة", "Favorite"), only, onFavorite)
             item("ph_folder", L("نقل", "Move"), any, onMove)
@@ -226,7 +230,7 @@ struct SelectionActions: View {
             item("ph_trash", L("حذف", "Delete"), any, onDelete, danger: true)
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
-        .frame(maxWidth: 560)
+        .frame(maxWidth: 660)
         .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Lib.card))
         .roundedBorder(Lib.line, radius: 22)
         .shadow(color: .black.opacity(0.18), radius: 14, y: 5)
@@ -245,6 +249,71 @@ struct SelectionActions: View {
         .buttonStyle(PressScale())
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.35)
+        .accessibilityIdentifier("select-" + icon)
+    }
+}
+
+/// ما يُفتح حين يُضغط «فتح» والمحدد مستندات ومجلدات.
+struct OpenPlan: Equatable {
+    /// بترتيب الصفحة: ما في المجلدات أولًا ثم المستندات.
+    var ids: [String] = []
+    var locked = 0
+    var folders: [String] = []
+
+    static let many = 10
+
+    init(folders: [String], docs: [DocEntry], library: [DocEntry], unlocked: Set<String>, sort: ([DocEntry]) -> [DocEntry]) {
+        self.folders = folders
+        var seen = Set<String>()
+        for e in folders.flatMap({ f in sort(library.filter { inFolder($0.folder, f) }) }) + docs where seen.insert(e.id).inserted {
+            if e.locked && !unlocked.contains(e.id) { locked += 1 } else { ids.append(e.id) }
+        }
+    }
+
+    /// نافذة تأكيد واحدة: للمجلدات، ولأكثر من عشرة، ولتشغيل التبويبات.
+    func asks(tabs: Bool) -> Bool { !ids.isEmpty && (!folders.isEmpty && ids.count + locked > 1 || ids.count > Self.many || turnsOn(tabs: tabs)) }
+    func turnsOn(tabs: Bool) -> Bool { !tabs && ids.count > 1 }
+}
+
+/// تأكيد فتح المجموعة.
+struct OpenManySheet: View {
+    @EnvironmentObject var app: AppController
+    let plan: OpenPlan
+    let onOpen: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let turnOn = plan.turnsOn(tabs: app.openAsTabs)
+        VStack(alignment: .leading, spacing: 0) {
+            Text(L("فتح \(AppController.docsWord(plan.ids.count))؟", "Open \(AppController.docsWord(plan.ids.count))?"))
+                .font(Fonts.sans(19, .heavy)).foregroundColor(Dlg.text)
+            if !plan.folders.isEmpty {
+                Text(plan.folders.map { "«\(leafOf($0))»" }.joined(separator: L("، ", ", ")))
+                    .font(Fonts.sans(12.5)).foregroundColor(Dlg.sub).lineLimit(2).padding(.top, 3)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                if turnOn {
+                    Text(L("«فتح المستندات في تبويبات» متوقف، وسيُشغَّل لفتحها كلها.", "“Open documents as tabs” is off. It will be turned on to open them all."))
+                } else if plan.ids.count > 1 {
+                    Text(L("يُفتح كل مستند في تبويب.", "Each document opens in its own tab."))
+                }
+                if plan.ids.count > OpenPlan.many {
+                    Text(L("يُحمَّل الأول الآن، والبقية عند ضغط تبويبها.", "The first loads now, and the rest when you tap their tabs."))
+                }
+                if plan.locked > 0 {
+                    Text(L("\(plan.locked) مقفل لن يُفتح معها", "\(plan.locked) locked, won’t be opened with them")).foregroundColor(Dlg.danger)
+                }
+            }
+            .font(Fonts.sans(14)).foregroundColor(Dlg.sub).fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 14)
+            HStack(spacing: 10) {
+                DlgButton(label: turnOn ? L("تشغيلها وفتح الكل", "Turn on and open all") : L("فتح", "Open"), primary: true) { dismiss(); onOpen() }
+                    .accessibilityIdentifier("open-confirm")
+                DlgButton(label: L("إلغاء", "Cancel"), primary: false) { dismiss() }
+            }
+            .padding(.top, 18)
+        }
+        .selectionCard()
     }
 }
 

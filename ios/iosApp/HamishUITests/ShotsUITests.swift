@@ -1008,6 +1008,84 @@ final class ShotsUITests: XCTestCase {
         }
     }
 
+    /// «فتح» في شريط التحديد: مستندان بلا سؤال، ومجلد فيه 12 بنافذة، وتشغيل التبويبات. ثم طرف شريط التبويبات أثناء السحب.
+    func testOpenMany() {
+        func el(_ a: XCUIApplication, _ id: String) -> XCUIElement { a.descendants(matching: .any).matching(identifier: id).firstMatch }
+        func button(_ a: XCUIApplication, _ label: String) -> XCUIElement { a.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch }
+        func text(_ a: XCUIApplication, _ label: String) -> XCUIElement { a.staticTexts.matching(NSPredicate(format: "label == %@", label)).firstMatch }
+        for tag in ["", "-dark"] {
+            let a = launch("openmany", ["-hamishEnglish", tag.isEmpty ? "-hamishLight" : "-hamishDark", "-hamishTab", "-open_as_tabs", "YES"])
+            XCTAssertTrue(button(a, "Select").waitForExistence(timeout: 25))
+            sleep(4)
+            save("460-library" + tag)
+            button(a, "Select").tap()
+            sleep(1)
+            let open = el(a, "select-ph_folder_open")
+            XCTAssertTrue(open.waitForExistence(timeout: 4), "لا زر فتح")
+            XCTAssertFalse(open.isEnabled, "الزر غير باهت بلا تحديد")
+            for n in ["Lecture notes", "Antibiotics"] { text(a, n).tap() }
+            sleep(1)
+            save("461-select-two" + tag)
+            XCTAssertTrue(open.isEnabled)
+            open.tap()
+            XCTAssertTrue(button(a, "Library").waitForExistence(timeout: 8), "لم يُفتح المستند")
+            sleep(3)
+            XCTAssertTrue(button(a, "Antibiotics").exists && button(a, "Lecture notes").exists, "لكل مستند تبويب")
+            save("462-two-open" + tag)
+            button(a, "Library").tap()
+            sleep(2)
+            // مجلد فيه 12
+            button(a, "Select").tap()
+            sleep(1)
+            el(a, "folder-Slides").tap()
+            sleep(1)
+            save("463-select-folder" + tag)
+            open.tap()
+            let go = el(a, "open-confirm")
+            XCTAssertTrue(go.waitForExistence(timeout: 5), "لا نافذة تأكيد")
+            sleep(1)
+            save("464-confirm" + tag)
+            go.tap()
+            XCTAssertTrue(button(a, "Library").waitForExistence(timeout: 8))
+            sleep(4)
+            save("465-many-open" + tag)
+            // طرف الشريط أثناء السحب
+            let y = button(a, "Library").frame.midY, w = a.frame.width
+            func at(_ x: CGFloat) -> XCUICoordinate { a.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)) }
+            at(w * 0.5).press(forDuration: 0.05, thenDragTo: at(w * 0.5 + 90), withVelocity: 200, thenHoldForDuration: 0.3)
+            sleep(1)
+            save("466-edge-right" + tag)
+            at(w * 0.5).press(forDuration: 0.05, thenDragTo: at(w * 0.5 - 330), withVelocity: 200, thenHoldForDuration: 0.3)
+            sleep(1)
+            save("467-edge-left" + tag)
+            for _ in 0..<5 { at(w * 0.85).press(forDuration: 0.05, thenDragTo: at(w * 0.3), withVelocity: 1500, thenHoldForDuration: 0) }
+            sleep(1)
+            let last = a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Slides '")).allElementsBoundByIndex.filter { $0.isHittable }.max { $0.frame.maxX < $1.frame.maxX }
+            last?.tap()
+            sleep(4)
+            save("468-last-tab" + tag)
+            button(a, "Library").tap()
+            sleep(2)
+            save("469-library-many" + tag)
+            a.terminate()
+        }
+        // التبويبات مطفأة
+        let a = launch("openmany", ["-hamishEnglish", "-hamishLight", "-open_as_tabs", "NO"])
+        XCTAssertTrue(button(a, "Select").waitForExistence(timeout: 25))
+        sleep(4)
+        button(a, "Select").tap()
+        sleep(1)
+        for n in ["Lecture notes", "Antibiotics"] { text(a, n).tap() }
+        el(a, "select-ph_folder_open").tap()
+        let go = el(a, "open-confirm")
+        XCTAssertTrue(go.waitForExistence(timeout: 5), "لا عرض لتشغيل التبويبات")
+        sleep(1)
+        save("470-turn-on")
+        go.tap()
+        XCTAssertTrue(button(a, "Library").waitForExistence(timeout: 8), "التبويبات لم تُشغَّل")
+        a.terminate()
+    }
+
     /// القائمة الجانبية تُغلق وتعود، ولون المجلد، ونافذة الامتحان بالساعة، وحجم الأشرطة.
     func testTenEdits() {
         func el(_ a: XCUIApplication, _ id: String) -> XCUIElement { a.descendants(matching: .any).matching(identifier: id).firstMatch }

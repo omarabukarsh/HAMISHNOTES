@@ -4,10 +4,12 @@ private func T(_ ar: String, _ en: LText, _ english: Bool) -> String { english ?
 
 /// ما بقي على الامتحان كما يُعرض: أيام، ثم ساعات في آخر يوم، ثم دقائق في آخر ساعة، ثم «انتهى» حتى نهاية اليوم.
 enum ExamLeft: Equatable {
-    case days(Int)
+    /// أيام كاملة، والساعات فوقها.
+    case days(Int, Int = 0)
     /// غدًا، لموعد بلا ساعة (بالساعة قد يكون «يوم واحد» بعد غد).
     case tomorrow
-    case hours(Int)
+    /// ساعات كاملة، والدقائق فوقها.
+    case hours(Int, Int = 0)
     case minutes(Int)
     /// اليوم، لموعد بلا ساعة.
     case today
@@ -16,7 +18,7 @@ enum ExamLeft: Equatable {
     /// أسبوع أو أقل ولم ينتهِ: الشارة حمراء.
     var soon: Bool {
         switch self {
-        case .days(let n): return n <= 7
+        case .days(let n, _): return n <= 7
         case .done: return false
         default: return true
         }
@@ -52,8 +54,9 @@ enum ExamClock {
         // آخر 24 ساعة بالساعات، وآخر ساعة بالدقائق
         let secs = at.timeIntervalSince(now)
         if secs < 3600 { return .minutes(max(1, Int(secs / 60))) }
-        if secs < 86400 { return .hours(Int(secs / 3600)) }
-        return .days(max(1, cal.dateComponents([.day], from: now, to: at).day ?? 1))
+        if secs < 86400 { return .hours(Int(secs / 3600), Int(secs / 60) % 60) }
+        let c = cal.dateComponents([.day, .hour], from: now, to: at)
+        return .days(max(1, c.day ?? 1), c.hour ?? 0)
     }
 
     /// متى يتغير المعروض بعد now (لتحديث الأداة): نهاية اليوم، وساعة الامتحان في كل يوم، وكل ساعة في آخر يوم، وكل دقيقة في آخر ساعة.
@@ -88,22 +91,35 @@ enum ExamClock {
     /// الشارة: «5d» ثم «4h» ثم «25m» ثم «Done».
     static func badge(_ l: ExamLeft, _ en: Bool) -> String {
         switch l {
-        case .days(let n): return T("\(n) ي", "\(n)d", en)
+        case .days(let n, _): return T("\(n) ي", "\(n)d", en)
         case .tomorrow: return T("1 ي", "\(1)d", en)
-        case .hours(let n): return T("\(n) س", "\(n)h", en)
+        case .hours(let n, _): return T("\(n) س", "\(n)h", en)
         case .minutes(let n): return T("\(n) د", "\(n)m", en)
         case .today: return T("اليوم", "Today", en)
         case .done: return T("انتهى", "Done", en)
         }
     }
 
-    /// جملة كاملة: «الامتحان بعد 5 أيام».
+    /// «يوم»، «يومين»، «4 أيام»، «14 يومًا».
+    static func arDays(_ n: Int) -> String {
+        switch n {
+        case 1: return "يوم"
+        case 2: return "يومين"
+        case 3...10: return "\(n) أيام"
+        default: return "\(n) يومًا"
+        }
+    }
+
+    /// جملة كاملة: «الامتحان بعد 4 أيام و8 س»، وفي آخر يوم «بعد 5 س و20 د».
     static func sentence(_ l: ExamLeft, _ en: Bool) -> String {
         switch l {
-        case .days(1): return T("الامتحان بعد يوم", "Exam in 1 day", en)
-        case .days(let n): return T("الامتحان بعد \(n) يومًا", "Exam in \(n) days", en)
+        case .days(1, 0): return T("الامتحان بعد يوم", "Exam in 1 day", en)
+        case .days(1, let h): return T("الامتحان بعد يوم و\(h) س", "Exam in 1 day \(h) h", en)
+        case .days(let n, 0): return T("الامتحان بعد \(arDays(n))", "Exam in \(n) days", en)
+        case .days(let n, let h): return T("الامتحان بعد \(arDays(n)) و\(h) س", "Exam in \(n) days \(h) h", en)
         case .tomorrow: return T("الامتحان غدًا", "Exam tomorrow", en)
-        case .hours(let n): return T("الامتحان بعد \(n) ساعة", "Exam in \(n) h", en)
+        case .hours(let n, 0): return T("الامتحان بعد \(n) س", "Exam in \(n) h", en)
+        case .hours(let n, let m): return T("الامتحان بعد \(n) س و\(m) د", "Exam in \(n) h \(m) min", en)
         case .minutes(let n): return T("الامتحان بعد \(n) دقيقة", "Exam in \(n) min", en)
         case .today: return T("الامتحان اليوم", "Exam today", en)
         case .done: return T("انتهى الامتحان", "Exam done", en)
@@ -115,13 +131,27 @@ extension ExamClock {
     /// الجملة باسم الموضوع: «امتحان علم الأدوية بعد 5 يومًا».
     static func named(_ s: String, _ l: ExamLeft, _ en: Bool) -> String {
         switch l {
-        case .days(1): return T("امتحان \(s) بعد يوم", "\(s) exam in 1 day", en)
-        case .days(let n): return T("امتحان \(s) بعد \(n) يومًا", "\(s) exam in \(n) days", en)
+        case .days(1, _): return T("امتحان \(s) بعد يوم", "\(s) exam in 1 day", en)
+        case .days(let n, _): return T("امتحان \(s) بعد \(arDays(n))", "\(s) exam in \(n) days", en)
         case .tomorrow: return T("امتحان \(s) غدًا", "\(s) exam tomorrow", en)
-        case .hours(let n): return T("امتحان \(s) بعد \(n) ساعة", "\(s) exam in \(n) h", en)
+        case .hours(let n, _): return T("امتحان \(s) بعد \(n) ساعة", "\(s) exam in \(n) h", en)
         case .minutes(let n): return T("امتحان \(s) بعد \(n) دقيقة", "\(s) exam in \(n) min", en)
         case .today: return T("امتحان \(s) اليوم", "\(s) exam today", en)
         case .done: return T("انتهى امتحان \(s)", "\(s) exam done", en)
+        }
+    }
+}
+
+extension ExamClock {
+    /// سطر الامتحان في التذكير اليومي: «امتحان علم الأدوية غدًا 2:00 م».
+    static func reminder(_ s: String, day: Int, minute: Int?, now: Date, _ en: Bool, zone: TimeZone = .current) -> String {
+        let at = minute.map { timeText($0) }
+        // أيام التقويم لا الساعات: «غدًا» هو يوم الغد مهما كانت الساعة
+        switch left(day: day, minute: nil, now: now, zone: zone) {
+        case .today: return at.map { T("امتحان \(s) اليوم \($0)", "\(s) exam today at \($0)", en) } ?? named(s, .today, en)
+        case .tomorrow: return at.map { T("امتحان \(s) غدًا \($0)", "\(s) exam tomorrow at \($0)", en) } ?? named(s, .tomorrow, en)
+        case .days(let n, _): return named(s, .days(n), en)
+        default: return named(s, .done, en)
         }
     }
 }

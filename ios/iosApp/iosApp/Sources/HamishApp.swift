@@ -46,6 +46,7 @@ struct HamishApp: App {
             } else {
                 app.setVisible(p == .active)
                 if p == .active { WidgetBridge.applyPending() }
+                app.refreshReminder()
                 // «غير نشط» (مبدّل التطبيقات قد يُغلق التطبيق من هنا دون المرور بالخلفية): حفظ خفيف
                 if p == .inactive { app.quickSave() }
             }
@@ -102,16 +103,20 @@ struct RootView: View {
         ZStack(alignment: .bottom) {
             ImportProgressOverlay()
                 .zIndex(10)
-            VStack(spacing: 0) {
-                if app.tabBarShown && !(app.focusMode && app.activeId != nil) { TabBar(activeId: app.activeId).barScaled(app.toolbarScale).zIndex(1) }
+            // الشريط فوق الشاشتين، ولكل شاشة مكانها الثابت تحته: ارتفاعه يتغير بينهما بنعومة ولا تتحرك صفحة المستند
+            let bar = app.tabBarShown && !(app.focusMode && app.activeId != nil)
+            ZStack(alignment: .top) {
                 ZStack {
                     if let id = app.activeId, let active = app.tabs.first(where: { $0.id == id }) {
                         if let sid = app.splitId, sid != id, let second = app.tabs.first(where: { $0.id == sid }), !app.focusMode {
                             SplitReaders(first: active, second: second)
+                                .padding(.top, bar ? HomeTab.total(library: false) * app.toolbarScale : 0)
                         } else {
                             // وضع القراءة فقط من الشاشة المقسومة: المستند الذي لُمس آخرًا
                             let active = app.session(app.focusId) ?? active
-                            ReaderScreen(session: active).id(active.id).transition(Self.tabSwitch(ready: PagePictures.shared.get(active) != nil))
+                            ReaderScreen(session: active)
+                                .padding(.top, bar ? HomeTab.total(library: false) * app.toolbarScale : 0)
+                                .id(active.id).transition(Self.tabSwitch(ready: PagePictures.shared.get(active) != nil))
                         }
                     } else {
                         LibraryScreen()
@@ -119,10 +124,12 @@ struct RootView: View {
                             .overlay { FloatingTimerWindow(atBottom: true) }
                             // والتسجيل كذلك: يُنهى من أي مكان
                             .overlay { FloatingRecordingWindow(atBottom: true) }
+                            .padding(.top, bar ? HomeTab.total(library: true) * app.toolbarScale : 0)
                             .transition(Self.tabSwitch(ready: false))
                     }
                 }
                 .animation(.easeOut(duration: 0.16), value: app.activeId)
+                if bar { TabBar(activeId: app.activeId).barScaled(app.toolbarScale) }
             }
             .background {
                 // شريط التبويبات أزرق داكن في المظهرين، أما نص شريط الحالة فيتبع المظهر (داكن في الفاتح):
@@ -202,6 +209,12 @@ enum HomeTab {
     static let leading: CGFloat = 34
     static let height: CGFloat = Chrome.bar
     static let radius: CGFloat = 18
+    /// الشريط ينتهي حيث تبدأ زاوية شريط الأدوات (هامشه 12 وزاويته 18)، فانحناء آخر تبويب لا يتجاوزها.
+    static let trailing: CGFloat = 12 + Chrome.toolbarRadius
+    /// داخل المكتبة أقصر: 5 فوق الأسماء و4 تحتها.
+    static func barHeight(library: Bool) -> CGFloat { library ? height - 8 : height }
+    static func top(library: Bool) -> CGFloat { library ? 7 : 8 }
+    static func total(library: Bool) -> CGFloat { barHeight(library: library) + top(library: library) }
 }
 
 private struct TabBar: View {
@@ -212,34 +225,37 @@ private struct TabBar: View {
     /// عرض الشريط كله، وعرض تبويب «المكتبة» (يُقاس ولو كان مخفيًا، فلا يتغير عرض التبويبات حين يظهر).
     @State private var total: CGFloat = 900
     @State private var homeW: CGFloat = 110
-    @State private var content: CGFloat = 0
 
     var body: some View {
         let libraryActive = activeId == nil
+        let tabH = HomeTab.barHeight(library: libraryActive)
         // في المستند: التبويب النشط بلون بطاقة الأدوات (أبيض) ويتصل بها، والشريط بلون مكتب القراءة
         let activeBg = libraryActive ? Palette.spine : Palette.chromeBg
         let railBg = libraryActive ? Palette.tabRail : Palette.chromeRail
         // «المكتبة» ثابتة في البداية؛ تبويبات المستندات بعدها تتقاسم العرض (حتى 240)،
         // وتصغر حتى 170 ثم يثبت عرضها ويُسحب الباقي لإظهاره
-        let n = app.tabs.count
-        let tabW = n == 0 ? 0 : min(240, max(170, (total - HomeTab.leading - 26 - homeW - 36 - CGFloat(n)) / CGFloat(n)))
+        let list = app.strip
+        let n = list.count
+        let tabW = n == 0 ? 0 : min(240, max(170, (total - HomeTab.leading - HomeTab.trailing - homeW - 36 - CGFloat(n)) / CGFloat(n)))
         HStack(alignment: .bottom, spacing: 0) {
             // تبويب المكتبة للعودة إليها من المستند؛ داخلها لا حاجة إليه
             if !libraryActive {
-                TabItem(title: L("المكتبة", "Library"), active: false, home: true, activeBg: activeBg, onClose: nil) { app.activate(nil) }
+                TabItem(title: L("المكتبة", "Library"), active: false, home: true, activeBg: activeBg, height: tabH, onClose: nil) { app.activate(nil) }
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .bottom, spacing: 0) {
-                        ForEach(Array(app.tabs.enumerated()), id: \.element.id) { i, s in
-                            let prevActive = i == 0 ? libraryActive : activeId == app.tabs[i - 1].id
+                        ForEach(Array(list.enumerated()), id: \.element.id) { i, s in
+                            let prevActive = i == 0 ? libraryActive : activeId == list[i - 1].id
                             if !prevActive && activeId != s.id { TabSeparator() }
-                            TabItem(title: s.title, active: activeId == s.id, home: false, activeBg: activeBg, fixedWidth: tabW, onClose: { app.closeTab(s.id, wait: false) }) { app.activate(s.id) }
+                            TabItem(title: s.title, active: activeId == s.id, home: false, activeBg: activeBg, fixedWidth: tabW, height: tabH, stripWidth: avail, onClose: { app.closeTab(s.id, wait: false) }) { app.activate(s.id) }
                                 .id(s.id)
+                                // التبويب ومعه زاويتاه المقعّرتان: ما يُمرَّر إليه ليظهر كاملًا
+                                .background { Color.clear.padding(.horizontal, -HomeTab.radius).id("edge-" + s.id) }
                                 .contextMenu {
                                     if i > 0 { Button(L("تحريك يمينًا", "Move left")) { app.moveTab(from: i, to: i - 1) } }
-                                    if i < app.tabs.count - 1 { Button(L("تحريك يسارًا", "Move right")) { app.moveTab(from: i, to: i + 1) } }
+                                    if i < n - 1 { Button(L("تحريك يسارًا", "Move right")) { app.moveTab(from: i, to: i + 1) } }
                                     if app.splitId == nil, activeId != s.id, activeId != nil {
                                         Button(L("عرضه بجانب المستند الحالي", "Show beside the current document")) {
                                             if Premium.shared.require(.split) { app.openSplit(s.id) }
@@ -251,39 +267,41 @@ private struct TabBar: View {
                         }
                     }
                     // هامش بقدر نصف قطر الزاوية كي لا تقصّ حاوية التمرير الزاويتين المقعّرتين خارج حدود التبويب
-                    .padding(.horizontal, 18)
-                    .frame(height: HomeTab.height, alignment: .bottom)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { content = $0 }
+                    .padding(.horizontal, HomeTab.radius)
+                    .frame(height: tabH, alignment: .bottom)
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollClipDisabled()
-                // التبويب النشط يظهر دائمًا (عند فتحه أو التنقل إليه)
-                .onChange(of: activeId) { _, id in
-                    if let id { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(id) } }
-                }
-                // تلاشٍ على الطرف إن كانت هناك تبويبات مخفية
-                .mask {
-                    EdgeFade(width: 30, faded: content > avail + 1)
-                        // التبويب النشط ينزل فوق الشريط الذي تحته
-                        .padding(.bottom, -TabShape.overlap)
-                }
+                .coordinateSpace(name: TabItem.strip)
+                // التبويب النشط يظهر كاملًا (عند فتحه أو التنقل إليه، أو فتح غيره، أو تدوير الجهاز)
+                .onChange(of: activeId) { _, _ in reveal(proxy) }
+                .onChange(of: n) { old, new in if new > old { reveal(proxy) } }
+                .onChange(of: total) { _, _ in reveal(proxy) }
+                // يُقص عند طرفي الشريط، إلا أسفله: التبويب النشط ينزل فوق الشريط الذي تحته
+                .mask { Rectangle().padding(.bottom, -TabShape.overlap) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { avail = $0 }
         }
         // الارتفاع ثابت ولو لم يُفتح مستند: لا يتحرك ما تحت الشريط
-        .frame(height: HomeTab.height)
+        .frame(height: tabH)
         .background(alignment: .leading) {
             TabItem(title: L("المكتبة", "Library"), active: false, home: true, activeBg: activeBg, onClose: nil) {}
                 .fixedSize().hidden().accessibilityHidden(true).allowsHitTesting(false)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { homeW = $0 }
         }
-        .padding(.leading, HomeTab.leading).padding(.trailing, 26).padding(.top, 8)
+        .padding(.leading, HomeTab.leading).padding(.trailing, HomeTab.trailing).padding(.top, HomeTab.top(library: libraryActive))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { total = $0 }
         // دخول المكتبة والخروج منها، وإغلاق تبويب أو تحريكه: تنزلق التبويبات إلى أماكنها
         .animation(Motion.slide, value: libraryActive)
-        .animation(Motion.slide, value: app.tabs.map(\.id))
+        .animation(Motion.slide, value: list.map(\.id))
         .background(railBg, ignoresSafeAreaEdges: [])
+    }
+
+    private func reveal(_ proxy: ScrollViewProxy) {
+        guard let id = activeId else { return }
+        // بعد قياس الشريط بعدد تبويباته الجديد
+        DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("edge-" + id) } }
     }
 }
 
@@ -298,14 +316,21 @@ private struct TabSeparator: View {
 /// قطعة واحدة عمدًا: القطع المتلاصقة تظهر بينها شعرات حين لا يكون حجم الأشرطة 100%.
 struct TabShape: Shape {
     let r: CGFloat
+    /// ما يظهر من التبويب داخل الشريط (بإحداثياته): إن وصل طرفه أثناء السحب ينتهي عنده بانحنائه نفسه، ثم ينخفض حتى يختفي.
+    var from: CGFloat = -.infinity
+    var to: CGFloat = .infinity
     /// ينزل بهذا القدر فوق البطاقة التي تحته، فلا يظهر خط بينهما.
     static let overlap: CGFloat = 1.5
     /// طول الزاوية المتصلة (كزوايا النظام) نسبةً إلى نصف قطرها.
     private static let reach: CGFloat = 1.52866
 
     func path(in rect: CGRect) -> Path {
-        let l = rect.minX, t = rect.minY, w = rect.maxX, h = rect.maxY
-        let k = max(0, min(r, (rect.height - r) / Self.reach, rect.width / 2 / Self.reach))
+        let l = max(rect.minX, from), w = min(rect.maxX, to), h = rect.maxY
+        let room = min(1, (w - l) / (2 * self.r))
+        guard room > 0 else { return Path() }
+        let t = h - rect.height * room
+        let r = min(self.r, (h - t) / 2)
+        let k = max(0, min(self.r, (h - t - r) / Self.reach, (w - l) / 2 / Self.reach))
         var p = Path()
         p.move(to: CGPoint(x: l - r, y: h + Self.overlap))
         p.addLine(to: CGPoint(x: l - r, y: h))
@@ -338,8 +363,21 @@ private struct TabItem: View {
     let home: Bool
     let activeBg: Color
     var fixedWidth: CGFloat? = nil
+    var height = HomeTab.height
+    /// عرض الشريط الذي يُسحب فيه التبويب.
+    var stripWidth: CGFloat? = nil
     let onClose: (() -> Void)?
     let onTap: () -> Void
+    static let strip = "tabStrip"
+
+    /// شكل التبويب النشط بقدر ما يظهر منه.
+    private func shape(_ fill: Color) -> some View {
+        GeometryReader { g in
+            let x = stripWidth == nil ? 0 : g.frame(in: .named(Self.strip)).minX
+            TabShape(r: HomeTab.radius, from: stripWidth == nil ? -.infinity : HomeTab.radius - x,
+                     to: stripWidth.map { $0 - HomeTab.radius - x } ?? .infinity).fill(fill)
+        }
+    }
 
     var body: some View {
         let under = active ? activeBg : (activeBg == Palette.spine ? Palette.tabRail : Palette.chromeRail)
@@ -368,7 +406,7 @@ private struct TabItem: View {
                 if onClose != nil { Spacer().frame(width: 32) }
             }
             .padding(.leading, 14).padding(.trailing, onClose == nil ? 16 : 4)
-            .frame(width: fixedWidth, height: HomeTab.height)
+            .frame(width: fixedWidth, height: height)
             .contentShape(Rectangle())
         }
         // أثر النقر: إضاءة ناعمة داخل شكل التبويب تتلاشى (بدل حدود حادة)
@@ -379,13 +417,9 @@ private struct TabItem: View {
                     .padding(.trailing, 4)
             }
         }
-        .background(
-            ZStack {
-                if active {
-                    TabShape(r: HomeTab.radius).fill(activeBg)
-                }
-            }
-        )
+        // الاسم لا يتجاوز شكل التبويب حين يُسحب إلى طرف الشريط
+        .mask { if active { shape(.black) } else { Rectangle() } }
+        .background { if active { shape(activeBg) } }
         .animation(Motion.enter, value: active)
     }
 }

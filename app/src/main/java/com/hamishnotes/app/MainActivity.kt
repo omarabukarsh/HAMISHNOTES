@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.zIndex
@@ -359,17 +360,26 @@ fun MyNotesApp() {
                 }
             }
     ) {
-        Column(Modifier.fillMaxSize()) {
-            if (c.tabStrip && !(c.focusMode && c.activeId != null)) BarScale { TabBar() }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+        // شريط التبويبات أقصر في المكتبة. مساحة الشاشات ثابتة تحت القصير، وللمستند هامش بالفرق:
+        // فالشريط والمكتبة يتحركان معًا في الرسم وحده، ولا يُعاد قياس شيء ولا ينزاح المستند
+        val strip = c.tabStrip && !(c.focusMode && c.activeId != null)
+        val density = LocalDensity.current
+        val stripPx = remember(density, UiPrefs.toolbarScale) { StripSize(density, UiPrefs.toolbarScale) }
+        val tall = androidx.compose.animation.core.animateFloatAsState(if (c.activeId == null) 0f else 1f, TabSlide, label = "stripHeight")
+        val band = if (strip) stripPx.doc - stripPx.library else 0
+        Box(Modifier.fillMaxSize()) {
+            if (strip) BarScale { TabBar(stripPx) { tall.value } }
+            Box(Modifier.fillMaxSize().padding(top = if (strip) with(density) { stripPx.library.toDp() } else 0.dp)) {
                 // الانتقال بين المكتبة والمستندات وبين التبويبات: القديم يبقى حتى يجهز الجديد (ScreenSwitch.kt)
                 val active = c.tabs.firstOrNull { it.id == c.activeId }
                 ScreenHost(Screen(active, active?.let { a -> c.tabs.firstOrNull { it.id == c.splitId && it.id != a.id } }), onShown = { c.shownTab = it.first?.id }) { sc ->
                     val first = sc.first
                     val second = sc.second
-                    if (first == null) LibraryScreen()
-                    else if (second == null || c.focusMode) key(first.id) { ReaderScreen(first) }
-                    else SplitReaders(first, second)
+                    if (first == null) Box(Modifier.fillMaxSize().graphicsLayer { translationY = kotlin.math.round(band * tall.value) }.testTag("library")) { LibraryScreen() }
+                    else Box(Modifier.fillMaxSize().background(Palette.ChromeRail).padding(top = with(density) { band.toDp() }).testTag("document")) {
+                        if (second == null || c.focusMode) key(first.id) { ReaderScreen(first) }
+                        else SplitReaders(first, second)
+                    }
                 }
             }
         }
@@ -404,8 +414,9 @@ fun MyNotesApp() {
 /** انزلاق التبويبات إلى أماكنها. */
 private val TabSlide = androidx.compose.animation.core.tween<Float>(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)
 
+/** [tall]: من ارتفاعه في المكتبة (0) إلى ارتفاعه في المستند (1)، يُقرأ وقت الرسم. */
 @Composable
-private fun TabBar() {
+private fun TabBar(px: StripSize, tall: () -> Float) {
     val c = AppController
     // المستند: التبويب النشط بلون بطاقة الأدوات ويتصل بها، والشريط بلون مكتب القراءة.
     // المكتبة: لا تبويب نشط، وتبويبها نفسه مخفي وتنزلق المستندات إلى مكانه.
@@ -424,8 +435,16 @@ private fun TabBar() {
     var libraryW by remember { mutableIntStateOf(0) }
     val libraryAlpha = androidx.compose.animation.core.animateFloatAsState(if (libraryActive) 0f else 1f, TabSlide, label = "libraryTab")
     Row(
-        Modifier.fillMaxWidth().background(railBg)
-            .padding(start = if (phone) 6.dp else LibraryTab.X, end = TOOLBAR_EDGE + TAB_R, top = 8.dp),
+        Modifier.zIndex(1f).fillMaxWidth()
+            .drawWithContent {
+                // بكسل كامل، فلا يظهر خط بينه وبين المكتبة
+                val h = px.library + kotlin.math.round((px.doc - px.library) * tall())
+                drawRect(railBg, size = size.copy(height = h))
+                // عند الدخول إلى مستند: التبويب المفتوح متصل بشريط أدواته من أول إطار، قبل أن يكتمل الارتفاع
+                clipRect(bottom = if (libraryActive) h else size.height) { this@drawWithContent.drawContent() }
+            }
+            .graphicsLayer { translationY = -STRIP_LIFT.toPx() * (1f - tall()) }
+            .padding(start = if (phone) 6.dp else LibraryTab.X, end = TOOLBAR_EDGE + TAB_R, top = STRIP_TOP),
         verticalAlignment = Alignment.Bottom
     ) {
         // «المكتبة» ثابتة في البداية؛ تبويبات المستندات بعدها تتقاسم العرض ثم تثبت وتُسحب
@@ -513,6 +532,7 @@ private fun TabBar() {
                     onClick = { if (c.activeId != s.id) c.activate(s.id) else if (c.tabTapOpensMenu(s.id)) tabMenu = true },
                     onClose = { c.closeTab(s.id) },
                     fixedWidth = tabW,
+                    foot = { STRIP_LIFT * (1f - tall()) },
                     // ما يظهر من التبويب داخل الشريط، بإحداثياته هو. القراءة في الرسم وحده: السحب لا يعيد التركيب
                     shown = { tab, edge ->
                         scroll.value; at.value; if (dragging) dragDx
@@ -707,6 +727,8 @@ private fun TabItem(
     fixedWidth: androidx.compose.ui.unit.Dp? = null,
     iconOnly: Boolean = false,
     shown: ((androidx.compose.ui.layout.LayoutCoordinates, Float) -> Offset?)? = null,
+    /** ما بين أسفل التبويب وشريط الأدوات أثناء الحركة: يمتد إليه شكله. */
+    foot: () -> androidx.compose.ui.unit.Dp = { 0.dp },
     modifier: Modifier = Modifier
 ) {
     val r = TAB_R
@@ -733,10 +755,11 @@ private fun TabItem(
                     if (!active) Modifier.clip(shape)
                     else Modifier.drawWithContent {
                         val edge = r.toPx()
+                        val h = size.height + foot().toPx()
                         val span = self[0]?.let { shown?.invoke(it, edge) }
-                        val body = tabBody(size.width, size.height, edge, span?.x ?: 0f, span?.y ?: size.width) ?: return@drawWithContent
+                        val body = tabBody(size.width, h, edge, span?.x ?: 0f, span?.y ?: size.width) ?: return@drawWithContent
                         path.rewind()
-                        body.into(path, size.height)
+                        body.into(path, h)
                         drawPath(path, bg)
                         clipPath(path) { this@drawWithContent.drawContent() }
                     }

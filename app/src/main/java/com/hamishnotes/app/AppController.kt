@@ -17,6 +17,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -1592,10 +1593,10 @@ object AppController {
             // «المتابعة من حيث توقفت»: إن أُطفئ يبدأ التطبيق من المكتبة
             val ids = if (!resumeLast) emptyList() else (prefs.getString("open", "") ?: "").split(",").filter { it.isNotBlank() }
             val active = prefs.getString("active", null)
-            // بلا تبويبات: المستند الظاهر وحده
+            // بلا تبويبات: المستند الظاهر وحده. وتبويبات كثيرة: كل واحد يُحمَّل حين يُضغط
             ids.filter { openAsTabs || it == active }.forEach { id ->
                 // المستندات المقفلة لا تُفتح تلقائيًا بعد إعادة تشغيل التطبيق
-                library.firstOrNull { it.id == id && !it.locked }?.let { openSession(it, activate = false, restoring = true) }
+                library.firstOrNull { it.id == id && !it.locked }?.let { openSession(it, activate = false, restoring = true, parked = ids.size > OPEN_ASK) }
             }
             activeId = active?.takeIf { a -> tabs.any { it.id == a } }
             libraryLoaded = true
@@ -1632,11 +1633,39 @@ object AppController {
         return now !== s && s.id != splitId && now.status is SessionStatus.Loading
     }
 
-    private fun openSession(entry: DocEntry, activate: Boolean, restoring: Boolean = false) {
+    /**
+     * «فتح المحدد»: تبويب لكل مستند بترتيبه، والأول ظاهر. البقية تُحمَّل حين يُضغط تبويبها، والمفتوح من قبل لا يتكرر.
+     * المقفلة تبقى مغلقة مع رسالة، والمستند الوحيد يُفتح كضغطة عليه.
+     */
+    fun openMany(ids: List<String>) {
+        if (ids.size == 1) { openDocument(ids[0]); return }
+        val free = ids.filter { !isLockedNow(it) }
+        val left = ids.size - free.size
+        if (free.isNotEmpty()) {
+            if (free.size > 1 && !openAsTabs) toggleOpenAsTabs()
+            if (free.size == 1) openDocument(free[0])
+            else {
+                free.forEach { id -> if (tabs.none { it.id == id }) library.firstOrNull { it.id == id }?.let { openSession(it, activate = false, parked = true) } }
+                activate(free[0])
+            }
+        }
+        if (left > 0) say(
+            if (free.isEmpty()) MsgKind.ERROR else MsgKind.TIP,
+            if (free.isEmpty()) L("المستندات المحددة مقفلة، افتح كلًا منها وحده", "These documents are locked. Open them one at a time")
+            else L("بقي $left مقفلًا دون فتح", "{1} locked {1|document was|documents were} left out", left)
+        )
+    }
+
+    private fun openSession(entry: DocEntry, activate: Boolean, restoring: Boolean = false, parked: Boolean = false) {
         val s = DocSession(entry)
+        s.parked = parked
         tabs.add(s)
         if (activate) activeId = entry.id
         scope.launch {
+            if (parked) {
+                androidx.compose.runtime.snapshotFlow { activeId == s.id || splitId == s.id || s !in tabs }.first { it }
+                s.parked = false
+            }
             if (restoring) while (mustWait(s)) delay(30)
             if (s !in tabs) return@launch
             s.load(repo.file(entry), repo)

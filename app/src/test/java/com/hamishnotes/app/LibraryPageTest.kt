@@ -11,7 +11,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -117,15 +120,18 @@ class LibraryPageTest {
         assertTrue("$seen", seen.zipWithNext().all { (a, b) -> b <= a + 0.5f && a - b < 60f })
     }
 
+    /** التبويب نفسه، لا بطاقة المستند في المكتبة. */
+    private fun tab(name: String) = rule.onNode(hasText(name) and hasAnyAncestor(hasTestTag("docTab")), useUnmergedTree = true)
+
     @Test fun aDraggedTabSwapsAndSettlesInItsPlace() {
         val first = x("Doc first"); val second = x("Doc second")
-        rule.onAllNodesWithText("Doc first")[0].performTouchInput {
+        tab("Doc first").performTouchInput {
             down(center); advanceEventTime(700); for (i in 1..20) moveBy(androidx.compose.ui.geometry.Offset(8f, 0f), 16)
         }
         rule.waitForIdle()
         assertEquals(listOf("second", "first"), c.tabs.map { it.id })
         assertEquals(first, x("Doc second"), 1f)
-        rule.onAllNodesWithText("Doc first")[0].performTouchInput { up() }
+        tab("Doc first").performTouchInput { up() }
         rule.waitForIdle()
         assertEquals(second, x("Doc first"), 1f)
     }

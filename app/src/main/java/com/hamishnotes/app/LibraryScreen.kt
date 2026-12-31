@@ -164,6 +164,7 @@ fun LibraryScreen() {
     val selecting = sel.on
     var moveMany by remember { mutableStateOf(false) }
     var shareMany by remember { mutableStateOf(false) }
+    var openMany by remember { mutableStateOf<OpenPlan?>(null) }
     var deleteMany by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
     // الرجوع أثناء التحديد يُنهيه، وداخل مجلد يصعد إلى ما فوقه والتحديد باقٍ
@@ -270,6 +271,13 @@ fun LibraryScreen() {
         val duplicateMany = { sel.looseDocs().forEach { c.duplicate(it) }; sel.end() }
         val pickedFolders = if (selecting) sel.topFolders() else emptyList()
         val pickedCount = if (selecting) pickedFolders.size + sel.looseDocs().size else 0
+        // مواضيع فارغة وحدها: لا شيء يُفتح
+        val canOpen = selecting && (sel.looseDocs().isNotEmpty() || c.library.any { e -> pickedFolders.any { inFolder(e.folder, it) } })
+        val openPicked = {
+            val plan = OpenPlan.of(pickedFolders, sel.looseDocs()) { sortDocs(it, if (c.libraryFilter == LibraryFilter.RECENT) SortMode.LAST_OPENED else c.librarySort) }
+            if (plan.asks) openMany = plan
+            else { sel.end(); c.openMany(plan.ids) }
+        }
         val dockSpace = androidx.compose.animation.core.animateDpAsState(
             SelectionDockState.space, androidx.compose.animation.core.tween(Motion.ENTER), label = "dockSpace"
         )
@@ -311,6 +319,7 @@ fun LibraryScreen() {
                             onMove = { moveMany = true },
                             onDelete = { deleteMany = true },
                             onDone = { sel.end() },
+                            onOpen = openPicked, canOpen = canOpen,
                             onShare = { shareMany = true },
                             narrow = narrow
                         )
@@ -448,6 +457,7 @@ fun LibraryScreen() {
         }
         SelectionDock(
             visible = selecting && narrow, enabled = pickedCount > 0, docsOnly = pickedFolders.isEmpty(),
+            onOpen = openPicked, canOpen = canOpen,
             onShare = { shareMany = true }, onFavorite = { favoriteMany() }, onMove = { moveMany = true },
             onDuplicate = { duplicateMany() }, onDelete = { deleteMany = true },
             modifier = Modifier.align(Alignment.BottomCenter)
@@ -511,6 +521,9 @@ fun LibraryScreen() {
         )
     }
 
+    openMany?.let { plan ->
+        OpenManyDialog(plan, onDismiss = { openMany = null }) { openMany = null; sel.end(); c.openMany(plan.ids) }
+    }
     if (shareMany) {
         val paths = sel.topFolders()
         val list = sel.looseDocs()
@@ -1491,6 +1504,8 @@ private fun SelectionBar(
     onMove: () -> Unit,
     onDelete: () -> Unit,
     onDone: () -> Unit,
+    onOpen: () -> Unit,
+    canOpen: Boolean,
     onShare: () -> Unit = {},
     narrow: Boolean = false,
     /** لا مواضيع في المحدد: «مفضلة» و«نسخة» للمستندات فقط. */
@@ -1533,6 +1548,7 @@ private fun SelectionBar(
         if (narrow) return@Row
         Spacer(Modifier.weight(1f))
         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            SelAction(R.drawable.ph_book, L("فتح", "Open"), canOpen, onOpen)
             SelAction(R.drawable.ph_export, L("مشاركة", "Share"), count > 0, onShare)
             SelAction(R.drawable.ph_star, L("مفضلة", "Favorite"), count > 0 && docsOnly, onFavorite)
             SelAction(R.drawable.ph_folder, L("نقل", "Move"), count > 0, onMove)

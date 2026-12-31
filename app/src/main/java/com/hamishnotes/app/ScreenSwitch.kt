@@ -411,7 +411,7 @@ private fun ScreenSwitcher(target: Screen, host: () -> Rect, onShown: (Screen) -
         delay(PREPARE_TABS_MS)
         note(target)
         for (t in c.tabs.toList()) {
-            if (t === now) continue
+            if (t === now || t.parked) continue
             // التبويبات المستعادة عند التشغيل تُحمَّل بعد المفتوح
             withTimeoutOrNull(20_000L) { snapshotFlow { t.status }.first { it !is SessionStatus.Loading } }
             if (t !in c.tabs || TabPictures.has(t)) continue

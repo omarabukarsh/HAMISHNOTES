@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -254,6 +255,7 @@ fun LibraryScreen() {
         }
         onDispose { KeyShortcuts.library = null }
     }
+    ExamClock.Run()
     BoxWithConstraints(Modifier.fillMaxSize().background(Lib.bg)) {
         val wide = maxWidth >= LIBRARY_WIDE
         // الهاتف فقط (أضيق من 600dp): قائمة جانبية مخفية وخطوط أصغر؛ التابلت لا يتغير
@@ -274,9 +276,19 @@ fun LibraryScreen() {
         var drawerOpen by remember { mutableStateOf(false) }
         // فوق المكتبة شريط التبويبات، أو شريط النظام إن لم يُفتح مستند
         val bar = if (c.tabStrip) Palette.TabRail else systemBarColor(ThemeState.light)
-        Row(Modifier.fillMaxSize().then(if (wide) Modifier.libraryFrame(bar) else Modifier)) {
-            if (wide) Spine()
-            Column(Modifier.weight(1f).fillMaxHeight().padding(top = if (wide) FRAME_DROP else 0.dp)) {
+        val sideOpen = wide && UiPrefs.sideOpen
+        // القائمة تنزلق والعنوان يتبعها، والشبكة تأخذ عرضها الجديد مرة واحدة: لا يُعاد ترتيب الأغلفة في كل إطار
+        val side = androidx.compose.animation.core.animateFloatAsState(
+            if (sideOpen) 1f else 0f, androidx.compose.animation.core.tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "side"
+        )
+        val sideShown by remember { androidx.compose.runtime.derivedStateOf { side.value > 0f } }
+        val gridWidth = maxWidth - if (sideOpen) SPINE_W else 0.dp
+        SideLayout(
+            if (wide) ({ side.value }) else ({ 0f }),
+            Modifier.fillMaxSize().then(if (wide) Modifier.libraryFrame(bar) { side.value } else Modifier),
+            spine = { if (wide && (sideOpen || sideShown)) Spine() }
+        ) {
+            Column(Modifier.fillMaxSize().padding(top = if (wide) FRAME_DROP else 0.dp)) {
                 androidx.compose.animation.AnimatedContent(
                     targetState = selecting,
                     transitionSpec = {
@@ -306,7 +318,7 @@ fun LibraryScreen() {
                         LibraryHeader(
                             wide, docs.size, startImport, onSelect = { sel.on = true }, onSearch = { searchOpen = true },
                             onNewMap = { showNewMap = true }, onNewCard = { showNewCard = true },
-                            phone = phone, onMenu = { drawerOpen = true }
+                            phone = phone, onMenu = { drawerOpen = true }, sideClosed = wide && !sideOpen
                         ) { showNewNote = true }
                     }
                 }
@@ -329,7 +341,11 @@ fun LibraryScreen() {
                 if (c.importing) {
                     LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = Lib.accent)
                 }
-                Box(Modifier.weight(1f).fillMaxWidth()) {
+                Box(Modifier.weight(1f).fillMaxWidth().layout { m, k ->
+                    val w = gridWidth.roundToPx()
+                    val p = m.measure(k.copy(minWidth = w, maxWidth = w))
+                    layout(k.maxWidth, p.height) { p.placeRelative(0, 0) }
+                }) {
                     when {
                         !c.libraryLoaded -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                             CircularProgressIndicator(color = Palette.NavyText)
@@ -349,7 +365,7 @@ fun LibraryScreen() {
                         )
                         else -> LazyVerticalGrid(
                             state = gridState,
-                            columns = GridCells.Adaptive(if (wide) 164.dp else if (phone) 96.dp else 140.dp),
+                            columns = GridCells.Adaptive((if (wide) 164.dp else if (phone) 96.dp else 140.dp).scaled),
                             contentPadding = remember(phone) {
                                 DockPadding(
                                     if (phone) PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp)
@@ -589,6 +605,25 @@ private fun SideLine(margin: Dp, modifier: Modifier = Modifier) =
 internal val LIBRARY_WIDE = 840.dp
 private val SPINE_W = 248.dp
 
+/** بمقياس «المجلدات والأغلفة» من المظهر. */
+private val Dp.scaled: Dp get() = this * UiPrefs.libraryScale
+
+/** القائمة الثابتة والصفحة بجانبها. [open]: من 0 (مغلقة خارج الشاشة) إلى 1، تُقرأ وقت التخطيط فقط. */
+@Composable
+private fun SideLayout(open: () -> Float, modifier: Modifier, spine: @Composable () -> Unit, page: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(contents = listOf(spine, page), modifier = modifier) { (sm, pm), k ->
+        val w = SPINE_W.roundToPx()
+        val x = kotlin.math.round(w * open()).toInt()
+        val side = sm.map { it.measure(androidx.compose.ui.unit.Constraints.fixed(w, k.maxHeight)) }
+        val body = pm.map { it.measure(androidx.compose.ui.unit.Constraints.fixed((k.maxWidth - x).coerceAtLeast(0), k.maxHeight)) }
+        layout(k.maxWidth, k.maxHeight) {
+            // القائمة أولًا: بهذا الترتيب يقرأ قارئ الشاشة
+            side.forEach { it.placeRelative(x - w, 0) }
+            body.forEach { it.placeRelative(x, 0) }
+        }
+    }
+}
+
 /** نصف قطر كل منحنيات إطار المكتبة. */
 private val FRAME_R = 22.dp
 /** ما ينزله الشريط العلوي فوق صفحة المحتوى. */
@@ -599,7 +634,6 @@ internal val FRAME_EDGE = FRAME_R * 0.70711f
 /** مقاسات شريط التبويبات فوق المكتبة والمستند. */
 internal object LibraryTab {
     val X = 26.dp
-    val H = 40.dp
 }
 
 /** خط إطار المكتبة: من حافة الشاشة، على أعلى القائمة وحول زاويتها وحتى أسفلها. */
@@ -624,9 +658,9 @@ private fun androidx.compose.ui.unit.Density.libraryLine(height: Float): android
 
 /**
  * إطار المكتبة مع القائمة الثابتة: كل المنحنيات بنصف قطر واحد. زاوية القائمة العليا من جهة الصفحة كاملة،
- * وما يلامس حافة الشاشة يظهر نصف قوسه فقط. [bar]: لون الشريط الذي فوقها.
+ * وما يلامس حافة الشاشة يظهر نصف قوسه فقط. [bar]: لون الشريط الذي فوقها. [open]: كم بقي من القائمة ظاهرًا (0..1)، تُقرأ وقت الرسم.
  */
-private fun Modifier.libraryFrame(bar: Color) = drawWithCache {
+private fun Modifier.libraryFrame(bar: Color, open: () -> Float) = drawWithCache {
     val r = FRAME_R.toPx()
     val e = FRAME_EDGE.toPx()
     val drop = FRAME_DROP.toPx()
@@ -642,8 +676,9 @@ private fun Modifier.libraryFrame(bar: Color) = drawWithCache {
         close()
     }
     val page = androidx.compose.ui.graphics.Path().apply {
-        moveTo(w - r, sh)
-        lineTo(w - r, drop)
+        // بعرض الشاشة كله وتحت القائمة: حين تُغلق تظهر زاويته اليسرى كاليمنى
+        moveTo(0f, sh)
+        arcTo(around(e, drop + r, r), 225f, 45f, false)
         arcTo(around(sw - e, drop + r, r), -90f, 45f, false)
         lineTo(sw, sh)
         close()
@@ -658,8 +693,11 @@ private fun Modifier.libraryFrame(bar: Color) = drawWithCache {
             // الشريط خلف ما فوق المنحنيات وحده
             drawRect(bar, size = androidx.compose.ui.geometry.Size(sw, drop + r))
             drawPath(page, bg)
-            drawPath(spine, side)
-            clipRect { drawPath(edge, line, style = stroke) }
+            val x = (open() - 1f) * w
+            if (x > -w) translate(left = x) {
+                drawPath(spine, side)
+                clipRect(left = -x) { drawPath(edge, line, style = stroke) }
+            }
         }
     }
 }
@@ -678,6 +716,7 @@ private fun SpineContent(width: Dp, onSelect: (() -> Unit)?) {
         Modifier.width(width).fillMaxHeight().then(if (fixed) Modifier else Modifier.background(Lib.side))
             .padding(horizontal = 16.dp, vertical = 22.dp)
     ) {
+        Box(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp)) {
             androidx.compose.foundation.Image(
                 androidx.compose.ui.res.painterResource(R.drawable.ic_logo), null, Modifier.size(42.dp)
@@ -690,6 +729,11 @@ private fun SpineContent(width: Dp, onSelect: (() -> Unit)?) {
                 )
                 Text(L("مكتبة الدراسة", "Study library"), color = Lib.muted, fontSize = 12.sp, lineHeight = 16.sp)
             }
+        }
+        // يغلق القائمة، والزر نفسه بجانب العنوان يعيدها
+        if (fixed) Box(Modifier.align(Alignment.TopEnd).offset(x = 12.dp, y = (-10).dp)) {
+            IconPlainButton(R.drawable.ph_lines, L("إغلاق القائمة", "Close the list")) { UiPrefs.changeSideOpen(false) }
+        }
         }
         if (fixed) SideLine(8.dp, Modifier.padding(top = 14.dp, bottom = 12.dp)) else Spacer(Modifier.height(22.dp))
 
@@ -776,7 +820,7 @@ private fun SpineItem(
     count: Int?,
     selected: Boolean,
     onLongClick: (() -> Unit)? = null,
-    examDays: Long? = null,
+    exam: ExamLeft? = null,
     filled: Boolean = false,
     tint: Color = Lib.text,
     /** مجلد موضوع بلونه. */
@@ -809,10 +853,10 @@ private fun SpineItem(
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, color = Lib.text
             )
         }
-        if (examDays != null) ExamBadge(examDays)
+        if (exam != null) ExamBadge(exam)
         if (count != null) Text(
             "$count", fontSize = 13.sp, color = Lib.muted, textAlign = TextAlign.End,
-            modifier = if (examDays != null) Modifier.widthIn(min = 26.dp) else Modifier
+            modifier = if (exam != null) Modifier.widthIn(min = 26.dp) else Modifier
         )
     }
 }
@@ -854,7 +898,7 @@ private fun FolderSection(scroll: androidx.compose.foundation.ScrollState) {
                 Box(Modifier.weight(1f).reorderHandle(drag, f) { menu = it }) {
                     SpineItem(
                         f, R.drawable.ph_folder, c.countIn(f), c.libraryFolder == f,
-                        onLongClick = { if (!drag.touching) menu = true }, examDays = c.daysToExam(f), folder = c.folderColor(f)
+                        onLongClick = { if (!drag.touching) menu = true }, exam = examLeftOf(f), folder = c.folderColor(f)
                     ) {
                         c.libraryFolder = f
                         c.libraryFilter = LibraryFilter.ALL
@@ -996,7 +1040,7 @@ private fun SubjectMenu(
     val c = AppController
     val act = FolderActions::run
     FolderActionMenu(
-        expanded, onDismiss, f, f, docsCountLabel(c.countIn(f)), c.daysToExam(f)?.let { examLabel(it) },
+        expanded, onDismiss, f, f, docsCountLabel(c.countIn(f)), examPill(f),
         quick = listOf(
             MenuQuick(R.drawable.ph_cards, L("البطاقات", "Cards")) { CardDeck.openDeck = f },
             MenuQuick(R.drawable.ph_export, L("مشاركة", "Share")) { act(FolderAct.SHARE, f) },
@@ -1031,76 +1075,19 @@ fun MoveFolderDialog(path: String, onDismiss: () -> Unit) {
     )
 }
 
-/** «امتحان بعد N يومًا» بكلمات قصيرة. */
-fun examLabel(days: Long): String = when (days) {
-    0L -> L("الامتحان اليوم", "Exam today")
-    1L -> L("الامتحان غدًا", "Exam tomorrow")
-    else -> L("الامتحان بعد $days يومًا", "Exam in {1} days", days)
-}
-
-/** ما بقي على الامتحان بأقصر صورة، لشارة القائمة الجانبية. */
-fun examShort(days: Long): String = when (days) {
-    0L -> L("اليوم", "Today")
-    1L -> L("غدًا", "1d")
-    else -> L("$days ي", "{1}d", days)
-}
-
 /** شارة الامتحان بجانب عدد المستندات: رمادية، وحمراء في الأيام السبعة الأخيرة. */
 @Composable
-private fun ExamBadge(days: Long) {
-    val soon = days <= 7
+private fun ExamBadge(left: ExamLeft) {
+    val soon = left.days <= 7 && !left.done
     val light = ThemeState.light
-    val full = examLabel(days)
+    val full = examLabel(left)
     Text(
-        examShort(days), fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+        examShort(left), fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1,
         color = if (soon) (if (light) Color(0xFF9C2F2C) else Color(0xFFF0A09B)) else if (light) Lib.muted else Color(0xFFA9ADB5),
         modifier = Modifier.padding(start = 8.dp).clip(RoundedCornerShape(8.dp))
             .background(if (soon) (if (light) Color(0xFFF6DEDD) else Color(0xFF3A1A1A)) else if (light) Lib.bg else Color(0xFF1A1C21))
             .padding(horizontal = 7.dp, vertical = 3.dp).semantics { contentDescription = full }
     )
-}
-
-/** اختيار موعد امتحان المادة (أو حذفه). */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-@Composable
-fun ExamDateDialog(folder: String, onDismiss: () -> Unit) {
-    val c = AppController
-    val initial = c.examDates[folder]?.let { java.time.LocalDate.ofEpochDay(it) } ?: java.time.LocalDate.now().plusWeeks(2)
-    val state = androidx.compose.material3.rememberDatePickerState(
-        initialSelectedDateMillis = initial.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
-    )
-    androidx.compose.material3.DatePickerDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(onClick = {
-                state.selectedDateMillis?.let { ms ->
-                    val day = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneOffset.UTC).toLocalDate().toEpochDay()
-                    c.setExamDate(folder, day)
-                }
-                onDismiss()
-            }) { Text(L("حفظ", "Save")) }
-        },
-        dismissButton = {
-            Row {
-                if (c.examDates.containsKey(folder)) {
-                    TextButton(onClick = { c.setExamDate(folder, null); onDismiss() }) {
-                        Text(L("حذف الموعد", "Remove date"), color = Palette.Danger)
-                    }
-                }
-                TextButton(onClick = onDismiss) { Text(L("إلغاء", "Cancel")) }
-            }
-        }
-    ) {
-        androidx.compose.material3.DatePicker(
-            state = state,
-            title = {
-                Text(
-                    L("موعد امتحان $folder", "{1} exam date", folder),
-                    modifier = Modifier.padding(start = 24.dp, end = 12.dp, top = 16.dp)
-                )
-            }
-        )
-    }
 }
 
 /** زر البطاقات الأخضر تحت العنوان: كلها، أو بطاقات موضوع ([deck]). */
@@ -1125,7 +1112,7 @@ private fun SubjectCardsButton(folder: String) {
         CardsPill(L("بطاقات الموضوع", "Topic cards"), folder)
         // موعد الامتحان في زر صغير: «موعد الامتحان» قبل تحديده، و«الامتحان بعد … يومًا» بعده
         run {
-            val days = AppController.daysToExam(folder)
+            val label = examPill(folder)
             var picking by remember { mutableStateOf(false) }
             val shape = RoundedCornerShape(20.dp)
             Spacer(Modifier.width(10.dp))
@@ -1134,11 +1121,11 @@ private fun SubjectCardsButton(folder: String) {
                     .clickable { picking = true }.padding(horizontal = 14.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                PhIcon(R.drawable.ph_timer, if (days == null) Lib.text else Lib.exam, 16.dp)
+                PhIcon(R.drawable.ph_timer, if (label == null) Lib.text else Lib.exam, 16.dp)
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    if (days == null) L("موعد الامتحان", "Exam date") else examLabel(days), fontSize = 14.sp, color = Lib.text,
-                    fontWeight = if (days == null) FontWeight.Normal else FontWeight.Bold
+                    label ?: L("موعد الامتحان", "Exam date"), fontSize = 14.sp, color = Lib.text,
+                    fontWeight = if (label == null) FontWeight.Normal else FontWeight.Bold
                 )
             }
             if (picking) ExamDateDialog(subjectOf(folder)) { picking = false }
@@ -1288,7 +1275,7 @@ private fun PhoneFolderRow(phone: Boolean, sel: LibrarySelection) {
         Modifier.fillMaxWidth().dragToSelectFolders(spots, order, sel, rowScroll).horizontalScroll(rowScroll),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        order.forEach { f -> key(f) { PageFolderTile(f, sel, spots, Modifier.width(if (phone) 84.dp else 120.dp), small = phone) } }
+        order.forEach { f -> key(f) { PageFolderTile(f, sel, spots, Modifier.width((if (phone) 84.dp else 120.dp).scaled), small = phone) } }
     }
 }
 
@@ -1405,7 +1392,7 @@ private fun SubjectChip(f: String, drag: ReorderState) {
 private fun LibraryHeader(
     wide: Boolean, shown: Int, onImport: () -> Unit, onSelect: () -> Unit, onSearch: () -> Unit,
     onNewMap: () -> Unit = {}, onNewCard: () -> Unit = {},
-    phone: Boolean = false, onMenu: () -> Unit = {}, onNewNote: () -> Unit
+    phone: Boolean = false, onMenu: () -> Unit = {}, sideClosed: Boolean = false, onNewNote: () -> Unit
 ) {
     val c = AppController
     val title = c.libraryFolder?.let { sectionOf(it).ifEmpty { it } } ?: filterTitle(c.libraryFilter)
@@ -1417,7 +1404,11 @@ private fun LibraryHeader(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (phone) 4.dp else 10.dp)) {
-            if (phone) Box(Modifier.tourAnchor("menu")) { IconPlainButton(R.drawable.ph_sidebar, L("القائمة", "Menu"), onClick = onMenu) }
+            if (phone) Box(Modifier.tourAnchor("menu")) { IconPlainButton(R.drawable.ph_lines, L("القائمة", "Menu"), onClick = onMenu) }
+            // القائمة اليسرى مغلقة: زرها بعيد قليلًا عن العنوان فلا يبدو جزءًا منه
+            if (sideClosed) Box(Modifier.width(60.dp)) {
+                Box(Modifier.offset(x = (-11).dp)) { IconPlainButton(R.drawable.ph_lines, L("إظهار القائمة", "Show the list")) { UiPrefs.changeSideOpen(true) } }
+            }
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     UnderlinedTitle(title, if (wide) 40 else if (phone) 21 else 30, modifier = Modifier.weight(1f, fill = false))
@@ -1651,7 +1642,7 @@ private fun ResumeRow(resume: DocEntry?, wide: Boolean, sel: LibrarySelection) {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            order.forEach { f -> key(f) { PageFolderTile(f, sel, spots, Modifier.width(if (wide) 150.dp else 120.dp)) } }
+            order.forEach { f -> key(f) { PageFolderTile(f, sel, spots, Modifier.width((if (wide) 150.dp else 120.dp).scaled)) } }
         }
         return
     }
@@ -1669,7 +1660,7 @@ private fun ResumeRow(resume: DocEntry?, wide: Boolean, sel: LibrarySelection) {
                 )
                 val rowScroll = rememberScrollState()
                 Row(Modifier.fillMaxWidth().dragToSelectFolders(spots, order, sel, rowScroll).horizontalScroll(rowScroll), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    order.forEach { f -> key(f) { PageFolderTile(f, sel, spots, Modifier.width(130.dp)) } }
+                    order.forEach { f -> key(f) { PageFolderTile(f, sel, spots, Modifier.width(130.dp.scaled)) } }
                 }
             }
         }
@@ -1680,9 +1671,11 @@ private fun ResumeRow(resume: DocEntry?, wide: Boolean, sel: LibrarySelection) {
             ResumeCard(resume, wide, Modifier.weight(if (wide && c.folders.isNotEmpty()) 1.25f else 1f)) { c.openDocument(resume.id) }
         }
         if (wide && c.folders.isNotEmpty()) {
-            Row(Modifier.weight(1f).dragToSelectFolders(spots, order.take(3), sel, null), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                order.take(3).forEach { f -> key(f) { PageFolderTile(f, sel, spots, Modifier.weight(1f)) } }
-                repeat((3 - c.folders.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
+            // ثلاثة مجلدات في الحجم العادي، وأكثر أو أقل حسب «المجلدات والأغلفة»
+            val fit = kotlin.math.round(3f / UiPrefs.libraryScale).toInt()
+            Row(Modifier.weight(1f).dragToSelectFolders(spots, order.take(fit), sel, null), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                order.take(fit).forEach { f -> key(f) { PageFolderTile(f, sel, spots, Modifier.weight(1f)) } }
+                repeat((fit - c.folders.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
@@ -2017,7 +2010,7 @@ internal fun formatRelative(ts: Long): String {
 /** المجلدات داخل المجلد المفتوح، ثم بطاقة «مجلد جديد». */
 @Composable
 private fun SectionFolders(subject: String, wide: Boolean, sel: LibrarySelection) {
-    val tileW = if (wide) 150.dp else 120.dp
+    val tileW = (if (wide) 150.dp else 120.dp).scaled
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             L("المجلدات", "Folders"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,

@@ -39,7 +39,7 @@ internal object FloatBar {
     /** ما يشغله الشريط من أعلى الصفحات، كما ظهر آخر مرة: المستند يُفتح في مكانه من أول إطار. */
     fun height(density: Float): Int {
         if (seen == 0) seen = prefs.getInt("float_bar", 0)
-        return if (seen > 0) seen else (60f * density * UiPrefs.toolbarScale).toInt()
+        return if (seen > 0) seen else ((FloatBar.TOP + BAR_H).value * density * UiPrefs.toolbarScale).toInt()
     }
 
     fun measured(px: Int) {
@@ -73,11 +73,11 @@ internal fun DrawScope.drawFloatBar(height: Float, at: Offset = Offset.Zero, wid
 internal fun FloatLibraryButton(label: Boolean) {
     val name = L("المكتبة", "Library")
     Row(
-        Modifier.padding(horizontal = 2.dp).height(48.dp).pressScale().clip(RoundedCornerShape(14.dp))
+        Modifier.padding(horizontal = 2.dp).height(BAR_ITEM).pressScale().clip(RoundedCornerShape(12.dp))
             .clickable { AppController.activate(null) }.padding(horizontal = if (label) 14.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        PhIcon(R.drawable.ph_books, Palette.ChromeFg, 22.dp, if (label) null else name)
+        ToolIconScale { PhIcon(R.drawable.ph_books, Palette.ChromeFg, 22.dp, if (label) null else name) }
         if (label) {
             Spacer(Modifier.width(8.dp))
             Text(name, color = Palette.ChromeFg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)

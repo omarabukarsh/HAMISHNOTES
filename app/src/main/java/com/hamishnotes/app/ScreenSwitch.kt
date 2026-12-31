@@ -252,7 +252,7 @@ internal object TabPictures {
             Same(s.annotations), Same(s.images), Same(s.texts), Same(s.notes), Same(s.tapes), Same(s.marks), Same(s.pdf?.pages),
             s.bookmarks.toList(), s.scale, s.panX, s.listState.firstVisibleItemIndex, s.listState.firstVisibleItemScrollOffset,
             s.drawerOpen, s.summaryOpen, s.searchOpen, c.nightPages, c.focusMode, c.readOnly, c.openAsTabs, ThemeState.theme,
-            I18n.lang, UiPrefs.toolbarScale, c.appContext.resources.configuration.run { listOf(screenWidthDp, screenHeightDp, densityDpi) }
+            I18n.lang, UiPrefs.toolbarScale, UiPrefs.iconScale, UiPrefs.libraryScale, UiPrefs.sideOpen, c.appContext.resources.configuration.run { listOf(screenWidthDp, screenHeightDp, densityDpi) }
         )
     }
 

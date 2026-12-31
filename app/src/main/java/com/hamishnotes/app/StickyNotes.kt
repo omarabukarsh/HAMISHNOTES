@@ -163,7 +163,7 @@ fun StickyBar() {
                 .border(if (cancelHere) 2.dp else 1.dp, if (cancelHere) Palette.Danger else Palette.BarLine, pill).clip(pill).overCover(pill).blockTouches()
         ) {
             Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp, vertical = 4.dp),
+                Modifier.height(BAR_H).horizontalScroll(rememberScrollState()).padding(horizontal = 1.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // اللون: نقرة تختاره (ثم نقرة على الصفحة)، أو ضغطة مطوّلة وسحب إلى المكان على الصفحة

@@ -728,7 +728,7 @@ class ExamWidget : BaseWidget() {
                             else DRow(vertical = Alignment.Bottom, items = listOf({ T("${e.daysLeft}", 24, WC.red, true) }, { Gap(w = 4) }, { T(dw, 14, WC.text) }))
                         }
                     },
-                    { if (geo.wide) T(WidgetData.longDate(e.date), 12, WC.sub) }
+                    { if (geo.wide) T(e.at(WidgetData.longDate(e.date)), 12, WC.sub) }
                 ))
             }
         } else {
@@ -742,7 +742,7 @@ class ExamWidget : BaseWidget() {
                 if (e.daysLeft == 0L) T(L("اليوم!", "Today!"), num * 2 / 3, WC.red, true, GlanceModifier.fillMaxWidth())
                 else DRow(GlanceModifier.fillMaxWidth(), vertical = Alignment.Bottom, items = listOf({ T("${e.daysLeft}", num, WC.red, true) }, { Gap(w = 6) }, { T(dw, 15, WC.sub) }))
                 Spacer(GlanceModifier.defaultWeight())
-                if (roomy) T(if (geo.wide) WidgetData.longDate(e.date) else WidgetData.shortDate(e.date), 12, WC.sub, modifier = GlanceModifier.fillMaxWidth())
+                if (roomy) T(if (geo.wide) e.at(WidgetData.longDate(e.date)) else e.at(WidgetData.shortDate(e.date)), 12, WC.sub, modifier = GlanceModifier.fillMaxWidth())
             }
         }
     }

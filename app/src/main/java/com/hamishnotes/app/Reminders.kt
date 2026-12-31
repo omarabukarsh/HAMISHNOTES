@@ -61,24 +61,16 @@ object Reminders {
             if (today >= goalMs) L("حققت هدف اليوم، أحسنت", "You reached today’s goal, well done")
             else L("باقي ${formatReading(goalMs - today)} لهدف اليوم", "{1} left for today’s goal", formatReading(goalMs - today))
         )
-        try {
-            val o = org.json.JSONObject(prefs.getString("exam_dates", "{}") ?: "{}")
-            val todayDay = LocalDate.now().toEpochDay()
-            var best: Pair<String, Long>? = null
-            for (k in o.keys()) {
-                val left = o.getLong(k) - todayDay
-                if (left >= 0 && (best == null || left < best.second)) best = k to left
-            }
-            best?.let { (name, left) ->
-                parts.add(
-                    when (left) {
-                        0L -> L("امتحان $name اليوم", "{1} exam is today", name)
-                        1L -> L("امتحان $name غدًا", "{1} exam is tomorrow", name)
-                        else -> L("امتحان $name بعد $left أيام", "{1} exam in {2} days", name, left)
-                    }
-                )
-            }
-        } catch (t: Throwable) {
+        nextExam(prefs)?.let { e ->
+            val name = e.subject
+            val at = e.minute?.let { clockText(context, it) }
+            parts.add(
+                when (val left = e.day - LocalDate.now().toEpochDay()) {
+                    0L -> if (at == null) L("امتحان $name اليوم", "{1} exam is today", name) else L("امتحان $name اليوم $at", "{1} exam is today at {2}", name, at)
+                    1L -> if (at == null) L("امتحان $name غدًا", "{1} exam is tomorrow", name) else L("امتحان $name غدًا $at", "{1} exam is tomorrow at {2}", name, at)
+                    else -> L("امتحان $name بعد $left أيام", "{1} exam in {2} days", name, left)
+                }
+            )
         }
         return L("وقت المذاكرة", "Study time") to parts.joinToString(L("، ", " · "))
     }

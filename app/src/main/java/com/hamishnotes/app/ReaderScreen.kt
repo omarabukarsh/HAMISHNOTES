@@ -384,7 +384,7 @@ private fun ReaderContent(s: DocSession) {
                 // رقم الصفحة في نافذة عائمة صغيرة (تُسحب، وتبهت حين لا تمرير)
                 if (!c.focusMode && !menuCovers) PageIndicator(s, pdf.count)
                 // نسبة التكبير: تظهر في الزاوية اليمنى السفلى أثناء التكبير والتصغير فقط، وتختفي بعد ثانيتين
-                ZoomPill(s, bottom = if (phone && !c.focusMode && !c.readOnly) 92.dp else 16.dp)
+                ZoomPill(s, bottom = if (phone && !c.focusMode && !c.readOnly) PHONE_DOCK_SPACE - 12.dp else 16.dp)
                 // علامات نتائج البحث على حافة الشاشة
                 SearchHitRail(s)
                 }
@@ -451,17 +451,9 @@ internal val LocalSplitPane = androidx.compose.runtime.staticCompositionLocalOf 
 /** شريط الأدوات العلوي بعرض الشاشة، وتحته شريط التصدير أثناءه. */
 @Composable
 internal fun ReaderChrome(s: DocSession, count: Int) {
-    // حجم أشرطة الأدوات (من الإعدادات): كثافة مكبّرة/مصغّرة لهذه الأشرطة فقط
-    val baseDensity = androidx.compose.ui.platform.LocalDensity.current
     // المظهر الفاتح: الشريط العلوي (تبويبات + أدوات) على لون واحد ينتهي أسفل شريط الأدوات مباشرة
     Box(if (FloatBar.on) Modifier.fillMaxWidth().onSizeChanged { FloatBar.measured(it.height) } else Modifier.fillMaxWidth().background(Palette.ChromeRail)) {
-        androidx.compose.runtime.CompositionLocalProvider(
-            androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
-                baseDensity.density * UiPrefs.toolbarScale, baseDensity.fontScale
-            )
-        ) {
-            ReaderTopBar(s, count)
-        }
+        BarScale { ReaderTopBar(s, count) }
     }
     AppController.exporting?.let { ExportStatusBar(it) }
 }
@@ -485,9 +477,9 @@ internal fun BoxScope.ReaderFloats(s: DocSession, count: Int, sides: BarSides = 
         modifier = if (phone) Modifier.align(androidx.compose.ui.AbsoluteAlignment.BottomLeft).padding(bottom = PHONE_DOCK_SPACE - 18.dp)
             else Modifier.align(androidx.compose.ui.AbsoluteAlignment.TopLeft),
         enter = fadeIn(tween(Motion.ENTER)), exit = fadeOut(tween(Motion.EXIT))
-    ) { UndoRedoWindow(s) }
+    ) { BarScale { UndoRedoWindow(s) } }
     // الهاتف: أدوات الكتابة في شريط سفلي عائم قرب الإبهام
-    if (phone && !c.focusMode && !c.readOnly && !menuCovers) PhoneDock(s, Modifier.align(Alignment.BottomCenter))
+    if (phone && !c.focusMode && !c.readOnly && !menuCovers) Box(Modifier.align(Alignment.BottomCenter)) { BarScale { PhoneDock(s) } }
     // نافذة مؤقت الدراسة العائمة (تُسحب إلى أي مكان فوق الصفحة)
     if (!c.focusMode) FloatingTimerWindow()
     // نافذة التسجيل العائمة، ومع الشاشة المقسومة تظهر مرة واحدة
@@ -563,9 +555,9 @@ private fun FloatingBarsContent(s: DocSession, count: Int, sides: BarSides, undo
     }
     val barStart = androidx.compose.animation.core.animateDpAsState(sides.start, tween(240), label = "barStart")
     val barEnd = androidx.compose.animation.core.animateDpAsState(sides.end, tween(240), label = "barEnd")
-    // نافذة التراجع في أعلى اليسار (التابلت فقط): الأشرطة لا تدخل تحتها. تُحسب بكثافة الشاشة لأن النافذة لا تتبع مقياس الأشرطة
+    // نافذة التراجع في أعلى اليسار (التابلت فقط): الأشرطة لا تدخل تحتها. تكبر وتصغر مع مقياس الأشرطة
     val undoSpace = androidx.compose.animation.core.animateIntAsState(
-        if (!isPhoneWidth() && undoWindowShown(undoFree)) with(androidx.compose.ui.platform.LocalDensity.current) { UNDO_WINDOW_SPACE.roundToPx() } else 0,
+        if (!isPhoneWidth() && undoWindowShown(undoFree)) with(androidx.compose.ui.platform.LocalDensity.current) { (UNDO_WINDOW_SPACE * UiPrefs.toolbarScale).roundToPx() } else 0,
         tween(240), label = "undoSpace"
     )
     // الإزاحة تُقرأ وقت التخطيط فقط (لا تعيد التركيب في كل إطار من حركة فتح اللوحة)
@@ -576,13 +568,7 @@ private fun FloatingBarsContent(s: DocSession, count: Int, sides: BarSides, undo
         val p = m.measure(cs.copy(minWidth = 0, maxWidth = w))
         layout(cs.maxWidth, p.height) { p.placeRelative(st, 0) }
     }) {
-                    val baseDensity = androidx.compose.ui.platform.LocalDensity.current
-                    androidx.compose.runtime.CompositionLocalProvider(
-                        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
-                            baseDensity.density * UiPrefs.toolbarScale, baseDensity.fontScale
-                        ),
-                        LocalUndoSpace provides undoSpace
-                    ) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalUndoSpace provides undoSpace) { BarScale {
                     // شريط الإدراج (الصورة … المشاركة): يفتحه السهم في شريط الأدوات
                     AnimatedVisibility(
                         visible = c.insertBarOpen && !s.searchOpen,
@@ -620,7 +606,7 @@ private fun FloatingBarsContent(s: DocSession, count: Int, sides: BarSides, undo
                         enter = Motion.barEnter,
                         exit = Motion.barExit
                     ) { TapeBar(s) }
-                    }
+                    } }
                 }
 }
 
@@ -845,12 +831,12 @@ internal fun TBtn(
     )
     // مسافة صغيرة بين كل زرين: الخلفيات المختارة لا تلتصق أبدًا
     Box(
-        Modifier.padding(horizontal = 2.dp).size(42.dp).pressScale().clip(RoundedCornerShape(12.dp))
+        Modifier.padding(horizontal = if (LocalToolBoost.current > 1f) 6.2.dp else 3.dp).size(BAR_ITEM).pressScale().clip(RoundedCornerShape(12.dp))
             .background(bg)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        content()
+        ToolIconScale { content() }
         // قفل ذهبي على الأدوات المدفوعة قبل الاشتراك
         if (locked) PremiumBadge(Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 3.dp), 13.dp)
         // خاصية مفعّلة: نقطة ذهبية صغيرة في الزاوية
@@ -884,10 +870,9 @@ private fun ChromeBtn(selected: Boolean, selectedBg: Color, onClick: () -> Unit,
         if (selected) selectedBg else Color.Transparent, tween(Motion.ENTER), label = "chromeBtn"
     )
     Box(
-        Modifier.padding(horizontal = 2.dp).size(48.dp).pressScale().clip(RoundedCornerShape(14.dp)).background(bg).clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-        content = content
-    )
+        Modifier.padding(horizontal = 6.dp).size(BAR_ITEM).pressScale().clip(RoundedCornerShape(12.dp)).background(bg).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { ToolIconScale { content() } }
 }
 
 /**
@@ -950,14 +935,14 @@ internal fun FloatingBarSlot(side: androidx.compose.ui.unit.Dp = 64.dp, content:
 /** شكل الأشرطة العائمة فوق الصفحة (القلم، الأشكال، الملاحظات، الشريط اللاصق): مستطيل بحواف ناعمة. */
 internal val BarShape = RoundedCornerShape(16.dp)
 
-/** شريط الأدوات: زاوية زر الطرف (14) + الفراغ 4، فتتوازى الخلفية المختارة مع حافة الشريط. */
+/** زاوية شريط الأدوات العلوي. */
 internal val ToolbarShape = RoundedCornerShape(18.dp)
 
 /**
- * مقاس موحّد لكل عنصر في الأشرطة: 42×42 مع 2 على كل جانب، فتكون المسافة بين أي عنصرين 4،
- * وبين العنصر وطرف الشريط 4 (الشريط نفسه حشوته 2 على الجانبين و4 فوق وتحت).
+ * مقاس موحّد لكل عنصر في الأشرطة: 40×40 مع 3 على كل جانب (الشريط نفسه حشوته 1 على الجانبين)،
+ * فيبقى بين العنصر وطرف الشريط 4 من كل جهة، وارتفاع كل شريط [BAR_H].
  */
-internal fun Modifier.barItem(): Modifier = this.padding(horizontal = 2.dp).size(42.dp)
+internal fun Modifier.barItem(): Modifier = this.padding(horizontal = 3.dp).size(BAR_ITEM)
 
 /**
  * الشريط العائم يأخذ لمساته فلا تصل إلى الصفحة تحته: وجود مستقبل لمس هنا يكفي، لأن اللمسة
@@ -1010,15 +995,10 @@ private fun CenteredBar(
     }
 }
 
-/** أزرار الأدوات أكبر قليلًا على الجهاز اللوحي (إلا في الحجم الصغير). */
+/** أيقونات الشريط العلوي أكبر قليلًا على الجهاز اللوحي وأوسع بينها. */
 @Composable
-private fun ToolScale(fitAll: Boolean, content: @Composable () -> Unit) {
-    val d0 = androidx.compose.ui.platform.LocalDensity.current
-    androidx.compose.runtime.CompositionLocalProvider(
-        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d0.density * (if (fitAll) 1f else 1.14f), d0.fontScale),
-        content = content
-    )
-}
+private fun ToolScale(content: @Composable () -> Unit) =
+    androidx.compose.runtime.CompositionLocalProvider(LocalToolBoost provides 1.14f, content = content)
 
 @Composable
 private fun ReaderTopBar(s: DocSession, count: Int) {
@@ -1046,7 +1026,7 @@ private fun ReaderTopBar(s: DocSession, count: Int) {
         Row(
             Modifier.fillMaxWidth().then(
                 if (float) Modifier.shadow(8.dp, ToolbarShape, clip = false, ambientColor = Palette.Ink, spotColor = Palette.Ink).overCover(ToolbarShape).blockTouches() else Modifier
-            ).tourAnchor("toolbar").background(Palette.ChromeBg, ToolbarShape).padding(horizontal = 2.dp, vertical = 4.dp),
+            ).tourAnchor("toolbar").background(Palette.ChromeBg, ToolbarShape).testTag("toolbar").height(BAR_H).padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val fitAll = UiPrefs.toolbarScale < 0.9f
@@ -1107,7 +1087,7 @@ private fun ReaderTopBar(s: DocSession, count: Int) {
                     }
                     if (markCount > 0) {
                         Box(
-                            Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp).size(18.dp).clip(CircleShape)
+                            Modifier.align(Alignment.TopEnd).offset(y = (-4).dp).size(18.dp).clip(CircleShape)
                                 .background(Palette.GoldDeep).border(2.dp, Palette.ChromeBg, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
@@ -1137,7 +1117,7 @@ private fun ReaderTopBar(s: DocSession, count: Int) {
                         }
                         ToolbarSep()
                         if (BuildConfig.TEST_APP) TestTag()
-                        ToolScale(fitAll) {
+                        ToolScale {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (v("bookmark")) {
                                     val marked = cur in s.bookmarks
@@ -1161,7 +1141,7 @@ private fun ReaderTopBar(s: DocSession, count: Int) {
                     }
                 },
                 center = {
-                    ToolScale(fitAll) {
+                    ToolScale {
                     val sc = rememberScrollState()
                     Row(
                         (if (fitAll) Modifier.fitWidth() else Modifier.scrollFade(sc).horizontalScroll(sc)),
@@ -1300,7 +1280,7 @@ private fun ReaderTopBar(s: DocSession, count: Int) {
                 end = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         // ملاءمة الصفحة كاملة، ونقرة ثانية تعيد ملء العرض
-                        if (v("fit")) ToolScale(fitAll) { TBtn(onClick = { s.fitHook?.invoke() }) { FitGlyph(Palette.ChromeFg) } }
+                        if (v("fit")) ToolScale { TBtn(onClick = { s.fitHook?.invoke() }) { FitGlyph(Palette.ChromeFg) } }
                         // «⋮» خيارات الصفحة والإعدادات: عند الطرف الأيمن بجوار زر الملخصات
                         ToolbarSep()
         TBtn(selected = s.pageMenuOpen, onClick = {
@@ -1322,7 +1302,7 @@ private fun ReaderTopBar(s: DocSession, count: Int) {
                                 }
                                 if (markCount > 0) {
                                     Box(
-                                        Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp).size(18.dp).clip(CircleShape)
+                                        Modifier.align(Alignment.TopEnd).offset(y = (-4).dp).size(18.dp).clip(CircleShape)
                                             .background(Palette.GoldDeep).border(2.dp, Palette.ChromeBg, CircleShape),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -1371,8 +1351,8 @@ private fun UndoRedoWindow(s: DocSession, modifier: Modifier = Modifier) {
     Row(
         modifier.absolutePadding(left = 12.dp, top = 10.dp)
             .shadow(6.dp, shape, ambientColor = Palette.Ink, spotColor = Palette.Ink)
-            .background(Palette.BarBg, shape).border(1.dp, Palette.BarLine, shape).clip(shape).overCover(shape).blockTouches()
-            .padding(horizontal = 2.dp, vertical = 2.dp),
+            .background(Palette.BarBg, shape).border(1.dp, Palette.BarLine, shape).clip(shape).overCover(shape).blockTouches().testTag("undoBar")
+            .height(BAR_H).padding(horizontal = 1.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         TBtn(enabled = canUndo, onClick = { s.undo() }) { UndoGlyph(if (canUndo) Palette.BarFg else dim) }
@@ -1406,7 +1386,7 @@ private fun InsertBar(s: DocSession, count: Int) {
                 .background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).overCover(pill).blockTouches()
         ) {
             Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp, vertical = 4.dp),
+                Modifier.height(BAR_H).horizontalScroll(rememberScrollState()).padding(horizontal = 1.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
             // الهاتف: الشريط اللاصق هنا (لا مكان له في الشريط السفلي)
@@ -1570,7 +1550,7 @@ internal fun PenBar() {
                 .background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).overCover(pill).blockTouches()
         ) {
             Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp, vertical = 4.dp),
+                Modifier.height(BAR_H).horizontalScroll(rememberScrollState()).padding(horizontal = 1.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // قلم واحد (حبر/جاف/فرشاة يُبدَّل بينها من إعداداته)، ثم الرصاص والهايلايتر.
@@ -1692,7 +1672,7 @@ private fun ColorStrip(colors: List<Color>, current: Color, onPick: (Color) -> U
     val light = ThemeState.light
     val shape = RoundedCornerShape(14.dp)
     Box(
-        Modifier.width(161.dp).height(42.dp).testTag("colorStrip")
+        Modifier.width(161.dp).height(BAR_ITEM).testTag("colorStrip")
             .then(if (light) Modifier.clip(shape).background(Palette.BarWell) else Modifier)
             .drawWithContent {
                 drawContent()
@@ -1743,7 +1723,7 @@ private fun FavPensBar(width: androidx.compose.ui.unit.Dp) {
         Modifier.padding(top = 8.dp).width(width).testTag("favBar")
             .shadow(6.dp, pill, ambientColor = Palette.Ink, spotColor = Palette.Ink)
             .background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).overCover(pill).blockTouches()
-            .padding(horizontal = 2.dp, vertical = 4.dp),
+            .height(BAR_H).padding(horizontal = 1.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (c.presets.isEmpty()) {
@@ -2120,7 +2100,7 @@ private fun ReaderSearchBar(s: DocSession) {
         Modifier.widthIn(max = 600.dp).fillMaxWidth()
             .shadow(6.dp, pill, ambientColor = Palette.Ink, spotColor = Palette.Ink)
             .background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).overCover(pill).blockTouches()
-            .height(48.dp).padding(start = 16.dp, end = 6.dp),
+            .height(BAR_H).padding(start = 16.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -5473,7 +5453,7 @@ private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.dra
 internal fun isPhoneWidth(): Boolean = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
 
 /** المسافة التي يحجزها الشريط السفلي أسفل الصفحات (حتى لا يغطي آخر صفحة). */
-internal val PHONE_DOCK_SPACE = 104.dp
+internal val PHONE_DOCK_SPACE get() = (32f + 62f * UiPrefs.toolbarScale).dp
 
 /** نصف قطر مقبض تحديد النص. */
 private val SEL_KNOB = 7.dp
@@ -5491,7 +5471,7 @@ private fun PhoneDock(s: DocSession, modifier: Modifier = Modifier) {
     LaunchedEffect(c.tool) { settingsFor = null }
     // شريط الأقلام العلوي (للتابلت) لا يُستعمل في الهاتف
     LaunchedEffect(Unit) { c.penBarOpen = false }
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(20.dp)
     val free = c.toolFree
     androidx.compose.runtime.CompositionLocalProvider(LocalOnFloatingBar provides true) {
         Box(modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 14.dp), contentAlignment = Alignment.Center) {
@@ -5499,7 +5479,7 @@ private fun PhoneDock(s: DocSession, modifier: Modifier = Modifier) {
                 Modifier.fitWidth()
                     .shadow(10.dp, shape, ambientColor = Palette.Ink, spotColor = Palette.Ink)
                     .background(Palette.BarBg, shape).border(1.dp, Palette.BarLine, shape).clip(shape).overCover(shape).blockTouches()
-                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                    .testTag("phoneDock").height(BAR_H).padding(horizontal = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val penSelected = c.tool.isPen() && free

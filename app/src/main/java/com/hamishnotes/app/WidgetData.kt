@@ -112,22 +112,18 @@ internal object WidgetData {
 
     // ---------- الامتحانات ----------
 
-    data class Exam(val subject: String, val daysLeft: Long, val date: LocalDate)
+    data class Exam(val subject: String, val daysLeft: Long, val date: LocalDate, val time: String? = null) {
+        /** التاريخ ومعه الساعة إن حُددت. */
+        fun at(date: String): String = if (time == null) date else "$date · $time"
+    }
 
-    fun nearestExam(ctx: Context): Exam? {
-        return try {
-            val o = org.json.JSONObject(prefs(ctx).getString("exam_dates", "{}") ?: "{}")
-            val today = LocalDate.now().toEpochDay()
-            var best: Exam? = null
-            for (k in o.keys()) {
-                val day = o.getLong(k)
-                val left = day - today
-                if (left >= 0 && (best == null || left < best.daysLeft)) best = Exam(k, left, LocalDate.ofEpochDay(day))
-            }
-            best
-        } catch (t: Throwable) {
-            null
-        }
+    /** الأيام الكاملة حتى ساعة الامتحان كشارة المكتبة؛ وفي آخر 24 ساعة: يوم إن كان غدًا، و0 إن كان اليوم. */
+    fun nearestExam(ctx: Context): Exam? = nextExam(prefs(ctx))?.let { e ->
+        val calendar = e.day - LocalDate.now().toEpochDay()
+        Exam(
+            e.subject, if (e.left.timed && e.left.days > 0) e.left.days else calendar.coerceIn(0, if (e.left.timed) 1 else Long.MAX_VALUE),
+            LocalDate.ofEpochDay(e.day), e.minute?.let { clockText(ctx, it) }
+        )
     }
 
     fun daysWord(n: Long): String = when {

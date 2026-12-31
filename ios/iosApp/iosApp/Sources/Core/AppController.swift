@@ -32,6 +32,7 @@ final class AppController: ObservableObject {
     /// أقسام المواد (مستوى واحد): كل قسم مسار «المادة/القسم»، وحقل folder في المستند يحمل المسار نفسه
     /// حين يكون داخل قسم. المستندات القديمة (اسم المادة فقط) تبقى كما هي.
     @Published var sections: [String] = []
+    @Published private(set) var folderColors: [String: FolderColor] = [:]
     /// المواد المفتوحة أقسامها في الشريط الجانبي.
     @Published var expandedSubjects: [String] = []
     /// داخل مجلد المادة: true = كل مستنداتها مع الأقسام، false = التي بلا قسم فقط.
@@ -229,6 +230,14 @@ final class AppController: ObservableObject {
     /// واجهة من اليسار إلى اليمين (كل اللغات غير العربية).
     var english: Bool { lang != .ar }
     @Published var toolbarScale: CGFloat = 1 { didSet { prefs.set(Double(toolbarScale), forKey: "toolbar_scale") } }
+    /// حجم أيقونات الأدوات داخل الأشرطة (لا يغيّر ارتفاعها).
+    @Published var iconScale: CGFloat = 1 { didSet { prefs.set(Double(iconScale), forKey: "tool_icon_scale") } }
+    /// حجم المجلدات والأغلفة في المكتبة.
+    @Published var coverScale: CGFloat = 1 { didSet { prefs.set(Double(coverScale), forKey: "cover_scale") } }
+    /// أصغر حجم وأكبره للثلاثة.
+    static let sizeRange: ClosedRange<CGFloat> = 0.8...1.3
+    /// القائمة اليسرى مغلقة: المكتبة بعرض الشاشة.
+    @Published var sidebarHidden = false { didSet { prefs.set(sidebarHidden, forKey: "sidebar_hidden") } }
     @Published var textScale: CGFloat = 1 { didSet { prefs.set(Double(textScale), forKey: "text_scale"); Fonts.scale = textScale } }
     @Published var nightPages = false { didSet { prefs.set(nightPages, forKey: "night_pages") } }
 
@@ -243,8 +252,8 @@ final class AppController: ObservableObject {
             }
         }
     }
-    /// شريط التبويبات ظاهر فوق الشاشات (يختفي حين يوقف المستخدم «فتح المستندات في تبويبات»).
-    var tabBarShown: Bool { openAsTabs && !tabs.isEmpty }
+    /// شريط التبويبات ظاهر فوق الشاشات، ولو بلا مستندات مفتوحة كي لا يتحرك ما تحته (يختفي حين يوقف المستخدم «فتح المستندات في تبويبات»).
+    var tabBarShown: Bool { openAsTabs }
     /// تصدير مستندات بالاسم نفسه: 0 اسأل كل مرة، 1 أبقِ الجميع بترقيم الاسم، 2 صدّر الأول فقط.
     @Published var exportSameName = 0 { didSet { prefs.set(exportSameName, forKey: "export_same_name") } }
     @Published var penDoubleTapEnabled = true { didSet { prefs.set(penDoubleTapEnabled, forKey: "pen_dbl") } }
@@ -264,6 +273,10 @@ final class AppController: ObservableObject {
     @Published var stats: [String: Int64] = [:]
     @Published var goalMinutes = 60 { didSet { prefs.set(goalMinutes, forKey: "goal_min") } }
     @Published var examDates: [String: Int] = [:] { didSet { prefs.set(examDates, forKey: "exam_dates") } }
+    /// ساعة الامتحان (دقائق من بداية اليوم) لمن حدّدها.
+    @Published var examTimes: [String: Int] = [:] { didSet { prefs.set(examTimes, forKey: "exam_times") } }
+    /// زر الامتحان داخل الموضوع يعرض تاريخه بدل ما بقي عليه (لكل المواضيع).
+    @Published var examShowDate = false { didSet { prefs.set(examShowDate, forKey: "exam_show_date") } }
     @Published var reminderOn = false
     @Published var reminderMinute = 20 * 60
     /// 0 متوقف، 1 دراسة، 2 راحة.
@@ -337,8 +350,13 @@ final class AppController: ObservableObject {
         I18n.lang = lang
         p.set(lang.rawValue, forKey: "app_lang")
         translatePick = p.string(forKey: "translate_to")
-        toolbarScale = CGFloat(p.object(forKey: "toolbar_scale") as? Double ?? 1)
-        if toolbarScale > 1.2 { toolbarScale = 1.15 } // الحجم 1.3 أُزيل: يصبح «أكبر»
+        func size(_ key: String) -> CGFloat {
+            min(Self.sizeRange.upperBound, max(Self.sizeRange.lowerBound, CGFloat(p.object(forKey: key) as? Double ?? 1)))
+        }
+        toolbarScale = size("toolbar_scale")
+        iconScale = size("tool_icon_scale")
+        coverScale = size("cover_scale")
+        sidebarHidden = p.bool(forKey: "sidebar_hidden")
         textScale = CGFloat(p.object(forKey: "text_scale") as? Double ?? 1)
         Fonts.scale = textScale
         summariesOn = p.object(forKey: "summaries_on") as? Bool ?? true
@@ -412,6 +430,9 @@ final class AppController: ObservableObject {
         pageOrder = p.stringArray(forKey: "page_order") ?? []
         expandedSubjects = p.stringArray(forKey: "expanded_subjects") ?? []
         examDates = p.dictionary(forKey: "exam_dates") as? [String: Int] ?? [:]
+        examTimes = p.dictionary(forKey: "exam_times") as? [String: Int] ?? [:]
+        examShowDate = p.bool(forKey: "exam_show_date")
+        folderColors = (p.dictionary(forKey: "folder_colors") as? [String: String] ?? [:]).compactMapValues { FolderColor(rawValue: $0) }
         goalMinutes = p.object(forKey: "goal_min") as? Int ?? 60
         studyMin = p.object(forKey: "pomo_study") as? Int ?? 25
         breakMin = p.object(forKey: "pomo_break") as? Int ?? 5
@@ -643,7 +664,18 @@ final class AppController: ObservableObject {
 
     // ======================================================== المواد
 
+    /// لون كل مجلد غيّر المستخدم لونه (الأزرق هو الأصل ولا يُحفظ). المفتاح مسار المجلد.
+    func folderColor(_ path: String) -> FolderColor { folderColors[path] ?? .blue }
+
+    func setFolderColor(_ path: String, _ c: FolderColor) {
+        folderColors[path] = c == .blue ? nil : c
+        saveFolders()
+    }
+
     func saveFolders() {
+        let known = Set(folders + sections)
+        if folderColors.contains(where: { !known.contains($0.key) }) { folderColors = folderColors.filter { known.contains($0.key) } }
+        prefs.set(folderColors.mapValues { $0.rawValue }, forKey: "folder_colors")
         prefs.set(folders, forKey: "folders")
         prefs.set(sections, forKey: "sections")
         prefs.set(pageOrder, forKey: "page_order")
@@ -656,10 +688,14 @@ final class AppController: ObservableObject {
     }
 
     @discardableResult
-    func addFolder(_ name: String) -> String? {
+    func addFolder(_ name: String, color: FolderColor = .blue) -> String? {
         let n = Self.cleanName(name)
         guard !n.isEmpty else { return nil }
-        if !folders.contains(n) { folders.append(n); saveFolders() }
+        if !folders.contains(n) {
+            folders.append(n)
+            if color != .blue { folderColors[n] = color }
+            saveFolders()
+        }
         return n
     }
 
@@ -742,6 +778,11 @@ final class AppController: ObservableObject {
             if !left && !q.isEmpty && !no.contains(q) { no.append(q) }
         }
         pageOrder = no
+        if !folderColors.isEmpty {
+            var nc = folderColors.filter { m($0.key) == nil }
+            for (p, v) in folderColors { if let q = m(p), !q.isEmpty, nc[q] == nil { nc[q] = v } }
+            folderColors = nc
+        }
         var lib = library
         for k in lib.indices { if let q = m(lib[k].folder) { lib[k].folder = q } }
         library = lib
@@ -761,9 +802,14 @@ final class AppController: ObservableObject {
         if parent.isEmpty {
             guard let i = folders.firstIndex(of: old) else { return }
             // الاسم الجديد موجود: تُدمج المادتان في واحدة بدل ظهور مادتين بالاسم نفسه
-            if folders.contains(n) { folders.remove(at: i) } else { folders[i] = n }
-            if let d = examDates.removeValue(forKey: old), examDates[n] == nil { examDates[n] = d }
+            if folders.contains(n) { folders.remove(at: i); folderColors[old] = nil } else { folders[i] = n }
+            let time = examTimes.removeValue(forKey: old)
+            if let d = examDates.removeValue(forKey: old), examDates[n] == nil {
+                examDates[n] = d
+                examTimes[n] = time
+            }
         } else if !sections.contains(old) { return }
+        else if sections.contains(path) { folderColors[old] = nil }
         remapPrefix(old, path)
         saveFolders()
         saveLibrary()
@@ -777,6 +823,8 @@ final class AppController: ObservableObject {
     func deleteFolder(_ name: String, deleteCards: Bool = false) {
         let parent = parentOf(name)
         if !parent.isEmpty {
+            // لونه لا ينتقل إلى المجلد الأب
+            folderColors[name] = nil
             remapPrefix(name, parent)
             saveFolders()
             saveLibrary()
@@ -798,6 +846,7 @@ final class AppController: ObservableObject {
         saveFolders()
         for k in library.indices where inFolder(library[k].folder, name) { library[k].folder = "" }
         examDates.removeValue(forKey: name)
+        examTimes.removeValue(forKey: name)
         if let lf = libraryFolder, inFolder(lf, name) { libraryFolder = nil }
         saveLibrary()
     }
@@ -815,7 +864,10 @@ final class AppController: ObservableObject {
         if !path.contains("/") {
             folders.removeAll { $0 == path }
             examDates.removeValue(forKey: path)
+            examTimes.removeValue(forKey: path)
         }
+        // مجلد بالاسم نفسه هناك: يُدمجان ويبقى لونه
+        if folders.contains(dest) || sections.contains(dest) { folderColors[path] = nil }
         if newParent.isEmpty { if !folders.contains(dest) { folders.append(dest) } } else { ensurePath(newParent) }
         if dest.contains("/") && !sections.contains(dest) { sections.append(dest) }
         remapPrefix(path, dest)
@@ -1034,7 +1086,7 @@ final class AppController: ObservableObject {
     private func folderSnapshot() -> () -> Void {
         let snapFolders = folders, snapSections = sections, snapExpanded = expandedSubjects, snapOrder = pageOrder
         let snapDocs = Dictionary(library.map { ($0.id, $0.folder) }, uniquingKeysWith: { a, _ in a })
-        let snapExam = examDates
+        let snapExam = examDates, snapTimes = examTimes, snapColors = folderColors
         let snapLib = libraryFolder
         let snapCards = cards
         return { [weak self] in
@@ -1047,6 +1099,8 @@ final class AppController: ObservableObject {
             for k in lib.indices { if let f = snapDocs[lib[k].id], lib[k].folder != f { lib[k].folder = f } }
             self.library = lib
             self.examDates = snapExam
+            self.examTimes = snapTimes
+            self.folderColors = snapColors
             self.libraryFolder = snapLib
             // البطاقات كما كانت (المحذوفة منها ترجع، وما أُضيف بعد الحذف يبقى)
             let snapIds = Set(snapCards.map { $0.id })
@@ -1777,24 +1831,32 @@ final class AppController: ObservableObject {
         return local.date(from: DateComponents(year: c.year, month: c.month, day: c.day)) ?? Date(timeIntervalSince1970: Double(n) * 86400)
     }
 
-    func setExamDate(_ folder: String, _ date: Date?) {
+    /// minute: ساعة الامتحان بالدقائق من بداية اليوم، أو nil لموعد بلا ساعة.
+    func setExamDate(_ folder: String, _ date: Date?, minute: Int? = nil) {
+        examTimes[folder] = date == nil ? nil : minute
         if let d = date { examDates[folder] = Self.civilDay(d) }
         else { examDates.removeValue(forKey: folder) }
+        WidgetBridge.update(force: true)
+    }
+
+    /// ما بقي على امتحان الموضوع؛ nil = بلا موعد أو مضى يومه.
+    func examLeft(_ folder: String, now: Date = Date()) -> ExamLeft? {
+        examDates[folder].flatMap { ExamClock.left(day: $0, minute: examTimes[folder], now: now) }
+    }
+
+    /// تاريخ الامتحان، وساعته إن حُددت: «Tue, 5 Jan, 14:00».
+    func examDateText(_ folder: String) -> String? {
+        guard let d = examDate(folder) else { return nil }
+        let f = DateFormatter()
+        f.locale = I18n.locale
+        f.calendar = Calendar(identifier: .gregorian)
+        f.setLocalizedDateFormatFromTemplate("EEEdMMM")
+        return WidgetBridge.latinDigits(f.string(from: d)) + (examTimes[folder].map { L("، ", ", ") + ExamClock.timeText($0) } ?? "")
     }
 
     func examDate(_ folder: String) -> Date? {
         examDates[folder].map { Self.date(civilDay: $0) }
     }
-
-    func daysToExam(_ folder: String) -> Int? {
-        guard let d = examDate(folder) else { return nil }
-        let cal = Calendar.current
-        let n = cal.dateComponents([.day], from: cal.startOfDay(for: Date()), to: cal.startOfDay(for: d)).day ?? 0
-        return n < 0 ? nil : n
-    }
-
-    /// موعد الامتحان محفوظ لكنه مضى.
-    func examPassed(_ folder: String) -> Bool { examDate(folder) != nil && daysToExam(folder) == nil }
 
     func pagesLeft(_ folder: String) -> Int {
         library.filter { inFolder($0.folder, folder) && !$0.isMap }.reduce(0) { $0 + max(0, $1.pageCount - ($1.lastPage + 1)) }

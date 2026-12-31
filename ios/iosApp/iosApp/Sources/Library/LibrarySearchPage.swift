@@ -125,7 +125,7 @@ struct LibrarySearchPage: View {
             dismiss()
         } label: {
             HStack(spacing: 12) {
-                SmallFolderIcon(section: f.contains("/"), size: 26)
+                SmallFolderIcon(section: f.contains("/"), color: app.folderColor(f), size: 26)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(highlighted(leafOf(f), query)).font(Fonts.sans(15, .bold)).foregroundColor(Lib.text).lineLimit(1)
                     if f.contains("/") { Text(folderLabel(parentOf(f))).font(Fonts.sans(12)).foregroundColor(Lib.muted).lineLimit(1) }

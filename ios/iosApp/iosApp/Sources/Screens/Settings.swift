@@ -371,15 +371,35 @@ struct SettingsView: View {
                 }
                 .padding(14)
             }
-            GroupLabel(L("الأحجام", "Sizes"))
-            SettingsGroup {
-                // صغير، متوسط (جديد بين الصغير والكبير)، كبير (المتوسط السابق)، أكبر
-                let bars: [CGFloat] = [0.85, 0.92, 1, 1.15]
-                GroupRow(icon: "ph_sliders", color: TileGray, title: L("حجم شريط الأدوات", "Toolbar size")) {
-                    Segmented(options: [L("صغير", "S"), L("عادي", "M"), L("كبير", "L"), L("أكبر", "XL")],
-                              selected: bars.firstIndex { abs($0 - app.toolbarScale) < 0.01 } ?? 1) { app.toolbarScale = bars[$0] }
+            HStack(alignment: .lastTextBaseline) {
+                GroupLabel(L("الأشرطة", "Toolbars"))
+                Spacer()
+                let changed = app.toolbarScale != 1 || app.iconScale != 1 || app.coverScale != 1
+                Button {
+                    withAnimation(Motion.soft) { app.toolbarScale = 1; app.iconScale = 1; app.coverScale = 1 }
+                } label: {
+                    Text(L("إعادة الأحجام", "Reset sizes")).font(Fonts.sans(13, .bold)).foregroundColor(Palette.navy)
+                        .padding(.horizontal, 6).padding(.vertical, 6).contentShape(Rectangle())
                 }
+                .buttonStyle(PressScale())
+                .disabled(!changed).opacity(changed ? 1 : 0.35)
+            }
+            SettingsGroup {
+                BarsPreview().padding(12)
+                SizeSlider(icon: "ph_sliders", color: TileGray, title: L("حجم الأشرطة", "Bars size"),
+                           desc: L("التبويبات وشريط الأدوات وشريط القلم والتراجع معًا", "Tabs, toolbar, pen bar and undo together"), value: $app.toolbarScale)
                 GroupDivider()
+                SizeSlider(icon: "ph_pen", color: TileBlue, title: L("أيقونات الأدوات", "Tool icons"),
+                           desc: L("بلا تغيير ارتفاع الأشرطة", "Without changing the height of the bars"), value: $app.iconScale)
+            }
+            GroupLabel(L("المكتبة", "Library"))
+            SettingsGroup {
+                CoversPreview().padding(12)
+                SizeSlider(icon: "ph_grid", color: TileGreen, title: L("المجلدات والأغلفة", "Folders and covers"),
+                           desc: L("الأصغر يعرض أكثر في كل سطر", "Smaller shows more in each row"), value: $app.coverScale)
+            }
+            GroupLabel(L("النص", "Text"))
+            SettingsGroup {
                 let texts: [CGFloat] = [0.9, 1, 1.15, 1.3]
                 GroupRow(icon: "ph_text", color: TilePurple, title: L("حجم الكتابة", "Text size")) {
                     Segmented(options: [L("أ", "Aa"), L("أ", "Aa"), L("أ", "Aa"), L("أ", "Aa")],
@@ -615,6 +635,44 @@ private struct SettingsGroup<C: View>: View {
         VStack(spacing: 0) { content() }
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Palette.surface))
             .roundedBorder(Color(hex: 0xFFF1EEE7), radius: 16)
+    }
+}
+
+/// سطر حجم: اسمه وشرحه ونسبته، وتحته خط السحب بعلامة عند 100%.
+private struct SizeSlider: View {
+    let icon: String
+    let color: Color
+    let title: String
+    let desc: String
+    @Binding var value: CGFloat
+
+    var body: some View {
+        let r = AppController.sizeRange
+        let pct = "\(Int((value * 100).rounded()))%"
+        VStack(spacing: 4) {
+            HStack(spacing: 12) {
+                IconTile(icon: icon, color: color, size: 32)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(Fonts.sans(14, .bold)).foregroundColor(Palette.textPrimary)
+                    Text(desc).font(Fonts.sans(12)).foregroundColor(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Text(pct).font(Fonts.sans(15, .bold)).foregroundColor(Palette.navy).monospacedDigit()
+            }
+            DrawnSlider(value: Binding(get: { Double(value) }, set: { value = CGFloat(($0 * 100).rounded() / 100) }),
+                        range: Double(r.lowerBound)...Double(r.upperBound), step: 0.05, spoken: pct)
+                .accessibilityLabel(title)
+                .background {
+                    // علامة الحجم الأصلي
+                    GeometryReader { g in
+                        let f = (1 - r.lowerBound) / (r.upperBound - r.lowerBound)
+                        RoundedRectangle(cornerRadius: 1).fill(Palette.textSecondary.opacity(0.6)).frame(width: 2, height: 14)
+                            .position(x: 14 + f * (g.size.width - 28), y: g.size.height / 2)
+                    }
+                }
+                .padding(.leading, 44)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 11)
     }
 }
 

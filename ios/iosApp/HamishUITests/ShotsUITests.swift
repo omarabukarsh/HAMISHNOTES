@@ -1007,4 +1007,87 @@ final class ShotsUITests: XCTestCase {
             a.terminate()
         }
     }
+
+    /// القائمة الجانبية تُغلق وتعود، ولون المجلد، ونافذة الامتحان بالساعة، وحجم الأشرطة.
+    func testTenEdits() {
+        func el(_ a: XCUIApplication, _ id: String) -> XCUIElement { a.descendants(matching: .any).matching(identifier: id).firstMatch }
+        func button(_ a: XCUIApplication, _ label: String) -> XCUIElement { a.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch }
+        for tag in ["", "-dark"] {
+            let a = launch("liball", ["-hamishEnglish", tag.isEmpty ? "-hamishLight" : "-hamishDark", "-hamishTab", "-open_as_tabs", "YES"])
+            let side = el(a, "order-side-Pharmacology")
+            XCTAssertTrue(side.waitForExistence(timeout: 25))
+            sleep(4)
+            XCTAssertFalse(button(a, "Library").exists && button(a, "Library").isHittable, "تبويب المكتبة ظاهر داخلها")
+            XCTAssertTrue(button(a, "Settings").isHittable, "لا زر إعدادات في أعلى الصفحة")
+            XCTAssertTrue(button(a, "All cards").isHittable, "لا زر كل البطاقات")
+            // إغلاق القائمة وإعادتها
+            el(a, "sidebar-toggle").tap()
+            sleep(1)
+            save("420-side-closed" + tag)
+            XCTAssertFalse(side.exists && side.isHittable, "القائمة لم تُغلق")
+            el(a, "sidebar-toggle").tap()
+            XCTAssertTrue(side.waitForExistence(timeout: 3), "القائمة لم تعد")
+            sleep(1)
+            // لون المجلد من قائمته
+            el(a, "folder-menu-Pharmacology").tap()
+            XCTAssertTrue(el(a, "folder-color-GREEN").waitForExistence(timeout: 4), "لا ألوان في القائمة")
+            el(a, "folder-color-GREEN").tap()
+            sleep(1)
+            save("421-color-menu" + tag)
+            XCTAssertTrue(el(a, "folder-color-GREEN").isSelected, "اللون لم يُختر")
+            a.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: a.frame.width - 30, dy: a.frame.height - 30)).tap()
+            sleep(1)
+            save("422-colored" + tag)
+            // موعد الامتحان
+            side.tap()
+            let exam = el(a, "exam-button")
+            XCTAssertTrue(exam.waitForExistence(timeout: 5))
+            exam.tap()
+            let time = el(a, "exam-time")
+            XCTAssertTrue(time.waitForExistence(timeout: 5), "نافذة الامتحان لم تُفتح")
+            sleep(1)
+            XCTAssertEqual(time.label, "Add time")
+            save("423-exam-new" + tag)
+            time.tap()
+            sleep(1)
+            save("424-exam-wheel" + tag)
+            XCTAssertNotEqual(time.label, "Add time")
+            let wheels = a.pickerWheels
+            XCTAssertGreaterThanOrEqual(wheels.count, 2, "العجلة لم تظهر")
+            if wheels.count > 0 { wheels.element(boundBy: 0).swipeUp() }
+            sleep(1)
+            time.tap()
+            sleep(1)
+            save("425-exam-time" + tag)
+            button(a, "Next month").tap()
+            sleep(1)
+            save("426-exam-next" + tag)
+            el(a, "exam-save").tap()
+            sleep(1)
+            XCTAssertTrue(exam.label.contains("Exam in"), "زر الموضوع: \(exam.label)")
+            save("427-exam-saved" + tag)
+            exam.tap()
+            XCTAssertTrue(time.waitForExistence(timeout: 5))
+            sleep(1)
+            button(a, "Exam date").tap()
+            time.tap()
+            sleep(1)
+            el(a, "exam-no-time").tap()
+            sleep(1)
+            XCTAssertEqual(time.label, "Add time", "الساعة لم تُحذف")
+            el(a, "exam-save").tap()
+            sleep(1)
+            XCTAssertFalse(exam.label.contains("Exam in"), "الزر لا يعرض التاريخ: \(exam.label)")
+            save("428-exam-date" + tag)
+            // المستند ثم المكتبة: التبويبات تنزلق
+            button(a, "demo").tap()
+            XCTAssertTrue(button(a, "Library").waitForExistence(timeout: 8), "لا تبويب مكتبة في المستند")
+            sleep(3)
+            save("429-doc" + tag)
+            button(a, "Library").tap()
+            sleep(2)
+            save("430-back" + tag)
+            a.terminate()
+        }
+    }
 }

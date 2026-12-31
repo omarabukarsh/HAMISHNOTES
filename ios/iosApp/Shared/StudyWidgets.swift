@@ -23,10 +23,9 @@ struct StudyBoardEntry: TimelineEntry {
     var date = Date()
     var en = false
     // الامتحان
-    var examSubject = ""
-    var examDays = -1
-    var examLong = ""
-    var examShort = ""
+    var exams: [WExam] = []
+    /// أقرب امتحان في وقت هذا العرض، وما بقي عليه.
+    var exam: (WExam, ExamLeft)? { WExam.nearest(exams, now: date) }
     // المراجعة
     var cards: [WReviewCard] = []
     var index = 0
@@ -48,10 +47,7 @@ struct StudyBoardEntry: TimelineEntry {
         var e = StudyBoardEntry()
         I18n.readWidget(d)
         e.en = d?.bool(forKey: "w_en") ?? false
-        e.examSubject = d?.string(forKey: "w_exam_subject") ?? ""
-        e.examDays = d?.object(forKey: "w_exam_days") as? Int ?? -1
-        e.examLong = d?.string(forKey: "w_exam_long") ?? ""
-        e.examShort = d?.string(forKey: "w_exam_short") ?? ""
+        e.exams = WExam.load(d)
         e.cards = ((d?.array(forKey: "w_rev_cards") as? [[String]]) ?? []).compactMap { a in
             a.count >= 4 ? WReviewCard(id: a[0], front: a[1], back: a[2], subject: a[3]) : nil
         }
@@ -75,10 +71,9 @@ struct StudyBoardEntry: TimelineEntry {
     static func sample(_ en: Bool = false) -> StudyBoardEntry {
         var e = StudyBoardEntry()
         e.en = en
-        e.examSubject = en ? "Pharmacology" : "علم الأدوية"
-        e.examDays = 12
-        e.examLong = en ? "Sunday, 3 January" : "الأحد 3 يناير"
-        e.examShort = en ? "3 Jan" : "3 يناير"
+        let today = Int((Date().timeIntervalSince1970 + Double(TimeZone.current.secondsFromGMT())) / 86400)
+        e.exams = [WExam(subject: en ? "Pharmacology" : "علم الأدوية", day: today + 12, minute: nil,
+                         long: en ? "Sunday, 3 January" : "الأحد 3 يناير", short: en ? "3 Jan" : "3 يناير")]
         e.cards = [
             WReviewCard(id: "1", front: en ? "Which antibiotics inhibit cell wall synthesis?" : "ما المضادات الحيوية التي تثبط بناء الجدار الخلوي؟",
                         back: en ? "β-lactams (penicillins, cephalosporins) and vancomycin" : "البيتا لاكتام (البنسلينات والسيفالوسبورينات) والفانكومايسين",
@@ -143,7 +138,10 @@ struct StudyBoardProvider: TimelineProvider {
         // بعد منتصف الليل يتغير عدّاد الامتحان والخريطة
         let cal = Calendar.current
         let midnight = cal.startOfDay(for: cal.date(byAdding: .day, value: 1, to: Date()) ?? Date()).addingTimeInterval(60)
-        completion(Timeline(entries: [.load()], policy: .after(min(midnight, Date().addingTimeInterval(30 * 60)))))
+        let now = StudyBoardEntry.load()
+        // العدّاد يتغير في وقته تمامًا (ساعة الامتحان، ثم كل ساعة في آخر يوم) ولو تأخر تحديث النظام
+        let later = WExam.changes(now.exams, now: now.date).prefix(40).map { t in var e = now; e.date = t; return e }
+        completion(Timeline(entries: [now] + later, policy: .after(min(midnight, Date().addingTimeInterval(30 * 60)))))
     }
 }
 
@@ -267,14 +265,22 @@ struct ExamSoonView: View {
     var body: some View {
         let en = e.en
         VStack(alignment: .leading, spacing: 0) {
-            if e.examDays < 0 {
+            if let (x, left) = e.exam {
+                exam(x, left, en)
+            } else {
                 Spacer(minLength: 0)
                 WBadge(icon: "bookmark.fill", tint: WX.red(s), bg: WX.redBg(s), size: 40)
                 Text(T("لا امتحانات قريبة", "No upcoming exams", en)).font(.system(size: family == .systemSmall ? 14 : 17, weight: .bold))
                     .foregroundColor(WX.fg(s)).lineLimit(2).padding(.top, 10)
                 Text(T("أضف موعدًا من المكتبة", "Add a date in the library", en)).font(.system(size: 12)).foregroundColor(WX.muted(s)).lineLimit(2)
                 Spacer(minLength: 0)
-            } else {
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(WFrame(en: en, url: "hamish://open"))
+    }
+
+    @ViewBuilder private func exam(_ x: WExam, _ left: ExamLeft, _ en: Bool) -> some View {
                 HStack(spacing: 8) {
                     WBadge(icon: "bookmark.fill", tint: WX.red(s), bg: WX.redBg(s), size: 30)
                     if family != .systemSmall {
@@ -282,30 +288,44 @@ struct ExamSoonView: View {
                     }
                     Spacer(minLength: 0)
                     if family != .systemSmall {
-                        Text(e.examLong).font(.system(size: 12, weight: .semibold)).foregroundColor(WX.muted(s)).lineLimit(1)
+                        Text(x.long).font(.system(size: 12, weight: .semibold)).foregroundColor(WX.muted(s)).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 0)
-                Text(e.examSubject).font(.system(size: family == .systemSmall ? 15 : 18, weight: .bold)).foregroundColor(WX.fg(s)).lineLimit(1)
-                if e.examDays == 0 {
-                    Text(T("اليوم!", "Today!", en)).font(.system(size: family == .systemSmall ? 30 : 38, weight: .heavy, design: .rounded)).foregroundColor(WX.red(s))
-                } else {
-                    HStack(alignment: .lastTextBaseline, spacing: 6) {
-                        Text("\(e.examDays)").font(.system(size: family == .systemSmall ? 44 : 52, weight: .heavy, design: .rounded)).foregroundColor(WX.red(s))
-                        Text(e.examDays == 1 ? T("غدًا", "tomorrow", en) : StudyBoard.daysWord(e.examDays, en))
-                            .font(.system(size: 15, weight: .semibold)).foregroundColor(WX.muted(s))
-                    }
+                Text(x.subject).font(.system(size: family == .systemSmall ? 15 : 18, weight: .bold)).foregroundColor(WX.fg(s)).lineLimit(1)
+                switch left {
+                case .today: word(T("اليوم!", "Today!", en), WX.red(s))
+                case .done: word(T("انتهى", "Done", en), WX.muted(s))
+                case .days(let n): count(n, StudyBoard.daysWord(n, en))
+                case .tomorrow: count(1, T("غدًا", "tomorrow", en))
+                case .hours(let n): count(n, T("ساعة", "h", en))
+                case .minutes(let n): count(n, T("دقيقة", "min", en))
                 }
                 Spacer(minLength: 0)
                 if family == .systemSmall {
-                    Text(e.examShort).font(.system(size: 12)).foregroundColor(WX.muted(s))
+                    Text(x.short).font(.system(size: 12)).foregroundColor(WX.muted(s)).lineLimit(1)
                 } else {
-                    WBar(frac: 1 - Double(min(e.examDays, 30)) / 30, color: WX.red(s), height: 5)
+                    WBar(frac: 1 - Double(min(days(left), 30)) / 30, color: WX.red(s), height: 5)
                 }
-            }
+    }
+
+    private func days(_ l: ExamLeft) -> Int {
+        switch l {
+        case .days(let n): return n
+        case .tomorrow: return 1
+        default: return 0
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(WFrame(en: en, url: "hamish://open"))
+    }
+
+    private func word(_ t: String, _ c: Color) -> some View {
+        Text(t).font(.system(size: family == .systemSmall ? 30 : 38, weight: .heavy, design: .rounded)).foregroundColor(c)
+    }
+
+    private func count(_ n: Int, _ unit: String) -> some View {
+        HStack(alignment: .lastTextBaseline, spacing: 6) {
+            Text("\(n)").font(.system(size: family == .systemSmall ? 44 : 52, weight: .heavy, design: .rounded)).foregroundColor(WX.red(s))
+            Text(unit).font(.system(size: 15, weight: .semibold)).foregroundColor(WX.muted(s))
+        }
     }
 }
 

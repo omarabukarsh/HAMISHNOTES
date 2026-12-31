@@ -119,7 +119,7 @@ private struct ReaderContent: View {
                 if !hasChrome { Color.clear.frame(height: barTop).allowsHitTesting(false) }
                 if !app.focusMode && hasChrome {
                     ReaderTopBar(session: s, sheet: $sheet)
-                        .scaleEffect(app.toolbarScale, anchor: .top)
+                        .barScaled(app.toolbarScale)
                         // خلف بطاقة الأدوات وحولها: نفس كحلي شريط الحالة والتبويبات (مثل أندرويد)
                         .frame(maxWidth: .infinity)
                         .background(alignment: .top) {
@@ -363,9 +363,9 @@ private struct ReaderContent: View {
                         PenBar(sheet: $sheet, undoShown: undoShown).padding(.top, 10).transition(.barExpand)
                     }
                     // كل شريط يتمدد من الأعلى ويدفع ما تحته بنعومة (Motion.barEnter/barExit في أندرويد)
-                    if app.shapeActive && !app.lassoActive { FloatingBarSlot(undo: undoShown, scale: app.toolbarScale) { ShapeBar() }.padding(.top, 10).transition(.barExpand) }
-                    if app.stickyActive { FloatingBarSlot(undo: undoShown, scale: app.toolbarScale) { StickyBar(session: s) }.padding(.top, 10).transition(.barExpand) }
-                    if app.tapeActive { FloatingBarSlot(undo: undoShown, scale: app.toolbarScale) { TapeBar(session: s) }.padding(.top, 10).transition(.barExpand) }
+                    if app.shapeActive && !app.lassoActive { FloatingBarSlot(undo: undoShown) { ShapeBar() }.padding(.top, 10).transition(.barExpand) }
+                    if app.stickyActive { FloatingBarSlot(undo: undoShown) { StickyBar(session: s) }.padding(.top, 10).transition(.barExpand) }
+                    if app.tapeActive { FloatingBarSlot(undo: undoShown) { TapeBar(session: s) }.padding(.top, 10).transition(.barExpand) }
                 }
             }
             // عرض ثابت بعرض الشاشة: كان عرض الحاوية يتغير من صفر (في الوسط) إلى العرض الكامل مع الحركة،
@@ -373,7 +373,7 @@ private struct ReaderContent: View {
             // هامش 10 فوق كل شريط جزء منه (كما في أندرويد: padding(top = 10.dp) داخل الشريط)،
             // فيُكشف مع الشريط ويظهر الشريط بعده بلحظة، وبين شريطين متتاليين 10 أيضًا
             .frame(maxWidth: .infinity, alignment: .top)
-            .scaleEffect(app.toolbarScale, anchor: .top)
+            .barScaled(app.toolbarScale)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             // تتوسط المساحة المتبقية للصفحة فقط: لا تظهر فوق لوحة الصفحات أو الملخصات أو خيارات الصفحة
             .padding(.leading, s.drawerOpen ? PagesDrawer.width + 12 : 0)
@@ -402,7 +402,7 @@ private struct ReaderContent: View {
                 UndoRedoWindow(session: s)
                     .environment(\.layoutDirection, .leftToRight)
                     .padding(.leading, 12).padding(.top, 10)
-                    .scaleEffect(app.toolbarScale, anchor: .topLeading)
+                    .barScaled(app.toolbarScale)
                     .transition(.opacity)
             }
         }
@@ -488,7 +488,7 @@ private struct ReaderTopBar: View {
         // أدوات الكتابة في منتصف الشريط تمامًا، و«⌄» الإدراج آخرها دائمًا.
         let fitAll = app.toolbarScale < 0.9
         CenteredBar {
-            startGroup.environment(\.chromeScale, fitAll ? 1 : 1.14)
+            startGroup.environment(\.chromeScale, 1.14)
             Group {
                 if fitAll {
                     // الحجم الصغير (الإعدادات ← المظهر): كل الأدوات في سطر واحد بلا تمرير، تصغر لتتسع
@@ -509,10 +509,10 @@ private struct ReaderTopBar: View {
                     }
                 }
             }
-            .environment(\.chromeScale, fitAll ? 1 : 1.14)
+            .environment(\.chromeScale, 1.14)
             endGroup
         }
-        .padding(.horizontal, 2).padding(.vertical, 4)
+        .padding(.horizontal, 2).frame(height: Chrome.bar)
         .background(RoundedRectangle(cornerRadius: Chrome.toolbarRadius, style: .continuous).fill(Palette.chromeBg)
             .shadow(color: .black.opacity(app.openAsTabs ? 0 : 0.24), radius: 7, y: 3))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cardWidth = $0 }
@@ -532,10 +532,10 @@ private struct ReaderTopBar: View {
             if !app.openAsTabs && s.id == app.focusId {
                 Button { app.activate(nil) } label: {
                     HStack(spacing: 7) {
-                        PhIcon("ph_books_fill", Palette.chromeFg, 20)
+                        PhIcon("ph_books_fill", Palette.chromeFg, 20).modifier(ToolIconSize())
                         if cardWidth >= 1000 { Text(L("المكتبة", "Library")).font(Fonts.sans(14, .bold)).foregroundColor(Palette.chromeFg).lineLimit(1).fixedSize() }
                     }
-                    .padding(.horizontal, 12).frame(minWidth: 48).frame(height: 48).contentShape(Rectangle())
+                    .padding(.horizontal, 12).frame(minWidth: 48).frame(height: Chrome.bar).contentShape(Rectangle())
                 }
                 .buttonStyle(PressScale())
                 .accessibilityLabel(L("المكتبة", "Library"))
@@ -569,7 +569,7 @@ private struct ReaderTopBar: View {
         HStack(spacing: 0) {
             if v("fit") {
                 TBtn(action: { s.fitHook?() }) { PhIcon("ph_fit", Palette.chromeFg, 22, L("ملاءمة الصفحة", "Fit page")) }
-                    .environment(\.chromeScale, app.toolbarScale < 0.9 ? 1 : 1.14)
+                    .environment(\.chromeScale, 1.14)
             }
             ToolbarSep()
             moreButton
@@ -592,7 +592,7 @@ private struct ReaderTopBar: View {
                         Text(n > 99 ? "99" : "\(n)").font(Fonts.sans(9, .bold)).foregroundColor(Palette.chromeOnChip)
                             .frame(width: 18, height: 18).background(Circle().fill(Palette.chromeChip))
                             .overlay(Circle().stroke(Palette.chromeBg, lineWidth: 2))
-                            .offset(x: 4, y: -4)
+                            .offset(x: 2, y: 2)
                     }
                 }
             }
@@ -708,9 +708,10 @@ private struct ReaderTopBar: View {
     /// زر على طرف بطاقة الأدوات: مربع بحواف ناعمة بدل الدائرة العائمة.
     private func chromeButton<C: View>(on: Bool, bg: Color, action: @escaping () -> Void, @ViewBuilder content: () -> C) -> some View {
         Button(action: action) {
-            content()
-                .frame(width: 48, height: 48)
+            content().modifier(ToolIconSize())
+                .frame(width: Chrome.chip, height: Chrome.chip)
                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(on ? bg : Color.clear))
+                .frame(width: 44, height: Chrome.bar)
                 .contentShape(Rectangle())
                 .padding(.horizontal, 2)
                 .animation(Motion.enter, value: on)
@@ -763,7 +764,7 @@ private struct PenBar: View {
     @State private var barWidth: CGFloat = 0
 
     var body: some View {
-        FloatingBarSlot(undo: undoShown, scale: app.toolbarScale) {
+        FloatingBarSlot(undo: undoShown) {
             VStack(spacing: 8) {
                 // كبسولة عائمة في المنتصف بقدر أدواتها (كما في أندرويد)، وتتمرر فقط إن لم تتسع الشاشة
                 ViewThatFits(in: .horizontal) {
@@ -811,7 +812,7 @@ private struct PenBar: View {
             ToolbarSep()
             TBtn(action: { app.penBarOpen = false }) { PhIcon("ph_caret_up", Palette.barMuted, 20, L("إخفاء شريط الأقلام", "Hide pen bar")) }
         }
-        .padding(.horizontal, 2).padding(.vertical, 4)
+        .padding(.horizontal, 2).frame(height: Chrome.bar)
     }
 }
 
@@ -835,7 +836,7 @@ private struct InsertBar: View {
     private func v(_ id: String) -> Bool { app.toolVisible(id) }
 
     var body: some View {
-        FloatingBarSlot(undo: undoShown, scale: app.toolbarScale) {
+        FloatingBarSlot(undo: undoShown) {
             ViewThatFits(in: .horizontal) {
                 row.fixedSize().modifier(BarCapsule())
                 ScrollView(.horizontal, showsIndicators: false) { row }.modifier(BarCapsule())
@@ -948,7 +949,7 @@ private struct InsertBar: View {
             }
             if v("export") { TBtn(action: { s.flush(); sheet = .export }) { PhIcon("ph_export", Palette.barMuted, 22, L("مشاركة", "Share")) } }
         }
-        .padding(.horizontal, 2).padding(.vertical, 4)
+        .padding(.horizontal, 2).frame(height: Chrome.bar)
     }
 }
 
@@ -963,7 +964,7 @@ private struct UndoRedoWindow: View {
             TBtn(enabled: canUndo, action: { session.undo() }) { PhIcon("ph_undo", canUndo ? Palette.barFg : dim, 22, L("تراجع", "Undo")) }
             TBtn(enabled: canRedo, action: { session.redo() }) { PhIcon("ph_redo", canRedo ? Palette.barFg : dim, 22, L("إعادة", "Redo")) }
         }
-        .padding(2)
+        .padding(.horizontal, 2).frame(height: Chrome.bar)
         .modifier(BarCapsule())
     }
 }
@@ -1027,6 +1028,10 @@ struct CenteredBar: Layout {
 enum Chrome {
     /// حواف بطاقة الأدوات واللوحتين الجانبيتين.
     static let radius: CGFloat = 22
+    /// ارتفاع كل الأشرطة: التبويبات، شريط الأدوات، شريط القلم، التراجع والإعادة، وبقية الأشرطة العائمة.
+    static let bar: CGFloat = 48
+    /// المربع خلف الأداة المختارة.
+    static let chip: CGFloat = 40
     /// حواف الأشرطة العائمة فوق الصفحة: زاوية الزر (12) + الفراغ 4.
     static let barRadius: CGFloat = 16
     /// حواف شريط الأدوات: زاوية زر الطرف (14) + الفراغ 4، فتتوازى الخلفية المختارة مع حافة الشريط.
@@ -1075,7 +1080,7 @@ struct ColorDots: View {
         let all = palette + app.customColors.filter { !palette.contains($0) }
         HStack(spacing: 0) {
             ColorStrip(colors: all, current: current) { app.setColor($0) }.id(app.tool)
-            Button { allOpen = true } label: { PhIcon("ph_plus", Palette.barMuted, 18, L("كل الألوان", "All colors")).frame(width: 42, height: 42).contentShape(Rectangle()) }
+            Button { allOpen = true } label: { PhIcon("ph_plus", Palette.barMuted, 18, L("كل الألوان", "All colors")).frame(width: 42, height: Chrome.bar).contentShape(Rectangle()) }
                 .padding(.horizontal, 2)
                 .dropdown(isPresented: $allOpen, fromEdge: true) {
                     VStack(alignment: .leading, spacing: 12) {
@@ -1114,13 +1119,13 @@ struct ColorStrip: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 0) {
                     ForEach(colors, id: \.self) { col in
-                        ColorSwatch(color: col, selected: col == current) { onPick(col) }.barItem().id(col)
+                        ColorSwatch(color: col, selected: col == current) { onPick(col) }.frame(width: 42, height: Chrome.chip).padding(.horizontal, 2).id(col)
                     }
                 }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("colorStrip")) } action: { content = $0 }
             }
             .coordinateSpace(name: "colorStrip")
-            .frame(width: ColorStrip.width, height: 42)
+            .frame(width: ColorStrip.width, height: Chrome.chip)
             .background(light ? Color(hex: 0xFFEEF1F5) : Color.clear)
             .overlay(alignment: .leading) { edge(true) }
             .overlay(alignment: .trailing) { edge(false) }
@@ -1203,8 +1208,7 @@ private struct FavPensBar: View {
             }
             .buttonStyle(PressScale())
         }
-        .padding(.horizontal, 2).padding(.vertical, 4)
-        .frame(height: 50)
+        .padding(.horizontal, 2).frame(height: Chrome.bar)
         .modifier(BarCapsule())
     }
 
@@ -1216,8 +1220,9 @@ private struct FavPensBar: View {
                 PhIcon(filledIcon(p.tool.icon), shown, 20, p.tool.title)
                 PenWave().stroke(shown, style: StrokeStyle(lineWidth: PenWave.width(p), lineCap: .round)).frame(width: 32, height: 12)
             }
-            .frame(width: 42, height: 42)
+            .frame(width: Chrome.chip, height: Chrome.chip)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(active ? Palette.barPresetChip : Color.clear))
+            .frame(width: 42, height: Chrome.bar)
             .padding(.horizontal, 2)
             .contentShape(Rectangle())
         }
@@ -1334,8 +1339,10 @@ struct SizeSlots: View {
                 Button { if sel { editing = i } else { app.setSize(sz) } } label: {
                     Capsule().fill(sel ? Palette.navy : Palette.textSecondary)
                         .frame(width: 26, height: 2 + CGFloat(sz) * 1.3)
-                        .frame(width: 42, height: 42)
+                        .frame(width: Chrome.chip, height: Chrome.chip)
                         .background(RoundedRectangle(cornerRadius: 12).fill(sel ? Palette.navySoft : Color.clear))
+                        .frame(width: 42, height: Chrome.bar)
+                        .contentShape(Rectangle())
                         .padding(.horizontal, 2)
                 }
                 .dropdown(isPresented: Binding(get: { editing == i }, set: { if !$0 { editing = nil } }), fromEdge: true) {
@@ -1412,7 +1419,7 @@ private struct ShapeBar: View {
                     Circle().fill(Color(hex: app.shapeColor)).frame(width: 18, height: 18).overlay(Circle().stroke(Palette.divider, lineWidth: 1))
                     PhIcon("ph_caret_down", Palette.navy, 12)
                 }
-                .padding(.leading, 10).padding(.trailing, 8).frame(height: 42)
+                .padding(.leading, 10).padding(.trailing, 8).frame(height: Chrome.chip)
                 .background(RoundedRectangle(cornerRadius: 12).fill(Palette.navySoft.opacity(0.5)))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Palette.navy, lineWidth: 1.5))
                 .padding(.horizontal, 2)
@@ -1425,7 +1432,7 @@ private struct ShapeBar: View {
             ToolbarSep()
             TBtn(action: { app.shapeActive = false }) { PhIcon("ph_close", Palette.barMuted, 18, L("إغلاق الأشكال", "Close shapes")) }
         }
-        .padding(.horizontal, 2).padding(.vertical, 4)
+        .padding(.horizontal, 2).frame(height: Chrome.bar)
         .modifier(BarCapsule())
         .sheet(isPresented: $picker) { ShapeColorPickerSheet().environmentObject(app) }
     }
@@ -1612,7 +1619,7 @@ private struct StickyBar: View {
                         StickyStyleSample(style: st, color: app.stickyColor).frame(width: 26, height: 22)
                         Text(name).font(Fonts.sans(10)).foregroundColor(sel ? Palette.navy : Palette.barMuted)
                     }
-                    .padding(.horizontal, 4).padding(.vertical, 3)
+                    .padding(.horizontal, 4).frame(height: Chrome.chip)
                     .background(RoundedRectangle(cornerRadius: 10).fill(sel ? Palette.navySoft : Color.clear))
                 }
             }
@@ -1629,14 +1636,14 @@ private struct StickyBar: View {
                 Button {
                     session.pastingNote = true
                     app.say(.tip, L("انقر مكان لصق الملاحظة", "Tap where to paste the note"))
-                } label: { Text(L("لصق", "Paste")).font(Fonts.sans(14, .bold)).foregroundColor(Palette.navy).padding(.horizontal, 11).frame(height: 42).padding(.horizontal, 2) }
+                } label: { Text(L("لصق", "Paste")).font(Fonts.sans(14, .bold)).foregroundColor(Palette.navy).padding(.horizontal, 11).frame(height: Chrome.bar).padding(.horizontal, 2) }
             }
             Button { naming = true } label: {
-                Text(L("الاسم على الملاحظات…", "Name on notes…")).font(Fonts.sans(13)).foregroundColor(Palette.navy).padding(.horizontal, 11).frame(height: 42).padding(.horizontal, 2)
+                Text(L("الاسم على الملاحظات…", "Name on notes…")).font(Fonts.sans(13)).foregroundColor(Palette.navy).padding(.horizontal, 11).frame(height: Chrome.bar).padding(.horizontal, 2)
             }
             TBtn(action: { app.stickyActive = false }) { PhIcon("ph_close", Palette.barMuted, 18) }
         }
-        .padding(.horizontal, 2).padding(.vertical, 4)
+        .padding(.horizontal, 2).frame(height: Chrome.bar)
         .modifier(BarCapsule())
         .dialogSheet(isPresented: $naming) {
             NameSheet(title: L("الاسم على الملاحظات", "Name on notes"), initial: app.noteAuthor) { app.noteAuthor = $0.trimmingCharacters(in: .whitespaces) }

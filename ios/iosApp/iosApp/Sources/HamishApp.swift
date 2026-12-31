@@ -103,7 +103,7 @@ struct RootView: View {
             ImportProgressOverlay()
                 .zIndex(10)
             VStack(spacing: 0) {
-                if app.tabBarShown && !(app.focusMode && app.activeId != nil) { TabBar(activeId: app.activeId) }
+                if app.tabBarShown && !(app.focusMode && app.activeId != nil) { TabBar(activeId: app.activeId).barScaled(app.toolbarScale) }
                 ZStack {
                     if let id = app.activeId, let active = app.tabs.first(where: { $0.id == id }) {
                         if let sid = app.splitId, sid != id, let second = app.tabs.first(where: { $0.id == sid }), !app.focusMode {
@@ -172,6 +172,7 @@ struct RootView: View {
         .onChange(of: app.unlockRequest) { _, id in
             if let id = id { app.requestUnlock(id) }
         }
+        .environment(\.toolIconScale, app.iconScale)
         // جولة المستخدم الجديد
         .overlay { AppTourLayer() }
         .modifier(AppTourHost())
@@ -196,13 +197,11 @@ private struct AppTourHost: ViewModifier {
 
 // ---------------------------------------------------------------- شريط التبويبات
 
-/// تبويب «المكتبة»: مقاسه ومكانه، ليلتف حوله خط القائمة الجانبية.
-final class HomeTab: ObservableObject {
-    static let shared = HomeTab()
+/// مقاسات التبويبات.
+enum HomeTab {
     static let leading: CGFloat = 34
-    static let height: CGFloat = 40
+    static let height: CGFloat = Chrome.bar
     static let radius: CGFloat = 18
-    @Published var width: CGFloat = 0
 }
 
 private struct TabBar: View {
@@ -210,6 +209,9 @@ private struct TabBar: View {
     /// يأتي من الشاشة نفسها: مستند يُفتح لحظة التشغيل قد يسبق متابعة الشريط لـapp، فيبقى تبويب المكتبة مظللًا.
     let activeId: String?
     @State private var avail: CGFloat = 800
+    /// عرض الشريط كله، وعرض تبويب «المكتبة» (يُقاس ولو كان مخفيًا، فلا يتغير عرض التبويبات حين يظهر).
+    @State private var total: CGFloat = 900
+    @State private var homeW: CGFloat = 110
     @State private var content: CGFloat = 0
 
     var body: some View {
@@ -220,10 +222,13 @@ private struct TabBar: View {
         // «المكتبة» ثابتة في البداية؛ تبويبات المستندات بعدها تتقاسم العرض (حتى 240)،
         // وتصغر حتى 170 ثم يثبت عرضها ويُسحب الباقي لإظهاره
         let n = app.tabs.count
-        let tabW = n == 0 ? 0 : min(240, max(170, (avail - 36 - CGFloat(n)) / CGFloat(n)))
+        let tabW = n == 0 ? 0 : min(240, max(170, (total - HomeTab.leading - 26 - homeW - 36 - CGFloat(n)) / CGFloat(n)))
         HStack(alignment: .bottom, spacing: 0) {
-            TabItem(title: L("المكتبة", "Library"), active: libraryActive, home: true, activeBg: activeBg, onClose: nil) { app.activate(nil) }
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { HomeTab.shared.width = $0 }
+            // تبويب المكتبة للعودة إليها من المستند؛ داخلها لا حاجة إليه
+            if !libraryActive {
+                TabItem(title: L("المكتبة", "Library"), active: false, home: true, activeBg: activeBg, onClose: nil) { app.activate(nil) }
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            }
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .bottom, spacing: 0) {
@@ -242,10 +247,12 @@ private struct TabBar: View {
                                     }
                                     Button(role: .destructive) { app.closeTab(s.id, wait: false) } label: { Text(L("إغلاق التبويب", "Close tab")) }
                                 }
+                                .transition(.opacity)
                         }
                     }
                     // هامش بقدر نصف قطر الزاوية كي لا تقصّ حاوية التمرير الزاويتين المقعّرتين خارج حدود التبويب
                     .padding(.horizontal, 18)
+                    .frame(height: HomeTab.height, alignment: .bottom)
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { content = $0 }
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -263,8 +270,19 @@ private struct TabBar: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { avail = $0 }
         }
-        // قبل «المكتبة» مكان نصف قوس القائمة (15.5) ثم زاوية التبويب (18)
+        // الارتفاع ثابت ولو لم يُفتح مستند: لا يتحرك ما تحت الشريط
+        .frame(height: HomeTab.height)
+        .background(alignment: .leading) {
+            TabItem(title: L("المكتبة", "Library"), active: false, home: true, activeBg: activeBg, onClose: nil) {}
+                .fixedSize().hidden().accessibilityHidden(true).allowsHitTesting(false)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { homeW = $0 }
+        }
         .padding(.leading, HomeTab.leading).padding(.trailing, 26).padding(.top, 8)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { total = $0 }
+        // دخول المكتبة والخروج منها، وإغلاق تبويب أو تحريكه: تنزلق التبويبات إلى أماكنها
+        .animation(Motion.slide, value: libraryActive)
+        .animation(Motion.slide, value: app.tabs.map(\.id))
+        .clipped()
         .background(railBg, ignoresSafeAreaEdges: [])
     }
 }

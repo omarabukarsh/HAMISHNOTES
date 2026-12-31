@@ -14,27 +14,14 @@ enum WidgetBridge {
         d.set(c.goalMinutes * 60_000, forKey: "w_goal")
         d.set(c.english, forKey: "w_en")
         d.set(c.lang.rawValue, forKey: "w_lang")
-        // أقرب امتحان
-        let now = AppController.civilDay()
-        var exam = ""
-        if let best = c.examDates.compactMap({ k, v -> (String, Int)? in v - now >= 0 ? (k, v - now) : nil }).min(by: { $0.1 < $1.1 }) {
-            switch best.1 {
-            case 0: exam = L("امتحان \(best.0) اليوم", "\(best.0) exam today")
-            case 1: exam = L("امتحان \(best.0) غدًا", "\(best.0) exam tomorrow")
-            default: exam = L("امتحان \(best.0) بعد \(best.1) يومًا", "\(best.0) exam in \(best.1) days")
-            }
-        }
-        d.set(exam, forKey: "w_exam")
-        // أداة «امتحان قريب»
-        if let best = c.examDates.compactMap({ k, v -> (String, Int)? in v - now >= 0 ? (k, v - now) : nil }).min(by: { $0.1 < $1.1 }) {
-            let day = Calendar.current.date(byAdding: .day, value: best.1, to: Date()) ?? Date()
-            d.set(best.0, forKey: "w_exam_subject")
-            d.set(best.1, forKey: "w_exam_days")
-            d.set(dateText(day, long: true), forKey: "w_exam_long")
-            d.set(dateText(day, long: false), forKey: "w_exam_short")
-        } else {
-            d.set(-1, forKey: "w_exam_days")
-        }
+        // المواعيد القادمة: الأداة تختار أقربها وتعدّ له بنفسها
+        let exams = c.examDates.filter { c.examLeft($0.key) != nil }
+            .sorted { ($0.value, c.examTimes[$0.key] ?? -1, $0.key) < ($1.value, c.examTimes[$1.key] ?? -1, $1.key) }.prefix(8)
+        d.set(exams.map { k, day -> [String] in
+            let at = AppController.date(civilDay: day), min = c.examTimes[k]
+            let time = min.map { L("، ", ", ") + ExamClock.timeText($0) } ?? ""
+            return WExam(subject: k, day: day, minute: min, long: dateText(at, long: true) + time, short: dateText(at, long: false) + time).raw
+        }, forKey: "w_exams")
         writeStudyBoard(d, c)
         let last = c.library.filter { !$0.locked && $0.lastOpened > 0 }.max { $0.lastOpened < $1.lastOpened }
         d.set(last?.name ?? "", forKey: "w_last")
@@ -65,7 +52,7 @@ enum WidgetBridge {
         }
     }
 
-    private static func dateText(_ d: Date, long: Bool) -> String {
+    static func dateText(_ d: Date, long: Bool) -> String {
         let f = DateFormatter()
         f.locale = I18n.locale
         f.calendar = Calendar(identifier: .gregorian)
@@ -74,7 +61,7 @@ enum WidgetBridge {
         return latinDigits(f.string(from: d))
     }
 
-    private static func latinDigits(_ s: String) -> String {
+    static func latinDigits(_ s: String) -> String {
         String(s.map { ch -> Character in
             if let v = ch.wholeNumberValue, !ch.isASCII { return Character(String(v)) }
             return ch

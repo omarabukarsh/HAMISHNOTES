@@ -72,7 +72,7 @@ struct WidgetGallery: View {
 
     private func noExam(_ e: StudyBoardEntry) -> StudyBoardEntry {
         var x = e
-        x.examDays = -1
+        x.exams = []
         return x
     }
 

@@ -7,10 +7,12 @@ import SwiftUI
 let appGroup = "group.com.specialnotebooks.app"
 
 struct StudyEntry: TimelineEntry {
-    let date: Date
+    var date: Date
     let todayMs: Int64
     let goalMs: Int64
-    let exam: String
+    let exams: [WExam]
+    /// الجملة تتبع وقت العرض.
+    var exam: String { WExam.nearest(exams, now: date).map { ExamClock.named($0.0.subject, $0.1, english) } ?? "" }
     let last: String
     let english: Bool
 }
@@ -35,16 +37,18 @@ struct StudyProvider: TimelineProvider {
         return StudyEntry(date: Date(),
                           todayMs: Int64(d?.integer(forKey: "w_today") ?? 0),
                           goalMs: Int64(d?.integer(forKey: "w_goal") ?? 3_600_000),
-                          exam: d?.string(forKey: "w_exam") ?? "",
+                          exams: WExam.load(d),
                           last: d?.string(forKey: "w_last") ?? "",
                           english: d?.bool(forKey: "w_en") ?? false)
     }
     func placeholder(in context: Context) -> StudyEntry {
-        StudyEntry(date: Date(), todayMs: 38 * 60_000, goalMs: 3_600_000, exam: "امتحان علم الأدوية بعد 12 يومًا", last: "المضادات الحيوية", english: false)
+        StudyEntry(date: Date(), todayMs: 38 * 60_000, goalMs: 3_600_000, exams: StudyBoardEntry.sample().exams, last: "المضادات الحيوية", english: false)
     }
     func getSnapshot(in context: Context, completion: @escaping (StudyEntry) -> Void) { completion(context.isPreview ? placeholder(in: context) : load()) }
     func getTimeline(in context: Context, completion: @escaping (Timeline<StudyEntry>) -> Void) {
-        completion(Timeline(entries: [load()], policy: .after(Date().addingTimeInterval(30 * 60))))
+        let now = load()
+        let later = WExam.changes(now.exams, now: now.date).prefix(40).map { t in var e = now; e.date = t; return e }
+        completion(Timeline(entries: [now] + later, policy: .after(Date().addingTimeInterval(30 * 60))))
     }
 }
 

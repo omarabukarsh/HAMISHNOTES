@@ -269,7 +269,7 @@ struct SplitReaders: View {
             .accessibilityIdentifier("split-close")
             .fixedSize()
             // تحت شريط القلم وأدوات الإدراج الطافية فلا تغطيه
-            .padding(.top, joined ? barH + 62 : 0)
+            .padding(.top, joined ? barH + 62 * app.toolbarScale : 0)
         }
         .zIndex(1)
     }

@@ -122,16 +122,17 @@ struct LibraryScreen: View {
     private var screen: some View {
         GeometryReader { g in
             let wide = g.size.width >= 840
+            let side = wide && !app.sidebarHidden
             HStack(spacing: 0) {
                 // اختصارات لوحة المفاتيح (حجمها صفر)
                 if app.activeId == nil { LibraryKeyCommands() }
-                if wide { Spine(sheet: $sheet) }
-                page(wide)
+                if side { Spine(sheet: $sheet).transition(.move(edge: .leading)) }
+                page(wide, width: g.size.width - (side ? Spine.width : 0))
                     .padding(.top, wide && app.tabBarShown ? LibraryFrame.drop : 0)
             }
             .background {
                 Group {
-                    if wide { LibraryFrame(side: Spine.width, bar: app.tabBarShown) } else { Lib.bg }
+                    if wide { LibraryFrame(side: Spine.width, bar: app.tabBarShown, open: side) } else { Lib.bg }
                 }
                 .ignoresSafeArea()
             }
@@ -146,31 +147,33 @@ struct LibraryScreen: View {
 
     private func prune() { sel.prune(docs: Set(app.library.map { $0.id }), folders: Set(app.folders + app.sections)) }
 
-    private func page(_ wide: Bool) -> some View {
+    private func page(_ wide: Bool, width: CGFloat) -> some View {
         VStack(spacing: 0) {
             topBar(wide)
             if !wide { FilterRow() }
             if let f = app.libraryFolder {
                 // المجلد يتبع بطاقات مادته وموعد امتحانها (زر صغير بجانب «بطاقات المادة» بدل البطاقة الكبيرة)
                 HStack {
-                    Button { app.openDeck = subjectOf(f) } label: {
-                        HStack(spacing: 6) {
-                            PhIcon("ph_cards", .white, 17)
-                            Text(L("بطاقات الموضوع", "Topic cards")).font(Fonts.sans(14, .bold)).foregroundColor(.white)
-                        }
-                        .padding(.horizontal, 16).padding(.vertical, 9)
-                        .background(Capsule().fill(CardTeal))
-                    }
-                    .buttonStyle(PressScale())
+                    CardsButton(label: L("بطاقات الموضوع", "Topic cards")) { app.openDeck = subjectOf(f) }
                     ExamDateButton(subject: subjectOf(f)) { sheet = .exam(subjectOf(f)) }
                     Spacer()
                 }
-                .padding(.horizontal, 28).padding(.vertical, 4)
+                .padding(.horizontal, wide ? 28 : 20).padding(.vertical, 4)
+            } else if app.libraryFilter != .favorites {
+                // كل البطاقات: زر تحت العنوان بشكل «بطاقات الموضوع» (في الأحدث وكل المستندات)
+                HStack {
+                    CardsButton(label: L("كل البطاقات", "All cards")) { app.openDeck = "*" }
+                    Spacer()
+                }
+                .padding(.horizontal, wide ? 28 : 20).padding(.vertical, 4)
             }
             // ثابت عند التمرير: تحت صف «بطاقات المادة»، أو تحت العنوان
-            if wide { SideRule(margin: 28).padding(.top, app.libraryFolder == nil ? 0 : 6).padding(.bottom, app.libraryFolder == nil ? 12 : 8) }
+            if wide {
+                let row = app.libraryFolder != nil || app.libraryFilter != .favorites
+                SideRule(margin: 28).padding(.top, row ? 6 : 0).padding(.bottom, row ? 8 : 12)
+            }
             if app.importing { ProgressView().progressViewStyle(.linear).tint(Lib.accent).frame(height: 2) }
-            content(wide)
+            content(wide, width: width)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if sel.on { selectionActions.transition(.move(edge: .bottom).combined(with: .opacity)) }
                 }
@@ -298,6 +301,8 @@ struct LibraryScreen: View {
             else if r == "newmap" { sheet = .newMap }
             else if r == "importcards" { sheet = .importCards }
             else if r == "newcard" { sheet = .newCard }
+            else if r == "newtopic" { sheet = .addFolder }
+            else if r.hasPrefix("exam:") { sheet = .exam(String(r.dropFirst(5))) }
             else if r == "cardschoice" { sheet = .cardsChoice }
             else if r == "import" { importingSubject = false; importing = true }
             else if r.hasPrefix("cover:"), let e = app.entry(String(r.dropFirst(6))) { sheet = .cover(e) }
@@ -339,7 +344,7 @@ struct LibraryScreen: View {
         if app.libraryFolder != nil { return openSections }
         guard wide, !docs.isEmpty || allLoose else { return [] }
         let l = app.pageSorted(app.folders)
-        return resumeDoc != nil ? Array(l.prefix(3)) : l
+        return resumeDoc != nil ? Array(l.prefix(LibrarySizes.resumeFolders(app.coverScale))) : l
     }
 
     // ---------------------------------------------------------------- الترويسة
@@ -349,13 +354,16 @@ struct LibraryScreen: View {
         return VStack(spacing: 14) {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .lastTextBaseline, spacing: 12) {
+                    HStack(spacing: 22) {
+                        // القائمة مغلقة: الزر نفسه يعيدها
+                        if wide && app.sidebarHidden { SidebarButton().transition(.opacity) }
                         UnderlinedTitle(text: title, size: wide ? 40 : 30)
                     }
                     if let f = app.libraryFolder { FolderBreadcrumb(folder: f) }
                 }
                 Spacer(minLength: 8)
-                if !wide { IconCircleButton(icon: "ph_sliders", label: L("الإعدادات", "Settings")) { app.settingsOpen = true } }
+                // الإعدادات على يسار البحث في كل صفحات المكتبة
+                IconCircleButton(icon: "ph_sliders", label: L("الإعدادات", "Settings")) { app.settingsOpen = true }
                 // البحث يفتح صفحة كاملة: المواد والملاحظات بالاسم، و«داخل الملاحظات» للنصوص
                 IconCircleButton(icon: "ph_search", label: L("بحث", "Search")) { searchOpen = true }
                 IconCircleButton(icon: "ph_check", label: L("تحديد", "Select")) { sel.start() }
@@ -378,7 +386,7 @@ struct LibraryScreen: View {
     }
 
     @ViewBuilder
-    private func content(_ wide: Bool) -> some View {
+    private func content(_ wide: Bool, width: CGFloat) -> some View {
         // ما يظهر الآن بترتيبه: لـ«تحديد الكل» وللتمرير
         let _ = (sel.order = shownFolders(wide).map { .folder($0) } + docs.map { .doc($0.id) })
         if !app.libraryLoaded {
@@ -396,8 +404,9 @@ struct LibraryScreen: View {
                 .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             let resume = resumeDoc
+            let sizes = LibrarySizes.grid(width: width - 56, minimum: (wide ? 176 : 152) * Fonts.base, scale: app.coverScale)
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: (wide ? 176 : 152) * Fonts.base), spacing: 12)], alignment: .leading, spacing: 12) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .topLeading), count: sizes.columns), alignment: .leading, spacing: 12) {
                     if resume != nil || (wide && app.libraryFolder == nil && !app.folders.isEmpty && query.isEmpty) {
                         Section {
                             EmptyView()
@@ -426,6 +435,7 @@ struct LibraryScreen: View {
                                         else { sheet = .share([e.id]) }
                                     },
                                     onDelete: { app.deleteDocs([e]) })
+                            .frame(maxWidth: sizes.item)
                             // أماكن البطاقات أثناء التحديد (للتحديد بالسحب)
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("libGrid")) } action: { sel.frames[.doc(e.id)] = $0 }
                             .onDisappear { sel.frames[.doc(e.id)] = nil }
@@ -475,7 +485,7 @@ struct LibraryScreen: View {
 
     static func isNameDialog(_ s: LibrarySheet) -> Bool {
         switch s {
-        case .rename, .addFolder, .renameFolder, .newCard, .importCards, .newSection, .shareSubject, .cardsChoice, .deleteCards, .deleteMany, .shareMany: return true
+        case .rename, .addFolder, .renameFolder, .newCard, .importCards, .newSection, .shareSubject, .cardsChoice, .deleteCards, .exam, .deleteMany, .shareMany: return true
         default: return false
         }
     }
@@ -501,7 +511,7 @@ struct LibraryScreen: View {
             case .importCards:
                 CardImportSheet(initialFolder: app.libraryFolder ?? "")
             case .addFolder:
-                NameSheet(title: L("موضوع جديد", "New topic"), initial: "") { app.addFolder($0) }
+                NewTopicSheet()
             case .renameFolder(let f):
                 if f.contains("/") {
                     NameSheet(title: L("إعادة تسمية المجلد", "Rename folder"), initial: leafOf(f)) { app.renameFolder(f, $0) }
@@ -582,21 +592,22 @@ private struct Spine: View {
                 }
             }
             .padding(.leading, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // ثلاثة خطوط: تغلق القائمة فتأخذ المكتبة عرض الشاشة
+            .overlay(alignment: .topTrailing) { SidebarButton().offset(x: 8, y: -6) }
             SideRule(margin: 8).padding(.top, 14).padding(.bottom, 10)
             Group {
-            SpineItem(label: L("الأحدث", "Recent"), icon: "ph_recent", count: nil, selected: noFolder && app.libraryFilter == .recent) {
+            SpineItem(label: L("الأحدث", "Recent"), icon: "ph_recent", count: nil, selected: noFolder && app.libraryFilter == .recent, iconSize: 27) {
                 app.libraryFolder = nil; app.libraryFilter = .recent
             }
             SpineItem(label: L("كل المستندات", "All documents"), icon: "ph_books_fill", count: app.library.count,
-                      selected: noFolder && app.libraryFilter == .all, tint: Lib.iconBlue) {
+                      selected: noFolder && app.libraryFilter == .all, iconSize: 27) {
                 app.libraryFolder = nil; app.libraryFilter = .all
             }
             SpineItem(label: L("المفضلة", "Favorites"), icon: "ph_star_fill", count: favCount,
-                      selected: noFolder && app.libraryFilter == .favorites, tint: Lib.iconBlue) {
+                      selected: noFolder && app.libraryFilter == .favorites, iconSize: 27) {
                 app.libraryFolder = nil; app.libraryFilter = .favorites
             }
-            SpineItem(label: L("كل البطاقات", "All cards"), icon: "ph_cards", count: nil, selected: false, tint: CardTeal) { app.openDeck = "*" }
-            SpineItem(label: L("الإعدادات", "Settings"), icon: "ph_sliders", count: nil, selected: false) { app.settingsOpen = true }
             }
             SideRule(margin: 8).padding(.top, 10)
 
@@ -616,7 +627,8 @@ private struct Spine: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { subjectsHeight = $0; drag.span = $0 }
             .overlay {
                 DraggedSubject { s in
-                    SpineItem(label: leafOf(s), icon: "ph_folder", count: app.countIn(s), selected: true, folderIcon: parentOf(s).isEmpty) {}
+                    SpineItem(label: leafOf(s), icon: "ph_folder", count: app.countIn(s), selected: true,
+                              tint: folderTint(app, s), folderIcon: parentOf(s).isEmpty, folder: app.folderColor(s)) {}
                         .frame(width: Spine.width - 52)
                 }
             }
@@ -656,7 +668,6 @@ private struct SideRule: View {
 /// شكل المكتبة: القائمة الجانبية والصفحة تحت الشريط الأزرق بانحناء واحد في كل الزوايا.
 /// ما يلامس حافة الشاشة يظهر منه نصف القوس فقط، كأن بقيته خارجها. اتجاه التطبيق ثابت (القائمة يسارًا) في كل اللغات.
 struct LibraryFrame: View {
-    @ObservedObject private var tab = HomeTab.shared
     @Environment(\.colorScheme) private var themeTick // يعيد الرسم عند تغيير الثيم
     static let radius: CGFloat = 22
     /// ما ينزله الشريط الأزرق فوق الصفحة.
@@ -668,6 +679,8 @@ struct LibraryFrame: View {
     let side: CGFloat
     /// شريط التبويبات الأزرق ظاهر فوق المكتبة.
     let bar: Bool
+    /// القائمة مفتوحة؛ وهي مغلقة تأخذ الصفحة العرض كله وزاويتاها منحنيتان.
+    var open = true
 
     private struct Side: Shape {
         let bar: Bool
@@ -689,10 +702,22 @@ struct LibraryFrame: View {
     }
 
     private struct Page: Shape {
+        /// انحناء الزاوية اليسرى: 0 وهي تحت القائمة، و1 حين تُغلق القائمة.
+        var left: CGFloat
+        var animatableData: CGFloat {
+            get { left }
+            set { left = newValue }
+        }
         func path(in r: CGRect) -> Path {
             let R = LibraryFrame.radius
             var p = Path()
-            p.move(to: CGPoint(x: r.minX, y: r.minY))
+            let l = R * left
+            if l > 0.5 {
+                p.move(to: CGPoint(x: r.minX, y: r.minY + LibraryFrame.depth * left))
+                p.addArc(center: CGPoint(x: r.minX + LibraryFrame.half * left, y: r.minY + l), radius: l, startAngle: .degrees(225), endAngle: .degrees(270), clockwise: false)
+            } else {
+                p.move(to: CGPoint(x: r.minX, y: r.minY))
+            }
             p.addArc(center: CGPoint(x: r.maxX - LibraryFrame.half, y: r.minY + R), radius: R, startAngle: .degrees(270), endAngle: .degrees(315), clockwise: false)
             p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
             p.addLine(to: CGPoint(x: r.minX, y: r.maxY))
@@ -727,15 +752,15 @@ struct LibraryFrame: View {
         ZStack(alignment: .topLeading) {
             if bar { Palette.tabRail }
             if bar {
-                Page().fill(Lib.bg).padding(.top, LibraryFrame.drop).padding(.leading, side - R)
+                Page(left: open ? 0 : 1).fill(Lib.bg).padding(.top, LibraryFrame.drop).padding(.leading, open ? side - R : 0)
             } else {
                 Lib.bg
             }
             ZStack {
                 Side(bar: bar).fill(Lib.side)
                 if bar {
-                    // خط واحد: حول تبويب المكتبة، ثم فوق القائمة إلى زاويتها ونزولًا. نصفه الخارجي مقصوص فيبقى داخل الحافة
-                    let edge = LibraryOutline(tab: tab.width)
+                    // خط واحد فوق القائمة إلى زاويتها ونزولًا. نصفه الخارجي مقصوص فيبقى داخل الحافة
+                    let edge = LibraryOutline()
                     edge.stroke(Lib.rule, lineWidth: 2).clipShape(edge)
                 } else {
                     Line(top: false).stroke(Lib.rule, lineWidth: 1)
@@ -744,16 +769,14 @@ struct LibraryFrame: View {
                 }
             }
             .frame(width: side)
+            .offset(x: open ? 0 : -side - 2)
         }
         .allowsHitTesting(false)
     }
 }
 
-/// حد القائمة الجانبية وتبويب «المكتبة» فوقها شكلًا واحدًا متصلًا (التبويب فوق حدود المستطيل).
-/// ما يلامس حافة الشاشة يكمل خارجها، فلا يظهر خط على الحافة نفسها.
+/// حد القائمة الجانبية شكلًا واحدًا متصلًا. ما يلامس حافة الشاشة يكمل خارجها، فلا يظهر خط على الحافة نفسها.
 struct LibraryOutline: Shape {
-    let tab: CGFloat
-
     func path(in r: CGRect) -> Path {
         let R = LibraryFrame.radius, h = LibraryFrame.half, out: CGFloat = 20
         var side = Path()
@@ -764,38 +787,73 @@ struct LibraryOutline: Shape {
         side.addLine(to: CGPoint(x: r.maxX - R + h - out, y: r.maxY + out))
         side.addLine(to: CGPoint(x: r.minX - out, y: r.maxY + out))
         side.closeSubpath()
-        guard tab > 0 else { return side }
-
-        // التبويب ينزل داخل القائمة قليلًا، فلا يبقى حد بينهما
-        let t = HomeTab.radius, deep: CGFloat = 10
-        let a = r.minX + HomeTab.leading, b = a + tab, y = r.minY
-        let head = UnevenRoundedRectangle(topLeadingRadius: t, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: t, style: .continuous)
-            .path(in: CGRect(x: a, y: y - HomeTab.height, width: tab, height: HomeTab.height + deep))
-        // القدمان المنحنيتان
-        var feet = Path()
-        feet.move(to: CGPoint(x: a - t, y: y))
-        feet.addArc(center: CGPoint(x: a - t, y: y - t), radius: t, startAngle: .degrees(90), endAngle: .degrees(0), clockwise: true)
-        feet.addLine(to: CGPoint(x: b, y: y - t))
-        feet.addArc(center: CGPoint(x: b + t, y: y - t), radius: t, startAngle: .degrees(180), endAngle: .degrees(90), clockwise: true)
-        feet.addLine(to: CGPoint(x: b + t, y: y + deep))
-        feet.addLine(to: CGPoint(x: a - t, y: y + deep))
-        feet.closeSubpath()
-        return side.union(feet).union(head)
+        return side
     }
 }
 
-/// الأيام الباقية للامتحان: حمراء إن بقي أسبوع أو أقل، ورمادية قبل ذلك.
+/// الزر الأخضر تحت العنوان: «كل البطاقات» أو «بطاقات الموضوع».
+struct CardsButton: View {
+    let label: String
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                PhIcon("ph_cards", .white, 17)
+                Text(label).font(Fonts.sans(14, .bold)).foregroundColor(.white)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 9)
+            .background(Capsule().fill(CardTeal))
+        }
+        .buttonStyle(PressScale())
+    }
+}
+
+/// ثلاثة خطوط متساوية: تغلق القائمة الجانبية أو تعيدها.
+struct SidebarButton: View {
+    @EnvironmentObject var app: AppController
+    @Environment(\.colorScheme) private var themeTick // يعيد الرسم عند تغيير الثيم
+    var body: some View {
+        Button { withAnimation(Motion.slide) { app.sidebarHidden.toggle() } } label: {
+            PhIcon("ph_menu", Lib.text, 28, app.sidebarHidden ? L("إظهار القائمة", "Show sidebar") : L("إخفاء القائمة", "Hide sidebar"))
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(PressScale(scale: 0.92))
+        .accessibilityIdentifier("sidebar-toggle")
+    }
+}
+
+/// لون أيقونة المجلد الخطية (المجلدات الداخلية): لونه إن اختير له لون، وإلا لون النص.
+func folderTint(_ app: AppController, _ path: String) -> Color { app.folderColors[path]?.face ?? Lib.text }
+
+/// أحجام المجلدات والأغلفة في صفحة المكتبة (الإعدادات ← المظهر).
+enum LibrarySizes {
+    /// عدد الأعمدة وعرض البطاقة. عند 100% تملأ البطاقات العرض؛ ودونها أو فوقها يتغير عرضها بالنسبة نفسها.
+    static func grid(width: CGFloat, minimum: CGFloat, scale: CGFloat, gap: CGFloat = 12) -> (columns: Int, item: CGFloat) {
+        let w = max(1, width)
+        let n = max(1, floor((w + gap) / (minimum + gap)))
+        let item = min(w, (w - gap * (n - 1)) / n * scale)
+        return (max(1, Int((w + gap + 0.5) / (item + gap))), item)
+    }
+
+    /// عدد المجلدات بجانب «تابع من حيث توقفت».
+    static func resumeFolders(_ scale: CGFloat) -> Int { scale < 0.9 ? 4 : (scale > 1.1 ? 2 : 3) }
+}
+
+/// ما بقي على الامتحان: حمراء إن بقي أسبوع أو أقل، ورمادية قبل ذلك وبعد انتهائه. تتحدث كل دقيقة.
 struct ExamBadge: View {
-    let days: Int
-    static func soon(_ days: Int) -> Bool { days <= 7 }
+    @EnvironmentObject var app: AppController
+    let subject: String
 
     var body: some View {
-        let soon = Self.soon(days)
-        Text(days == 0 ? L("اليوم", "Today") : L("\(days) ي", "\(days)d"))
-            .font(Fonts.sans(12, .bold)).foregroundColor(soon ? Lib.examSoonText : Lib.examFarText).lineLimit(1).fixedSize()
-            .padding(.horizontal, 6).padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(soon ? Lib.examSoon : Lib.examFar))
-            .accessibilityLabel(examLabel(days))
+        TimelineView(.everyMinute) { t in
+            if let left = app.examLeft(subject, now: max(t.date, Date())) {
+                Text(ExamClock.badge(left, I18n.english))
+                    .font(Fonts.sans(12, .bold)).foregroundColor(left.soon ? Lib.examSoonText : Lib.examFarText).lineLimit(1).fixedSize()
+                    .padding(.horizontal, 6).padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(left.soon ? Lib.examSoon : Lib.examFar))
+                    .accessibilityLabel(examLabel(left))
+            }
+        }
     }
 }
 
@@ -805,22 +863,23 @@ struct SpineItem: View {
     let icon: String
     let count: Int?
     let selected: Bool
-    /// الأيام الباقية للامتحان: شارة قبل العدد.
-    var examDays: Int? = nil
+    /// موضوع له امتحان: شارة ما بقي عليه قبل العدد.
+    var exam: String? = nil
     var tint: Color = Lib.text
+    var iconSize: CGFloat = 20
     var folderIcon = false
-    var sectionIcon = false
+    var folder = FolderColor.blue
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                if folderIcon { SmallFolderIcon(section: sectionIcon) } else { PhIcon(icon, tint, 20) }
+                if folderIcon { SmallFolderIcon(color: folder) } else { PhIcon(icon, tint, iconSize) }
                 Text(label).font(Fonts.sans(15, selected ? .bold : .regular)).foregroundColor(Lib.text).lineLimit(1)
-                    .minimumScaleFactor(examDays == nil ? 1 : 0.85)
+                    .minimumScaleFactor(exam == nil ? 1 : 0.85)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 7) {
-                    if let d = examDays { ExamBadge(days: d) }
+                    if let e = exam { ExamBadge(subject: e) }
                     if let c = count { Text("\(c)").font(Fonts.sans(13)).foregroundColor(Lib.muted) }
                 }
                 .fixedSize()
@@ -894,8 +953,8 @@ private struct FolderSection: View {
                     .disabled(!hasKids)
                     .accessibilityLabel(L("المجلدات", "Folders"))
                     SpineItem(label: leafOf(path), icon: "ph_folder", count: app.countIn(path),
-                              selected: app.libraryFolder == path, examDays: depth == 0 ? app.daysToExam(path) : nil,
-                              folderIcon: depth == 0) {
+                              selected: app.libraryFolder == path, exam: depth == 0 && app.examLeft(path) != nil ? path : nil,
+                              tint: folderTint(app, path), folderIcon: depth == 0, folder: app.folderColor(path)) {
                         guard !drag.swallowTap else { return }
                         app.libraryFolder = path
                         app.libraryFilter = .all
@@ -991,7 +1050,6 @@ private struct FilterRow: View {
                 ForEach(app.folders, id: \.self) { f in
                     ChoiceChip(label: f, selected: app.libraryFolder == f) { app.libraryFolder = f; app.libraryFilter = .all }
                 }
-                ChoiceChip(label: "▤ " + L("كل البطاقات", "All cards"), selected: false) { app.openDeck = "*" }
             }
             .padding(.horizontal, 20).padding(.vertical, 6)
         }
@@ -1064,7 +1122,7 @@ private struct ResumeRow: View {
             // بدون «تابع من حيث توقفت» (كل المستندات): كل المواد بحجم صغير، وتلتف على أسطر
             FlowRow(spacing: 12, lineSpacing: 10) {
                 ForEach(app.pageSorted(app.folders), id: \.self) { f in
-                    PageFolder(path: f, sheet: $sheet).frame(width: (wide ? 150 : 120) * Fonts.base)
+                    PageFolder(path: f, sheet: $sheet).frame(width: (wide ? 150 : 120) * Fonts.base * app.coverScale)
                 }
             }
             .padding(.bottom, 4)
@@ -1079,11 +1137,12 @@ private struct ResumeRow: View {
                 ResumeCard(entry: r, wide: wide) { app.openDocument(r.id) }
             }
             if wide && !app.folders.isEmpty {
-                WeightedRow(spacing: 8, weights: [1, 1, 1]) {
-                    ForEach(Array(app.pageSorted(app.folders).prefix(3)), id: \.self) { f in
-                        PageFolder(path: f, sheet: $sheet)
+                let n = LibrarySizes.resumeFolders(app.coverScale)
+                WeightedRow(spacing: 8, weights: Array(repeating: 1, count: n)) {
+                    ForEach(Array(app.pageSorted(app.folders).prefix(n)), id: \.self) { f in
+                        PageFolder(path: f, sheet: $sheet).frame(maxWidth: 162 * app.coverScale)
                     }
-                    ForEach(0..<max(0, 3 - app.folders.count), id: \.self) { _ in Color.clear.frame(height: 1) }
+                    ForEach(0..<max(0, n - app.folders.count), id: \.self) { _ in Color.clear.frame(height: 1) }
                 }
             }
         }
@@ -1201,6 +1260,7 @@ struct FolderTile: View {
     let selected: Bool
     /// مجلد قسم داخل المادة (أفتح بإطار أزرق).
     var section = false
+    var color = FolderColor.blue
     /// عدد أقسام المادة (يُذكر تحتها).
     var sections = 0
     var pagesLeft: Int? = nil
@@ -1213,7 +1273,7 @@ struct FolderTile: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 6) {
-                FolderArt(section: section).aspectRatio(1.3, contentMode: .fit)
+                FolderArt(section: section, color: color).aspectRatio(1.3, contentMode: .fit)
                     .overlay(alignment: .topLeading) { if let c = checked { SelectMark(selected: c).padding(2) } }
                 Text(name).font(Fonts.sans(15, .bold)).foregroundColor(Lib.text).lineLimit(1)
                 // لا يتسع المكان: العدد وحده بلا الأقسام
@@ -1257,10 +1317,11 @@ struct FolderTile: View {
     }
 }
 
-/// مجلد مسطّح بلونين: ظهر أغمق مع لسان، ووجه أزرق، وخط أبيض صغير. القسم: ظهر فاتح ووجه فاتح بإطار أزرق.
+/// مجلد مسطّح بلونين: ظهر أغمق مع لسان، ووجه بلون المجلد، وخط أبيض صغير. القسم: ظهر فاتح ووجه فاتح بإطار من اللون.
 struct FolderArt: View {
     @Environment(\.colorScheme) private var scheme
     var section = false
+    var color = FolderColor.blue
     var body: some View {
         Canvas { ctx, size in
             let sx = size.width / 130, sy = size.height / 100
@@ -1281,15 +1342,14 @@ struct FolderArt: View {
             let faceRect = CGRect(x: 8 * sx, y: 24 * sy, width: 114 * sx, height: 68 * sy)
             let face = Path(roundedRect: faceRect, cornerRadius: 6 * sx)
             let bar = Path(roundedRect: CGRect(x: 20 * sx, y: 72 * sy, width: 34 * sx, height: 6 * sy), cornerRadius: 3 * sy)
-            let blue = Color(hex: 0xFF1265DB)
             if section {
-                ctx.fill(back, with: .color(Color(hex: 0xFF5B8FE0)))
-                ctx.fill(face, with: .color(scheme == .dark ? Color(hex: 0xFF12264A) : Color(hex: 0xFFE3EDFC)))
-                ctx.stroke(Path(roundedRect: faceRect.insetBy(dx: 1, dy: 1), cornerRadius: 6 * sx), with: .color(blue), lineWidth: 2)
-                ctx.fill(bar, with: .color(blue))
+                ctx.fill(back, with: .color(color.innerBack))
+                ctx.fill(face, with: .color(color.innerFace(dark: scheme == .dark)))
+                ctx.stroke(Path(roundedRect: faceRect.insetBy(dx: 1, dy: 1), cornerRadius: 6 * sx), with: .color(color.face), lineWidth: 2)
+                ctx.fill(bar, with: .color(color.face))
             } else {
-                ctx.fill(back, with: .color(Color(hex: 0xFF0E52B4)))
-                ctx.fill(face, with: .color(blue))
+                ctx.fill(back, with: .color(color.back))
+                ctx.fill(face, with: .color(color.face))
                 ctx.fill(bar, with: .color(Color.white.opacity(0.85)))
             }
         }
@@ -1299,30 +1359,34 @@ struct FolderArt: View {
 /// أيقونة مجلد صغيرة للشريط الجانبي (مثل رسم المجلد الكبير).
 struct SmallFolderIcon: View {
     var section = false
+    var color = FolderColor.blue
     var size: CGFloat = 22
     var body: some View {
-        FolderArt(section: section).frame(width: size, height: size * 0.8).frame(width: size, height: size)
+        FolderArt(section: section, color: color).frame(width: size, height: size * 0.8).frame(width: size, height: size)
     }
 }
 
-/// موعد الامتحان في زر صغير: «موعد الامتحان» قبل تحديده، و«الامتحان بعد … يومًا» بعده.
+/// موعد الامتحان في زر صغير: «موعد الامتحان» قبل تحديده، وبعده ما بقي عليه أو تاريخه (الاختيار لكل المواضيع).
 private struct ExamDateButton: View {
     @EnvironmentObject var app: AppController
     let subject: String
     let action: () -> Void
     var body: some View {
-        let days = app.daysToExam(subject)
-        Button(action: action) {
-            HStack(spacing: 6) {
-                PhIcon("ph_timer", days == nil ? Lib.text : Color(hex: 0xFFD9534F), 16)
-                Text(days.map(examLabel) ?? L("موعد الامتحان", "Exam date"))
-                    .font(Fonts.sans(14, days == nil ? .regular : .bold)).foregroundColor(Lib.text).lineLimit(1)
+        TimelineView(.everyMinute) { t in
+            let left = app.examLeft(subject, now: max(t.date, Date()))
+            Button(action: action) {
+                HStack(spacing: 6) {
+                    PhIcon("ph_timer", left == nil ? Lib.text : (left == .done ? Lib.muted : Color(hex: 0xFFD9534F)), 16)
+                    Text(left.flatMap { app.examShowDate ? app.examDateText(subject) : examLabel($0) } ?? L("موعد الامتحان", "Exam date"))
+                        .font(Fonts.sans(14, left == nil ? .regular : .bold)).foregroundColor(Lib.text).lineLimit(1)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 9)
+                .overlay(Capsule().stroke(Lib.line, lineWidth: 1))
+                .contentShape(Capsule())
             }
-            .padding(.horizontal, 14).padding(.vertical, 9)
-            .overlay(Capsule().stroke(Lib.line, lineWidth: 1))
-            .contentShape(Capsule())
+            .buttonStyle(PressScale())
+            .accessibilityIdentifier("exam-button")
         }
-        .buttonStyle(PressScale())
     }
 }
 
@@ -1582,7 +1646,7 @@ private struct SectionFolders: View {
     @Binding var sheet: LibrarySheet?
 
     var body: some View {
-        let tileW: CGFloat = (wide ? 150 : 120) * Fonts.base
+        let tileW: CGFloat = (wide ? 150 : 120) * Fonts.base * app.coverScale
         VStack(alignment: .leading, spacing: 10) {
             Text(L("المجلدات", "Folders")).font(Fonts.display(22)).foregroundColor(Lib.text)
             ScrollView(.horizontal, showsIndicators: false) {

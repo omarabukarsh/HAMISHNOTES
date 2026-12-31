@@ -145,8 +145,9 @@ final class CoverPaperTests: XCTestCase {
     }
 
     func testExamBadge() {
-        XCTAssertTrue(ExamBadge.soon(0))
-        XCTAssertTrue(ExamBadge.soon(7))
-        XCTAssertFalse(ExamBadge.soon(8))
+        XCTAssertTrue(ExamLeft.today.soon)
+        XCTAssertTrue(ExamLeft.days(7).soon)
+        XCTAssertFalse(ExamLeft.days(8).soon)
+        XCTAssertFalse(ExamLeft.done.soon)
     }
 }

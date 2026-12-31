@@ -63,13 +63,7 @@ func formatRelative(_ ts: Int64) -> String {
 }
 
 /// «امتحان بعد N يومًا» بكلمات قصيرة.
-func examLabel(_ days: Int) -> String {
-    switch days {
-    case 0: return L("الامتحان اليوم", "Exam today")
-    case 1: return L("الامتحان غدًا", "Exam tomorrow")
-    default: return L("الامتحان بعد \(days) يومًا", "Exam in \(days) days")
-    }
-}
+func examLabel(_ left: ExamLeft) -> String { ExamClock.sentence(left, I18n.english) }
 
 func mmss(_ ms: Int64) -> String {
     let s = max(0, ms / 1000)

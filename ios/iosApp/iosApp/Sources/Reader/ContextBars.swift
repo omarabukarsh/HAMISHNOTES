@@ -32,7 +32,7 @@ struct CtxBar<Content: View>: View {
         // الأزرار تظهر بعد أن تتمدد القطرة إلى الشريط
         HStack(spacing: 4) { content() }
             .opacity(reveal).offset(y: (1 - reveal) * 4)
-            .padding(4)
+            .padding(.horizontal, 4).frame(height: Chrome.bar)
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.barBg)
                     .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Palette.barLine, lineWidth: 1))
@@ -113,7 +113,7 @@ struct CtxBtn: View {
                     .foregroundColor(primary ? .white : color)
                     .lineLimit(1).fixedSize()
             }
-                .padding(.horizontal, 11).frame(height: 34)
+                .padding(.horizontal, 11).frame(height: Chrome.chip)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(primary ? Palette.navy : Color.clear))
                 .contentShape(Rectangle())
         }

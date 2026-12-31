@@ -11,6 +11,8 @@ struct MenuQuick: Identifiable {
 /// قائمة المادة أو المجلد (FolderMenus.kt): رأس فيه أيقونة المجلد والاسم وعدد المستندات،
 /// ثم أزرار سريعة، ثم بقية الأوامر.
 struct FolderActionMenu<Items: View>: View {
+    @EnvironmentObject var app: AppController
+    let path: String
     let title: String
     let info: String
     var infoAlert: String? = nil
@@ -21,7 +23,7 @@ struct FolderActionMenu<Items: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
-                PhIcon("ph_folder", Lib.text, 26).frame(width: 40, height: 40)
+                SmallFolderIcon(section: path.contains("/"), color: app.folderColor(path), size: 36).frame(width: 40, height: 40)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(Fonts.sans(16, .bold)).foregroundColor(Lib.text).lineLimit(1)
                     (Text(info) + (infoAlert.map { Text(" · ") + Text($0).bold().foregroundColor(Dlg.danger) } ?? Text("")))
@@ -45,6 +47,9 @@ struct FolderActionMenu<Items: View>: View {
                 }
             }
             .padding(.horizontal, 10).padding(.bottom, 8)
+            MenuDivider()
+            FolderColorRow(selected: app.folderColor(path)) { app.setFolderColor(path, $0) }
+                .padding(.horizontal, 14).padding(.vertical, 4)
             MenuDivider()
             items()
         }

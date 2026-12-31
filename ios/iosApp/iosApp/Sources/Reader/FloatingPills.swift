@@ -213,7 +213,7 @@ struct ZoomPill: View {
                     TBtn(action: { s.zoomHook?(1.25); bump() }) { PhIcon("ph_zoom_in", Palette.barFg, 22, L("تكبير", "Zoom in")) }
                 }
                 .environment(\.layoutDirection, .leftToRight)
-                .padding(2)
+                .padding(.horizontal, 2).frame(height: Chrome.bar)
                 .modifier(BarCapsule())
                 .transition(.opacity)
             }

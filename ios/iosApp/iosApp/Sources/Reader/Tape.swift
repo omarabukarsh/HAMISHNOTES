@@ -469,7 +469,7 @@ struct TapeBar: View {
             ToolbarSep()
             TBtn(action: { app.tapeActive = false; app.tapeMenuOpen = false }) { PhIcon("ph_close", Palette.barMuted, 18, L("إغلاق الشريط اللاصق", "Close tape")) }
         }
-        .padding(.horizontal, 2).padding(.vertical, 4)
+        .padding(.horizontal, 2).frame(height: Chrome.bar)
         .modifier(BarCapsule())
     }
 }

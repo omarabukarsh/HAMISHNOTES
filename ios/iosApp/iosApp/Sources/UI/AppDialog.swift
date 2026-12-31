@@ -7,12 +7,17 @@ struct AlertDialogCard<Content: View, Buttons: View>: View {
     let title: String
     var width: CGFloat = 520
     var titleColor: Color = Palette.textPrimary
+    /// رسم قبل العنوان.
+    var icon: AnyView? = nil
     @ViewBuilder let content: () -> Content
     @ViewBuilder let buttons: () -> Buttons
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(title).font(Fonts.display(22)).foregroundColor(titleColor)
+            HStack(spacing: 12) {
+                if let icon { icon }
+                Text(title).font(Fonts.display(22)).foregroundColor(titleColor)
+            }
                 .frame(maxWidth: .infinity, alignment: .leading)
             content()
                 .font(Fonts.sans(14)).foregroundColor(Palette.textSecondary)

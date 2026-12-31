@@ -8,6 +8,19 @@ extension EnvironmentValues {
         get { self[ChromeScaleKey.self] }
         set { self[ChromeScaleKey.self] = newValue }
     }
+    /// حجم أيقونات الأدوات الذي اختاره المستخدم (يُضبط عند جذر التطبيق ويقرؤه زر الشريط وحده).
+    var toolIconScale: CGFloat {
+        get { self[ToolIconScaleKey.self] }
+        set { self[ToolIconScaleKey.self] = newValue }
+    }
+}
+private struct ToolIconScaleKey: EnvironmentKey { static let defaultValue: CGFloat = 1 }
+
+/// محتوى زر في الأشرطة: أيقوناته بالحجم المختار، ولا يتغير ارتفاع الشريط.
+struct ToolIconSize: ViewModifier {
+    @Environment(\.chromeScale) private var chromeScale
+    @Environment(\.toolIconScale) private var icons
+    func body(content: Content) -> some View { content.environment(\.chromeScale, chromeScale * icons) }
 }
 
 struct PhIcon: View {

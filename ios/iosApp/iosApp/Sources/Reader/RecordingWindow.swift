@@ -231,7 +231,7 @@ struct AudioPlayerBar: View {
             .padding(.horizontal, 6)
             key({ audio.stopPlayback() }) { PhIcon("ph_close", Palette.barFg, 18, L("إيقاف الاستماع", "Stop listening")) }
         }
-        .padding(7)
+        .padding(.horizontal, 4).frame(height: Chrome.bar)
         .background(shape.fill(Palette.barBg))
         .overlay(shape.stroke(Palette.barLine, lineWidth: 1))
         .shadow(color: .black.opacity(0.16), radius: 8, y: 3)
@@ -244,7 +244,7 @@ struct AudioPlayerBar: View {
 
     private func key<C: View>(_ action: @escaping () -> Void, @ViewBuilder _ content: () -> C) -> some View {
         Button(action: action) {
-            content().frame(width: 42, height: 42)
+            content().frame(width: Chrome.chip, height: Chrome.chip)
                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(recSoft))
                 .contentShape(Rectangle())
         }

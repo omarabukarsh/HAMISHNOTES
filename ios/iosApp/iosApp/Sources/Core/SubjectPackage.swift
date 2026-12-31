@@ -79,6 +79,12 @@ enum SubjectPackage {
         return s
     }
 
+    /// موعد الامتحان في الملف: رقم اليوم منذ 1970 كما في أندرويد. النسخ السابقة من تطبيق الآيباد كتبته بالمللي ثانية.
+    static func examDay(_ n: NSNumber) -> Date {
+        let v = n.doubleValue
+        return v < 10_000_000 ? AppController.date(civilDay: Int(v)) : Date(timeIntervalSince1970: v / 1000)
+    }
+
     static func safeName(_ name: String) -> String {
         let bad = CharacterSet(charactersIn: "\\/:*?\"<>|")
         let s = String(name.unicodeScalars.map { bad.contains($0) ? "-" : Character($0) }).trimmingCharacters(in: .whitespaces)
@@ -129,7 +135,8 @@ enum SubjectPackage {
             return
         }
         let sections = sectionsIn(scope).map { rel(subject, $0) }.filter { !$0.isEmpty }
-        let exam = parts.exam ? app.examDates[subject].map { Int64(AppController.date(civilDay: $0).timeIntervalSince1970 * 1000) } : nil
+        let exam = parts.exam ? app.examDates[subject].map { Int64($0) } : nil
+        let examTime = parts.exam ? app.examTimes[subject] : nil
         let cards = parts.cards ? app.cards.filter { inFolder($0.folder, scope) } : []
         let folder = scope == subject ? "" : rel(subject, scope)
         DispatchQueue.global(qos: .userInitiated).async {
@@ -140,7 +147,7 @@ enum SubjectPackage {
             var failure: String? = nil
             var wasCancelled = false
             do {
-                let n = try write(to: url, subject: subject, folder: folder, docs: list, sections: sections, exam: exam, cards: cards, parts: parts,
+                let n = try write(to: url, subject: subject, folder: folder, docs: list, sections: sections, exam: exam, examTime: examTime, cards: cards, parts: parts,
                                   progress: { i, f in
                                       let name = list[min(i, list.count - 1)].name
                                       DispatchQueue.main.async { progress(f * 0.85, name) }
@@ -258,7 +265,7 @@ enum SubjectPackage {
 
     /// يكتب الحزمة ويعيد عدد الملفات داخلها. progress(رقم المستند، النسبة الكلية).
     @discardableResult
-    static func write(to url: URL, subject: String, folder: String = "", docs list: [DocEntry], sections: [String], exam: Int64?, cards: [Card],
+    static func write(to url: URL, subject: String, folder: String = "", docs list: [DocEntry], sections: [String], exam: Int64?, examTime: Int? = nil, cards: [Card],
                       parts: Parts, progress: ((Int, Double) -> Void)? = nil, cancelled: (() -> Bool)? = nil) throws -> Int {
         let z = try Zip.Writer(url: url)
         var count = 0
@@ -269,7 +276,10 @@ enum SubjectPackage {
                 "cards": cards.map { ["f": $0.front, "b": $0.back, "folder": rel(subject, $0.folder)] }
             ]
             if !folder.isEmpty { m["folder"] = folder }
-            if let e = exam { m["exam"] = e }
+            if let e = exam {
+                m["exam"] = e
+                if let t = examTime { m["examTime"] = t }
+            }
             var docsJson: [[String: Any]] = []
             var writing: [[(name: String, data: Data)]] = []
             for e in list {
@@ -491,7 +501,7 @@ enum SubjectPackage {
                 app.saveLibrary()
                 // موعد الامتحان: لا نغيّر موعدًا حدده المستخدم لمادته
                 if let ms = m["exam"] as? NSNumber, !merge || app.examDates[target] == nil {
-                    app.setExamDate(target, Date(timeIntervalSince1970: ms.doubleValue / 1000))
+                    app.setExamDate(target, examDay(ms), minute: (m["examTime"] as? NSNumber).map { min(1439, max(0, $0.intValue)) })
                 }
                 if addCards {
                     for o in (m["cards"] as? [[String: Any]]) ?? [] {

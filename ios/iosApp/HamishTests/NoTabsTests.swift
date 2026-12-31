@@ -43,6 +43,10 @@ import PDFKit
         app.activate(b.id)
         XCTAssertEqual(mine.count, 3)
         XCTAssertTrue(app.tabBarShown)
+        // داخل المكتبة يبقى الشريط، ولو أُغلقت كل المستندات
+        app.activate(nil)
+        XCTAssertTrue(app.tabBarShown)
+        app.activate(b.id)
         // الإيقاف: يبقى المفتوح الآن
         app.openAsTabs = false
         XCTAssertEqual(mine, [b.id])

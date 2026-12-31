@@ -263,6 +263,25 @@ jobs:
           shot 284-lines-favorites-ar libfav -hamishLight -hamishTab
           shot 285-lines-subject-ar-dark nested -hamishDark -hamishTab
           shot 286-lines-no-tabs libnotabs -hamishEnglish -hamishLight
+          # الألوان والأحجام وساعة الامتحان والأشرطة بارتفاع واحد
+          for m in Light Dark; do
+            shot 430-colors-$m libcolors -hamishEnglish -hamish$m -hamishTab
+            shot 431-colors-inside-$m libcolorsub -hamishEnglish -hamish$m -hamishTab
+            shot 432-new-topic-$m newtopic -hamishEnglish -hamish$m -hamishTab
+            shot 433-exam-$m exam -hamishEnglish -hamish$m -hamishTab
+            shot 434-exam-wheel-$m examwheel -hamishEnglish -hamish$m -hamishTab
+            shot 435-side-closed-$m libwide -hamishEnglish -hamish$m -hamishTab
+            shot 436-no-docs-$m libnotabs -hamishEnglish -hamish$m
+            shot 437-sizes-$m sizes -hamishEnglish -hamish$m
+            shot 438-bars-$m penbar -hamishEnglish -hamish$m
+          done
+          shot 440-bars80 bars80 -hamishEnglish -hamishLight
+          shot 441-bars130 bars130 -hamishEnglish -hamishLight
+          shot 442-icons130 bars80-icons -hamishEnglish -hamishLight
+          shot 443-lib-small libsmall -hamishEnglish -hamishLight -hamishTab
+          shot 444-lib-big libbig -hamishEnglish -hamishLight -hamishTab
+          shot 445-exam-date examdate -hamishEnglish -hamishLight -hamishTab
+          shot 446-exam-ar examwheel -hamishDark -hamishTab
           # لغات الواجهة
           n=200
           for l in id de es fr pt-BR tr en ar; do
@@ -346,7 +365,7 @@ jobs:
           grep -q "TEST SUCCEEDED" signin.log
       # علامات التسجيل وشريط التحديد (170)، والتصغير بإصبعين مع تصوير الشاشة (180)
       - name: Audio marks and zoom (UI tests)
-        if: ${{ contains(format(' {0} ', inputs.shots), ' 170 ') || contains(format(' {0} ', inputs.shots), ' 180 ') || contains(format(' {0} ', inputs.shots), ' 190 ') || contains(format(' {0} ', inputs.shots), ' 230 ') || contains(format(' {0} ', inputs.shots), ' 250 ') || contains(format(' {0} ', inputs.shots), ' 290 ') || contains(format(' {0} ', inputs.shots), ' 300 ') || contains(format(' {0} ', inputs.shots), ' 320 ') || contains(format(' {0} ', inputs.shots), ' 340 ') || contains(format(' {0} ', inputs.shots), ' 360 ') || contains(format(' {0} ', inputs.shots), ' 380 ') || contains(format(' {0} ', inputs.shots), ' 390 ') }}
+        if: ${{ contains(format(' {0} ', inputs.shots), ' 170 ') || contains(format(' {0} ', inputs.shots), ' 180 ') || contains(format(' {0} ', inputs.shots), ' 190 ') || contains(format(' {0} ', inputs.shots), ' 230 ') || contains(format(' {0} ', inputs.shots), ' 250 ') || contains(format(' {0} ', inputs.shots), ' 290 ') || contains(format(' {0} ', inputs.shots), ' 300 ') || contains(format(' {0} ', inputs.shots), ' 320 ') || contains(format(' {0} ', inputs.shots), ' 340 ') || contains(format(' {0} ', inputs.shots), ' 360 ') || contains(format(' {0} ', inputs.shots), ' 380 ') || contains(format(' {0} ', inputs.shots), ' 390 ') || contains(format(' {0} ', inputs.shots), ' 420 ') }}
         working-directory: ios/iosApp
         shell: bash
         run: |
@@ -379,6 +398,12 @@ jobs:
           if [[ "$S" == *" 360 "* ]]; then ui testNoTabs; fi
           if [[ "$S" == *" 380 "* ]]; then ui testSplit; fi
           if [[ "$S" == *" 390 "* ]]; then ui testTour; fi
+          if [[ "$S" == *" 420 "* ]]; then
+            xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$GITHUB_WORKSPACE/shots/420-ten.mp4" &
+            TV=$!
+            ui testTenEdits
+            kill -INT $TV; wait $TV || true
+          fi
           if [[ "$S" == *" 250 "* ]]; then
             xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$GITHUB_WORKSPACE/shots/250-tabs.mp4" &
             TV=$!

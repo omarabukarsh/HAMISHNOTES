@@ -267,7 +267,7 @@ struct PageFolder: View {
 
     var body: some View {
         FolderTile(name: leafOf(path), count: app.countIn(path), selected: app.libraryFolder == path,
-                   section: section, sections: section ? 0 : app.sectionsOf(path).count, pagesLeft: section ? app.pagesLeft(path) : nil,
+                   section: section, color: app.folderColor(path), sections: section ? 0 : app.sectionsOf(path).count, pagesLeft: section ? app.pagesLeft(path) : nil,
                    checked: sel.on ? sel.has(.folder(path)) : nil, id: path) {
             guard !sel.swallowTap else { return }
             if sel.on { sel.toggle(.folder(path)) } else { open() }
@@ -313,7 +313,7 @@ struct FolderMenu: View {
 
     var body: some View {
         if !path.contains("/") {
-            FolderActionMenu(title: path, info: docsCount(app.countIn(path)), infoAlert: app.daysToExam(path).map(examLabel),
+            FolderActionMenu(path: path, title: path, info: docsCount(app.countIn(path)), infoAlert: app.examLeft(path).map(examLabel),
                              quick: [
                                 MenuQuick(icon: "ph_cards", label: L("البطاقات", "Cards")) { app.openDeck = path },
                                 MenuQuick(icon: "ph_export", label: L("مشاركة", "Share")) { sheet = .shareSubject(path) },
@@ -330,7 +330,7 @@ struct FolderMenu: View {
                 FolderMenuRow(icon: "ph_trash", label: L("حذف الموضوع…", "Delete topic…"), danger: true) { close(); app.deletingSubject = path }
             }
         } else {
-            FolderActionMenu(title: leafOf(path), info: docsCount(app.countIn(path)) + L(" · في \(folderLabel(parentOf(path)))", " · in \(folderLabel(parentOf(path)))"),
+            FolderActionMenu(path: path, title: leafOf(path), info: docsCount(app.countIn(path)) + L(" · في \(folderLabel(parentOf(path)))", " · in \(folderLabel(parentOf(path)))"),
                              quick: [
                                 MenuQuick(icon: "ph_export", label: L("مشاركة", "Share")) { sheet = .shareSubject(path) },
                                 MenuQuick(icon: "ph_pencil", label: L("تسمية", "Rename")) { sheet = .renameFolder(path) },
@@ -366,7 +366,7 @@ struct OrderFoldersSheet: View {
                 List {
                     ForEach(list, id: \.self) { p in
                         HStack(spacing: 12) {
-                            SmallFolderIcon(section: !parent.isEmpty, size: 26)
+                            SmallFolderIcon(section: !parent.isEmpty, color: app.folderColor(p), size: 26)
                             Text(leafOf(p)).font(Fonts.sans(15, .bold)).foregroundColor(Lib.text).lineLimit(1)
                             Spacer(minLength: 8)
                             Text("\(app.countIn(p))").font(Fonts.sans(13)).foregroundColor(Lib.muted).monospacedDigit()

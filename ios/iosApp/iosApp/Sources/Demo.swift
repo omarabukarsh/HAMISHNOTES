@@ -378,6 +378,14 @@ enum Demo {
         let c = AppController.shared
         c.nightPages = screen == "night" || ProcessInfo.processInfo.arguments.contains("-hamishNight")
         c.toolbarStyle = screen == "highlighter" ? .classic : .penBar
+        // ما تتركه لقطة سابقة: الأحجام والقائمة المغلقة والمواعيد والألوان
+        c.toolbarScale = screen.hasPrefix("bars80") ? 0.8 : (screen.hasPrefix("bars130") ? 1.3 : 1)
+        c.iconScale = screen == "bars80-icons" ? 1.3 : 1
+        c.coverScale = screen == "libsmall" ? 0.8 : (screen == "libbig" ? 1.3 : 1)
+        c.sidebarHidden = screen == "libwide"
+        c.examShowDate = screen == "examdate"
+        for f in c.folders + c.sections { c.setFolderColor(f, .blue) }
+        for f in c.folders { c.setExamDate(f, nil) }
         c.penBarOpen = false
         c.shapeActive = false
         c.selectTool(.fountain)
@@ -385,7 +393,7 @@ enum Demo {
             "nested", "libsearch", "movedoc", "toast", "coversheet", "newnote", "sharesubject", "importcards", "importcards-preview",
             "shareparts", "sharefolder", "subjectimport", "subjectdamaged", "undodoc", "undosubject", "deletesubject", "importcards-wrapped", "newcard",
             "foldermenu", "sectionmenu", "cardschoice", "looseonly", "lockset", "lockopen", "lockopen-ok", "lockchange",
-            "liball", "libfav", "librecent", "libnotabs", "anim-settings", "anim-stats", "anim-compose", "docmenu", "toolbarcustom", "widgets-home", "widgets-home-dark"].contains(screen) || screen.hasPrefix("cards-") { c.activate(nil) }
+            "libcolors", "libcolorsub", "libsmall", "libbig", "libwide", "newtopic", "exam", "examwheel", "examdate", "sizes", "liball", "libfav", "librecent", "libnotabs", "anim-settings", "anim-stats", "anim-compose", "docmenu", "toolbarcustom", "widgets-home", "widgets-home-dark"].contains(screen) || screen.hasPrefix("cards-") { c.activate(nil) }
         // شكل المكتبة مع شريط التبويبات الأزرق
         if ProcessInfo.processInfo.arguments.contains("-hamishTab") { c.openDocument(e.id); c.activate(nil) }
         if screen == "library" { return }
@@ -433,6 +441,27 @@ enum Demo {
             }
             return
         }
+        if ["libcolors", "libcolorsub", "exam", "examwheel", "examdate"].contains(screen) {
+            // ألوان، ومواعيد: بعد أيام، وبعد ساعات، وانتهى اليوم
+            let now = Date(), cal = Calendar.current, colors: [FolderColor] = [.green, .orange, .purple]
+            func min(_ d: Date) -> Int { cal.component(.hour, from: d) * 60 + cal.component(.minute, from: d) }
+            for (i, f) in c.folders.enumerated() where i < 3 { c.setFolderColor(f, colors[i]) }
+            for (i, f) in c.sections.enumerated() where i % 2 == 0 { c.setFolderColor(f, [.red, .teal, .pink][i / 2 % 3]) }
+            let top = subjectOf(e.folder)
+            for (i, f) in c.folders.filter({ $0 != top }).enumerated() {
+                let at = i == 0 ? now.addingTimeInterval(4.5 * 3600) : cal.startOfDay(for: now)
+                c.setExamDate(f, at, minute: i == 0 ? min(at) : 0)
+            }
+            c.setExamDate(top, cal.date(byAdding: .day, value: 5, to: now), minute: 14 * 60)
+            c.libraryFolder = screen == "libcolors" ? nil : top
+            c.libraryFilter = .all
+            if screen == "examwheel" { ExamDateSheet.demoWheel = true }
+            if screen.hasPrefix("examw") || screen == "exam" { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { c.librarySheetRequest = "exam:" + top } }
+            return
+        }
+        if ["libsmall", "libbig", "libwide"].contains(screen) { c.libraryFolder = nil; c.libraryFilter = .all; return }
+        if screen == "newtopic" { c.librarySheetRequest = "newtopic"; return }
+        if screen == "sizes" { SettingsView.startPage = .appearance; c.settingsOpen = true; return }
         if screen == "settings-study" { SettingsView.startPage = .study; c.settingsOpen = true; return }
         if screen == "timerlib" { c.startPomodoro(); return }
         if screen == "nested", let lab = c.sections.first(where: { depthOf($0) == 1 && !c.childrenOf($0).isEmpty }) {
@@ -561,7 +590,7 @@ enum Demo {
             case "pages": s.drawerOpen = true
             case "summary": s.summaryOpen = true
             case "menu": s.pageMenuOpen = true
-            case "penbar": c.selectTool(.fountain); c.penBarOpen = true
+            case "penbar", "bars80", "bars130", "bars80-icons": c.selectTool(.fountain); c.penBarOpen = true
             case "highlighter": c.toolbarStyle = .classic; c.selectTool(.highlighter)
             case "stickers": s.openTray("stickers")
             case "map": s.mapOpen = true

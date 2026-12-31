@@ -9,6 +9,8 @@ struct DrawnSlider: View {
     var range: ClosedRange<Double> = 0...1
     var step: Double? = nil
     var tint: Color = Palette.navy
+    /// قيمة تُقرأ في VoiceOver بدل النسبة من المدى.
+    var spoken: String? = nil
 
     private let thumb: CGFloat = 28
     /// مساحة لمس المقبض أوسع من رسمه.
@@ -90,7 +92,7 @@ struct DrawnSlider: View {
         .frame(height: 32)
         .environment(\.layoutDirection, .leftToRight)
         .accessibilityElement()
-        .accessibilityValue(a11yValue)
+        .accessibilityValue(spoken ?? a11yValue)
         .accessibilityAdjustableAction { dir in
             switch dir {
             case .increment: set(value + a11yStep)

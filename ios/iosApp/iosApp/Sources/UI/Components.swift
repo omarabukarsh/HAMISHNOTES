@@ -31,7 +31,7 @@ struct TBtn<Content: View>: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(selected && !toggle ? chip : Color.clear)
-                content()
+                content().modifier(ToolIconSize())
                 if locked {
                     PremiumBadge(size: 13).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(3)
                 }
@@ -47,7 +47,9 @@ struct TBtn<Content: View>: View {
                         .transition(.toolIndicator)
                 }
             }
-            .frame(width: 42 * chromeScale, height: 42 * chromeScale)
+            // مربع الأداة 40 في كل الأشرطة، واللمس بارتفاع الشريط كله
+            .frame(width: Chrome.chip, height: Chrome.chip)
+            .frame(width: 42 * chromeScale, height: Chrome.bar)
             .contentShape(Rectangle())
             // مسافة صغيرة بين كل زرين: الخلفيات المختارة لا تلتصق أبدًا
             .padding(.horizontal, 2)
@@ -59,15 +61,32 @@ struct TBtn<Content: View>: View {
 }
 
 extension View {
-    /// مقاس موحّد لكل عنصر في الأشرطة: 42×42 مع 2 على كل جانب، فتكون المسافة بين أي عنصرين 4،
-    /// وبين العنصر وطرف الشريط 4 (حشوة الشريط 2 على الجانبين و4 فوق وتحت).
-    func barItem() -> some View { frame(width: 42, height: 42).padding(.horizontal, 2) }
+    /// مقاس موحّد لكل عنصر في الأشرطة: بعرض 42 وارتفاع الشريط، مع 2 على كل جانب، فتكون المسافة بين أي عنصرين 4.
+    func barItem() -> some View { frame(width: 42, height: Chrome.bar).padding(.horizontal, 2) }
+
+    /// يكبّر الشريط أو يصغّره ومكانُه معه: يُرسم بعرض أقل (أو أكثر) ثم يُكبَّر، فيملأ العرض نفسه ولا يُقص ولا يترك فراغًا.
+    func barScaled(_ s: CGFloat) -> some View {
+        ScaledSlot(scale: s) { scaleEffect(s, anchor: .topLeading) }
+    }
 }
 
-/// ارتفاع زر الشريط نفسه (يتبع تكبير الوسط في شريط الأدوات).
-struct BarHeight: ViewModifier {
-    @Environment(\.chromeScale) private var chromeScale
-    func body(content: Content) -> some View { content.frame(height: 42 * chromeScale) }
+/// مكان شريط مكبَّر: يأخذ محتواه العرض مقسومًا على المقياس، ويُحسب مقاسه بعد التكبير.
+struct ScaledSlot: Layout {
+    let scale: CGFloat
+
+    private func inner(_ p: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: p.width.map { $0 / scale }, height: p.height.map { $0 / scale })
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let v = subviews.first else { return .zero }
+        let s = v.sizeThatFits(inner(proposal))
+        return CGSize(width: s.width * scale, height: s.height * scale)
+    }
+
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: b.origin, anchor: .topLeading, proposal: ProposedViewSize(width: b.width / scale, height: b.height / scale))
+    }
 }
 
 func tintFor(_ selected: Bool) -> Color { selected ? Palette.navy : Palette.textSecondary }

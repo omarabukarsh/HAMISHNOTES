@@ -248,6 +248,8 @@ enum Motion {
 
     static let enter = std(0.30)
     static let exit = acc(0.20)
+    /// انزلاق التبويبات والقائمة الجانبية.
+    static let slide = std(0.25)
     /// نابض النمو: damping 0.82، stiffness 420
     static let grow = Animation.spring(response: 0.307, dampingFraction: 0.82)
     /// النافذة الخارجة من اللمسة: damping 0.78، stiffness 320

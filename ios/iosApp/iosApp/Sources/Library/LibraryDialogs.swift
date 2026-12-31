@@ -45,6 +45,30 @@ struct NameSheet: View {
     }
 }
 
+/// موضوع جديد: اسمه ولون مجلده.
+struct NewTopicSheet: View {
+    @EnvironmentObject var app: AppController
+    @State private var name = ""
+    @State private var color = FolderColor.blue
+    @Environment(\.dismiss) private var dismiss
+
+    private func save() {
+        guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        app.addFolder(name, color: color)
+        dismiss()
+    }
+
+    var body: some View {
+        AlertDialogCard(title: L("موضوع جديد", "New topic"), width: 380, icon: AnyView(SmallFolderIcon(color: color, size: 32))) {
+            OutlinedField(label: L("الاسم", "Name"), text: $name).onSubmit(save)
+            FolderColorRow(selected: color) { color = $0 }
+        } buttons: {
+            DialogButton(label: L("إلغاء", "Cancel")) { dismiss() }
+            DialogButton(label: L("حفظ", "Save"), enabled: !name.trimmingCharacters(in: .whitespaces).isEmpty, action: save)
+        }
+    }
+}
+
 /// نقل مستند أو أكثر إلى مادة أو مجلد (بحث وشجرة بالأعداد)، أو إزالتها من مادتها.
 struct MoveToFolderSheet: View {
     @EnvironmentObject var app: AppController
@@ -281,35 +305,6 @@ struct NewMapSheet: View {
         }
         .onAppear { folder = initialFolder }
         .presentationDetents([.height(320)])
-    }
-}
-
-/// اختيار موعد امتحان المادة (أو حذفه).
-struct ExamDateSheet: View {
-    @EnvironmentObject var app: AppController
-    let folder: String
-    @State private var date = Date()
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        SheetScaffold(title: L("موعد امتحان \(folder)", "\(folder) exam date")) {
-            VStack(spacing: 12) {
-                DatePicker("", selection: $date, in: Date()..., displayedComponents: .date)
-                    .datePickerStyle(.graphical)
-                    .tint(Palette.navy)
-                    .environment(\.locale, I18n.locale)
-                HStack {
-                    if app.examDates[folder] != nil {
-                        NavyButton(label: L("حذف الموعد", "Remove date"), filled: false, danger: true) { app.setExamDate(folder, nil); dismiss() }
-                    }
-                    Spacer()
-                    NavyButton(label: L("إلغاء", "Cancel"), filled: false) { dismiss() }
-                    NavyButton(label: L("حفظ", "Save")) { app.setExamDate(folder, date); dismiss() }
-                }
-            }
-            .padding(.horizontal, 22).padding(.bottom, 20)
-        }
-        .onAppear { date = app.examDate(folder) ?? Calendar.current.date(byAdding: .day, value: 14, to: Date())! }
     }
 }
 

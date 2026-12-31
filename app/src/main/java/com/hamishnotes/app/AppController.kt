@@ -221,7 +221,12 @@ object AppController {
             if (i < 0) return
             // دمج في موضوع موجود: يبقى لون الموجود
             if (n in folders) { folders.removeAt(i); folderColors.remove(old) } else folders[i] = n
-            examDates.remove(old)?.let { examDates[n] = it; saveExamDates() }
+            examDates.remove(old)?.let { d ->
+                examDates[n] = d
+                val t = examTimes.remove(old)
+                if (t == null) examTimes.remove(n) else examTimes[n] = t
+                saveExamDates()
+            }
         } else if (old !in sections) return
         else if (path in sections) folderColors.remove(old)
         remapPrefix(old, path)
@@ -238,6 +243,7 @@ object AppController {
         val snapExpanded = expandedSubjects.toList()
         val snapDocs = library.associate { it.id to it.folder }
         val snapExam = examDates.toMap()
+        val snapTimes = examTimes.toMap()
         val snapColors = folderColors.toMap()
         val snapLib = libraryFolder
         val snapCards = CardDeck.looseFolders()
@@ -247,6 +253,7 @@ object AppController {
             expandedSubjects.clear(); expandedSubjects.addAll(snapExpanded)
             for (k in library.indices) snapDocs[library[k].id]?.let { f -> if (library[k].folder != f) library[k] = library[k].copy(folder = f) }
             examDates.clear(); examDates.putAll(snapExam)
+            examTimes.clear(); examTimes.putAll(snapTimes)
             folderColors.clear(); folderColors.putAll(snapColors)
             libraryFolder = snapLib
             CardDeck.restoreLooseFolders(snapCards)
@@ -335,6 +342,7 @@ object AppController {
         expandedSubjects.removeAll { subjectOf(it) == name }
         for (k in library.indices) if (inFolder(library[k].folder, name)) library[k] = library[k].copy(folder = "")
         if (libraryFolder?.let { inFolder(it, name) } == true) libraryFolder = null
+        examTimes.remove(name)
         if (examDates.remove(name) != null) saveExamDates()
         CardDeck.remapFolders { if (inFolder(it, name)) "" else null }
         saveFolders()
@@ -361,6 +369,7 @@ object AppController {
         if (dest in folders || dest in sections) folderColors.remove(path)
         if ('/' !in path) {
             folders.remove(path)
+            examTimes.remove(path)
             if (examDates.remove(path) != null) saveExamDates()
         }
         if (newParent.isEmpty()) { if (dest !in folders) folders.add(dest) } else ensurePath(newParent)
@@ -1110,25 +1119,39 @@ object AppController {
 
     /** موعد امتحان كل مادة (epochDay). */
     val examDates = mutableStateMapOf<String, Long>()
+    /** ساعة الامتحان بدقائق اليوم، لمن حُددت له ساعة. */
+    val examTimes = mutableStateMapOf<String, Int>()
+    /** في الموضوع: الموعد نفسه بدل ما بقي عليه (لكل المواضيع معًا). */
+    var examShowDate by mutableStateOf(false)
+        private set
+
+    fun chooseExamShowDate(on: Boolean) {
+        examShowDate = on
+        prefs.edit().putBoolean("exam_show_date", on).apply()
+    }
 
     internal fun saveExamDates() {
         val o = org.json.JSONObject()
         examDates.forEach { (k, v) -> o.put(k, v) }
-        prefs.edit().putString("exam_dates", o.toString()).apply()
+        val t = org.json.JSONObject()
+        examTimes.forEach { (k, v) -> if (k in examDates) t.put(k, v) }
+        prefs.edit().putString("exam_dates", o.toString()).putString("exam_times", t.toString()).apply()
         Reminders.schedule(appContext)
         Widgets.refresh(appContext, Widgets.Group.EXAM)
     }
 
-    fun setExamDate(folder: String, epochDay: Long?) {
+    /** [minute]: ساعة الامتحان بدقائق اليوم، أو null بلا ساعة. */
+    fun setExamDate(folder: String, epochDay: Long?, minute: Int? = null) {
         if (epochDay == null) examDates.remove(folder) else examDates[folder] = epochDay
+        if (epochDay == null || minute == null || minute !in 0..1439) examTimes.remove(folder) else examTimes[folder] = minute
         saveExamDates()
     }
 
-    /** أيام متبقية حتى امتحان المادة (0 = اليوم)، أو null إن لم يُحدد أو مضى. */
-    fun daysToExam(folder: String): Long? {
-        val d = examDates[subjectOf(folder)] ?: return null
-        val left = d - java.time.LocalDate.now().toEpochDay()
-        return if (left < 0) null else left
+    /** ما بقي على امتحان المادة، أو null إن لم يُحدد أو مضى يومه. */
+    fun examLeft(folder: String): ExamLeft? {
+        val s = subjectOf(folder)
+        val d = examDates[s] ?: return null
+        return examLeft(d, examTimes[s], ExamClock.now)
     }
 
     /** الصفحات التي لم تصلها بعد في مستندات المادة. */
@@ -1496,8 +1519,11 @@ object AppController {
         try {
             val o = org.json.JSONObject(prefs.getString("exam_dates", "{}") ?: "{}")
             for (k in o.keys()) examDates[k] = o.getLong(k)
+            val t = org.json.JSONObject(prefs.getString("exam_times", "{}") ?: "{}")
+            for (k in t.keys()) if (k in examDates) examTimes[k] = t.getInt(k)
         } catch (e: Throwable) {
         }
+        examShowDate = prefs.getBoolean("exam_show_date", false)
         eraserMode = try {
             EraserMode.valueOf(prefs.getString("eraser_mode", "STROKE") ?: "STROKE")
         } catch (e: Throwable) {

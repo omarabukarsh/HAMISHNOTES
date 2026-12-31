@@ -370,7 +370,7 @@ fun ShapeBar() {
     FloatingBarSlot {
         Box(Modifier.shadow(6.dp, pill).background(Palette.BarBg, pill).border(1.dp, Palette.BarLine, pill).clip(pill).overCover(pill).blockTouches()) {
             Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp, vertical = 4.dp),
+                Modifier.height(BAR_H).horizontalScroll(rememberScrollState()).padding(horizontal = 1.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ShapeKind.values().forEach { k ->
@@ -383,7 +383,7 @@ fun ShapeBar() {
                 // زر واحد (كبسولة): نمط الخط ولونه، ويفتح نافذة إعدادات الشكل كلها
                 Box {
                     Row(
-                        Modifier.padding(horizontal = 2.dp).height(42.dp).clip(RoundedCornerShape(12.dp))
+                        Modifier.padding(horizontal = 3.dp).height(BAR_ITEM).clip(RoundedCornerShape(12.dp))
                             .background(Palette.NavySoft.copy(alpha = 0.5f))
                             .border(1.5.dp, Palette.NavyText, RoundedCornerShape(12.dp))
                             .clickable { strokeMenu = true }

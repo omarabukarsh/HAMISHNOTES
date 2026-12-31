@@ -179,9 +179,9 @@ private fun SettingsPage.color(): Color = when (this) {
     SettingsPage.ABOUT -> TileSlate
 }
 
-private val TileGray = Color(0xFF6B7A90)
-private val TileBlue = Color(0xFF2F6FDB)
-private val TileGold = Color(0xFFD9A21B)
+internal val TileGray = Color(0xFF6B7A90)
+internal val TileBlue = Color(0xFF2F6FDB)
+internal val TileGold = Color(0xFFD9A21B)
 private val TileGreen = Color(0xFF2E9D6B)
 private val TilePurple = Color(0xFF8B5CF6)
 private val TileRed = Color(0xFFB0413E)
@@ -593,17 +593,9 @@ private fun SettingsPane(
                             ThemeCard(L("تلقائي", "System"), c.themeFollowsSystem, null, Modifier.weight(1f)) { c.setThemeSystem(sysDark) }
                         }
                     }
-                    GroupLabel(L("الأحجام", "Sizes"))
+                    SizeSettings()
+                    GroupLabel(L("الكتابة", "Text"))
                     SettingsGroup {
-                        // صغير، متوسط (جديد بين الصغير والكبير)، كبير (المتوسط السابق)، أكبر
-                        val bars = listOf(0.85f, 0.92f, 1f, 1.15f)
-                        GroupRow(R.drawable.ph_sliders, TileGray, L("حجم شريط الأدوات", "Toolbar size")) {
-                            Segmented(
-                                listOf(L("صغير", "S"), L("عادي", "M"), L("كبير", "L"), L("أكبر", "XL")),
-                                bars.indexOfFirst { kotlin.math.abs(UiPrefs.toolbarScale - it) < 0.01f }
-                            ) { UiPrefs.changeToolbarScale(bars[it]) }
-                        }
-                        GroupDivider()
                         val texts = listOf(0.9f, 1f, 1.15f, 1.3f)
                         GroupRow(R.drawable.ph_text, TilePurple, L("حجم الكتابة", "Text size")) {
                             Segmented(
@@ -681,7 +673,7 @@ internal fun CloseButton(onClick: () -> Unit) {
 
 /** مربع ملوّن بأيقونة بيضاء، كأيقونات إعدادات الأنظمة الحديثة. */
 @Composable
-private fun IconTile(icon: Int, color: Color, size: androidx.compose.ui.unit.Dp = 32.dp) {
+internal fun IconTile(icon: Int, color: Color, size: androidx.compose.ui.unit.Dp = 32.dp) {
     Box(
         Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(color),
         contentAlignment = Alignment.Center
@@ -704,7 +696,7 @@ internal fun SettingsGroup(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun GroupDivider() {
+internal fun GroupDivider() {
     Box(Modifier.fillMaxWidth().padding(start = 60.dp).height(1.dp).background(Palette.Divider))
 }
 

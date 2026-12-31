@@ -66,6 +66,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.zIndex
@@ -357,7 +358,7 @@ fun MyNotesApp() {
             }
     ) {
         Column(Modifier.fillMaxSize()) {
-            if (c.tabStrip && !(c.focusMode && c.activeId != null)) TabBar()
+            if (c.tabStrip && !(c.focusMode && c.activeId != null)) BarScale { TabBar() }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 // الانتقال بين المكتبة والمستندات وبين التبويبات: القديم يبقى حتى يجهز الجديد (ScreenSwitch.kt)
                 val active = c.tabs.firstOrNull { it.id == c.activeId }
@@ -656,7 +657,7 @@ private fun Modifier.scrollFadeH(state: androidx.compose.foundation.ScrollState,
 /** فاصل رفيع بين تبويبين غير نشطين. */
 @Composable
 private fun TabSeparator() {
-    Box(Modifier.padding(bottom = 10.dp).width(1.dp).height(16.dp).background(Palette.TextSecondary.copy(alpha = 0.25f)))
+    Box(Modifier.padding(bottom = 14.dp).width(1.dp).height(16.dp).background(Palette.TextSecondary.copy(alpha = 0.25f)))
 }
 
 internal val TAB_R = 18.dp
@@ -693,7 +694,7 @@ private fun TabItem(
     val fgMuted = if (darkBg) Color(0xFFB4BFD0) else Palette.TextSecondary
     Column(if (fixedWidth != null) modifier.width(fixedWidth) else modifier.width(IntrinsicSize.Max)) {
         Row(
-            Modifier.height(LibraryTab.H)
+            Modifier.height(BAR_H).testTag(if (home) "libraryTab" else "docTab")
                 .drawBehind {
                     if (!active) return@drawBehind
                     // زاويتان مقعّرتان عند التقاء التبويب بالبطاقة

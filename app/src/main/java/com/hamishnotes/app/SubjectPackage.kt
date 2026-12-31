@@ -269,6 +269,7 @@ object SubjectPackage {
         private val subject = subjectOf(scope)
         private val sections = sectionsIn(scope).map { rel(subject, it) }.filter { it.isNotEmpty() }
         private val exam = if (parts.exam) c.examDates[subject] else null
+        private val examTime = if (exam != null) c.examTimes[subject] else null
         private val cards = if (parts.cards) CardDeck.loose.filter { inFolder(it.folder, scope) }.toList() else emptyList()
 
         /** step: رقم المستند (وبعدها الفحص) ونسبته. */
@@ -287,6 +288,7 @@ object SubjectPackage {
                 .put("docCards", parts.cards)
             if (scope != subject) m.put("folder", rel(subject, scope))
             if (exam != null) m.put("exam", exam)
+            if (examTime != null) m.put("examTime", examTime)
             m.put("cards", JSONArray().apply {
                 cards.forEach { l ->
                     put(JSONObject().put("f", l.card.front).put("b", l.card.back).put("folder", rel(subject, l.folder)))
@@ -805,7 +807,7 @@ object SubjectPackage {
                 // ما بعد إضافة الملفات: خطأ هنا لا يحذف ما أُضيف
                 try {
                     // موعد الامتحان: لا نغيّر موعدًا حدده المستخدم لمادته
-                    if (m.has("exam") && (!merge || c.examDates[target] == null)) c.setExamDate(target, m.optLong("exam"))
+                    if (m.has("exam") && (!merge || c.examDates[target] == null)) c.setExamDate(target, m.optLong("exam"), m.optInt("examTime", -1).takeIf { it in 0..1439 })
                     if (addCards) m.optJSONArray("cards")?.let { a ->
                         for (j in 0 until a.length()) {
                             val o = a.optJSONObject(j) ?: continue

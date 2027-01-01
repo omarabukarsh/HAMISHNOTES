@@ -340,8 +340,11 @@ final class AppController: ObservableObject {
     @Published private(set) var pomoBreakNow = 5
     /// المادة التي يُسجَّل لها وقت التركيز ("" = بدون مادة).
     @Published private(set) var pomoSubject = ""
-    /// وقت التركيز المتجمّع ولم يُسجَّل بعد، ووقت آخر حساب له.
-    private var focusPending: Int64 = 0
+    /// فترات المؤقت (study_spans.json): منها تُعرض أوقاتها في صفحة الإحصاءات وتُعدَّل. المجاميع تبقى في stats.
+    @Published private(set) var studyLog = StudyLog()
+    private static let spansFile = "study_spans.json"
+    /// وقت التركيز المتجمّع ولم يُسجَّل بعد (من، إلى)، ووقت آخر حساب له.
+    private var focusPending: [(Int64, Int64)] = []
     private var focusTickAt: Int64 = 0
     private var focusTicks = 0
 
@@ -480,6 +483,7 @@ final class AppController: ObservableObject {
         loginSeen = p.bool(forKey: "login_seen")
         stats = (p.dictionary(forKey: "stats") as? [String: Int64]) ?? [:]
         cards = repo.loadList("cards.json", Card.self)
+        studyLog = StudyLog(repo.loadList(Self.spansFile, StudySpan.self))
         pruneStats()
 
         library = repo.loadLibrary()
@@ -840,6 +844,11 @@ final class AppController: ObservableObject {
         } else if !sections.contains(old) { return }
         else if sections.contains(path) { folderColors[old] = nil }
         remapPrefix(old, path)
+        // وقت المؤقت المسجّل لهذا الموضوع يتبع اسمه الجديد
+        if parent.isEmpty {
+            editStudy { $0.rename(old, n, &$1) }
+            if pomoSubject == old { choosePomoSubject(n) }
+        }
         saveFolders()
         saveLibrary()
     }
@@ -1605,6 +1614,7 @@ final class AppController: ObservableObject {
 
     func flush() {
         commitReading()
+        if focusRunning { tickFocus(nowMs()); flushFocus() }
         tabs.forEach { $0.flush() }
         saveLibrary()
         prefs.set(stats, forKey: "stats")
@@ -1813,6 +1823,10 @@ final class AppController: ObservableObject {
     /// تفاصيل «اليوم|المستند» الأقدم من 13 شهرًا تُحذف (يبقى مجموع كل يوم)، فلا تكبر الإحصاءات بلا حد.
     private func pruneStats() {
         let limit = Self.dayKey(Date().addingTimeInterval(-400 * 86400))
+        if studyLog.spans.contains(where: { $0.day < limit }) {
+            studyLog.prune(before: limit)
+            saveStudyLog()
+        }
         let old = stats.keys.filter { k in
             guard !k.hasPrefix("pomo|"), !k.hasPrefix("focus|"), let bar = k.firstIndex(of: "|") else { return false }
             return String(k[..<bar]) < limit
@@ -1852,19 +1866,6 @@ final class AppController: ObservableObject {
     }
 
     func setGoal(_ minutes: Int) { goalMinutes = max(5, min(24 * 60, minutes)); WidgetBridge.update(force: true) }
-
-    /// عدد الأيام المتتالية التي قرأت فيها دقيقة أو أكثر (حتى اليوم أو أمس).
-    func studyStreak() -> Int {
-        let goal: Int64 = 60_000
-        var d = Date()
-        var n = 0
-        if (stats[Self.dayKey(d)] ?? 0) < goal { d = Calendar.current.date(byAdding: .day, value: -1, to: d)! }
-        while (stats[Self.dayKey(d)] ?? 0) >= goal {
-            n += 1
-            d = Calendar.current.date(byAdding: .day, value: -1, to: d)!
-        }
-        return n
-    }
 
     /// رقم اليوم (منذ 1970) لتاريخ كما يراه المستخدم في تقويمه، بلا تأثر بفرق التوقيت عن UTC.
     static func civilDay(_ d: Date = Date()) -> Int {
@@ -2036,21 +2037,68 @@ final class AppController: ObservableObject {
     private func tickFocus(_ now: Int64) {
         guard pomoPhase == 1 else { focusTickAt = now; return }
         let until = min(now, pomoEndsAt)
-        focusPending += max(0, until - focusTickAt)
-        focusTickAt = now
+        guard until > focusTickAt else { return }
+        if let last = focusPending.last, last.1 == focusTickAt { focusPending[focusPending.count - 1].1 = until } else { focusPending.append((focusTickAt, until)) }
+        focusTickAt = until
     }
 
-    /// يسجّل وقت التركيز المتجمّع في وقت دراسة اليوم وفي مادة الجلسة ("focus|اليوم|المادة").
+    /// يسجّل وقت التركيز المتجمّع في يومه (ولو عبر منتصف الليل) وفي مادة الجلسة ("focus|اليوم|المادة")، ومعه فترته.
     private func flushFocus() {
-        guard focusPending > 0 else { return }
-        let day = todayKey()
-        var st = stats
-        st[day, default: 0] += focusPending
-        st["focus|\(day)|\(pomoSubject)", default: 0] += focusPending
-        focusPending = 0
+        guard !focusPending.isEmpty else { return }
+        var st = stats, log = studyLog
+        for (a, b) in focusPending { log.record(a, b, pomoSubject, &st) }
+        focusPending = []
+        setStudy(log, st)
+        prefs.set(focusTickAt, forKey: "pt_tick")
+        WidgetBridge.update()
+    }
+
+    private func setStudy(_ log: StudyLog, _ st: [String: Int64]) {
         stats = st
         prefs.set(stats, forKey: "stats")
-        WidgetBridge.update()
+        if log != studyLog {
+            studyLog = log
+            saveStudyLog()
+        }
+    }
+
+    private func saveStudyLog() {
+        let list = studyLog.spans, repo = repo
+        Repository.io.async { repo.saveJSON(Self.spansFile, list) }
+    }
+
+    /// تعديل من صفحة الإحصاءات: يتغير مجموع اليوم والموضوع والسلسلة والأدوات معًا.
+    func editStudy(_ change: (inout StudyLog, inout [String: Int64]) -> Void) {
+        // ما تجمّع من المؤقت الجاري يُسجَّل أولًا
+        if focusRunning { tickFocus(nowMs()); flushFocus() }
+        var log = studyLog, st = stats
+        change(&log, &st)
+        setStudy(log, st)
+        WidgetBridge.update(force: true)
+    }
+
+    /// المراحل التي انتهت دون أن يعمل التطبيق: وقت دراستها وعدد جلساتها يُسجَّلان في أيامها.
+    private func catchUp(_ now: Int64, keepLast: Bool) -> Bool {
+        var c = PomoClock(phase: pomoPhase, endsAt: pomoEndsAt, session: pomoSession, rest: pomoBreakNow, tick: focusTickAt)
+        let was = c
+        let r = c.run(to: now, .init(study: studyMin, rest: breakMin, long: pomoLongBreak, auto: pomoAutoNext), keepLast: keepLast)
+        pomoLeftMs = c.left
+        guard c.phase != was.phase || c.endsAt != was.endsAt || c.paused else { return false }
+        focusPending.append(contentsOf: r.studied)
+        focusTickAt = c.tick
+        flushFocus()
+        if !r.done.isEmpty {
+            var st = stats
+            for t in r.done { st["pomo|" + Self.dayKey(Date(timeIntervalSince1970: Double(t) / 1000)), default: 0] += 1 }
+            stats = st
+            prefs.set(stats, forKey: "stats")
+        }
+        pomoPhase = c.phase
+        pomoEndsAt = c.endsAt
+        pomoSession = c.session
+        pomoBreakNow = c.rest
+        pomoPaused = c.paused
+        return true
     }
 
     /// وقت التركيز لكل مادة خلال الأيام المعطاة (مفاتيح "focus|اليوم|المادة").
@@ -2065,11 +2113,14 @@ final class AppController: ObservableObject {
     }
 
     /// نهاية مرحلة: دراسة → راحة، أو راحة → جلسة جديدة، مع تنبيه.
-    private func advancePomodoro(_ now: Int64, skipped: Bool = false, quiet: Bool = false) {
+    private func advancePomodoro(_ now: Int64, skipped: Bool = false) {
         let studyDone = pomoPhase == 1
         if studyDone {
             flushFocus()
-            if !skipped || quiet { stats["pomo|" + todayKey(), default: 0] += 1; prefs.set(stats, forKey: "stats") }
+            if !skipped {
+                stats["pomo|" + Self.dayKey(Date(timeIntervalSince1970: Double(min(now, pomoEndsAt)) / 1000)), default: 0] += 1
+                prefs.set(stats, forKey: "stats")
+            }
             pomoPhase = 2
             pomoBreakNow = Self.breakFor(session: pomoSession, longBreak: pomoLongBreak, breakMin: breakMin)
             pomoEndsAt = now + Int64(pomoBreakNow) * 60_000
@@ -2150,21 +2201,16 @@ final class AppController: ObservableObject {
                 if self.focusTicks % 30 == 0 { self.flushFocus() }
             }
             // المراحل التي انتهت والتطبيق في الخلفية تُتجاوز بهدوء، والأخيرة فقط تُنبِّه
-            var guardN = 0
-            while self.pomoPhase != 0, !self.pomoPaused, self.pomoEndsAt <= now - 1000, guardN < 500,
-                  self.pomoEndsAt + Int64(self.nextPhaseMin()) * 60_000 <= now {
-                if self.pomoPhase == 1 { self.tickFocus(now) }
-                self.advancePomodoro(self.pomoEndsAt, skipped: true, quiet: true)
-                guardN += 1
+            let moved = self.catchUp(now, keepLast: true)
+            if moved { self.tickFocus(now) }
+            if now >= self.pomoEndsAt {
+                // المرحلة التالية بدأت حين انتهت هذه، لا حين عاد التطبيق
+                self.advancePomodoro(self.pomoAutoNext ? self.pomoEndsAt : now)
+                if !self.pomoPaused { self.pomoLeftMs = max(0, self.pomoEndsAt - now) }
+            } else if moved {
+                self.pomoChanged()
             }
-            self.pomoLeftMs = max(0, self.pomoEndsAt - now)
-            if !self.pomoPaused, now >= self.pomoEndsAt { self.advancePomodoro(now) }
         }
-    }
-
-    /// مدة المرحلة التي تلي الحالية بالدقائق.
-    private func nextPhaseMin() -> Int {
-        pomoPhase == 1 ? Self.breakFor(session: pomoSession, longBreak: pomoLongBreak, breakMin: breakMin) : studyMin
     }
 
     /// حالة المؤقت تغيّرت: تُحفظ (كي لا تضيع إن أغلق النظام التطبيق) ويُحدَّث الإشعار والنشاط المباشر.
@@ -2183,9 +2229,10 @@ final class AppController: ObservableObject {
         prefs.set(pomoSession, forKey: "pt_session")
         prefs.set(pomoSubject, forKey: "pt_subject")
         prefs.set(pomoBreakNow, forKey: "pt_break")
+        prefs.set(focusTickAt, forKey: "pt_tick")
     }
 
-    /// يستعيد المؤقت بعد إغلاق التطبيق: يكمل من حيث كان، والمراحل التي انتهت أثناء الإغلاق تُتجاوز بهدوء.
+    /// يستعيد المؤقت بعد إغلاق التطبيق: يكمل من حيث كان، وما دُرس أثناء الإغلاق يُحسب بهدوء.
     private func restorePomoState() {
         let p = prefs
         let phase = p.integer(forKey: "pt_phase")
@@ -2199,26 +2246,12 @@ final class AppController: ObservableObject {
         pomoLeftMs = (p.object(forKey: "pt_left") as? NSNumber)?.int64Value ?? 0
         if pomoPaused { pomoChanged(); return }
         let now = nowMs()
-        var n = 0
-        while pomoEndsAt <= now && n < 500 {
-            n += 1
-            if pomoPhase == 1 {
-                pomoPhase = 2
-                pomoBreakNow = Self.breakFor(session: pomoSession, longBreak: pomoLongBreak, breakMin: breakMin)
-                pomoEndsAt += Int64(pomoBreakNow) * 60_000
-            } else {
-                pomoPhase = 1
-                pomoSession += 1
-                pomoEndsAt += Int64(studyMin) * 60_000
-            }
-            if !pomoAutoNext {
-                pomoPaused = true
-                pomoLeftMs = Int64(pomoPhase == 2 ? pomoBreakNow : studyMin) * 60_000
-                pomoChanged()
-                return
-            }
-        }
-        pomoLeftMs = max(0, pomoEndsAt - now)
+        // حُسب وقت التركيز حتى هنا قبل الإغلاق (النسخ السابقة لم تحفظه: يُحسب من الآن)
+        focusTickAt = (p.object(forKey: "pt_tick") as? NSNumber)?.int64Value ?? min(now, pomoEndsAt)
+        _ = catchUp(now, keepLast: false)
+        if pomoPaused { pomoChanged(); return }
+        tickFocus(now)
+        flushFocus()
         runPomodoro(keepEnd: true)
         pomoChanged()
     }

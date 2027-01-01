@@ -44,7 +44,7 @@ final class AppTour: ObservableObject {
     /// خطوات القسم: خطوة عنصرها غير ظاهر (المواضيع في نافذة ضيقة) تُترك.
     var steps: [Step] {
         guard let s = step else { return [] }
-        return s.inLibrary ? (rects["topics"] == nil ? [.create] : [.create, .topics]) : [.pen, .undo, .more, .custom]
+        return s.inLibrary ? (rects["topics"] == nil && rects["menu"] == nil ? [.create] : [.create, .topics]) : [.pen, .undo, .more, .custom]
     }
 
     var isLast: Bool { step == steps.last }
@@ -215,7 +215,8 @@ struct AppTourLayer: View {
         switch s {
         case .welcome, .undo: keys = []
         case .create: keys = ["new"]
-        case .topics: keys = ["topics"]
+        // نافذة ضيقة: القائمة خلف زرها
+        case .topics: keys = tour.rects["topics"] == nil ? ["menu"] : ["topics"]
         case .pen: keys = app.toolbarStyle == .penBar ? ["pen", "penBar"] : ["pen"]
         case .more: keys = ["insert", "insertBar"]
         case .custom: keys = ["toolbar"]
@@ -235,7 +236,9 @@ struct AppTourLayer: View {
         case .create: return (L("ابدأ من هنا", "Start here"),
                               L("استورد PDF أو PowerPoint أو صورًا، أو أنشئ ملاحظة فارغة.", "Import a PDF, PowerPoint or photos, or create a blank note."))
         case .topics: return (L("رتّب حسب الموضوع", "Organize by topic"),
-                              L("أضف موضوعًا لكل مادة، ثم انقل المستندات إليه.", "Add a topic for each subject, then move documents into it."))
+                              tour.rects["topics"] == nil
+                              ? L("افتح هذه القائمة لتضيف موضوعًا لكل مادة، ثم انقل المستندات إليه.", "Open this menu to add a topic for each subject, then move documents into it.")
+                              : L("أضف موضوعًا لكل مادة، ثم انقل المستندات إليه.", "Add a topic for each subject, then move documents into it."))
         case .pen: return (L("اختر قلمك", "Choose your pen"),
                            L("انقر القلم ليفتح هذا الشريط: الأقلام والألوان والأحجام.", "Tap the pen to open this bar: pens, colors and sizes."))
         case .undo: return (L("تراجع بنقرة", "Undo with a tap"),
@@ -280,7 +283,7 @@ struct AppTourLayer: View {
 
     private func bubble(_ s: AppTour.Step, _ target: CGRect?, _ area: CGSize) -> some View {
         let w = min(440, area.width - 32), arrow: CGFloat = 13, gap: CGFloat = 20
-        let side = s == .topics && target != nil
+        let side = s == .topics && target != nil && tour.rects["topics"] != nil
         let r = target ?? CGRect(x: area.width / 2, y: area.height * 0.46, width: 0, height: 0)
         let x = side ? min(r.maxX + gap, area.width - w - 16) : min(max(16, r.midX - w / 2), area.width - w - 16)
         let y = side ? min(max(24, r.midY - card.height / 2), max(24, area.height - card.height - 24)) : min(r.maxY + gap, max(24, area.height - card.height - 24))

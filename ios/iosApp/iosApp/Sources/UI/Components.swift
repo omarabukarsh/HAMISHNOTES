@@ -363,33 +363,6 @@ struct SubjectChips: View {
     }
 }
 
-/// حلقة هدف اليوم.
-struct GoalRing: View {
-    @EnvironmentObject var app: AppController
-    var size: CGFloat = 40
-    var line: CGFloat = 4
-    var track: Color = Lib.line
-    var flame = true
-    var body: some View {
-        let today = app.stats[app.todayKey()] ?? 0
-        let frac = min(1, Double(today) / Double(max(1, app.goalMinutes * 60_000)))
-        ZStack {
-            Circle().stroke(track, lineWidth: line)
-            Circle().trim(from: 0, to: frac).stroke(Palette.gold, style: StrokeStyle(lineWidth: line, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-            if flame {
-                ZStack {
-                    FlameShape().fill(Color(hex: 0xFFE8864A))
-                    FlameShape().stroke(Color(hex: 0xFFC45F2A), style: StrokeStyle(lineWidth: 1, lineJoin: .round))
-                }
-                .frame(width: size * 0.46, height: size * 0.46)
-            }
-        }
-        .padding(line / 2)
-        .frame(width: size, height: size)
-    }
-}
-
 /// تنبيه صغير أسفل الشاشة (وزر اختياري مثل «تراجع»)، بألوان بطاقات المكتبة (داكن في الداكن وفاتح في الفاتح)
 /// وأيقونة حسب نوعه. يُغلق بالسحب إلى الأسفل أو بالنقر.
 struct ToastView: View {

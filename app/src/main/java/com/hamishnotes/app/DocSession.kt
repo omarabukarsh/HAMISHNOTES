@@ -1184,6 +1184,8 @@ class DocSession(entry: DocEntry) {
         }
         eraseNotesAt(page, path)
         eraseTapesAt(page, path)
+        // تمييز النص هايلايتر أيضًا: «فلتر الممحاة» يحميه كما يحمي خطوط الهايلايتر
+        if (!PenPrefs.eraseHighlighter) return
         // الممحاة تزيل من التمييز الملتقط الكلمات التي تمرّ عليها فقط، ويبقى باقي التمييز ونصه في الملخص
         val ms = marks[page] ?: return
         val words = markWords(page)

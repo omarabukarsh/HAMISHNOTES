@@ -80,4 +80,35 @@ class EraserSweepTest {
         assertTrue(eraseStrokesArea(listOf(dot), Offset(.514f, .5f), .01f).isEmpty())
         assertSame(dot, eraseStrokesArea(listOf(dot), Offset(.516f, .5f), .01f).single())
     }
+
+    /** «فلتر الممحاة»: إطفاء الهايلايتر يحمي تمييز النص كما يحمي خطوطه، ولا يمنع مسح القلم. */
+    @Test fun theFilterProtectsTextHighlightsToo() {
+        PenPrefs.init(org.robolectric.RuntimeEnvironment.getApplication())
+        fun session() = DocSession(DocEntry("filter", "Doc", DocType.PDF, "filter.pdf", 0, 3, 1L, 1L, false, 0)).apply {
+            marks = mapOf(0 to listOf(TextMark("m", 0, listOf(MarkRect(.2f, .49f, .8f, .51f)), Color.Yellow, "text", 1L)))
+            annotations = mapOf(0 to listOf(line(.2f, .5f, .8f, .5f), line(.2f, .5f, .8f, .5f, tool = Tool.HIGHLIGHTER)))
+        }
+        val path = listOf(Offset(.4f, .5f), Offset(.6f, .5f))
+        val mode = AppController.eraserMode
+        try {
+            for (m in EraserMode.entries) {
+                AppController::class.java.getDeclaredField("eraserMode\$delegate").apply { isAccessible = true }.get(AppController)
+                    .let { @Suppress("UNCHECKED_CAST") (it as androidx.compose.runtime.MutableState<EraserMode>).value = m }
+                PenPrefs.changeEraseHighlighter(false)
+                val kept = session(); val before = kept.marks
+                kept.eraseAlong(0, path, .01f)
+                assertSame(before, kept.marks)
+                assertEquals(1, kept.annotations[0]!!.count { it.tool == Tool.HIGHLIGHTER })
+                assertTrue(kept.annotations[0]!!.none { it.tool == Tool.BALLPOINT && it.pts.first().x < .5f && it.pts.last().x > .5f })
+                PenPrefs.changeEraseHighlighter(true)
+                val gone = session()
+                gone.eraseAlong(0, path, .01f)
+                assertTrue(gone.marks[0]!!.isEmpty())
+            }
+        } finally {
+            PenPrefs.changeEraseHighlighter(true)
+            @Suppress("UNCHECKED_CAST")
+            (AppController::class.java.getDeclaredField("eraserMode\$delegate").apply { isAccessible = true }.get(AppController) as androidx.compose.runtime.MutableState<EraserMode>).value = mode
+        }
+    }
 }

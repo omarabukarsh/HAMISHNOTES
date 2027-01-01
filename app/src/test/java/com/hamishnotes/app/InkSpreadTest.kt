@@ -46,8 +46,8 @@ class InkSpreadTest {
 
     @Test fun widthGrowsFromSeventyToFull() {
         assertEquals(.7f, InkSpread.growth(0f, 0f), 1e-6f)
-        assertEquals(.9625f, InkSpread.growth(0f, 100f), 1e-4f)
-        assertEquals(1f, InkSpread.growth(0f, 200f), 0f)
+        assertEquals(.9625f, InkSpread.growth(0f, InkSpread.MS / 2), 1e-4f)
+        assertEquals(1f, InkSpread.growth(0f, InkSpread.MS), 0f)
         assertEquals(1f, InkSpread.growth(InkSpread.OLD, 0f), 0f)
     }
 
@@ -80,7 +80,7 @@ class InkSpreadTest {
         r.frame(pts)
         val tail = r.lift(s)!!
         r.frame(pts.take(3), gen = 2)
-        now += 190
+        now += 105
         assertTrue(tail.growing())
         assertEquals(0, InkSpread.ready(listOf(s)).size)
         now += 12

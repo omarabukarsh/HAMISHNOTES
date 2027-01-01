@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.absolutePadding
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -290,7 +291,10 @@ fun LibraryScreen() {
             if (sideOpen) 1f else 0f, androidx.compose.animation.core.tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "side"
         )
         val sideShown by remember { androidx.compose.runtime.derivedStateOf { side.value > 0f } }
+        val sideAway by remember { androidx.compose.runtime.derivedStateOf { side.value < 1f } }
         val gridWidth = maxWidth - if (sideOpen) SPINE_W else 0.dp
+        /** كم يزيد عرض الصفحة الآن عن عرضها بعد انتهاء الحركة (بعرض القائمة)؛ يُقرأ وقت التخطيط. */
+        val sideExtra = remember(sideOpen) { { if (sideOpen) 1f - side.value else -side.value } }
         SideLayout(
             if (wide) ({ side.value }) else ({ 0f }),
             Modifier.fillMaxSize().then(if (wide) Modifier.libraryFrame(bar) { side.value } else Modifier),
@@ -327,7 +331,7 @@ fun LibraryScreen() {
                         LibraryHeader(
                             wide, docs.size, startImport, onSelect = { sel.on = true }, onSearch = { searchOpen = true },
                             onNewMap = { showNewMap = true }, onNewCard = { showNewCard = true },
-                            phone = phone, onMenu = { drawerOpen = true }, sideClosed = wide && !sideOpen
+                            phone = phone, onMenu = { drawerOpen = true }, sideClosed = wide && (!sideOpen || sideAway), closed = { 1f - side.value }
                         ) { showNewNote = true }
                     }
                 }
@@ -375,16 +379,21 @@ fun LibraryScreen() {
                         else -> LazyVerticalGrid(
                             state = gridState,
                             columns = GridCells.Adaptive((if (wide) 164.dp else if (phone) 96.dp else 140.dp).scaled),
-                            contentPadding = remember(phone) {
+                            contentPadding = remember(phone, sideOpen) {
                                 DockPadding(
                                     if (phone) PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp)
-                                    else PaddingValues(start = 28.dp, end = 28.dp, top = 8.dp, bottom = 32.dp),
+                                    else PaddingValues(start = 28.dp, end = 28.dp + if (sideOpen) SPINE_W else 0.dp, top = 8.dp, bottom = 32.dp),
                                     dockSpace
                                 )
                             },
                             horizontalArrangement = Arrangement.spacedBy(if (phone) 10.dp else 24.dp),
                             verticalArrangement = Arrangement.spacedBy(if (phone) 14.dp else 26.dp),
-                            modifier = Modifier.fillMaxSize().dragToSelect(
+                            // الشبكة تقص ما يخرج عنها: مع القائمة تمتد تحتها (بهامش مثلها)، فلا يُقص ما يضيق أثناء فتحها
+                            modifier = Modifier.layout { m, k ->
+                                val w = k.maxWidth + if (sideOpen) SPINE_W.roundToPx() else 0
+                                val p = m.measure(k.copy(minWidth = w, maxWidth = w))
+                                layout(k.maxWidth, p.height) { p.placeRelative(0, 0) }
+                            }.fillMaxSize().dragToSelect(
                                 gridState, docs.map { it.id }, sel.docs, selecting,
                                 covered = { id -> id !in sel.docs && c.library.any { it.id == id && sel.hasDoc(it) } },
                                 onStart = { sel.on = true }
@@ -392,7 +401,7 @@ fun LibraryScreen() {
                         ) {
                             if (resume != null || (wide && c.libraryFolder == null && c.folders.isNotEmpty() && query.isEmpty())) {
                                 item(key = "resume", span = { GridItemSpan(maxLineSpan) }) {
-                                    ResumeRow(resume, wide, sel)
+                                    ResumeRow(resume, wide, sel, sideExtra)
                                 }
                             }
                             // بلا قائمة جانبية ثابتة، «كل المستندات»: مجلدات المواد فوق الملفات في صف يُسحب أفقيًا
@@ -1405,7 +1414,7 @@ private fun SubjectChip(f: String, drag: ReorderState) {
 private fun LibraryHeader(
     wide: Boolean, shown: Int, onImport: () -> Unit, onSelect: () -> Unit, onSearch: () -> Unit,
     onNewMap: () -> Unit = {}, onNewCard: () -> Unit = {},
-    phone: Boolean = false, onMenu: () -> Unit = {}, sideClosed: Boolean = false, onNewNote: () -> Unit
+    phone: Boolean = false, onMenu: () -> Unit = {}, sideClosed: Boolean = false, closed: () -> Float = { 1f }, onNewNote: () -> Unit
 ) {
     val c = AppController
     val title = c.libraryFolder?.let { sectionOf(it).ifEmpty { it } } ?: filterTitle(c.libraryFilter)
@@ -1418,8 +1427,15 @@ private fun LibraryHeader(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (phone) 4.dp else 10.dp)) {
             if (phone) Box(Modifier.tourAnchor("menu")) { IconPlainButton(R.drawable.ph_lines, L("القائمة", "Menu"), onClick = onMenu) }
-            // القائمة اليسرى مغلقة: زرها بعيد قليلًا عن العنوان فلا يبدو جزءًا منه
-            if (sideClosed) Box(Modifier.width(60.dp)) {
+            // القائمة اليسرى مغلقة: زرها بعيد قليلًا عن العنوان فلا يبدو جزءًا منه. ومكانه يتسع مع انزلاق القائمة
+            // فينزلق العنوان إلى موضعه، والزر يظهر معه
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            if (sideClosed) Box(
+                Modifier.layout { m, k ->
+                    val p = m.measure(k.copy(minWidth = 0, maxWidth = 60.dp.roundToPx()))
+                    layout((70.dp.toPx() * closed()).roundToInt(), p.height) { p.placeRelative(0, 0) }
+                }.graphicsLayer { alpha = closed() }
+            ) {
                 Box(Modifier.offset(x = (-11).dp)) { IconPlainButton(R.drawable.ph_lines, L("إظهار القائمة", "Show the list")) { UiPrefs.changeSideOpen(true) } }
             }
             Column(Modifier.weight(1f)) {
@@ -1437,6 +1453,7 @@ private fun LibraryHeader(
                     }
                 }
                 c.libraryFolder?.let { FolderBreadcrumb(it) }
+            }
             }
             // أيقونات بلا إطار: الإعدادات، بحث، تحديد (في الهاتف: التحديد في القائمة الجانبية)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1644,9 +1661,20 @@ private fun SortMenu(sort: SortMode, onSelect: (SortMode) -> Unit) {
 
 // ---------------------------------------------------------------- متابعة القراءة
 
+/**
+ * يتبع عرض الصفحة وهي تتسع أو تضيق مع القائمة الجانبية: بطاقة المتابعة والمجلدات تكبر وتأخذ مكانها
+ * بدل أن تقفز إليه. التخطيط لهذا الصف وحده، لا للأغلفة. [least]: لا يضيق عنه أثناء الحركة.
+ */
+private fun Modifier.followSide(least: Dp, extra: () -> Float) = layout { m, k ->
+    val w = k.maxWidth
+    val now = (w + (SPINE_W.toPx() * extra()).roundToInt()).coerceAtLeast(minOf(w, least.roundToPx())).coerceAtLeast(0)
+    val p = m.measure(k.copy(minWidth = now, maxWidth = now))
+    layout(w, p.height) { p.placeRelative(0, 0) }
+}
+
 /** صف «تابع من حيث توقفت» مع مجلدات المواد بجانبه. */
 @Composable
-private fun ResumeRow(resume: DocEntry?, wide: Boolean, sel: LibrarySelection) {
+private fun ResumeRow(resume: DocEntry?, wide: Boolean, sel: LibrarySelection, sideExtra: () -> Float = { 0f }) {
     val c = AppController
     val order = c.folders.toList()
     val spots = remember { FolderSpots() }
@@ -1671,7 +1699,7 @@ private fun ResumeRow(resume: DocEntry?, wide: Boolean, sel: LibrarySelection) {
     val sideBySide = wide && c.folders.isNotEmpty() && maxWidth >= 760.dp
     if (!sideBySide) {
         Column(Modifier.fillMaxWidth()) {
-            ResumeCard(resume, wide, Modifier.fillMaxWidth()) { c.openDocument(resume.id) }
+            ResumeCard(resume, wide, Modifier.followSide(0.dp, sideExtra).fillMaxWidth()) { c.openDocument(resume.id) }
             if (wide && c.folders.isNotEmpty()) {
                 Text(
                     L("المواضيع", "Topics"), fontFamily = Fonts.Display, fontWeight = FontWeight.Bold,
@@ -1685,7 +1713,7 @@ private fun ResumeRow(resume: DocEntry?, wide: Boolean, sel: LibrarySelection) {
         }
         return@BoxWithConstraints
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.followSide(760.dp, sideExtra), horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
         if (resume != null) {
             ResumeCard(resume, wide, Modifier.weight(if (wide && c.folders.isNotEmpty()) 1.25f else 1f)) { c.openDocument(resume.id) }
         }

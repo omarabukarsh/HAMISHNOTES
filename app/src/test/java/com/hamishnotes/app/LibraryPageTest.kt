@@ -75,6 +75,36 @@ class LibraryPageTest {
         assertTrue(s.right <= rule.onNodeWithContentDescription("Search").fetchSemanticsNode().boundsInRoot.left)
     }
 
+    /** إغلاق القائمة الجانبية وفتحها: العنوان ينزلق والمجلد يكبر ويأخذ مكانه، بلا قفزة ولا رجوع. */
+    @Test fun titleAndFoldersGlideWithTheSideMenu() {
+        rule.runOnIdle {
+            c.library[0] = c.library[0].copy(lastOpened = System.currentTimeMillis(), lastPage = 1)
+            UiPrefs.changeSideOpen(true)
+        }
+        rule.waitForIdle()
+        fun title() = rule.onAllNodesWithText("Recent").fetchSemanticsNodes().maxOf { it.positionInRoot.x }
+        fun folder() = rule.onAllNodesWithText("Bio").fetchSemanticsNodes().maxOf { it.boundsInRoot.center.x }
+        rule.onAllNodesWithText("Continue reading").assertCountEquals(1)
+        for (open in listOf(false, true)) {
+            val t = arrayListOf(title()); val f = arrayListOf(folder())
+            rule.mainClock.autoAdvance = false
+            rule.runOnUiThread { UiPrefs.changeSideOpen(open) }
+            repeat(24) { rule.mainClock.advanceTimeByFrame(); t.add(title()); f.add(folder()) }
+            rule.mainClock.autoAdvance = true
+            rule.waitForIdle()
+            assertEquals(title(), t.last(), 0.5f); assertEquals(folder(), f.last(), 0.5f)
+            for (l in listOf(t, f)) {
+                val all = kotlin.math.abs(l.last() - l.first())
+                assertTrue("$open $l", all > 20f)
+                // كل خطوة جزء صغير من الطريق، وفي اتجاه واحد
+                for (i in 1 until l.size) {
+                    val d = (l[i] - l[i - 1]) * (if (l.last() > l.first()) 1 else -1)
+                    assertTrue("$open $i $l", d > -1.5f && d < all * 0.25f + 1f)
+                }
+            }
+        }
+    }
+
     @Test fun settingsIsLeftOfSearchAndNotInTheSideMenu() {
         rule.onAllNodesWithText("Settings").assertCountEquals(0)
         val s = rule.onNodeWithContentDescription("Settings")

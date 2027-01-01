@@ -78,7 +78,7 @@ object TimerOverlay {
     private fun area(ctx: Context): Rect {
         val wm = wm(ctx)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val m = wm.currentWindowMetrics
+            val m = wm.maximumWindowMetrics
             val ins = m.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             val b = m.bounds
             Rect(ins.left, ins.top, b.width() - ins.right, b.height() - ins.bottom)
@@ -96,9 +96,13 @@ object TimerOverlay {
 
     private fun dp(ctx: Context, v: Float) = (v * ctx.resources.displayMetrics.density).roundToInt()
 
-    private fun bounds(ctx: Context): Rect {
+    /**
+     * حدود الشاشة كلها. لا تُؤخذ من currentWindowMetrics: فهي حدود نافذة التطبيق نفسه، وتضيق عند تقسيم
+     * الشاشة، فتقفز نافذة المؤقت بعيدًا عن الإصبع عند سحبها.
+     */
+    internal fun bounds(ctx: Context): Rect {
         val wm = wm(ctx)
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Rect(wm.currentWindowMetrics.bounds)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Rect(wm.maximumWindowMetrics.bounds)
         else {
             val dm = android.util.DisplayMetrics()
             @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(dm)
@@ -133,9 +137,11 @@ object TimerOverlay {
     private fun unpin(ctx: Context, w: Win) {
         val lp = w.lp
         if (!pinnedRight(lp) && !pinnedBottom(lp)) return
-        val x = leftOf(ctx, w)
-        val y = topOf(ctx, w)
-        lp.x = x; lp.y = y
+        // مكانها الفعلي على الشاشة، لا المحسوب من عرضها: فلا تتحرك من تحت الإصبع عند بدء السحب
+        val at = IntArray(2)
+        if (w.view.isAttachedToWindow && w.view.width > 0) w.view.getLocationOnScreen(at)
+        else { at[0] = leftOf(ctx, w); at[1] = topOf(ctx, w) }
+        lp.x = at[0]; lp.y = at[1]
         lp.gravity = Gravity.TOP or Gravity.LEFT
         update(ctx, w)
     }

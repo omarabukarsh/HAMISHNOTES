@@ -93,6 +93,52 @@ final class RubEraseTests: XCTestCase {
         XCTAssertGreaterThan(rest.last?.pointBounds.minX ?? 0, 155)
     }
 
+    /// كلمة موصولة بخط واحد، أحرفها حلقات طويلة بين x0 و x1.
+    private func cursive(_ x0: CGFloat, _ x1: CGFloat, _ loops: Int) -> InkStroke {
+        InkStroke(pts: (0...loops * 24).map { i in
+            let a = CGFloat(i) / 24 * 2 * .pi
+            return InkPt(x0 + (x1 - x0) * CGFloat(i) / CGFloat(loops * 24) + 9 * sin(a), 140 - 38 * cos(a + 0.6))
+        }, width: 2, tool: .fountain)
+    }
+    /// خربشة رأسية طويلة من اليمين إلى اليسار، step بين كل نزول والذي بعده.
+    private func scrub(_ x1: CGFloat, _ x0: CGFloat, _ step: CGFloat) -> [CGPoint] {
+        line((0...Int((x1 - x0) / step * 2)).map { p(x1 - CGFloat($0) * step / 2, $0 % 2 == 0 ? 85 : 195) })
+    }
+
+    func testPartModeLeavesNoCrumbs() {
+        // معظم الكلمة مفروك: لا يبقى منها شيء
+        for step in [CGFloat(12), 20, 28, 36] {
+            let r = rub(scrub(250, 95, step), [cursive(100, 220, 5)])
+            XCTAssertEqual(r.covered, [0], "\(step)")
+            XCTAssertTrue(r.result(area: true).isEmpty, "\(step)")
+        }
+        // آخر خط طويل: يبقى أوله قطعة واحدة
+        for step in [CGFloat(12), 20, 28] {
+            let w = cursive(100, 500, 16), rest = rub(scrub(530, 400, step), [w]).result(area: true)
+            XCTAssertEqual(rest.count, 1, "\(step)")
+            XCTAssertEqual(rest.first?.pts.first, w.pts.first)
+            let end = rest.first?.pointBounds.maxX ?? 0
+            XCTAssertTrue(end > 370 && end < 420, "\(step) \(end)")
+        }
+        // نقطة حرف بين تمريرتين تزول في هذا النمط أيضًا
+        for y in stride(from: CGFloat(78), through: 116, by: 2) {
+            XCTAssertTrue(rub(zigzag(100, 160, 70, 124, 7), [ink([p(130, y), p(131.5, y)])]).result(area: true).isEmpty, "\(y)")
+        }
+    }
+
+    /// الحرف المملوء: يزول إن فُرك معظمه، ويبقى باقيه إن فُرك طرفه.
+    func testPartModeOnFilledLetters() {
+        func bar(_ x1: CGFloat) -> InkStroke {
+            var s = InkStroke(pts: [p(100, 130), p(x1, 130), p(x1, 150), p(100, 150)].map { InkPt($0) }, width: 0.5, tool: .fountain)
+            s.fill = true
+            return s
+        }
+        XCTAssertTrue(rub(scrub(170, 95, 20), [bar(160)]).result(area: true).isEmpty)
+        let rest = rub(scrub(530, 430, 20), [bar(500)]).result(area: true)
+        XCTAssertEqual(rest.count, 1)
+        XCTAssertLessThan(rest.first?.pointBounds.maxX ?? 999, 440)
+    }
+
     /// من القلم إلى الحبر: الخربشة لا تُحفظ خطًا، وفي مكان فارغ تبقى رسمًا، ومطفأةً تبقى رسمًا.
     @MainActor func testCanvasErasesInsteadOfDrawing() {
         func canvas(on: Bool) -> (InkCanvas, () -> (drawn: Int, left: Int?)) {

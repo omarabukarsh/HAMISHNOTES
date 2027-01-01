@@ -205,20 +205,42 @@ final class RubErase {
         }
     }
 
-    /// الحبر بعد المسح: الخطوط المغطاة تُحذف كاملة، أو الجزء الذي مرّ عليه القلم وحده (نمط الممحاة).
+    /// خربشة غطّت هذا القدر من الخط تمسحه كله.
+    private static let most: CGFloat = 0.5
+
+    /// الحبر بعد المسح: الخطوط المغطاة تُحذف كاملة، أو ما خربش عليه القلم منها (نمط الممحاة «الجزء الملموس»).
     func result(area: Bool) -> [InkStroke] {
         if !area { return inks.enumerated().filter { !covered.contains($0.offset) }.map { $0.element } }
-        // نصف المسافة المعتادة بين تمريرتين، فلا تبقى فتات بينهما
+        // المسافة المعتادة بين تمريرتين في الاتجاه نفسه؛ ونصفها تقريبًا نصف قطر المسح
         let gaps = legs.count > 2 ? (2..<legs.count).map { dist(path[legs[$0].from], path[legs[$0 - 2].from]) }.sorted() : []
-        let gap = gaps.isEmpty ? 0 : gaps[gaps.count / 2] * 0.6
-        let r = min(9 * unit, max(3 * unit, max(penWidth, gap)))
+        let gap = gaps.isEmpty ? 0 : gaps[gaps.count / 2]
+        let r = min(9 * unit, max(3 * unit, max(penWidth, gap * 0.6)))
         let way = path.indices.flatMap { between(path, $0, r) }
-        return inks.enumerated().flatMap { i, s -> [InkStroke] in
-            guard covered.contains(i) else { return [s] }
-            var out = [s]
-            for q in way where !out.isEmpty { out = InkErase.area(out, at: q, radius: r) ?? out }
-            // فتات أصغر من رأس القلم
-            return out.filter { p in p.fill || max(p.pointBounds.width, p.pointBounds.height) > 1.5 * unit }
+        // أطول قطعة يتركها الحبر وهو يعبر بين تمريرتين متجاورتين
+        let crumb = min(48 * unit, max(4 * r, gap * 1.5))
+        return inks.enumerated().flatMap { i, s in covered.contains(i) ? remains(s, way, r, crumb) : [s] }
+    }
+
+    /// ما يبقى من خط مغطى: لا شيء إن غطّت الخربشة معظمه، وإلا ما هو خارجها. وما بين تمريراتها منها، فلا تبقى منه قطع متناثرة.
+    private func remains(_ s: InkStroke, _ way: [CGPoint], _ r: CGFloat, _ crumb: CGFloat) -> [InkStroke] {
+        var out = [s], cut = false
+        for q in way where !out.isEmpty {
+            if let n = InkErase.area(out, at: q, radius: r) { out = n; cut = true }
         }
+        // نقطة حرف بين تمريرتين لم يلمسها رأس القلم: تُمسح. وغيرها مما لم يُقطع منه شيء يبقى
+        if !cut { return max(s.pointBounds.width, s.pointBounds.height) < 3 * unit ? [] : out }
+        let kept = out.filter { p in
+            if p.fill { return max(p.pointBounds.width, p.pointBounds.height) > crumb }
+            // طرف الخط لم تصله الخربشة إلا من جهة واحدة
+            let end = p.pts.first?.cg == s.pts.first?.cg || p.pts.last?.cg == s.pts.last?.cg
+            return amount(p) > (end ? crumb / 2 : crumb)
+        }
+        return kept.reduce(0) { $0 + amount($1) } > amount(s) * (1 - RubErase.most) ? kept : []
+    }
+
+    /// مقدار الحبر: طول الخط، أو مساحة الحرف المملوء.
+    private func amount(_ s: InkStroke) -> CGFloat {
+        if s.fill { return abs(InkFill.contours(s.pts).reduce(0) { $0 + InkFill.area($1) }) }
+        return zip(s.pts, s.pts.dropFirst()).reduce(0) { $0 + dist($1.0.cg, $1.1.cg) }
     }
 }

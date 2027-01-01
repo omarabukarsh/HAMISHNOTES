@@ -50,6 +50,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -176,6 +177,13 @@ fun LibraryScreen() {
     // الكيبورد الفيزيائي: المستند المختار بالأسهم (إطار أزرق)
     var cursor by remember { mutableStateOf<String?>(null) }
     val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    // فتح موضوع أو قسم آخر يبدأ من أعلاه (وإلا بقي التمرير السابق واختفى صف المجلدات)، والعودة من مستند تبقى في مكانها
+    var place by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val placeNow = "${c.libraryFilter}|${c.libraryFolder}"
+    androidx.compose.runtime.LaunchedEffect(placeNow) {
+        if (place != null && place != placeNow) gridState.requestScrollToItem(0)
+        place = placeNow
+    }
 
     val query = c.libraryQuery.trim()
     val folder = c.libraryFolder
@@ -429,10 +437,7 @@ fun LibraryScreen() {
                                 DocsTitle(
                                     phone, stacked = narrow && (sections || loose),
                                     toggle = if (sections) ({ SectionDocsToggle(folder ?: "") }) else if (loose) ({
-                                        DocsToggle(
-                                            L("خارج المواضيع", "Not in a topic"), c.allLooseOnly, { c.allLooseOnly = true },
-                                            L("الكل ${c.library.size}", "All {1}", c.library.size), { c.allLooseOnly = false }
-                                        )
+                                        AllDocsButton(c.library.size, !c.allLooseOnly) { c.allLooseOnly = !c.allLooseOnly }
                                     }) else null,
                                     sort = if (c.libraryFilter != LibraryFilter.RECENT) ({ SortMenu(c.librarySort) { c.librarySort = it } }) else null
                                 )
@@ -500,7 +505,7 @@ fun LibraryScreen() {
                 // اختيار قسم أو مادة أو فتح البطاقات/الإعدادات يغلق القائمة
                 androidx.compose.runtime.LaunchedEffect(Unit) {
                     androidx.compose.runtime.snapshotFlow {
-                        listOf(c.libraryFolder, c.libraryFilter, CardDeck.openDeck, c.settingsOpen)
+                        listOf(c.libraryFolder, c.libraryFilter, CardDeck.openDeck, c.settingsOpen, c.statsOpen)
                     }.drop(1).collect { drawerOpen = false }
                 }
                 Box(Modifier.fillMaxHeight().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}) {
@@ -1250,36 +1255,6 @@ internal fun MoveToFolderDialog(entries: List<DocEntry>, onDismiss: () -> Unit) 
         onPick = { f -> c.moveDocs(entries.map { it.id }, f); onDismiss() },
         onDismiss = onDismiss
     )
-}
-
-/** بطاقة الدراسة في الشريط الجانبي: هدف اليوم والسلسلة، وتفتح الإحصاءات. */
-@Composable
-private fun StudyCard() {
-    var open by remember { mutableStateOf(false) }
-    val c = AppController
-    val today = c.stats[c.todayKey()] ?: 0L
-    val shape = RoundedCornerShape(18.dp)
-    Row(
-        Modifier.fillMaxWidth().pressScale(0.97f).clip(shape).background(Lib.study).border(1.dp, Lib.line, shape)
-            .clickable { open = true }.padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        GoalRing(40.dp, 4.dp, Lib.line, flame = true)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(L("اليوم ${formatReading(today)}", "Today {1}", formatReading(today)), color = Lib.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            val streak = studyStreak()
-            Text(
-                if (streak > 0) L(
-                    "سلسلة $streak ${if (streak == 1) "يوم" else "أيام"}، الهدف ${formatReading(c.goalMinutes * 60_000L)}",
-                    "Streak {1} {1|day|days}, goal {2}", streak, formatReading(c.goalMinutes * 60_000L)
-                )
-                else L("الهدف ${formatReading(c.goalMinutes * 60_000L)}", "Goal {1}", formatReading(c.goalMinutes * 60_000L)),
-                color = Lib.muted, fontSize = 11.sp
-            )
-        }
-    }
-    if (open) StatsDialog(onDismiss = { open = false })
 }
 
 // ---------------------------------------------------------------- الترويسة والتصفية
@@ -2049,32 +2024,23 @@ private fun DeleteSectionDialog(path: String, onDismiss: () -> Unit) {
 @Composable
 private fun SectionDocsToggle(subject: String) {
     val c = AppController
-    DocsToggle(
-        L("خارج المجلدات", "Not in a folder"), !c.subjectShowAll, { c.subjectShowAll = false },
-        L("الكل ${c.countIn(subject)}", "All {1}", c.countIn(subject)), { c.subjectShowAll = true }
-    )
+    AllDocsButton(c.countIn(subject), c.subjectShowAll) { c.subjectShowAll = !c.subjectShowAll }
 }
 
-/** زر من جزأين: الأول (leftSel) أو الثاني. */
+/** زر «الكل»: مفعّل يعرض كل المستندات، ومغلق يعرض التي ليست داخل موضوع (أو مجلد فرعي) فقط. */
 @Composable
-private fun DocsToggle(left: String, leftSel: Boolean, onLeft: () -> Unit, right: String, onRight: () -> Unit) {
+private fun AllDocsButton(count: Int, on: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(20.dp)
+    // الأزرق في الوضع الداكن فاتح: نصه داكن
+    val ink = if (!on) Lib.text else if (ThemeState.light) Color.White else Color(0xFF06142E)
     Row(
-        Modifier.clip(shape).background(Lib.card).border(1.dp, Lib.line, shape).padding(3.dp),
+        Modifier.heightIn(min = 36.dp).pressScale(0.95f).clip(shape).background(if (on) Lib.accentDeep else Lib.card)
+            .border(1.dp, if (on) Lib.accentDeep else Lib.line, shape)
+            .toggleable(on, role = androidx.compose.ui.semantics.Role.Switch) { onClick() }.padding(horizontal = 16.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        @Composable
-        fun seg(label: String, sel: Boolean, onClick: () -> Unit) {
-            Text(
-                label, fontSize = 13.sp, maxLines = 1,
-                fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                color = if (sel) Color.White else Lib.text,
-                modifier = Modifier.clip(shape).background(if (sel) Lib.accentDeep else Color.Transparent)
-                    .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp)
-            )
-        }
-        seg(left, leftSel, onLeft)
-        seg(right, !leftSel, onRight)
+        if (on) { PhIcon(R.drawable.ph_check, ink, 15.dp); Spacer(Modifier.width(7.dp)) }
+        Text(L("الكل $count", "All {1}", count), fontSize = 14.sp, maxLines = 1, fontWeight = FontWeight.Bold, color = ink)
     }
 }
 

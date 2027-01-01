@@ -161,7 +161,7 @@ fun TourHost() {
     val c = AppController
     if (AppTour.toolsOpen) ToolbarCustomizeDialog(onDismiss = { AppTour.toolsOpen = false })
     val stage = AppTour.stage
-    if (stage == AppTour.Stage.NONE || c.settingsOpen || AppTour.toolsOpen) return
+    if (stage == AppTour.Stage.NONE || c.settingsOpen || c.statsOpen || AppTour.toolsOpen) return
     val phone = isPhoneWidth()
     if (stage == AppTour.Stage.LIBRARY) {
         if (c.activeId != null) return

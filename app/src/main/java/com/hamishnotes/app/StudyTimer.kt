@@ -1,5 +1,6 @@
 package com.hamishnotes.app
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -30,6 +31,8 @@ object StudyTimer {
     const val A_RESUME = "com.hamishnotes.app.timer.RESUME"
     const val A_SKIP = "com.hamishnotes.app.timer.SKIP"
     const val A_END = "com.hamishnotes.app.timer.END"
+    /** منبّه النظام عند نهاية المرحلة: يوقظ الجهاز والشاشة مطفأة فيصل التنبيه في وقته. */
+    const val A_PHASE = "com.hamishnotes.app.timer.PHASE"
 
     /** الخدمة تعمل الآن (فالتحديث يكون بإعادة نشر الإشعار لا بتشغيلها من جديد). */
     @Volatile var serviceRunning = false
@@ -89,9 +92,24 @@ object StudyTimer {
         return d
     }
 
+    /** يضبط منبّه نهاية المرحلة الحالية، أو يلغيه إن توقف المؤقت. */
+    private fun alarm(ctx: Context) {
+        val c = AppController
+        val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pi = actionIntent(ctx, A_PHASE)
+        am.cancel(pi)
+        if (c.pomoPhase == 0 || c.pomoPaused) return
+        try {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, c.pomoEndsAtMs, pi)
+        } catch (t: Throwable) {
+            try { am.set(AlarmManager.RTC_WAKEUP, c.pomoEndsAtMs, pi) } catch (_: Throwable) {}
+        }
+    }
+
     /** يشغّل الخدمة أو يحدّث إشعارها أو يوقفها حسب حالة المؤقت. */
     fun sync(ctx: Context) {
         val c = AppController
+        try { alarm(ctx) } catch (_: Throwable) {}
         try {
             if (c.pomoPhase == 0) {
                 TimerOverlay.hide(ctx)
@@ -309,6 +327,7 @@ class TimerActionReceiver : BroadcastReceiver() {
             return
         }
         when (intent?.action) {
+            StudyTimer.A_PHASE -> c.catchUpPomodoro()
             StudyTimer.A_PAUSE -> c.pausePomodoro()
             StudyTimer.A_RESUME -> c.resumePomodoro()
             StudyTimer.A_SKIP -> { StudyTimer.cancelAlert(context); c.skipPomodoroPhase() }

@@ -97,7 +97,7 @@ class SelectionDockTest {
     @Test fun titleKeepsOneLineAboveItsButtons() {
         show()
         val t = rule.onAllNodesWithText("Documents").onLast().getUnclippedBoundsInRoot()
-        val b = rule.onNodeWithText("Not in a topic").getUnclippedBoundsInRoot()
+        val b = rule.onNodeWithText("All 30").getUnclippedBoundsInRoot()
         assertTrue("$t", t.bottom - t.top < 32.dp)
         assertTrue("$t $b", b.top >= t.bottom)
     }

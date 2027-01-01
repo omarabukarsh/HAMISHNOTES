@@ -22,6 +22,11 @@ object KeyShortcuts {
         if (e.action != KeyEvent.ACTION_DOWN) return false
         val c = AppController
         val ctrl = e.isCtrlPressed || e.isMetaPressed
+        // صفحة الإحصاءات فوق المكتبة: Esc يرجع خطوة، وباقي اختصارات المكتبة لا تعمل تحتها
+        if (c.statsOpen && c.activeId == null) {
+            if (e.keyCode == KeyEvent.KEYCODE_ESCAPE) { StatsKeys.back?.invoke(); return true }
+            return false
+        }
         // على مستوى التطبيق: التبويبات
         if (ctrl && e.keyCode == KeyEvent.KEYCODE_TAB) {
             val ids = listOf<String?>(null) + c.tabs.map { it.id }

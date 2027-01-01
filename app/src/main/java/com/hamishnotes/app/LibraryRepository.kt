@@ -70,6 +70,7 @@ class LibraryRepository(context: Context) {
     private val sizesDir = File(root, "sizes").apply { mkdirs() }
     private val indexFile = File(root, "library.json")
     private val statsFile = File(root, "stats.json")
+    private val periodsFile = File(root, "periods.json")
     private val srsDir = File(root, "srs").apply { mkdirs() }
 
     private val writer = Executors.newSingleThreadExecutor { r ->
@@ -234,6 +235,32 @@ class LibraryRepository(context: Context) {
             out
         } catch (e: Throwable) {
             emptyMap()
+        }
+    }
+
+    /** فترات التركيز: [بداية، نهاية، موضوع] لكل فترة. */
+    fun loadPeriods(): List<FocusPeriod> {
+        if (!periodsFile.exists()) return emptyList()
+        return try {
+            val a = JSONArray(periodsFile.readText())
+            (0 until a.length()).map { i -> a.getJSONArray(i).let { FocusPeriod(it.getLong(0), it.getLong(1), it.optString(2)) } }
+        } catch (e: Throwable) {
+            emptyList()
+        }
+    }
+
+    private var savedPeriods: List<FocusPeriod>? = null
+
+    suspend fun savePeriods(list: List<FocusPeriod>) {
+        withContext(writer) {
+            if (list == savedPeriods) return@withContext
+            try {
+                val a = JSONArray()
+                list.forEach { a.put(JSONArray().put(it.start).put(it.end).put(it.subject)) }
+                atomicWrite(periodsFile, a.toString())
+                savedPeriods = list
+            } catch (e: Throwable) {
+            }
         }
     }
 

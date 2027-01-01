@@ -290,7 +290,7 @@ fun ExamDateDialog(folder: String, onDismiss: () -> Unit) {
 }
 
 /** أول أيام الأسبوع في التقويم. */
-private fun weekStart(): DayOfWeek = when (I18n.lang) {
+internal fun weekStart(): DayOfWeek = when (I18n.lang) {
     "de", "es", "fr", "tr" -> DayOfWeek.MONDAY
     else -> DayOfWeek.SUNDAY
 }

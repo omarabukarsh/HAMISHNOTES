@@ -89,10 +89,10 @@ object AppController {
     val sections = mutableStateListOf<String>()
     /** المجلدات المفتوحة في الشريط الجانبي (مسارات). */
     val expandedSubjects = mutableStateListOf<String>()
-    /** داخل المجلد: true = كل مستنداته مع ما في مجلداته الفرعية، false = المباشرة فقط. */
+    /** داخل المجلد: true = كل مستنداته مع ما في مجلداته الفرعية، false = المباشرة فقط (الافتراضي). */
     var subjectShowAll by mutableStateOf(false)
-    /** «كل المستندات»: true = التي ليست في أي مادة فقط. */
-    var allLooseOnly by mutableStateOf(false)
+    /** «كل المستندات»: true = التي ليست في أي مادة فقط (الافتراضي). */
+    var allLooseOnly by mutableStateOf(true)
 
     /** لون كل مجلد اختير له لون (بمساره)؛ غير الموجود أزرق. تقرؤه الصفحة والقائمة الجانبية معًا. */
     val folderColors = mutableStateMapOf<String, FolderColor>()
@@ -210,6 +210,7 @@ object AppController {
         nc.forEach { (p, v) -> folderColors[m(p) ?: p] = v }
         libraryFolder?.let { lf -> m(lf)?.let { libraryFolder = it.ifEmpty { null } } }
         CardDeck.remapFolders { m(it) }
+        if ('/' !in old && new.isNotEmpty()) renameFocus(old, subjectOf(new))
     }
 
     fun renameFolder(old: String, new: String) {
@@ -505,15 +506,96 @@ object AppController {
         stats[k] = (stats[k] ?: 0L) + dt
     }
 
+    /** أثناء التركيز وقت الملف محسوب في المؤقت، ويُسجَّل هنا أنه فُتح في هذا اليوم فقط. */
+    private fun noteOpened(id: String) {
+        val k = "${todayKey()}|$id"
+        if (k !in stats) stats[k] = 0L
+    }
+
     private var statsLoaded = false
+    /** سُجّل وقت قبل انتهاء تحميل الإحصاءات: يُحفظ بعد تحميلها. */
+    private var statsDirty = false
 
     private fun saveStats() {
-        if (!statsLoaded) return
+        if (!statsLoaded) { statsDirty = true; return }
         val snap = stats.toMap()
+        val spans = periods.toList()
         scope.launch {
             repo.saveStats(snap)
+            repo.savePeriods(spans)
             Widgets.refresh(appContext, Widgets.Group.STUDY)
         }
+    }
+
+    // ---------- فترات التركيز وتعديلها ----------
+
+    /** كل فترة عدّها المؤقت أو أضافها المستخدم. المجاميع في [stats]، وهذه للعرض والتعديل. */
+    val periods = androidx.compose.runtime.mutableStateListOf<FocusPeriod>()
+
+    private fun changeFocus(day: String, subject: String, dt: Long) {
+        val k = "focus|$day|$subject"
+        val was = stats[k] ?: 0L
+        val now = (was + dt).coerceAtLeast(0L)
+        if (now == 0L) stats.remove(k) else stats[k] = now
+        stats[day] = ((stats[day] ?: 0L) + now - was).coerceAtLeast(0L)
+    }
+
+    /** يضيف وقت تركيز بدأ في [from] وانتهى في [to]، ويصله بآخر فترة إن كان متابعةً لها. */
+    private fun addFocus(from: Long, to: Long, subject: String) {
+        splitByDay(from, to).forEach { (a, b) ->
+            changeFocus(dayOfMs(a).toString(), subject, b - a)
+            val i = periods.indexOfLast { it.end == a && it.subject == subject && it.day == dayOfMs(a) }
+            if (i >= 0) periods[i] = periods[i].copy(end = b) else periods.add(FocusPeriod(a, b, subject))
+        }
+    }
+
+    /** فترة بدأت قبل إغلاق التطبيق وأكملت بعده فترةٌ واحدة. */
+    private fun joinPeriods() {
+        var i = 1
+        while (i < periods.size) {
+            val a = periods[i - 1]
+            val b = periods[i]
+            if (a.end == b.start && a.subject == b.subject && a.day == b.day) { periods[i - 1] = a.copy(end = b.end); periods.removeAt(i) } else i++
+        }
+    }
+
+    fun addPeriod(start: Long, end: Long, subject: String) {
+        if (end <= start) return
+        periods.add(FocusPeriod(start, end, subject))
+        splitByDay(start, end).forEach { (a, b) -> changeFocus(dayOfMs(a).toString(), subject, b - a) }
+        saveStats()
+    }
+
+    fun deletePeriod(p: FocusPeriod) {
+        if (!periods.remove(p)) return
+        splitByDay(p.start, p.end).forEach { (a, b) -> changeFocus(dayOfMs(a).toString(), p.subject, a - b) }
+        saveStats()
+    }
+
+    fun editPeriod(p: FocusPeriod, start: Long, end: Long, subject: String) {
+        if (end <= start || p !in periods) return
+        deletePeriod(p)
+        addPeriod(start, end, subject)
+    }
+
+    /** تركيز يومٍ قديم له مجموع بلا ساعات بداية ونهاية: تتغيّر مدته أو موضوعه. */
+    fun editFocusTotal(day: java.time.LocalDate, subject: String, was: Long, ms: Long, newSubject: String) {
+        changeFocus(day.toString(), subject, -was)
+        changeFocus(day.toString(), newSubject, ms.coerceAtLeast(0L))
+        saveStats()
+    }
+
+    /** أُعيدت تسمية موضوع أو دُمج في غيره: وقته المسجّل يتبعه. */
+    private fun renameFocus(old: String, new: String) {
+        val suffix = "|$old"
+        stats.keys.filter { it.startsWith("focus|") && it.substring(6).substringAfter('|') == old }.forEach { k ->
+            val v = stats.remove(k) ?: return@forEach
+            val n = k.removeSuffix(suffix) + "|" + new
+            stats[n] = (stats[n] ?: 0L) + v
+        }
+        for (i in periods.indices) if (periods[i].subject == old) periods[i] = periods[i].copy(subject = new)
+        if (pomoSubject == old) { pomoSubject = new; savePomoState() }
+        saveStats()
     }
     var librarySort by mutableStateOf(SortMode.LAST_OPENED)
     var libraryQuery by mutableStateOf("")
@@ -776,7 +858,8 @@ object AppController {
     var pomoSubject by mutableStateOf("")
 
     fun choosePomoSubject(subject: String) {
-        if (pomoPhase == 1 && !pomoPaused) flushFocus()
+        catchUpPomodoro(alert = false)
+        countFocus()
         pomoSubject = subject
         savePomoState()
     }
@@ -791,19 +874,22 @@ object AppController {
         prefs.edit().putInt("pomo_custom_study", studyMin).putInt("pomo_custom_break", breakMin).apply()
     }
 
-    // وقت التركيز: يُجمع كل ثانية ويُسجَّل في الإحصاءات دوريًا
-    private var focusPending = 0L
-    private var focusTickAt = 0L
+    /**
+     * بداية الجزء الذي لم يُسجَّل بعد من جلسة التركيز (مللي ثانية، 0 = لا شيء).
+     * الوقت يُحسب من الساعة نفسها لا من عدد الثواني التي عدّها التطبيق، فلا يضيع وقت والشاشة مطفأة والجهاز نائم.
+     */
+    private var focusFrom = 0L
 
-    /** يضيف وقت التركيز المتجمّع إلى وقت دراسة اليوم وإلى مادة الجلسة ("focus|اليوم|المادة"). */
-    private fun flushFocus() {
-        if (focusPending <= 0L) return
-        val day = todayKey()
-        stats[day] = (stats[day] ?: 0L) + focusPending
-        val k = "focus|$day|$pomoSubject"
-        stats[k] = (stats[k] ?: 0L) + focusPending
-        focusPending = 0L
-        saveStats()
+    /** يسجّل وقت التركيز حتى [upTo] (ولا يتجاوز نهاية الجلسة) في الإحصاءات والفترات. */
+    private fun countFocus(upTo: Long = System.currentTimeMillis()) {
+        if (pomoPhase != 1 || pomoPaused || focusFrom == 0L) return
+        val to = minOf(upTo, pomoEndsAt)
+        if (to > focusFrom) {
+            addFocus(focusFrom, to, pomoSubject)
+            saveStats()
+            focusFrom = to
+        } else if (upTo < focusFrom) focusFrom = upTo // أُرجعت ساعة الجهاز
+        if (::prefs.isInitialized) prefs.edit().putLong("pt_from", focusFrom).apply()
     }
 
     /** اسم المستند المفتوح (لنافذة المؤقت خارج التطبيق). */
@@ -852,6 +938,8 @@ object AppController {
 
     fun startPomodoro() {
         askNotifications?.invoke()
+        catchUpPomodoro(alert = false)
+        countFocus()
         if (!TimerOverlay.canShow(appContext) && pomoOverlay) askOverlay = true
         pomoPhase = 1
         pomoSession = 1
@@ -864,9 +952,10 @@ object AppController {
     }
 
     fun pausePomodoro() {
+        catchUpPomodoro(alert = false)
         if (pomoPhase == 0 || pomoPaused) return
+        countFocus()
         pomoLeftMs = (pomoEndsAt - System.currentTimeMillis()).coerceAtLeast(0L)
-        if (pomoPhase == 1) flushFocus()
         pomoPaused = true
         pomoJob?.cancel()
         pomoJob = null
@@ -882,40 +971,58 @@ object AppController {
 
     /** تخطّي المرحلة الحالية (الدراسة إلى الراحة، أو الراحة إلى جلسة جديدة). */
     fun skipPomodoroPhase() {
+        catchUpPomodoro(alert = false)
         if (pomoPhase == 0) return
+        countFocus()
         pomoPaused = false
         advancePomodoro(System.currentTimeMillis(), skipped = true)
         runPomodoro(keepEnd = true)
     }
 
-    /** نهاية مرحلة: دراسة → راحة، أو راحة → جلسة جديدة، مع تنبيه. */
-    private fun advancePomodoro(now: Long, skipped: Boolean = false) {
+    /**
+     * المرحلة انتهت (والجهاز ربما كان نائمًا وقتها): ينتقل إلى التالية من وقت النهاية الحقيقي، لا من وقت الاستيقاظ.
+     * وإن انتهت أكثر من مرحلة يمرّ بها كلها، والتنبيه لآخرها فقط.
+     */
+    fun catchUpPomodoro(now: Long = System.currentTimeMillis(), alert: Boolean = true) {
+        while (pomoPhase != 0 && !pomoPaused && now >= pomoEndsAt) {
+            countFocus(pomoEndsAt)
+            val at = pomoEndsAt
+            val next = at + if (pomoPhase == 1) nextBreakMin() * 60_000L else STUDY_MS
+            advancePomodoro(at, quiet = !alert || (pomoAutoNext && next <= now))
+            if (!pomoPaused) pomoLeftMs = (pomoEndsAt - now).coerceAtLeast(0L)
+        }
+    }
+
+    private fun nextBreakMin() = if (pomoLongBreak && pomoSession % 4 == 0) LONG_BREAK_MIN else breakMin
+
+    /** نهاية مرحلة في الوقت [now]: دراسة → راحة، أو راحة → جلسة جديدة، مع تنبيه (إلا إن [quiet]). */
+    private fun advancePomodoro(now: Long, skipped: Boolean = false, quiet: Boolean = skipped) {
         val studyDone = pomoPhase == 1
-        if (studyDone) flushFocus()
         if (studyDone) {
             if (!skipped) {
-                val k = "pomo|" + todayKey()
+                val k = "pomo|" + dayOfMs(now - 1)
                 stats[k] = (stats[k] ?: 0L) + 1L
                 saveStats()
             }
             pomoPhase = 2
-            pomoBreakNow = if (pomoLongBreak && pomoSession % 4 == 0) LONG_BREAK_MIN else breakMin
+            pomoBreakNow = nextBreakMin()
             pomoEndsAt = now + pomoBreakNow * 60_000L
-            if (!skipped) say(MsgKind.DONE,
+            if (!quiet) say(MsgKind.DONE,
                 if (pomoAutoNext) L("انتهت جلسة الدراسة. استرح $pomoBreakNow دقائق", "Study session finished. Take a {1}-minute break", pomoBreakNow)
                 else L("انتهت جلسة الدراسة. اضغط «متابعة» لبدء الراحة", "Study session finished. Tap Resume to start your break"))
         } else {
             pomoPhase = 1
             pomoSession++
             pomoEndsAt = now + STUDY_MS
-            if (!skipped) say(MsgKind.DONE,
+            if (!quiet) say(MsgKind.DONE,
                 if (pomoAutoNext) L("انتهت الراحة. جلسة دراسة جديدة $studyMin دقيقة", "Break over. New {1}-minute study session", studyMin)
                 else L("انتهت الراحة. اضغط «متابعة» لبدء الجلسة", "Break over. Tap Resume to start the session"))
         }
         pomoLeftMs = pomoEndsAt - now
+        focusFrom = now
         // بدون البدء التلقائي: تنتظر المرحلة الجديدة كاملةً ضغطة «متابعة»
         if (!skipped && !pomoAutoNext) pomoPaused = true
-        if (!skipped) {
+        if (!quiet) {
             pomoCollapsed = false
             StudyTimer.phaseEnded(appContext, studyDone)
         }
@@ -923,34 +1030,29 @@ object AppController {
     }
 
     /** يشغّل العدّ التنازلي من الوقت المتبقي الحالي (أو من وقت الانتهاء المضبوط إن keepEnd). */
-    private fun runPomodoro(keepEnd: Boolean = false) {
+    private fun runPomodoro(keepEnd: Boolean = false, restored: Boolean = false) {
         if (!keepEnd) pomoEndsAt = System.currentTimeMillis() + pomoLeftMs
         pomoJob?.cancel()
-        focusTickAt = System.currentTimeMillis()
+        if (!restored) focusFrom = System.currentTimeMillis()
         pomoJob = scope.launch {
-            var n = 0
             var ticks = 0
             while (isActive && pomoPhase != 0 && !pomoPaused) {
                 delay(1000)
                 val now = System.currentTimeMillis()
-                val dt = (now - focusTickAt).coerceIn(0L, 2000L)
-                focusTickAt = now
                 // أثناء جلسة الدراسة: يُحسب وقت التركيز (داخل التطبيق وخارجه) ضمن وقت الدراسة
-                if (pomoPhase == 1) {
-                    noteInteraction()
-                    focusPending += dt
-                    if (++n % 30 == 0) flushFocus()
-                }
+                if (pomoPhase == 1) noteInteraction()
+                if (++ticks % 30 == 0) countFocus(now)
                 pomoLeftMs = (pomoEndsAt - now).coerceAtLeast(0L)
                 // حلقة ويدجت المؤقت تتقدّم كل دقيقة (الأرقام تعدّ وحدها كل ثانية)
-                if (++ticks % 60 == 0) Widgets.refresh(appContext, Widgets.Group.TIMER)
-                if (now >= pomoEndsAt) advancePomodoro(now)
+                if (ticks % 60 == 0) Widgets.refresh(appContext, Widgets.Group.TIMER)
+                catchUpPomodoro(now)
             }
         }
     }
 
     fun stopPomodoro() {
-        if (pomoPhase == 1 && !pomoPaused) flushFocus()
+        catchUpPomodoro(alert = false)
+        countFocus()
         pomoPhase = 0
         pomoPaused = false
         pomoJob?.cancel()
@@ -972,6 +1074,7 @@ object AppController {
             .putBoolean("pt_paused", pomoPaused)
             .putLong("pt_end", pomoEndsAt)
             .putLong("pt_left", pomoLeftMs)
+            .putLong("pt_from", focusFrom)
             .putInt("pt_session", pomoSession)
             .putString("pt_subject", pomoSubject)
             .putInt("pt_break", pomoBreakNow)
@@ -980,7 +1083,8 @@ object AppController {
 
     /**
      * يستعيد المؤقت بعد أن أُغلق التطبيق (تحديث، أو إغلاق النظام له): يكمل من حيث كان،
-     * والمراحل التي انتهت أثناء الإغلاق تُتجاوز بهدوء إلى المرحلة الصحيحة الآن، لا جلسة جديدة من الصفر.
+     * والمراحل التي انتهت أثناء الإغلاق تُتجاوز إلى المرحلة الصحيحة الآن، لا جلسة جديدة من الصفر.
+     * الجلسة التي كانت تعمل عند الإغلاق تُحسب كاملة؛ وما بعدها لا يُحسب لأن تنبيهه لم يصل إلى المستخدم.
      */
     private fun restorePomoState() {
         val phase = prefs.getInt("pt_phase", 0)
@@ -997,11 +1101,22 @@ object AppController {
             return
         }
         val now = System.currentTimeMillis()
+        focusFrom = prefs.getLong("pt_from", now).let { if (it == 0L || it > now) now else it }
+        val endedAt = pomoEndsAt
+        val studyEnded = pomoPhase == 1 && endedAt <= now
+        if (studyEnded) {
+            countFocus(endedAt)
+            val k = "pomo|" + dayOfMs(endedAt - 1)
+            stats[k] = (stats[k] ?: 0L) + 1L
+            saveStats()
+        }
+        // أيقظ التنبيهُ التطبيقَ عند نهاية المرحلة: يصل إشعارها الآن
+        val fresh = endedAt <= now && now - endedAt < ALERT_LATE_MS
         var guard = 0
         while (pomoEndsAt <= now && guard++ < 500) {
             if (pomoPhase == 1) {
                 pomoPhase = 2
-                pomoBreakNow = if (pomoLongBreak && pomoSession % 4 == 0) LONG_BREAK_MIN else breakMin
+                pomoBreakNow = nextBreakMin()
                 pomoEndsAt += pomoBreakNow * 60_000L
             } else {
                 pomoPhase = 1
@@ -1012,14 +1127,19 @@ object AppController {
                 // بلا بدء تلقائي: المرحلة الجديدة تنتظر «متابعة» كاملة
                 pomoPaused = true
                 pomoLeftMs = (if (pomoPhase == 2) pomoBreakNow * 60_000L else STUDY_MS)
+                if (fresh) StudyTimer.phaseEnded(appContext, studyEnded)
                 pomoChanged()
                 return
             }
         }
         pomoLeftMs = (pomoEndsAt - now).coerceAtLeast(0L)
-        runPomodoro(keepEnd = true)
+        if (endedAt <= now) focusFrom = now
+        runPomodoro(keepEnd = true, restored = true)
+        if (fresh) StudyTimer.phaseEnded(appContext, studyEnded)
         pomoChanged()
     }
+
+    private const val ALERT_LATE_MS = 15 * 60_000L
 
     // ---------- ألوان التمييز كتصنيفات ----------
 
@@ -1377,6 +1497,8 @@ object AppController {
     // ---------- الإعدادات: شكل شريط الأدوات والأدوات الظاهرة ----------
 
     /** نافذة الإعدادات (تُفتح من المكتبة أو من داخل المستند). */
+    /** صفحة إحصاءات الدراسة مفتوحة فوق المكتبة. */
+    var statsOpen by mutableStateOf(false)
     var settingsOpen by mutableStateOf(false)
 
     var toolbarStyle by mutableStateOf(ToolbarStyle.PEN_BAR)
@@ -1591,7 +1713,11 @@ object AppController {
             list.map { it.folder }.filter { '/' in it }.distinct().forEach { ensurePath(it) }
             // دمج بالجمع: لا يضيع وقت سُجّل قبل انتهاء التحميل
             withContext(Dispatchers.IO) { repo.loadStats() }.forEach { (k, v) -> stats[k] = (stats[k] ?: 0L) + v }
+            val spans = withContext(Dispatchers.IO) { repo.loadPeriods() }
+            periods.addAll(0, spans)
+            joinPeriods()
             statsLoaded = true
+            if (statsDirty) { statsDirty = false; saveStats() }
             // «المتابعة من حيث توقفت»: إن أُطفئ يبدأ التطبيق من المكتبة
             val ids = if (!resumeLast) emptyList() else (prefs.getString("open", "") ?: "").split(",").filter { it.isNotBlank() }
             val active = prefs.getString("active", null)
@@ -1985,7 +2111,7 @@ object AppController {
                 if (now - lastInteractionAt > IDLE_MS) continue
                 updateEntry(id) { it.copy(readMs = it.readMs + dt) }
                 // أثناء جلسة التركيز يُحسب الوقت مرة واحدة: للتركيز (في المؤقت) لا للقراءة
-                if (!(pomoPhase == 1 && !pomoPaused)) addStudy(id, dt)
+                if (!(pomoPhase == 1 && !pomoPaused)) addStudy(id, dt) else noteOpened(id)
                 ticks++
                 if (ticks % 4 == 0) {
                     saveLibrary()

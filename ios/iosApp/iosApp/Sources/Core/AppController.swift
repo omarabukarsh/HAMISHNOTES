@@ -37,8 +37,8 @@ final class AppController: ObservableObject {
     @Published var expandedSubjects: [String] = []
     /// داخل مجلد المادة: true = كل مستنداتها مع الأقسام، false = التي بلا قسم فقط.
     @Published var subjectShowAll = false
-    /// «كل المستندات» مع «خارج المواد»: المستندات التي ليست في أي مادة فقط.
-    @Published var allLooseOnly = false
+    /// زر «الكل» في «كل المستندات» مغلق: المستندات التي ليست في أي مادة فقط (الافتراضي).
+    @Published var allLooseOnly = true
     /// للقطات: معرض الأدوات (الصفحة 1 أو 2؛ سالبة = الوضع الداكن).
     @Published var demoGallery: Int? = nil
     /// صفحة PDF محوّلة من عرض (لقطات المحاكي فقط).

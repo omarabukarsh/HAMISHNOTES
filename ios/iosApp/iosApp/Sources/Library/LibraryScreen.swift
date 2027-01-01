@@ -536,10 +536,12 @@ struct LibraryScreen: View {
                             HStack {
                                 Text(L("المستندات", "Documents")).font(Fonts.display(22)).foregroundColor(Lib.text)
                                 Spacer()
-                                if let f = app.libraryFolder, !openSections.isEmpty { SectionDocsToggle(subject: f) }
+                                // مغلق: ما ليس في موضوع (أو في مجلد فرعي) فقط
+                                if let f = app.libraryFolder, !openSections.isEmpty {
+                                    AllButton(count: app.countIn(f), on: app.subjectShowAll) { app.subjectShowAll.toggle() }
+                                }
                                 else if app.libraryFolder == nil && app.libraryFilter == .all && query.isEmpty && !app.folders.isEmpty {
-                                    DocsToggle(left: L("خارج المواضيع", "Not in a topic"), leftSel: app.allLooseOnly, onLeft: { app.allLooseOnly = true },
-                                               right: L("الكل \(app.library.count)", "All \(app.library.count)"), onRight: { app.allLooseOnly = false })
+                                    AllButton(count: app.library.count, on: !app.allLooseOnly) { app.allLooseOnly.toggle() }
                                 }
                                 if app.libraryFilter != .recent { SortMenu() }
                             }
@@ -1840,44 +1842,29 @@ private struct SectionFolders: View {
     }
 }
 
-/// «بلا قسم» / «الكل N» داخل المادة.
-private struct SectionDocsToggle: View {
-    @EnvironmentObject var app: AppController
-    let subject: String
+/// «الكل N»: مفعّل يعرض كل الملفات (أزرق بعلامة صح)، ومغلق يعرض ما هو خارج المواضيع أو المجلدات فقط.
+private struct AllButton: View {
+    @Environment(\.colorScheme) private var themeTick // يعيد الرسم عند تغيير الثيم
+    let count: Int
+    let on: Bool
+    let action: () -> Void
 
     var body: some View {
-        DocsToggle(left: L("خارج المجلدات", "Not in a folder"), leftSel: !app.subjectShowAll, onLeft: { app.subjectShowAll = false },
-                   right: L("الكل \(app.countIn(subject))", "All \(app.countIn(subject))"), onRight: { app.subjectShowAll = true })
-    }
-}
-
-/// زر من جزأين: الأول (leftSel) أو الثاني.
-private struct DocsToggle: View {
-    let left: String
-    let leftSel: Bool
-    let onLeft: () -> Void
-    let right: String
-    let onRight: () -> Void
-
-    var body: some View {
-        HStack(spacing: 0) {
-            seg(left, leftSel, onLeft)
-            seg(right, !leftSel, onRight)
-        }
-        .padding(3)
-        .background(Capsule().fill(Lib.card))
-        .overlay(Capsule().stroke(Lib.line, lineWidth: 1))
-        .animation(Motion.enter, value: leftSel)
-    }
-
-    private func seg(_ label: String, _ sel: Bool, _ action: @escaping () -> Void) -> some View {
+        let ink: Color = !on ? Lib.text : ThemeState.light ? .white : Color(hex: 0xFF0B1626)
         Button(action: action) {
-            Text(label).font(Fonts.sans(13, sel ? .bold : .regular)).foregroundColor(sel ? .white : Lib.text).lineLimit(1)
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(Capsule().fill(sel ? Lib.accentDeep : Color.clear))
+            HStack(spacing: 8) {
+                if on { PhIcon("ph_check", ink, 15) }
+                Text(L("الكل \(count)", "All \(count)")).font(Fonts.sans(14, .bold)).foregroundColor(ink).lineLimit(1).fixedSize()
+            }
+            .padding(.horizontal, 16).frame(height: 36)
+            .background(Capsule().fill(on ? Lib.accentDeep : Lib.card))
+            .overlay(Capsule().strokeBorder(on ? Color.clear : Lib.line, lineWidth: 1))
+            .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(sel ? .isSelected : [])
+        .buttonStyle(PressScale())
+        .animation(Motion.enter, value: on)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("docs-all")
     }
 }
 

@@ -396,8 +396,12 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         guard active else { return }
         let all = event.coalescedTouches(for: t) ?? [t]
         if erasing {
+            // الدائرة تُعرض فورًا عند القلم، ولا تنتظر حساب المسح ورسمه
+            if let c = all.last {
+                showRing(at: pagePoint(c))
+                CATransaction.flush()
+            }
             for c in all { eraseTo(pagePoint(c)) }
-            showRing()
             return
         }
         if frozen { return }
@@ -794,14 +798,20 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         eraseStart = drawing.strokes
         eraseChanged = false
         lastErase = nil
+        // ما يكبّره العارض فوق دقة الرسم: تبقى حواف الدائرة بدقة الشاشة
+        let screen = window?.screen.scale ?? UIScreen.main.scale
+        let shown = window == nil ? 1 : convert(CGRect(x: 0, y: 0, width: 100, height: 100), to: nil).width / 100
+        eraserRing.sharpen(zoom: shown, screen: screen)
+        showRing(at: p)
+        CATransaction.flush()
         eraseTo(p)
-        showRing()
     }
 
     private func finishErase() {
         erasing = false
         lastErase = nil
         eraserRing.hide()
+        CATransaction.flush()
         if eraseChanged { onErase?(drawing) }
         onEraseEnd?(true)
         staticView.layer.displayIfNeeded()
@@ -811,6 +821,10 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
     /// الدائرة عند آخر نقطة مُسحت، ونصف قطرها نصف قطر المسح نفسه.
     private func showRing() {
         guard erasing, let p = lastErase else { return }
+        showRing(at: p)
+    }
+
+    private func showRing(at p: CGPoint) {
         eraserRing.show(at: p.applying(toLayer), radius: config.eraserRadius * k)
     }
 
@@ -858,12 +872,27 @@ final class EraserRing: CALayer {
         isHidden = true
         halo.fillColor = UIColor.white.withAlphaComponent(0.45).cgColor
         halo.strokeColor = UIColor.white.withAlphaComponent(0.9).cgColor
-        halo.lineWidth = 4
         line.fillColor = UIColor.clear.cgColor
         line.strokeColor = UIColor(argb: 0xFF4A5568).cgColor
-        line.lineWidth = 1.5
         addSublayer(halo)
         addSublayer(line)
+        sharpen(zoom: 1, screen: UIScreen.main.scale)
+    }
+
+    /// عرض الخط الداكن بنقاط الطبقة؛ حافته الخارجية هي حد المسح تمامًا.
+    private var ink: CGFloat = 1.5
+
+    /// حواف حادة بدقة الشاشة وعرض ثابت عليها. zoom = ما تُكبَّر به الطبقة حتى الشاشة.
+    func sharpen(zoom: CGFloat, screen: CGFloat) {
+        let z = zoom.isFinite && zoom > 0.05 ? min(zoom, 8) : 1
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for l in [halo, line] { l.contentsScale = screen * max(1, z) }
+        ink = 1.5 / z
+        line.lineWidth = ink
+        halo.lineWidth = 3.5 / z
+        radius = 0
+        CATransaction.commit()
     }
 
     /// نسخة العرض التي ينشئها النظام.
@@ -877,7 +906,8 @@ final class EraserRing: CALayer {
         CATransaction.setDisableActions(true)
         if abs(r - radius) > 0.01 {
             radius = r
-            let c = CGPath(ellipseIn: CGRect(x: -r, y: -r, width: r * 2, height: r * 2), transform: nil)
+            let e = max(r / 2, r - ink / 2)
+            let c = CGPath(ellipseIn: CGRect(x: -e, y: -e, width: e * 2, height: e * 2), transform: nil)
             halo.path = c
             line.path = c
         }

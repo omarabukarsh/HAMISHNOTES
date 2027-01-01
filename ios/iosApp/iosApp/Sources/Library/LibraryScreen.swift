@@ -1353,40 +1353,50 @@ struct FolderTile: View {
 }
 
 /// مجلد مسطّح بلونين: ظهر أغمق مع لسان، ووجه بلون المجلد، وخط أبيض صغير. القسم: ظهر فاتح ووجه فاتح بإطار من اللون.
+/// أشكال لا لوحة رسم: تكبر وتصغر بسلاسة مع القائمة الجانبية.
 struct FolderArt: View {
     @Environment(\.colorScheme) private var scheme
     var section = false
     var color = FolderColor.blue
     var body: some View {
-        Canvas { ctx, size in
-            let sx = size.width / 130, sy = size.height / 100
-            func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * sx, y: y * sy) }
-            var back = Path()
-            back.move(to: pt(8, 14))
-            back.addQuadCurve(to: pt(14, 8), control: pt(8, 8))
-            back.addLine(to: pt(44, 8))
-            back.addQuadCurve(to: pt(50, 11), control: pt(48, 8))
-            back.addLine(to: pt(55, 18))
-            back.addLine(to: pt(116, 18))
-            back.addQuadCurve(to: pt(122, 24), control: pt(122, 18))
-            back.addLine(to: pt(122, 86))
-            back.addQuadCurve(to: pt(116, 92), control: pt(122, 92))
-            back.addLine(to: pt(14, 92))
-            back.addQuadCurve(to: pt(8, 86), control: pt(8, 92))
-            back.closeSubpath()
-            let faceRect = CGRect(x: 8 * sx, y: 24 * sy, width: 114 * sx, height: 68 * sy)
-            let face = Path(roundedRect: faceRect, cornerRadius: 6 * sx)
-            let bar = Path(roundedRect: CGRect(x: 20 * sx, y: 72 * sy, width: 34 * sx, height: 6 * sy), cornerRadius: 3 * sy)
-            if section {
-                ctx.fill(back, with: .color(color.innerBack))
-                ctx.fill(face, with: .color(color.innerFace(dark: scheme == .dark)))
-                ctx.stroke(Path(roundedRect: faceRect.insetBy(dx: 1, dy: 1), cornerRadius: 6 * sx), with: .color(color.face), lineWidth: 2)
-                ctx.fill(bar, with: .color(color.face))
-            } else {
-                ctx.fill(back, with: .color(color.back))
-                ctx.fill(face, with: .color(color.face))
-                ctx.fill(bar, with: .color(Color.white.opacity(0.85)))
-            }
+        ZStack {
+            FolderPart(part: .back).fill(section ? color.innerBack : color.back)
+            FolderPart(part: .face).fill(section ? color.innerFace(dark: scheme == .dark) : color.face)
+            if section { FolderPart(part: .edge).stroke(color.face, lineWidth: 2) }
+            FolderPart(part: .bar).fill(section ? color.face : Color.white.opacity(0.85))
+        }
+    }
+}
+
+private struct FolderPart: Shape {
+    enum Part { case back, face, edge, bar }
+    let part: Part
+
+    func path(in r: CGRect) -> Path {
+        let sx = r.width / 130, sy = r.height / 100
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.minX + x * sx, y: r.minY + y * sy) }
+        func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect { CGRect(origin: pt(x, y), size: CGSize(width: w * sx, height: h * sy)) }
+        switch part {
+        case .back:
+            var p = Path()
+            p.move(to: pt(8, 14))
+            p.addQuadCurve(to: pt(14, 8), control: pt(8, 8))
+            p.addLine(to: pt(44, 8))
+            p.addQuadCurve(to: pt(50, 11), control: pt(48, 8))
+            p.addLine(to: pt(55, 18))
+            p.addLine(to: pt(116, 18))
+            p.addQuadCurve(to: pt(122, 24), control: pt(122, 18))
+            p.addLine(to: pt(122, 86))
+            p.addQuadCurve(to: pt(116, 92), control: pt(122, 92))
+            p.addLine(to: pt(14, 92))
+            p.addQuadCurve(to: pt(8, 86), control: pt(8, 92))
+            p.closeSubpath()
+            return p
+        case .face: return Path(roundedRect: box(8, 24, 114, 68), cornerRadius: 6 * sx)
+        case .edge:
+            let b = box(8, 24, 114, 68)
+            return Path(roundedRect: b.insetBy(dx: min(1, b.width / 2), dy: min(1, b.height / 2)), cornerRadius: 6 * sx)
+        case .bar: return Path(roundedRect: box(20, 72, 34, 6), cornerRadius: 3 * sy)
         }
     }
 }

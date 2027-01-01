@@ -99,4 +99,33 @@ class RubEraseTest {
         assertTrue(rest[0].pts.maxOf { it.x } < 105f * dp)
         assertTrue(rest[1].pts.minOf { it.x } > 155f * dp)
     }
+
+    /** كلمة موصولة بخط واحد، أحرفها حلقات طويلة بين x0 و x1. */
+    private fun cursive(x0: Float, x1: Float, loops: Int): List<Pt> = (0..loops * 24).map {
+        val a = it / 24.0 * 2 * PI
+        Pt((x0 + (x1 - x0) * it / (loops * 24) + 9f * sin(a).toFloat()) * dp, (140f - 38f * cos(a + .6).toFloat()) * dp, .5f)
+    }
+    /** خربشة بحلقات ضيقة طويلة من اليمين إلى اليسار، [step] بين كل نزول والذي بعده. */
+    private fun scrub(x1: Float, x0: Float, step: Float) = ((x1 - x0) / step * 2).toInt().let { n ->
+        line(*Array(n + 1) { x1 - it * step / 2 to (if (it % 2 == 0) 85f else 195f) })
+    }
+
+    @Test fun aWordRubbedAllOverLeavesNothingInPartMode() {
+        for (step in listOf(12f, 20f, 28f, 36f)) {
+            val w = Ink(cursive(100f, 220f, 5), Color.Black, 2f * dp, Tool.FOUNTAIN)
+            val r = rub(scrub(250f, 95f, step), w)
+            assertEquals("$step", listOf(w), r.covered)
+            assertEquals("$step", emptyList<Ink>(), r.remains(w, area = true))
+        }
+    }
+
+    @Test fun rubbingTheEndOfALongLineKeepsItsStartWithoutCrumbs() {
+        for (step in listOf(12f, 20f, 28f)) {
+            val w = Ink(cursive(100f, 500f, 16), Color.Black, 2f * dp, Tool.FOUNTAIN)
+            val rest = rub(scrub(530f, 400f, step), w).remains(w, area = true)
+            assertEquals("$step ${rest.map { s -> s.pts.size }}", 1, rest.size)
+            assertEquals(w.pts.first(), rest[0].pts.first())
+            assertTrue(rest[0].pts.maxOf { it.x } > 370f * dp && rest[0].pts.maxOf { it.x } < 420f * dp)
+        }
+    }
 }

@@ -136,17 +136,42 @@ internal class RubErase(private val inks: List<Ink>, private val penWidth: Float
         return false
     }
 
-    /** ما يُحذف وما يبقى من الخطوط المغطاة: كاملة، أو الجزء الذي مرّ عليه القلم (نمط الممحاة). */
+    /**
+     * ما يبقى من خط مغطى. [area] (نمط «مسح الجزء»): إن غطّت الخربشة معظمه فلا يبقى منه شيء، وإلا يبقى ما هو
+     * خارجها. وما بين تمريراتها منها، فلا تبقى منه قطع متناثرة.
+     */
     fun remains(ink: Ink, area: Boolean): List<Ink> {
         if (!area) return emptyList()
-        // نصف المسافة المعتادة بين تمريرتين، فلا تبقى فتات بينهما
+        // المسافة بين تمريرتين في الاتجاه نفسه؛ ونصفها تقريبًا نصف قطر المسح
         val gaps = (2 until legs.size).map { dist(path[legs[it].from], path[legs[it - 2].from]) }.sorted()
-        val r = maxOf(penWidth, (gaps.getOrNull(gaps.size / 2) ?: 0f) * 0.6f).coerceIn(3f * dp, 9f * dp)
+        val gap = gaps.getOrNull(gaps.size / 2) ?: 0f
+        val r = maxOf(penWidth, gap * 0.6f).coerceIn(3f * dp, 9f * dp)
         var out = listOf(ink)
         for (i in path.indices) for (q in between(path, i, r)) out = eraseStrokesArea(out, Offset(q.x, q.y), r, ink = false)
-        // فتات أصغر من رأس القلم
-        return out.filter { s -> s.fill || s.pts.any { dist(it, s.pts[0]) > 1.5f * dp } }
+        if (out.size == 1 && out[0] === ink) return out
+        // أطول قطعة يتركها الحبر وهو يعبر بين تمريرتين متجاورتين
+        val crumb = maxOf(4f * r, gap * 1.5f).coerceAtMost(48f * dp)
+        val kept = out.filter { s ->
+            when {
+                s.fill -> InkFill.bounds(s.pts).let { maxOf(it[2] - it[0], it[3] - it[1]) } > crumb
+                // طرف الخط لم تصله الخربشة إلا من جهة واحدة
+                same(s.pts.first(), ink.pts.first()) || same(s.pts.last(), ink.pts.last()) -> length(s.pts) > crumb / 2f
+                else -> length(s.pts) > crumb
+            }
+        }
+        return if (kept.sumOf { size(it) } > size(ink) * (1 - MOST)) kept else emptyList()
     }
+
+    private fun same(a: Pt, b: Pt) = a.x == b.x && a.y == b.y
+
+    private fun length(l: List<Pt>): Float { var n = 0f; for (i in 1 until l.size) n += dist(l[i - 1], l[i]); return n }
+
+    /** مقدار الحبر: طول الخط، أو مساحة الحرف المملوء. */
+    private fun size(s: Ink): Double = if (!s.fill) length(s.pts).toDouble() else abs(
+        InkFill.contours(s.pts).sumOf { c ->
+            c.indices.sumOf { i -> val n = c[(i + 1) % c.size]; (c[i].x.toDouble() * n.y - n.x.toDouble() * c[i].y) / 2 }
+        }
+    )
 
     private fun between(l: List<Pt>, i: Int, step: Float): List<Pt> {
         val b = l[i]
@@ -179,6 +204,8 @@ internal class RubErase(private val inks: List<Ink>, private val penWidth: Float
         private const val MIN_LEG = 12f
         private const val TURN = 4f
         private const val TIP = 3f
+        /** خربشة غطّت هذا القدر من الخط تمسحه كله. */
+        private const val MOST = 0.5
         /** قطع الخط الطويلة: طرفاها قد يكونان خارج التمريرة وهي تعبرها. */
         private const val REACH = 0.05f
 

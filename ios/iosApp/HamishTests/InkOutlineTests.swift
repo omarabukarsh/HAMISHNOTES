@@ -60,6 +60,29 @@ final class InkOutlineTests: XCTestCase {
         XCTAssertEqual(live, polys, file: file, line: line)
     }
 
+    /// انتشار الحبر: الجديد أنحف، وبعد اكتماله يطابق المحفوظ، ولا يُثبَّت شيء قبل اكتماله.
+    func testSpread() {
+        XCTAssertEqual(InkSpread.factor(0), 0.7, accuracy: 0.001)
+        XCTAssertEqual(InkSpread.factor(InkSpread.time), 1)
+        XCTAssertEqual(InkSpread.factor(InkSpread.time / 2), 0.9625, accuracy: 0.001)
+        let pts = (0...300).map { i in InkPt(CGFloat(i) * 0.8, 20 + 8 * sin(CGFloat(i) * 0.06), 0.5) }
+        let b = InkOutline.Builder(width: 2.5, tool: .fountain, spread: true)
+        var t: TimeInterval = 100
+        for p in pts { t += 1.0 / 240; b.add(p.cg, pressure: p.p, at: t) }
+        XCTAssertTrue(b.young(t))
+        func height(_ polys: [[CGPoint]], near x: CGFloat) -> CGFloat {
+            let ys = polys.flatMap { $0 }.filter { abs($0.x - x) < 0.8 }.map(\.y)
+            return (ys.max() ?? 0) - (ys.min() ?? 0)
+        }
+        let full = InkOutline.polygons(pts, width: 2.5, tool: .fountain), now = b.committed + b.tail(now: t)
+        XCTAssertLessThan(height(now, near: 239), height(full, near: 239) * 0.9)
+        XCTAssertEqual(height(now, near: 120), height(full, near: 120), accuracy: 0.01)
+        t += InkSpread.time + 0.001
+        XCTAssertFalse(b.young(t))
+        _ = b.advance(t)
+        XCTAssertEqual(b.committed + b.tail(now: t), full)
+    }
+
     func testStraight() { check((0...60).map { InkPt(CGFloat($0) * 1.5, 10, 0.5) }, width: 2) }
 
     func testCurveWithPressure() {

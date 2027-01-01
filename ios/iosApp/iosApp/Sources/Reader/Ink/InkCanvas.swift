@@ -151,6 +151,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
     var k: CGFloat = 1 {
         didSet {
             guard abs(k - oldValue) > 0.0001 else { return }
+            finishSettles()
             staticView.k = k
             staticView.setNeedsDisplay()
         }
@@ -160,6 +161,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
     var origin: CGPoint = .zero {
         didSet {
             guard origin != oldValue else { return }
+            finishSettles()
             staticView.origin = origin
             staticView.setNeedsDisplay()
         }
@@ -183,6 +185,8 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
     private var rubPage = false
     /// تغطي الخربشة الجارية كتابة الآن: لا يصير الخط شكلًا.
     var rubbing: Bool { rub?.covered.isEmpty == false }
+    /// ينتشر حبر خط يبدأ من هذه النقطة (InkSpread)؟ nil = لا (النافذة المكبّرة).
+    var spreads: ((CGPoint) -> Bool)?
     /// انتهى مسح غيّر الحبر: الحبر الجديد كاملًا.
     var onErase: ((InkDrawing) -> Void)?
     /// الممحاة مرّت بهذه النقطة (بنقاط الصفحة) بهذا النصف قطر: لمسح كلمات التمييز الملتقط.
@@ -204,6 +208,24 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
     private var liveCommittedChanged = false
 
     private var pts: [InkPt] = []
+    /// وقت نزول كل نقطة من pts.
+    private var ptTimes: [TimeInterval] = []
+    /// التنبؤ المعروض ووقته، ومتى عُرض الخط الحي آخر مرة.
+    private var shownPredicted: [InkPt] = []
+    private var movedAt: TimeInterval = 0
+    private var shownAt: CFTimeInterval = 0
+    private var liveYoung = false
+    /// خطوط رُفع عنها القلم وآخرها ما زال ينتشر: محفوظة في drawing، وتُعرض هنا حتى تكتمل ثم تُرسم في الطبقة الثابتة. هي دائمًا آخر خطوط الصفحة.
+    private struct Settle {
+        let builder: InkOutline.Builder
+        let path = CGMutablePath()
+        let fill = CAShapeLayer(), tail = CAShapeLayer()
+        let bounds: CGRect
+    }
+    private var settles: [Settle] = []
+    private var settling: (key: Int64, times: [TimeInterval])?
+    private var link: CADisplayLink?
+    private var tickAt: CFTimeInterval = 0
     private var rawPts: [CGPoint] = []
     private var downAt: TimeInterval = 0
     private var smooth: CGPoint = .zero
@@ -282,6 +304,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
 
     /// يضع حبر الصفحة (بنقاطها) ويعيد رسمه.
     func setDrawing(_ d: InkDrawing) {
+        finishSettles()
         drawing = d
         staticView.strokes = d.strokes
         staticView.isHidden = d.strokes.isEmpty
@@ -290,6 +313,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
 
     /// يخفي خطوطًا أثناء سحب طرفها (فارغة = يظهر كل شيء).
     func hideStrokes(_ ids: Set<Int>) {
+        finishSettles()
         let s = ids.isEmpty ? drawing.strokes : drawing.strokes.enumerated().filter { !ids.contains($0.offset) }.map { $0.element }
         guard s.count != staticView.strokes.count else { return }
         staticView.strokes = s
@@ -299,6 +323,12 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
     /// يضيف خطًا (أو أكثر) في آخر الحبر ويرسمه وحده.
     func append(_ strokes: [InkStroke]) {
         guard !strokes.isEmpty else { return }
+        if let s = settling, strokes.count == 1, strokes[0].t == s.key, !strokes[0].shape, strokes[0].pts.count == s.times.count {
+            drawing.strokes.append(strokes[0])
+            settle(strokes[0], s.times)
+            return
+        }
+        finishSettles()
         drawing.strokes.append(contentsOf: strokes)
         staticView.strokes = drawing.strokes
         staticView.isHidden = false
@@ -352,10 +382,12 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         smooth = p
         let first = InkPt(p, pressure(t, at: p))
         pts = [first]
+        ptTimes = [t.timestamp]
+        movedAt = t.timestamp
         livePath = CGMutablePath()
         let variable = (config.tool == .fountain || config.tool == .brush) && config.style == .solid
-        outline = variable ? InkOutline.Builder(width: config.width, tool: config.tool) : nil
-        feedOutline(first)
+        outline = variable ? InkOutline.Builder(width: config.width, tool: config.tool, spread: InkSpread.allowed && spreads?(p) == true) : nil
+        feedOutline(first, at: t.timestamp)
         startRub(p)
         updateLive(predicted: [])
     }
@@ -384,8 +416,10 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
             guard let last = pts.last, hypot(smooth.x - last.x, smooth.y - last.y) >= minGap else { continue }
             let q = InkPt(smooth, pressure(c, at: smooth))
             pts.append(q)
-            feedOutline(q)
+            ptTimes.append(c.timestamp)
+            feedOutline(q, at: c.timestamp)
         }
+        movedAt = t.timestamp
         let predicted = (event.predictedTouches(for: t) ?? []).map { InkPt(pagePoint($0), pts.last?.p ?? 0.5) }
         updateLive(predicted: predicted)
     }
@@ -402,7 +436,10 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         rawPts.append(end)
         lastRaw = rawPts
         if finishRub(end) { return }
-        if let last = pts.last, hypot(end.x - last.x, end.y - last.y) > 0.05 { pts.append(InkPt(end, last.p)) }
+        if let last = pts.last, hypot(end.x - last.x, end.y - last.y) > 0.05 {
+            pts.append(InkPt(end, last.p))
+            ptTimes.append(t.timestamp)
+        }
         // نقرة (بلا حركة) لأداة أخرى: لا نقطة حبر، والنقرة تصل إلى تلك الأداة
         let spread = rawPts.reduce(CGFloat(0)) { max($0, hypot($1.x - rawPts[0].x, $1.y - rawPts[0].y)) } * k
         if spread < 6 && t.timestamp - downAt < 0.35 && tapBelongsElsewhere() {
@@ -412,10 +449,14 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
             return
         }
         let stroke = finishedStroke()
+        let spreading = outline?.spread == true && !frozen
         if let s = stroke {
             // الخط المكتمل يُرسم في الطبقة الثابتة الآن، قبل إزالة الخط الحي، في الإطار نفسه: لا وميض ولا تبدّل
             dropPencil()
+            // آخر الخط ما زال ينتشر: يكمل في مكانه دون قفزة (append)
+            settling = spreading ? (s.t, ptTimes) : nil
             onStroke?(s)
+            settling = nil
             staticView.layer.displayIfNeeded()
         }
         clearLive()
@@ -502,6 +543,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
     /// ما غطّته الخربشة يبهت، والقلم معه، والقلم ما زال على الشاشة.
     private func showRub() {
         guard let r = rub, !r.covered.isEmpty else { return }
+        finishSettles()
         for l in [liveFill, liveLine, livePredict] { l.opacity = 0.35 }
         guard rubPage else { return }
         var s = drawing.strokes
@@ -566,6 +608,8 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         CATransaction.commit()
         livePath = CGMutablePath()
         outline = nil
+        liveYoung = false
+        shownPredicted = []
         dropPencil()
     }
 
@@ -595,9 +639,9 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
     }
 
     /// نقطة جديدة لقلم الحبر/الفرشاة: ما اكتمل من حدود الخط يُضاف إلى المسار الحي الثابت (لا يُعاد حسابه).
-    private func feedOutline(_ q: InkPt) {
+    private func feedOutline(_ q: InkPt, at t: TimeInterval = 0) {
         guard let b = outline else { return }
-        let done = b.add(q.cg, pressure: q.p)
+        let done = b.add(q.cg, pressure: q.p, at: t)
         if !done.isEmpty {
             InkOutline.append(done, to: livePath, transform: toLayer)
             liveCommittedChanged = true
@@ -616,6 +660,18 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
         let variable = (tool == .fountain || tool == .brush) && config.style == .solid
         if variable, let b = outline {
             // قلم الحبر والفرشاة: حد واحد مملوء. الجزء المكتمل ثابت في liveFill، والذيل (مع التنبؤ) يُبنى في كل حركة
+            let now = CACurrentMediaTime()
+            if b.spread {
+                let done = b.advance(now)
+                if !done.isEmpty {
+                    InkOutline.append(done, to: livePath, transform: scale)
+                    liveCommittedChanged = true
+                }
+                shownPredicted = predicted
+                shownAt = now
+                liveYoung = b.young(now)
+                if liveYoung { startLink() }
+            }
             liveFill.fillColor = col
             liveFill.fillRule = .nonZero
             if liveCommittedChanged || liveFill.path == nil {
@@ -628,7 +684,7 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
             livePredict.opacity = rubbing ? 0.35 : 1
             livePredict.fillColor = col
             livePredict.fillRule = .nonZero
-            livePredict.path = InkOutline.cgPath(b.tail(extra: predicted), transform: scale)
+            livePredict.path = InkOutline.cgPath(b.tail(extra: predicted, now: now, born: movedAt), transform: scale)
             return
         }
         // أقلام بعرض ثابت: مسار ناعم واحد، والشفافية على الطبقة كلها (فلا تغمق التقاطعات)
@@ -651,9 +707,89 @@ final class InkCanvas: UIView, UIGestureRecognizerDelegate {
     }
 
 
+    // ---------------------------------------------------------------- انتشار الحبر
+
+    /// يعمل ما دام في خطٍّ جزء ينتشر فقط، ثم يتوقف.
+    private func startLink() {
+        guard link == nil else { return }
+        let l = CADisplayLink(target: self, selector: #selector(tick))
+        l.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        l.add(to: .main, forMode: .common)
+        link = l
+        tickAt = 0
+    }
+
+    @objc private func tick(_ l: CADisplayLink) {
+        let now = CACurrentMediaTime()
+        if window == nil { finishSettles() }
+        // القلم يتحرك: الخط الحي عُرض للتو مع حركته
+        if liveYoung, outline != nil, !frozen, now - shownAt > 0.012 { updateLive(predicted: shownPredicted) }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        while let s = settles.first, !s.builder.young(now) { reveal(s) }
+        for s in settles { show(s, now) }
+        CATransaction.commit()
+        if tickAt > 0 { InkSpread.frame(gap: l.timestamp - tickAt, expected: l.targetTimestamp - l.timestamp, work: CACurrentMediaTime() - now) }
+        tickAt = l.timestamp
+        if settles.isEmpty && (!liveYoung || outline == nil || frozen || pts.isEmpty) {
+            l.invalidate()
+            link = nil
+        }
+    }
+
+    /// خط اكتمل وآخره ينتشر. الطبقة الثابتة لا تعرضه حتى يكتمل.
+    private func settle(_ st: InkStroke, _ times: [TimeInterval]) {
+        let s = Settle(builder: InkOutline.Builder(width: st.width, tool: st.tool, spread: true), bounds: st.renderBounds)
+        for (p, t) in zip(st.pts, times) { InkOutline.append(s.builder.add(p.cg, pressure: p.p, at: t), to: s.path, transform: toLayer) }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for l in [s.fill, s.tail] {
+            l.frame = bounds
+            l.contentsScale = liveFill.contentsScale
+            l.fillColor = InkRender.cg(st.color)
+            l.fillRule = .nonZero
+            layer.insertSublayer(l, below: liveFill)
+        }
+        s.fill.path = s.path.copy()
+        show(s, CACurrentMediaTime())
+        CATransaction.commit()
+        settles.append(s)
+        startLink()
+    }
+
+    private func show(_ s: Settle, _ now: CFTimeInterval) {
+        let done = s.builder.advance(now)
+        if !done.isEmpty {
+            InkOutline.append(done, to: s.path, transform: toLayer)
+            s.fill.path = s.path.copy()
+        }
+        s.tail.path = InkOutline.cgPath(s.builder.tail(now: now), transform: toLayer)
+    }
+
+    /// اكتمل أقدم خط: يُرسم في الطبقة الثابتة ويزول من فوقها في الإطار نفسه.
+    private func reveal(_ s: Settle) {
+        settles.removeFirst()
+        staticView.strokes = settles.isEmpty ? drawing.strokes : Array(drawing.strokes.dropLast(settles.count))
+        staticView.isHidden = false
+        redraw(s.bounds)
+        staticView.layer.displayIfNeeded()
+        s.fill.removeFromSuperlayer()
+        s.tail.removeFromSuperlayer()
+    }
+
+    /// يكمل ما ينتشر الآن (قبل أي تغيير آخر في حبر الصفحة).
+    private func finishSettles() {
+        guard !settles.isEmpty else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        while let s = settles.first { reveal(s) }
+        CATransaction.commit()
+    }
+
     // ---------------------------------------------------------------- الممحاة
 
     private func beginErase(_ p: CGPoint) {
+        finishSettles()
         erasing = true
         eraseStart = drawing.strokes
         eraseChanged = false

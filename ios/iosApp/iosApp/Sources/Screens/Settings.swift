@@ -247,6 +247,9 @@ struct SettingsView: View {
                 SwitchRow(icon: "ph_shape_detect", color: TilePurple, title: L("ارسم وأبقِ: تحويل الرسم إلى شكل", "Draw and hold: make a shape"),
                           desc: L("ارسم ثم أبقِ القلم ثابتًا لحظة فيصبح الرسم شكلًا مرتبًا", "Draw, then hold the pen still for a moment to turn it into a neat shape"), isOn: $app.drawAndHold)
                 GroupDivider()
+                SwitchRow(icon: "ph_pen_nib", color: TileGreen, title: L("انتشار الحبر", "Ink spread"),
+                          desc: L("خط قلم الحبر والفرشاة يبدأ أنحف قليلًا ثم يأخذ عرضه الكامل في لحظة", "Fountain pen and brush lines land slightly thinner, then fill out in an instant"), isOn: $app.inkSpread)
+                GroupDivider()
                 SwitchRow(icon: "ph_eraser", color: TileBlue, title: L("المسح بالخربشة", "Scribble to erase"),
                           desc: L("افرك القلم ذهابًا وإيابًا فوق كتابتك دون رفعه فتُمسح", "Rub the pen back and forth over your writing without lifting it to erase it"), isOn: $app.rubErase)
                 GroupDivider()

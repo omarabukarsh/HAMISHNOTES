@@ -7,6 +7,11 @@ on:
       - '.github/workflows/ios.yml'
       - '.github/ios-launch.sh'
   workflow_dispatch:
+    inputs:
+      build_only:
+        description: Build the IPA only, without opening it in the simulator
+        type: boolean
+        default: false
 
 concurrency:
   group: ios-${{ github.ref }}
@@ -58,12 +63,13 @@ jobs:
           path: out/Hamish-iPad.ipa
       # الملف نفسه يُفتح قبل تسليمه: المحاكي العادي يبني Debug دون مكتبة Google، فلا يكشف كل ما يُغلق نسخة الجهاز
       - name: Launch the IPA (iPadOS 26)
+        if: ${{ !inputs.build_only }}
         run: bash .github/ios-launch.sh out/Hamish-iPad.ipa 26
       - name: Launch the IPA (iPadOS 18)
-        if: success() || failure()
+        if: ${{ !inputs.build_only && (success() || failure()) }}
         run: bash .github/ios-launch.sh out/Hamish-iPad.ipa 18
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ always() && !inputs.build_only }}
         with:
           name: launch
           path: launch-*/out

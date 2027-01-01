@@ -24,6 +24,8 @@ enum InkOutline {
     struct Sample: Equatable {
         var p: CGPoint
         var r: CGFloat
+        /// متى نزلت على الورق (لانتشار الحبر في الخط الحي فقط).
+        var t: TimeInterval = 0
     }
 
     // ---------------------------------------------------------------- البناء التدريجي
@@ -36,8 +38,11 @@ enum InkOutline {
         /// نقاط القلم المقبولة وسماكاتها بعد التنعيم.
         private var pts: [CGPoint] = []
         private var ws: [CGFloat] = []
+        private var ts: [TimeInterval] = []
+        /// الحبر ينتشر: الجديد من الخط أنحف حتى يكتمل (InkSpread)، ولا تُثبَّت قطعة قبل أن يكتمل عرضها.
+        let spread: Bool
         /// نقطة قريبة جدًا من السابقة (ارتعاش): لا تدخل الخط إلا نهايةً له.
-        private var pending: (p: CGPoint, w: CGFloat)?
+        private var pending: (p: CGPoint, w: CGFloat, t: TimeInterval)?
         /// عدد المقاطع [i, i+1] التي أُخذت عيناتها نهائيًا.
         private var sampled = 0
         /// عينات القطعة التي لم تُثبَّت بعد.
@@ -48,7 +53,8 @@ enum InkOutline {
         /// بعد هذا العدد من العينات تُثبَّت القطعة: تكلفة الخط الحي لكل إطار لا تكبر مع طوله.
         static let chunk = 48
 
-        init(width: CGFloat, tool: Tool) {
+        init(width: CGFloat, tool: Tool, spread: Bool = false) {
+            self.spread = spread
             self.width = max(0.05, width)
             let k = InkOutline.params(tool)
             base = k.base
@@ -70,26 +76,41 @@ enum InkOutline {
 
         /// يضيف نقطة من القلم. يعيد الحدود التي ثُبّتت الآن (إن وُجدت) لتُضاف إلى ما رُسم.
         @discardableResult
-        func add(_ q: CGPoint, pressure: CGFloat) -> [[CGPoint]] {
+        func add(_ q: CGPoint, pressure: CGFloat, at t: TimeInterval = 0) -> [[CGPoint]] {
             let raw = rawWidth(pressure)
             guard let last = pts.last, let lastW = ws.last else {
-                pts = [q]; ws = [raw]
+                pts = [q]; ws = [raw]; ts = [t]
                 return []
             }
             let d = hypot(q.x - last.x, q.y - last.y)
             // ارتعاش أصغر من الخط لا يُرى: لا يغيّر اتجاه الخط ولا يقسمه
             if d < max(0.05, lastW / 4) {
-                pending = (q, raw)
+                pending = (q, raw, t)
                 return []
             }
             pending = nil
             pts.append(q)
             ws.append(smoothWidth(prev: lastW, raw: raw, d: d))
+            ts.append(t)
             // المقطع [i, i+1] نهائي حين تُعرف النقطة i+2
             while sampled + 2 < pts.count {
-                InkOutline.sampleSegment(sampled, pts, ws, into: &open)
+                InkOutline.sampleSegment(sampled, pts, ws, ts, into: &open)
                 sampled += 1
             }
+            return spread ? advance(t) : commit()
+        }
+
+        /// يُثبّت القطع التي اكتمل عرضها حتى هذا الوقت. يعيد حدودها.
+        func advance(_ now: TimeInterval) -> [[CGPoint]] {
+            var out: [[CGPoint]] = []
+            while open.count > Self.chunk, now - open[Self.chunk - 1].t >= InkSpread.time { out += commit() }
+            return out
+        }
+
+        /// في الخط جزء لم يكتمل عرضه بعد.
+        func young(_ now: TimeInterval) -> Bool { spread && now - max(ts.last ?? 0, pending?.t ?? 0) < InkSpread.time }
+
+        private func commit() -> [[CGPoint]] {
             guard open.count > Self.chunk else { return [] }
             let head = Array(open[0..<Self.chunk])
             // القطعتان تشتركان في عينة: نهايتاهما المستديرتان تتراكبان فلا يظهر بينهما فاصل
@@ -100,23 +121,39 @@ enum InkOutline {
         }
 
         /// ما لم يُثبَّت بعد: آخر الخط حتى القلم (مع نقاط تنبؤية لا تُحفظ).
-        func tail(extra: [InkPt] = []) -> [[CGPoint]] {
+        /// now: وقت العرض، وborn: وقت النقاط التنبؤية (لانتشار الحبر).
+        func tail(extra: [InkPt] = [], now: TimeInterval = 0, born: TimeInterval = 0) -> [[CGPoint]] {
             guard !pts.isEmpty else { return [] }
-            var tp = pts, tw = ws
-            func push(_ q: CGPoint, _ raw: CGFloat) {
+            // من آخر المثبَّت فقط: لا تكبر التكلفة مع طول الخط
+            let cut = max(0, sampled - 1)
+            var tp = Array(pts[cut...]), tw = Array(ws[cut...]), tt = Array(ts[cut...])
+            func push(_ q: CGPoint, _ raw: CGFloat, _ t: TimeInterval) {
                 let d = hypot(q.x - tp[tp.count - 1].x, q.y - tp[tp.count - 1].y)
                 guard d > 0.01 else { return }
                 tp.append(q)
                 tw.append(smoothWidth(prev: tw[tw.count - 1], raw: raw, d: d))
+                tt.append(t)
             }
-            if let e = pending { push(e.p, e.w) }
-            for e in extra { push(e.cg, rawWidth(e.p)) }
+            if let e = pending { push(e.p, e.w, e.t) }
+            for e in extra { push(e.cg, rawWidth(e.p), born) }
             if tp.count == 1 {
-                return open.isEmpty ? [InkOutline.circle(Sample(p: tp[0], r: tw[0] / 2))] : InkOutline.contours(open)
+                return InkOutline.contours(grown(open.isEmpty ? [Sample(p: tp[0], r: tw[0] / 2, t: tt[0])] : open, now))
             }
             var s = open
-            for i in sampled..<(tp.count - 1) { InkOutline.sampleSegment(i, tp, tw, into: &s) }
-            return InkOutline.contours(s)
+            for i in (sampled - cut)..<(tp.count - 1) { InkOutline.sampleSegment(i, tp, tw, tt, into: &s) }
+            return InkOutline.contours(grown(s, now))
+        }
+
+        /// العينات بعرضها في هذا الوقت: الجديدة منها وحدها أنحف.
+        private func grown(_ s: [Sample], _ now: TimeInterval) -> [Sample] {
+            guard spread else { return s }
+            var s = s
+            for i in s.indices.reversed() {
+                let age = now - s[i].t
+                if age >= InkSpread.time { break }
+                s[i].r *= InkSpread.factor(age)
+            }
+            return s
         }
 
         /// الخط كاملًا.
@@ -135,12 +172,12 @@ enum InkOutline {
     // ---------------------------------------------------------------- الهندسة
 
     /// عينات المقطع [i, i+1] على منحنى Catmull-Rom؛ أول مقطع يضيف بدايته أيضًا.
-    static func sampleSegment(_ i: Int, _ pts: [CGPoint], _ ws: [CGFloat], into out: inout [Sample]) {
+    static func sampleSegment(_ i: Int, _ pts: [CGPoint], _ ws: [CGFloat], _ ts: [TimeInterval], into out: inout [Sample]) {
         let n = pts.count
         guard i >= 0, i + 1 < n else { return }
         let p0 = pts[max(i - 1, 0)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[min(i + 2, n - 1)]
         let w1 = ws[i], w2 = ws[i + 1]
-        if out.isEmpty { out.append(Sample(p: p1, r: w1 / 2)) }
+        if out.isEmpty { out.append(Sample(p: p1, r: w1 / 2, t: ts[i])) }
         let len = hypot(p2.x - p1.x, p2.y - p1.y)
         // الخطوة تتبع السماكة (لا التكبير)، والانعطاف لا يزيد على نحو 12° بين عينتين
         let step = min(max((w1 + w2) / 2 * 0.5, 0.25), 3)
@@ -156,7 +193,7 @@ enum InkOutline {
                 out[out.count - 1].r = max(last.r, r)
                 continue
             }
-            out.append(Sample(p: p, r: r))
+            out.append(Sample(p: p, r: r, t: ts[i] + (ts[i + 1] - ts[i]) * Double(u)))
         }
     }
 

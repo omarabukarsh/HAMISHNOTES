@@ -274,6 +274,8 @@ final class AppController: ObservableObject {
     /// تصدير مستندات بالاسم نفسه: 0 اسأل كل مرة، 1 أبقِ الجميع بترقيم الاسم، 2 صدّر الأول فقط.
     @Published var exportSameName = 0 { didSet { prefs.set(exportSameName, forKey: "export_same_name") } }
     @Published var penDoubleTapEnabled = true { didSet { prefs.set(penDoubleTapEnabled, forKey: "pen_dbl") } }
+    /// انتشار الحبر أثناء الكتابة (InkSpread).
+    @Published var inkSpread = true { didSet { prefs.set(inkSpread, forKey: "ink_spread") } }
     @Published var fingerUndo = true { didSet { prefs.set(fingerUndo, forKey: "finger_undo") } }
     /// نقرة على كلمة محوّلة تعرض قراءات أخرى لتصحيحها.
     @Published var wordAlts = true { didSet { prefs.set(wordAlts, forKey: "word_alts") } }
@@ -429,6 +431,7 @@ final class AppController: ObservableObject {
         openAsTabs = p.object(forKey: "open_as_tabs") == nil || p.bool(forKey: "open_as_tabs")
         exportSameName = min(2, max(0, p.integer(forKey: "export_same_name")))
         penDoubleTapEnabled = p.object(forKey: "pen_dbl") as? Bool ?? true
+        inkSpread = p.object(forKey: "ink_spread") as? Bool ?? true
         fingerUndo = p.object(forKey: "finger_undo") as? Bool ?? true
         wordAlts = p.object(forKey: "word_alts") as? Bool ?? true
         fingerWrites = p.bool(forKey: "finger_writes")

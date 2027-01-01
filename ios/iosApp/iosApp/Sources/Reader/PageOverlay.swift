@@ -182,6 +182,11 @@ final class PageOverlayView: UIView, UIGestureRecognizerDelegate {
         canvas.onEraseEnd = { [weak self] ok in self?.finishMarkErase(commit: ok) }
         // إعدادات القلم تُقرأ عند كل خط: أي تغيير في لوحة القلم يسري فورًا
         canvas.configProvider = { [weak self] in PageOverlayView.inkConfig(k: self?.k ?? 1) }
+        // الكتابة على ملاحظة لاصقة تصير جزءًا منها: بلا انتشار
+        canvas.spreads = { [weak self] p in
+            guard AppController.shared.inkSpread, let self, let s = self.session else { return false }
+            return !s.data.notes.contains { $0.page == self.pageId && !$0.collapsed && CGRect(x: $0.x, y: $0.y, width: $0.w, height: $0.h).contains(p) }
+        }
         // نقرة القلم تضع ملاحظة أو نصًا أو ملصقًا ولا تُرسم نقطة
         canvas.tapBelongsElsewhere = { [weak session] in
             let c = AppController.shared

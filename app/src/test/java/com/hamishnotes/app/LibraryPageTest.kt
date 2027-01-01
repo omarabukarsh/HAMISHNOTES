@@ -1,6 +1,7 @@
 package com.hamishnotes.app
 
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -103,6 +104,40 @@ class LibraryPageTest {
                 }
             }
         }
+    }
+
+    /** نصف الشاشة: الشكل الموحد نفسه، بلا صف الأقسام وأزرار المواضيع، والقائمة الجانبية تنزلق بزر. */
+    @Test @Config(sdk = [34], qualifiers = "w680dp-h1000dp-mdpi") fun halfScreenOpensTheSameListOverThePage() {
+        rule.onAllNodesWithText("Favorites").assertCountEquals(0)
+        rule.onAllNodesWithText("Topic").assertCountEquals(0)
+        rule.onNodeWithContentDescription("Show the list").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Close the list").performClick()
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Favorites").assertCountEquals(0)
+        rule.onNodeWithContentDescription("Show the list").performClick()
+        rule.onNodeWithText("Favorites").performClick()
+        rule.waitForIdle()
+        // الاختيار يغلقها، وحالة القائمة الثابتة في الشاشة الكاملة لا تتغير
+        assertEquals(LibraryFilter.FAVORITES, c.libraryFilter)
+        rule.onAllNodesWithContentDescription("Close the list").assertCountEquals(0)
+        assertTrue(UiPrefs.sideOpen)
+    }
+
+    /** تغيير عرض النافذة يعيد بناء النشاط: المجلد المفتوح والتحديد باقيان. */
+    @Test fun resizingTheWindowKeepsTheFolderAndTheSelection() {
+        fun rebuild() {
+            rule.activityRule.scenario.recreate()
+            rule.activityRule.scenario.onActivity { it.setContent { MyNotesApp() } }
+            rule.waitForIdle()
+        }
+        rebuild()
+        rule.runOnIdle { c.libraryFolder = "Bio"; c.library[0] = c.library[0].copy(folder = "Bio"); c.selection.on = true; c.selection.toggleDoc(c.library[0]) }
+        rule.waitForIdle()
+        rebuild()
+        assertEquals("Bio", c.libraryFolder)
+        assertTrue(c.selection.on && c.selection.hasDoc(c.library[0]))
+        rule.runOnIdle { c.selection.end() }
     }
 
     @Test fun settingsIsLeftOfSearchAndNotInTheSideMenu() {

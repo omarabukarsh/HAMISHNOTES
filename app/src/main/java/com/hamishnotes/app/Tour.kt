@@ -129,7 +129,9 @@ private class TourStep(val spots: List<String>, val title: String, val body: Str
 @Composable
 private fun librarySteps(phone: Boolean): List<TourStep> = buildList {
     add(TourStep(listOf("new"), L("ابدأ من هنا", "Start here"), L("استورد PDF أو باوربوينت أو صورًا، أو أنشئ ملاحظة فارغة.", "Import a PDF, PowerPoint or photos, or create a blank note."), radius = 29.dp))
-    if (phone) add(TourStep(listOf("menu"), L("رتّب حسب الموضوع", "Organize by topic"), L("افتح هذه القائمة لتضيف موضوعًا لكل مادة، ثم انقل المستندات إليه.", "Open this menu to add a topic for each subject, then move documents into it."), radius = 14.dp))
+    // نصف الشاشة: القائمة خلف زر كما في الهاتف
+    val hidden = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp < LIBRARY_WIDE && AppTour.anchors["menu"] != null
+    if (phone || hidden) add(TourStep(listOf("menu"), L("رتّب حسب الموضوع", "Organize by topic"), L("افتح هذه القائمة لتضيف موضوعًا لكل مادة، ثم انقل المستندات إليه.", "Open this menu to add a topic for each subject, then move documents into it."), radius = 14.dp))
     else if (AppTour.anchors["topics"] != null) add(TourStep(listOf("topics"), L("رتّب حسب الموضوع", "Organize by topic"), L("أضف موضوعًا لكل مادة، ثم انقل المستندات إليه.", "Add a topic for each subject, then move documents into it.")))
 }
 

@@ -13,7 +13,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -125,19 +124,9 @@ private enum class StatsView { MONTH, DAYS, MONTHS }
 
 private val Smooth = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 private val NoTopicFace = Color(0xFF6B7A90)
-private val NoTopicBack = Color(0xFF556275)
 
 internal fun topicColor(subject: String): Color = if (subject.isEmpty()) NoTopicFace else AppController.folderColor(subject).face
 private fun topicName(subject: String): String = subject.ifEmpty { L("بدون موضوع", "No topic") }
-
-/** مجلد «بدون موضوع» الرمادي. */
-private val noTopicIcon: ImageVector by lazy {
-    ImageVector.Builder("folder_none", 24.dp, 24.dp, 24f, 24f)
-        .addPath(addPathNodes("M2.5,6a1.5,1.5 0 0 1 1.5,-1.5h5.2q0.8,0 1.2,0.6l1,1.4H20a1.5,1.5 0 0 1 1.5,1.5V18a1.5,1.5 0 0 1 -1.5,1.5H4A1.5,1.5 0 0 1 2.5,18z"), fill = SolidColor(NoTopicBack))
-        .addPath(addPathNodes("M2.5,9.5a1.5,1.5 0 0 1 1.5,-1.5h16a1.5,1.5 0 0 1 1.5,1.5V18a1.5,1.5 0 0 1 -1.5,1.5H4A1.5,1.5 0 0 1 2.5,18z"), fill = SolidColor(NoTopicFace))
-        .addPath(addPathNodes("M5,15.5h5.5v1.4H5z"), fill = SolidColor(Color.White.copy(alpha = 0.85f)))
-        .build()
-}
 
 private val calendarIcon: ImageVector by lazy {
     ImageVector.Builder("calendar", 18.dp, 18.dp, 18f, 18f)
@@ -146,9 +135,9 @@ private val calendarIcon: ImageVector by lazy {
         .build()
 }
 
+/** لون الموضوع وحده؛ لا يظهر شكل المجلد في هذه الصفحة. */
 @Composable
-private fun TopicIcon(subject: String, size: Dp) =
-    if (subject.isEmpty()) Image(noTopicIcon, null, Modifier.size(size)) else FolderIcon(AppController.folderColor(subject), size)
+private fun TopicDot(subject: String, size: Dp) = Box(Modifier.size(size).clip(CircleShape).background(topicColor(subject)))
 
 /** وقت قصير يدخل في خانة اليوم: «2h 5m». */
 private fun shortTime(ms: Long): String {
@@ -260,7 +249,8 @@ private class StatsSizes(val w: Dp) {
     val phone = w < 600.dp
     val pad = if (phone) 18.dp else 28.dp
     val gap = if (phone) 6.dp else 8.dp
-    val donut = if (wide) 172.dp else if (phone) 122.dp else 168.dp
+    val donut = if (w >= 1050.dp) 188.dp else if (wide) 150.dp else if (phone) 122.dp else 168.dp
+    val percent = !phone && (!wide || w >= 1050.dp)
     val strip = if (wide) 34.dp else if (phone) 22.dp else 28.dp
     val inset = if (phone) 5.dp else 7.dp
     val blockGap = if (phone) 2.dp else 3.dp
@@ -480,7 +470,7 @@ private fun Body(
                     away.padding(start = calW).fillMaxSize().verticalScroll(rememberScrollState()).padding(start = sz.pad, end = sz.pad, top = 18.dp, bottom = 24.dp)
                 ) {
                     ReportTop(sz, view, report, log, today, goalMs, pickedDays, pickedMonths, ring, onGoal)
-                    ReportRows(view, report, month, today)
+                    ReportNumbers(sz, view, report, month, today, title = false)
                 }
                 val line = Lib.divider
                 val dir = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 1f else -1f
@@ -500,7 +490,7 @@ private fun Body(
                     Spacer(Modifier.height(16.dp))
                     ReportTop(sz, view, report, log, today, goalMs, pickedDays, pickedMonths, ring, onGoal)
                 }
-                ReportRows(view, report, month, today)
+                ReportNumbers(sz, view, report, month, today, title = true)
             }
 
             if (opened != null) key(opened) {
@@ -804,13 +794,15 @@ private fun ReportTop(
     }
     if (r.topics.isEmpty()) {
         if (view != StatsView.MONTH || !sz.phone) Text(L("لا يوجد وقت دراسة مسجّل هنا.", "No study time recorded here."), fontSize = 15.sp, color = Lib.muted, modifier = Modifier.padding(bottom = 8.dp))
-    } else Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+    } else Row(Modifier.fillMaxWidth()) {
         Donut(r, sz.donut, ring)
-        Spacer(Modifier.width(if (sz.phone) 16.dp else 30.dp))
-        TopicList(r, sz, Modifier.weight(1f))
+        Spacer(Modifier.width(if (sz.phone) 16.dp else 28.dp))
+        // القائمة القصيرة في وسط ارتفاع الحلقة، والطويلة تنزل تحتها والحلقة ثابتة
+        Box(Modifier.weight(1f).heightIn(min = sz.donut), contentAlignment = Alignment.CenterStart) { TopicList(r, sz) }
     }
     if (view == StatsView.MONTH) {
-        Spacer(Modifier.height(18.dp))
+        if (r.topics.isNotEmpty()) { Spacer(Modifier.height(18.dp)); Divider() }
+        Spacer(Modifier.height(16.dp))
         TodayBlock(sz, log.total(today), today, goalMs, onGoal)
     }
 }
@@ -818,33 +810,65 @@ private fun ReportTop(
 @Composable
 private fun Divider() = Box(Modifier.fillMaxWidth().height(1.dp).background(Lib.divider.copy(alpha = 0.7f)))
 
+/** المواضيع بجانب الحلقة: حتى ستة كلها، وأكثر من ذلك أكبر خمسة والباقي في سطر يُضغط. */
 @Composable
-private fun TopicList(r: StudyReport, sz: StatsSizes, modifier: Modifier) {
+private fun TopicList(r: StudyReport, sz: StatsSizes) {
     var openTopic by remember { mutableStateOf<String?>(null) }
-    val sum = r.topics.sumOf { it.total }.coerceAtLeast(1L)
-    Column(modifier.animateContentSize(tween(220, easing = FastOutSlowInEasing))) {
-        r.topics.forEachIndexed { i, t ->
+    var all by remember { mutableStateOf(false) }
+    val many = r.topics.size > 6
+    // «بدون موضوع» آخر القائمة دائمًا، إلا حين يُطوى الأصغر فيُرتَّب الكل بالوقت
+    val topics = if (many) r.topics.sortedByDescending { it.total } else r.topics
+    val sum = topics.sumOf { it.total }.coerceAtLeast(1L)
+    val rest = if (many) topics.drop(5) else emptyList()
+    val line = Modifier.padding(vertical = if (topics.size > 4 || sz.phone) 7.dp else 11.dp)
+    val name = if (sz.phone) 14.sp else 15.sp
+    val dot = if (sz.phone) 11.dp else 12.dp
+    val tail: @Composable (Long, Color, Boolean) -> Unit = { ms, color, up ->
+        if (sz.percent) Text("${Math.round(ms * 100f / sum)}%", fontSize = 13.sp, color = Lib.muted, modifier = Modifier.padding(horizontal = 12.dp))
+        else Spacer(Modifier.width(6.dp))
+        Text(formatReading(ms), fontFamily = Fonts.Display, fontSize = if (sz.phone) 13.sp else 15.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1)
+        Spacer(Modifier.width(if (sz.phone) 6.dp else 10.dp))
+        PhIcon(if (up) R.drawable.ph_caret_up else R.drawable.ph_caret_down, if (color == Lib.text) Lib.muted else color, 13.dp)
+    }
+    Column(Modifier.fillMaxWidth().animateContentSize(tween(220, easing = FastOutSlowInEasing))) {
+        (if (many && !all) topics.take(5) else topics).forEachIndexed { i, t ->
             if (i > 0) Divider()
             val on = openTopic == t.subject
-            Row(
-                Modifier.fillMaxWidth().clickable { openTopic = if (on) null else t.subject }.padding(vertical = if (sz.phone) 7.dp else 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TopicIcon(t.subject, if (sz.phone) 20.dp else 22.dp)
-                Spacer(Modifier.width(if (sz.phone) 8.dp else 12.dp))
-                Text(topicName(t.subject), fontSize = if (sz.phone) 14.sp else 15.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (!sz.phone) Text("${Math.round(t.total * 100f / sum)}%", fontSize = 13.sp, color = Lib.muted, modifier = Modifier.padding(horizontal = 12.dp))
-                Text(formatReading(t.total), fontFamily = Fonts.Display, fontSize = if (sz.phone) 13.sp else 15.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1)
-                Spacer(Modifier.width(if (sz.phone) 6.dp else 10.dp))
-                PhIcon(if (on) R.drawable.ph_caret_up else R.drawable.ph_caret_down, Lib.muted, 13.dp)
+            Row(Modifier.fillMaxWidth().clickable { openTopic = if (on) null else t.subject }.then(line), verticalAlignment = Alignment.CenterVertically) {
+                TopicDot(t.subject, dot)
+                Spacer(Modifier.width(if (sz.phone) 8.dp else 10.dp))
+                Text(topicName(t.subject), fontSize = name, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                tail(t.total, Lib.text, on)
             }
-            if (on) Column(Modifier.padding(start = if (sz.phone) 0.dp else 34.dp, bottom = 8.dp)) {
+            if (on) Column(Modifier.padding(start = if (sz.phone) 0.dp else 22.dp, bottom = 8.dp)) {
                 Text(
                     if (t.focus < 60_000L) L("قراءة فقط", "Reading only")
                     else L("قراءة ${formatReading(t.reading)}، تركيز ${formatReading(t.focus)}", "Reading {1}, focus {2}", formatReading(t.reading), formatReading(t.focus)),
                     fontSize = 13.sp, lineHeight = 18.sp, color = Lib.muted, modifier = Modifier.padding(bottom = 2.dp)
                 )
                 DocLines(t.docs)
+            }
+        }
+        if (many) {
+            Divider()
+            Row(Modifier.fillMaxWidth().clickable { all = !all }.then(line), verticalAlignment = Alignment.CenterVertically) {
+                if (all) {
+                    Text(L("عرض أقل", "Show less"), fontSize = name, fontWeight = FontWeight.Bold, color = Lib.accentDeep, maxLines = 1, modifier = Modifier.weight(1f))
+                    PhIcon(R.drawable.ph_caret_up, Lib.accentDeep, 13.dp)
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy((-4).dp)) {
+                        rest.take(3).forEach { Box(Modifier.size(dot + 2.dp).clip(CircleShape).background(Lib.bg), contentAlignment = Alignment.Center) { TopicDot(it.subject, dot) } }
+                    }
+                    Spacer(Modifier.width(if (sz.phone) 6.dp else 9.dp))
+                    val n = rest.size
+                    Text(
+                        L(if (n == 2) "موضوعان آخران" else if (n in 3..10) "$n مواضيع أخرى" else "$n موضوعًا آخر", "{1} more topics", n),
+                        fontSize = name, fontWeight = FontWeight.Bold, color = Lib.accentDeep, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                    )
+                    // عمود ضيق: الاسم أهم من الوقت
+                    if (sz.percent || sz.phone) tail(rest.sumOf { it.total }, Lib.accentDeep, false)
+                    else PhIcon(R.drawable.ph_caret_down, Lib.accentDeep, 13.dp)
+                }
             }
         }
     }
@@ -887,7 +911,7 @@ private fun TodayBlock(sz: StatsSizes, ms: Long, today: LocalDate, goalMs: Long,
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         val goal = formatReading(goalMs)
-        val left = formatReading(goalMs - ms)
+        val left = formatReading(goalMs - ms / 60_000L * 60_000L) // يكمل الوقت المكتوب فوقه
         Text(
             if (ms >= goalMs) L("حققت هدف اليوم", "Today’s goal reached") else L("باقي $left من $goal", "{1} left of {2}", left, goal),
             fontSize = 14.sp, color = Lib.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
@@ -896,27 +920,34 @@ private fun TodayBlock(sz: StatsSizes, ms: Long, today: LocalDate, goalMs: Long,
     }
 }
 
+/** أرقام التقرير ثلاثة في كل صف. [title]: اسم الشهر حين تكون بعيدة عن الحلقة، و[total]: المجموع حين لا توجد حلقة. */
 @Composable
-private fun ReportRows(view: StatsView, r: StudyReport, month: YearMonth, today: LocalDate) {
+private fun ReportNumbers(sz: StatsSizes, view: StatsView, r: StudyReport, month: YearMonth, today: LocalDate, title: Boolean, total: Boolean = false) {
     if (view != StatsView.MONTH && r.total < 60_000L) return
-    Spacer(Modifier.height(12.dp))
-    if (view == StatsView.MONTH) Text(
+    Spacer(Modifier.height(14.dp))
+    if (title && view == StatsView.MONTH) Text(
         if (month == YearMonth.from(today)) L("هذا الشهر", "This month") else monthName(month) + " " + month.year,
-        fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Lib.text, modifier = Modifier.padding(bottom = 4.dp)
-    )
-    val rows = ArrayList<Pair<String, String>>()
-    rows.add((if (view == StatsView.MONTH) L("مجموع الشهر", "Total this month") else L("المجموع", "Total")) to formatReading(r.total))
-    if (view != StatsView.DAYS) rows.add(L("أيام الدراسة", "Study days") to "${r.studyDays}")
-    rows.add(L("حققت الهدف", "Goal reached") to daysText(r.goalDays))
-    rows.add(L("متوسط يوم الدراسة", "Average study day") to formatReading(r.average))
-    rows.add(L("مجموع التركيز", "Total focus time") to formatReading(r.focus))
-    rows.add(L("جلسات التركيز الكاملة", "Full focus sessions") to "${r.sessions}")
-    rows.add(L("الملفات المفتوحة", "Files opened") to "${r.files}")
-    rows.forEachIndexed { i, (a, b) ->
-        if (i > 0) Divider()
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
-            Text(a, fontSize = 15.sp, color = Lib.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text(b, fontFamily = Fonts.Display, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1)
+        fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Lib.text, modifier = Modifier.padding(bottom = 12.dp)
+    ) else { Divider(); Spacer(Modifier.height(18.dp)) }
+    val nums = ArrayList<Pair<String, String>>()
+    if (total) nums.add(formatReading(r.total) to L("المجموع", "Total"))
+    if (view != StatsView.DAYS) nums.add("${r.studyDays}" to L("أيام الدراسة", "Study days"))
+    nums.add(formatReading(r.average) to L("متوسط يوم الدراسة", "Average study day"))
+    nums.add(daysText(r.goalDays) to L("حققت الهدف", "Goal reached"))
+    nums.add(formatReading(r.focus) to L("تركيز", "Focus"))
+    nums.add("${r.sessions}" to L("جلسات كاملة", "Full sessions"))
+    nums.add("${r.files}" to L("ملفات مفتوحة", "Files opened"))
+    Column(verticalArrangement = Arrangement.spacedBy(if (sz.phone) 16.dp else 22.dp)) {
+        nums.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { (v, l) ->
+                    Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+                        FitText(v, if (sz.phone) 17.sp else 20.sp, Lib.text, fontWeight = FontWeight.Bold, fontFamily = Fonts.Display)
+                        Text(l, fontSize = if (sz.phone) 12.sp else 13.sp, lineHeight = 17.sp, color = Lib.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
         }
     }
 }
@@ -981,12 +1012,12 @@ private fun DayDetails(sz: StatsSizes, d: LocalDate, r: StudyReport, log: StudyL
     r.topics.forEachIndexed { i, t ->
         Column(Modifier.rowIn(i + 2, open)) {
             Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                TopicIcon(t.subject, 28.dp)
+                TopicDot(t.subject, 14.dp)
                 Spacer(Modifier.width(14.dp))
                 Text(topicName(t.subject), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Text(formatReading(t.total), fontFamily = Fonts.Display, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1)
             }
-            Column(Modifier.padding(start = 42.dp, bottom = 12.dp).animateContentSize(tween(220, easing = FastOutSlowInEasing))) {
+            Column(Modifier.padding(start = 28.dp, bottom = 12.dp).animateContentSize(tween(220, easing = FastOutSlowInEasing))) {
                 DocLines(t.docs)
                 val mine = periods.filter { it.subject == t.subject }
                 val many = mine.size > 2
@@ -1217,7 +1248,7 @@ private fun TopicPick(subject: String, onPick: (String) -> Unit) {
             Modifier.height(38.dp).clip(shape).background(Lib.card).border(1.dp, Lib.divider, shape).clickable { open = true }.padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TopicIcon(subject, 20.dp)
+            TopicDot(subject, 12.dp)
             Spacer(Modifier.width(8.dp))
             Text(topicName(subject), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
             Spacer(Modifier.width(8.dp))
@@ -1229,7 +1260,7 @@ private fun TopicPick(subject: String, onPick: (String) -> Unit) {
                     Modifier.widthIn(min = 200.dp).fillMaxWidth().clickable { open = false; onPick(f) }.padding(horizontal = 16.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TopicIcon(f, 22.dp)
+                    TopicDot(f, 13.dp)
                     Spacer(Modifier.width(12.dp))
                     Text(topicName(f), fontSize = 15.sp, color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     if (f == subject) { Spacer(Modifier.width(12.dp)); PhIcon(R.drawable.ph_check, Lib.accentDeep, 16.dp) }
@@ -1352,7 +1383,7 @@ private fun FreeStats(log: StudyLog, today: LocalDate, goalMs: Long, sz: StatsSi
                 L("افتح الإحصاءات الكاملة", "Unlock full study stats"),
                 L("مخطط الشهر وتقرير وقتك في كل موضوع.", "The monthly chart and a report of your time in each topic.")
             )
-            ReportRows(StatsView.MONTH, r, month, today)
+            ReportNumbers(sz, StatsView.MONTH, r, month, today, title = true, total = true)
         }
     }
 }

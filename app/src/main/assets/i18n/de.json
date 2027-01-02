@@ -1,4 +1,6 @@
 {
+"{1} more topics":"{1} weitere Themen",
+"Show less":"Weniger anzeigen",
 "Study by hour":"Lernzeit nach Stunde",
 "{1} focus times":"{1} Fokuszeiten",
 "Starts":"Beginn",
@@ -6,8 +8,6 @@
 "{1} left of {2}":"Noch {1} von {2}",
 "Change goal":"Ziel ändern",
 "Average study day":"Ø pro Lerntag",
-"Total focus time":"Fokuszeit gesamt",
-"Full focus sessions":"Ganze Fokussitzungen",
 "Full sessions":"Ganze Sitzungen",
 "Files opened":"Geöffnete Dateien",
 "Reading":"Lesen",
@@ -1322,7 +1322,6 @@
 "Open side by side":"Nebeneinander öffnen",
 "No other documents":"Keine anderen Dokumente",
 "Study stats":"Lernstatistik",
-"Total this month":"Gesamt diesen Monat",
 "Study days":"Lerntage",
 "Goal reached":"Ziel erreicht",
 "Avg study day":"Ø pro Lerntag",

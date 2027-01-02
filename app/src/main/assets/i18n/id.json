@@ -1,4 +1,6 @@
 {
+"{1} more topics":"{1} topik lainnya",
+"Show less":"Tampilkan lebih sedikit",
 "Study by hour":"Belajar per jam",
 "{1} focus times":"{1} waktu fokus",
 "Starts":"Mulai",
@@ -6,8 +8,6 @@
 "{1} left of {2}":"Tersisa {1} dari {2}",
 "Change goal":"Ubah target",
 "Average study day":"Rata-rata per hari belajar",
-"Total focus time":"Total waktu fokus",
-"Full focus sessions":"Sesi fokus penuh",
 "Full sessions":"Sesi penuh",
 "Files opened":"File dibuka",
 "Reading":"Membaca",
@@ -1322,7 +1322,6 @@
 "Open side by side":"Buka berdampingan",
 "No other documents":"Tidak ada dokumen lain",
 "Study stats":"Statistik belajar",
-"Total this month":"Total bulan ini",
 "Study days":"Hari belajar",
 "Goal reached":"Target tercapai",
 "Avg study day":"Rata-rata per hari",

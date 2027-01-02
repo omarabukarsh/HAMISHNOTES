@@ -1,4 +1,6 @@
 {
+"{1} more topics":"{1} konu daha",
+"Show less":"Daha az göster",
 "Study by hour":"Saatlere göre çalışma",
 "{1} focus times":"{1} odak süresi",
 "Starts":"Başlangıç",
@@ -6,8 +8,6 @@
 "{1} left of {2}":"{2} hedefinden {1} kaldı",
 "Change goal":"Hedefi değiştir",
 "Average study day":"Çalışma günü ortalaması",
-"Total focus time":"Toplam odak süresi",
-"Full focus sessions":"Tamamlanan odak oturumları",
 "Full sessions":"Tam oturum",
 "Files opened":"Açılan dosyalar",
 "Reading":"Okuma",
@@ -1322,7 +1322,6 @@
 "Open side by side":"Yan yana aç",
 "No other documents":"Başka belge yok",
 "Study stats":"Çalışma istatistikleri",
-"Total this month":"Ay toplamı",
 "Study days":"Çalışma günü",
 "Goal reached":"Hedefe ulaşılan",
 "Avg study day":"Günlük ortalama",

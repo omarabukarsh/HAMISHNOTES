@@ -265,8 +265,8 @@ class StudyStatsTest {
         rule.waitForIdle()
     }
 
-    private fun openPage() {
-        for (n in listOf(5, 12)) c.addPeriod(at(last.withDayOfMonth(n), 9), at(last.withDayOfMonth(n), 10), if (n == 5) "PH" else "PT")
+    private fun openPage(twoDays: Boolean = true) {
+        if (twoDays) for (n in listOf(5, 12)) c.addPeriod(at(last.withDayOfMonth(n), 9), at(last.withDayOfMonth(n), 10), if (n == 5) "PH" else "PT")
         library()
         rule.onAllNodesWithText("Study stats").onFirst().performClick(); rule.waitForIdle()
         assertTrue(c.statsOpen)
@@ -311,6 +311,34 @@ class StudyStatsTest {
         rule.onNode(hasContentDescription("9 AM, 25 min") and hasClickAction()).press()
         rule.onNodeWithText("8 focus times").press()
         rule.onAllNodesWithContentDescription("Edit").assertCountEquals(8)
+    }
+
+    private fun topics(n: Int) = (1..n).forEach { i ->
+        c.folders.add("T$i")
+        val s = at(last.withDayOfMonth(4), 2 * i)
+        c.addPeriod(s, s + (70 - 5 * i) * min, "T$i")
+    }
+
+    /** صف الموضوع في التقرير (الاسم مع وقته)، لا بطاقته في المكتبة خلف الصفحة. */
+    private fun row(i: Int) = rule.onAllNodes(hasText("T$i") and hasText(formatReading((70 - 5 * i) * min))).fetchSemanticsNodes().isNotEmpty()
+
+    @Test fun moreThanSixTopicsFoldIntoOneRow() {
+        topics(8)
+        openPage(twoDays = false)
+        assertTrue(row(5)); assertFalse(row(6))
+        rule.onNodeWithText("3 more topics").assertExists()
+        rule.onNode(hasText("3 more topics") and hasText("1 h 45 min")).assertExists()   // 40 + 35 + 30
+        rule.onNodeWithText("3 more topics").press()
+        (1..8).forEach { assertTrue("T$it", row(it)) }
+        rule.onNodeWithText("Show less").press()
+        assertFalse(row(8))
+    }
+
+    @Test fun sixTopicsAreAllShown() {
+        topics(6)
+        openPage(twoDays = false)
+        (1..6).forEach { assertTrue("T$it", row(it)) }
+        assertFalse(shown("Show less"))
     }
 
     @Test fun selectedDaysMakeOneReport() {

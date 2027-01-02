@@ -590,6 +590,8 @@ private fun SettingsPane(
                     PomodoroOptions()
                     GroupLabel(L("التذكير اليومي", "Daily reminder"))
                     ReminderRow()
+                    GroupLabel(L("ويدجت الامتحان", "Exam widget"))
+                    ExamPhotoRow()
                 }
                 SettingsPage.APPEARANCE -> {
                     GroupLabel(L("السمة", "Theme"))
@@ -1552,6 +1554,33 @@ private fun PomodoroOptions() {
             L("إيقاف مؤقت أو استئناف من الشريحة الصغيرة", "Pause or resume from the small chip"),
             c.pomoDoubleTap
         ) { c.setPomoOption("pomo_dbl", !c.pomoDoubleTap) }
+    }
+}
+
+/** خلفية ويدجت الامتحان: بطاقة سادة أو صورة من الجهاز. */
+@Composable
+private fun ExamPhotoRow() {
+    val ctx = LocalContext.current.applicationContext
+    var photo by remember { mutableStateOf(ExamPhoto.exists(ctx)) }
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) AppController.scope.launch {
+            if (ExamPhoto.set(ctx, uri)) {
+                photo = true
+                Widgets.refresh(ctx, Widgets.Group.EXAM)
+                AppController.say(MsgKind.DONE, L("الصورة خلفية لويدجت الامتحان الآن", "The picture is now your exam widget’s background"))
+            } else AppController.say(MsgKind.ERROR, L("تعذّر فتح الصورة", "Couldn’t open the picture"))
+        }
+    }
+    SettingsGroup {
+        GroupRow(
+            R.drawable.ph_image, TileBlue, L("الخلفية", "Background"),
+            if (photo) L("صورة من جهازك", "A picture from your device") else L("بطاقة سادة", "Plain card")
+        ) {
+            Segmented(listOf(L("سادة", "Plain"), L("صورة", "Picture")), if (photo) 1 else 0) {
+                if (it == 1) pick.launch(PhotoLibrary.imagesOnly)
+                else if (photo) { ExamPhoto.clear(ctx); photo = false; Widgets.refresh(ctx, Widgets.Group.EXAM) }
+            }
+        }
     }
 }
 

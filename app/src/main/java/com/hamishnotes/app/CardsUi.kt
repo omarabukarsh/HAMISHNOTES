@@ -58,7 +58,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * مكان بطاقات: كل البطاقات، أو الصعبة، أو مادة/مجلد (key = المسار، "" = بلا مادة)، أو مستند (key = معرّفه).
@@ -333,7 +336,15 @@ fun CardsScreen(initial: CardPlace, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var place by remember { mutableStateOf(initial) }
     var all by remember { mutableStateOf<List<DeckCard>?>(null) }
-    LaunchedEffect(CardDeck.version) { all = CardDeck.collect(null) }
+    LaunchedEffect(CardDeck.version) {
+        val list = CardDeck.collect(null)
+        all = list
+        scope.launch(NonCancellable) { CardReview.applyMarks(c.appContext, list) }
+    }
+    // مواعيد المراجعة المشتركة مع الويدجت
+    var srs by remember { mutableStateOf<Map<String, SrsState>>(emptyMap()) }
+    LaunchedEffect(Unit) { srs = withContext(Dispatchers.IO) { WidgetData.srs(c.appContext) } }
+    var rating by remember { mutableStateOf(false) }
     // ملف مفتوح: بطاقاته مباشرة من الجلسة (تتحدث فورًا)
     val live = if (place.kind == CardPlace.DOC) c.tabs.firstOrNull { it.id == place.key && it.status is SessionStatus.Ready } else null
     val loaded: List<DeckCard>? = if (live != null) {
@@ -360,6 +371,29 @@ fun CardsScreen(initial: CardPlace, onDismiss: () -> Unit) {
         flipped = emptySet()
         scope.launch { pager.scrollToPage(0) }
     }
+    /** يحفظ التقييم وعلامة الصعبة، ثم ينتقل إلى البطاقة التالية. */
+    fun rate(dc: DeckCard, r: Int) {
+        if (rating) return
+        rating = true
+        scope.launch {
+            try {
+                // في «الصعبة فقط» تخرج البطاقة من القائمة وحدها فتظهر التالية مكانها
+                val leaves = (hardOnly || place.kind == CardPlace.HARD) && r != 1
+                val at = pager.currentPage
+                // الحفظ يكتمل حتى لو أُغلقت الصفحة
+                withContext(NonCancellable) {
+                    srs = CardReview.rate(c.appContext, dc.card.id, r)
+                    flipped = flipped - dc.card.id
+                    if (dc.starred != (r == 1)) CardDeck.toggleStar(dc)
+                    Widgets.refresh(c.appContext, Widgets.Group.CARDS)
+                }
+                if (!leaves) {
+                    if (at < deck.lastIndex) pager.animateScrollToPage(at + 1)
+                    else c.say(MsgKind.DONE, L("وصلت إلى آخر بطاقة", "You reached the last card"))
+                }
+            } finally { rating = false }
+        }
+    }
     val counts: (CardPlace) -> Int? = { p ->
         all?.let { list ->
             if (p.kind == CardPlace.DOC && p.key == live?.id) live.customCards.size else list.count { p.matches(it) }
@@ -370,6 +404,7 @@ fun CardsScreen(initial: CardPlace, onDismiss: () -> Unit) {
         Box(Modifier.fillMaxSize().background(Palette.Background)) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val narrow = maxWidth < 640.dp
+                val short = maxHeight < 500.dp
                 Column(Modifier.fillMaxSize().padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 16.dp)) {
                     // الرأس: العنوان والموضوع، ثم الأزرار
                     val buttons: @Composable () -> Unit = {
@@ -455,7 +490,7 @@ fun CardsScreen(initial: CardPlace, onDismiss: () -> Unit) {
                         }
                         deck.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                             Text(
-                                if (hardOnly || place.kind == CardPlace.HARD) L("لا توجد بطاقات مميزة بنجمة هنا. اضغط «صعبة» على أي بطاقة لتظهر هنا.", "No hard cards here. Tap “Mark hard” on any card to see it here.")
+                                if (hardOnly || place.kind == CardPlace.HARD) L("لا توجد بطاقات مميزة بنجمة هنا. قيّم أي بطاقة «صعب» لتظهر هنا.", "No hard cards here. Rate any card “Hard” to see it here.")
                                 else L("لا توجد بطاقات هنا بعد. اضغط «بطاقة جديدة»، أو حدد نصًا في المستند أو الملخص واختر «اجعله بطاقة».", "No cards here yet. Tap “New card”, or select text in a document or summary and choose “Make it a card”."),
                                 fontSize = 15.sp, lineHeight = 24.sp, color = Lib.muted, textAlign = TextAlign.Center,
                                 modifier = Modifier.widthIn(max = 460.dp)
@@ -473,32 +508,49 @@ fun CardsScreen(initial: CardPlace, onDismiss: () -> Unit) {
                                 }
                             }
                             val cur = deck.getOrNull(pager.currentPage)
-                            Row(
-                                Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
-                            ) {
-                                if (cur != null) {
+                            val prev: @Composable () -> Unit = {
+                                NavCircle(false, pager.currentPage > 0, L("السابقة", "Previous")) {
+                                    scope.launch { pager.animateScrollToPage(pager.currentPage - 1) }
+                                }
+                            }
+                            val next: @Composable () -> Unit = {
+                                NavCircle(true, pager.currentPage < deck.lastIndex, L("التالية", "Next")) {
+                                    scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
+                                }
+                            }
+                            if (cur != null) {
+                                val rates: @Composable (Modifier) -> Unit = { m ->
+                                    RateRow(cur.card.id in flipped, CardReview.intervals(srs[cur.card.id]), m) { rate(cur, it) }
+                                }
+                                val edit: @Composable () -> Unit = {
                                     ActionPill(R.drawable.ph_pencil, L("تعديل", "Edit"), Lib.text) { editing = cur }
-                                    ActionPill(
-                                        if (cur.starred) R.drawable.ph_star_fill else R.drawable.ph_star,
-                                        if (cur.starred) L("صعبة", "Hard") else L("صعبة؟", "Mark hard"), Palette.GoldDeep
-                                    ) { scope.launch { CardDeck.toggleStar(cur) } }
                                     ActionPill(R.drawable.ph_trash, L("حذف", "Delete"), DlgColors.danger) {
                                         scope.launch { CardDeck.deleteWithUndo(listOf(cur)) { L("حُذفت البطاقة", "Card deleted") } }
                                     }
                                 }
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                NavCircle(false, pager.currentPage > 0, L("السابقة", "Previous")) {
-                                    scope.launch { pager.animateScrollToPage(pager.currentPage - 1) }
+                                // الشاشة القصيرة (هاتف بالعرض): الأزرار في صف السهمين لتبقى البطاقة أكبر
+                                if (short && !narrow) Row(
+                                    Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    prev()
+                                    Row(Modifier.weight(1f).padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                                        rates(Modifier.weight(1f).widthIn(max = 340.dp))
+                                        edit()
+                                    }
+                                    next()
+                                } else Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    rates(Modifier.widthIn(max = 480.dp).fillMaxWidth())
+                                    Spacer(Modifier.height(10.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { edit() }
                                 }
+                            }
+                            if (!short || narrow) Row(verticalAlignment = Alignment.CenterVertically) {
+                                prev()
                                 Text(
                                     L("انقر البطاقة لقلبها، واسحب للتنقل", "Tap a card to flip it, swipe to move"),
                                     fontSize = 12.sp, color = Lib.muted, textAlign = TextAlign.Center, modifier = Modifier.weight(1f)
                                 )
-                                NavCircle(true, pager.currentPage < deck.lastIndex, L("التالية", "Next")) {
-                                    scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
-                                }
+                                next()
                             }
                         }
                     }
@@ -515,6 +567,24 @@ fun CardsScreen(initial: CardPlace, onDismiss: () -> Unit) {
             scope.launch { CardDeck.update(ec, f, b) }
             editing = null
         }, onDismiss = { editing = null })
+    }
+}
+
+/** صعب وجيد وسهل، وتحت كل منها متى تعود البطاقة. تظهر بعد قلب البطاقة، ومكانها محجوز قبله كي لا تتحرك الصفحة. */
+@Composable
+private fun RateRow(shown: Boolean, days: List<Int>, modifier: Modifier, onRate: (Int) -> Unit) {
+    Box(modifier.height(50.dp)) {
+        if (shown) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf(L("صعب", "Hard") to FolderColor.RED, L("جيد", "Good") to FolderColor.BLUE, L("سهل", "Easy") to FolderColor.GREEN).forEachIndexed { i, (name, color) ->
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(14.dp)).background(color.face).clickable { onRate(i + 1) },
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
+                ) {
+                    Text(name, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+                    Text(Flashcards.intervalLabel(days[i]), fontSize = 12.sp, lineHeight = 15.sp, color = Color.White, maxLines = 1)
+                }
+            }
+        }
     }
 }
 

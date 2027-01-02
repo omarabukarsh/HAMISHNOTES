@@ -102,6 +102,8 @@ object AppController {
     fun setFolderColor(path: String, color: FolderColor) {
         if (color == FolderColor.BLUE) folderColors.remove(path) else folderColors[path] = color
         saveFolders()
+        // الويدجيز تأخذ لون الموضوع من مجلده
+        Widgets.refreshAll(appContext)
     }
 
     /** ألوان مجلدات لم تعد موجودة. */

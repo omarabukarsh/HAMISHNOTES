@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -66,6 +67,10 @@ class StudyStatsTest {
         c.folders.addAll(listOf("PH", "PT"))
         c.library.addAll(listOf(doc("a", "PH"), doc("b", "PH/Week 1"), doc("x", "PT"), doc("loose", "")))
         c::class.java.getDeclaredMethod("setLibraryLoaded", Boolean::class.java).run { isAccessible = true; invoke(c, true) }
+        // اختبار سابق ربما ترك مستندًا مفتوحًا
+        put("focusTo", 0L)
+        @Suppress("UNCHECKED_CAST")
+        (c::class.java.getDeclaredField("activeId\$delegate").apply { isAccessible = true }.get(c) as androidx.compose.runtime.MutableState<Any?>).value = null
         c.setPomodoro(25, 5); c.setGoal(60)
         premium(true); lang("en")
     }
@@ -101,6 +106,40 @@ class StudyStatsTest {
         val r = log().report(listOf(day, day.plusDays(1), d2), 60 * min)
         assertEquals(120 * min, r.total); assertEquals(60 * min, r.average)
         assertEquals(1, r.files); assertEquals(2, r.studyDays); assertEquals(1, r.goalDays)
+    }
+
+    @Test fun hoursJoinReadingAndTimer() {
+        c.stats["hour|$day|9|a"] = 12 * min; c.stats["$day|a"] = 12 * min
+        val h = log().hours(day, listOf(FocusPeriod(at(day, 9, 50), at(day, 10, 20), "PT"), FocusPeriod(at(day, 23, 30), at(day.plusDays(1), 1), "PH")))
+        assertEquals(listOf("PH" to 12 * min, "PT" to 10 * min), h[9].topics)
+        assertEquals(listOf("a" to 12 * min), h[9].docs)
+        assertEquals(20 * min, h[10].total); assertEquals(30 * min, h[23].total)
+        assertEquals(0L, h[0].total)
+        val next = log().hours(day.plusDays(1), listOf(FocusPeriod(at(day, 23, 30), at(day.plusDays(1), 1), "PH")))
+        assertEquals(60 * min, next[0].total)
+        // وقت الساعات لا يُحسب مرة ثانية في اليوم
+        assertEquals(1, log().report(day, 60 * min).files)
+    }
+
+    @Test fun graphShowsAtLeastEightHours() {
+        fun range(vararg used: Int) = hourRange((0..23).map { HourUse(it, if (it in used) listOf("" to 5 * min) else emptyList(), emptyList()) })
+        assertEquals(16..23, range(20, 23)); assertEquals(0..7, range(1)); assertEquals(6..22, range(6, 22)); assertEquals(8, range(12).count())
+    }
+
+    @Test fun smallRingPartsNeverTouchTheirNeighbours() {
+        for (shares in listOf(listOf(.97f, .03f), listOf(.9f, .05f, .03f, .02f), List(40) { 1f / 40 })) {
+            val s = ringSweeps(shares, 18f)
+            assertEquals(360f, s.sum(), 0.1f)
+            assertTrue("$s", s.all { it >= minOf(18f, 360f / shares.size) - 0.01f })
+        }
+        assertEquals(216f, ringSweeps(listOf(.6f, .4f), 18f)[0], 0.01f)
+    }
+
+    @Test fun readingIsSavedWithItsHour() {
+        c::class.java.getDeclaredMethod("addStudy", String::class.java, Long::class.java).run { isAccessible = true; invoke(c, "a", 5 * min) }
+        val today = LocalDate.now()
+        assertEquals(5 * min, c.stats["$today|a"])
+        assertEquals(5 * min, log().hours(today, emptyList()).sumOf { it.total })
     }
 
     // ---------- الفترات ----------
@@ -165,6 +204,49 @@ class StudyStatsTest {
         assertEquals(was, c.stats.filterKeys { it.startsWith("focus|") }.values.sum())
     }
 
+    // ---------- القراءة والمؤقت معًا ----------
+
+    private fun read(id: String, from: Long, to: Long) =
+        c::class.java.getDeclaredMethod("countReading", String::class.java, Long::class.java, Long::class.java).run { isAccessible = true; invoke(c, id, from, to) }
+    private fun total() = c.stats.filterKeys { '|' !in it }.values.sum()
+    private fun focus() = c.stats.filterKeys { it.startsWith("focus|") }.values.sum()
+
+    @Test fun readingDuringTheTimerCountsOnce() {
+        c.startPomodoro()
+        val end = c.pomoEndsAtMs
+        val start = end - 25 * min
+        for (i in 1..99) read("a", start + (i - 1) * 15_000L, start + i * 15_000L)   // عداد القراءة كل 15 ثانية
+        assertEquals(0L, c.stats.filterKeys { it.endsWith("|a") }.values.sum())
+        c.catchUpPomodoro(end + 1000)
+        assertEquals(focus(), total())
+        assertTrue("${total()}", total() in (25 * min - 2000)..(25 * min))
+        assertEquals(1, log().report(LocalDate.now(), 60 * min).files)   // والملف يبقى ضمن الملفات المفتوحة
+    }
+
+    @Test fun theTickAcrossTheEndOfASessionCountsOnlyTheRest() {
+        c.startPomodoro()
+        val end = c.pomoEndsAtMs
+        c.catchUpPomodoro(end + 1000)
+        val was = total()
+        read("a", end - 11_000, end + 4_000)   // 11 ثانية منها عدّها المؤقت
+        assertEquals(was + 4_000, total())
+        read("a", end + 4_000, end + 19_000)   // الراحة: قراءة عادية
+        assertEquals(was + 19_000, total())
+    }
+
+    @Test fun pausingTheTimerDoesNotCountItsLastSecondsTwice() {
+        c.startPomodoro()
+        put("focusFrom", System.currentTimeMillis() - 10_000)
+        c.pausePomodoro()
+        val now = System.currentTimeMillis()
+        val was = total()
+        assertTrue("$was", was in 10_000L..12_000L)
+        read("a", now - 10_000, now)
+        assertTrue("${total() - was}", total() - was < 500)
+        read("a", now, now + 15_000)
+        assertTrue("${total() - was}", total() - was in 15_000L..15_500L)
+    }
+
     // ---------- الصفحة ----------
 
     private val last: LocalDate get() = LocalDate.now().minusMonths(1)
@@ -214,6 +296,21 @@ class StudyStatsTest {
         rule.onNodeWithText("Delete").press()
         assertEquals(0L, c.stats["$d"] ?: 0L)
         assertEquals(1, c.periods.size)
+    }
+
+    @Test fun aLongDayIsFoldedAndAnHourShowsItsPeriods() {
+        val d = last.withDayOfMonth(20)
+        for (h in 8..15) c.addPeriod(at(d, h, 10), at(d, h, 35), "PH")
+        openPage()
+        cell(d).press()
+        rule.onNodeWithText("8 focus times").assertExists()
+        rule.onAllNodesWithContentDescription("Edit").assertCountEquals(0)
+        rule.onNode(hasContentDescription("9 AM, 25 min") and hasClickAction()).press()
+        rule.onAllNodesWithContentDescription("Edit").assertCountEquals(1)
+        rule.onNodeWithText("9:10 AM to 9:35 AM").assertExists()
+        rule.onNode(hasContentDescription("9 AM, 25 min") and hasClickAction()).press()
+        rule.onNodeWithText("8 focus times").press()
+        rule.onAllNodesWithContentDescription("Edit").assertCountEquals(8)
     }
 
     @Test fun selectedDaysMakeOneReport() {

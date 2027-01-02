@@ -504,6 +504,9 @@ object AppController {
         stats[day] = (stats[day] ?: 0L) + dt
         val k = "$day|$id"
         stats[k] = (stats[k] ?: 0L) + dt
+        // ساعة القراءة، لرسم اليوم في الإحصاءات
+        val h = "hour|$day|${java.time.LocalTime.now().hour}|$id"
+        stats[h] = (stats[h] ?: 0L) + dt
     }
 
     /** أثناء التركيز وقت الملف محسوب في المؤقت، ويُسجَّل هنا أنه فُتح في هذا اليوم فقط. */
@@ -879,6 +882,8 @@ object AppController {
      * الوقت يُحسب من الساعة نفسها لا من عدد الثواني التي عدّها التطبيق، فلا يضيع وقت والشاشة مطفأة والجهاز نائم.
      */
     private var focusFrom = 0L
+    /** آخر لحظة سجّلها المؤقت؛ عداد القراءة لا يحسب ما قبلها. */
+    private var focusTo = 0L
 
     /** يسجّل وقت التركيز حتى [upTo] (ولا يتجاوز نهاية الجلسة) في الإحصاءات والفترات. */
     private fun countFocus(upTo: Long = System.currentTimeMillis()) {
@@ -888,7 +893,8 @@ object AppController {
             addFocus(focusFrom, to, pomoSubject)
             saveStats()
             focusFrom = to
-        } else if (upTo < focusFrom) focusFrom = upTo // أُرجعت ساعة الجهاز
+            focusTo = to
+        } else if (upTo < focusFrom) { focusFrom = upTo; focusTo = upTo } // أُرجعت ساعة الجهاز
         if (::prefs.isInitialized) prefs.edit().putLong("pt_from", focusFrom).apply()
     }
 
@@ -2110,8 +2116,7 @@ object AppController {
                 val id = activeId ?: continue
                 if (now - lastInteractionAt > IDLE_MS) continue
                 updateEntry(id) { it.copy(readMs = it.readMs + dt) }
-                // أثناء جلسة التركيز يُحسب الوقت مرة واحدة: للتركيز (في المؤقت) لا للقراءة
-                if (!(pomoPhase == 1 && !pomoPaused)) addStudy(id, dt) else noteOpened(id)
+                countReading(id, now - dt, now)
                 ticks++
                 if (ticks % 4 == 0) {
                     saveLibrary()
@@ -2119,6 +2124,15 @@ object AppController {
                 }
             }
         }
+    }
+
+    /**
+     * يضيف القراءة من [from] إلى [now] إلى إحصاءات الدراسة. أي وقت عدّه المؤقت لا يُحسب مرة ثانية:
+     * لا شيء أثناء جلسة التركيز، وبعد نهايتها أو إيقافها يُحسب ما بعد آخر لحظة سجّلها المؤقت فقط.
+     */
+    private fun countReading(id: String, from: Long, now: Long) {
+        val rest = if (pomoPhase == 1 && !pomoPaused) 0L else now - maxOf(from, focusTo)
+        if (rest > 0L) addStudy(id, rest) else noteOpened(id)
     }
 
     fun readMsOf(id: String): Long = library.firstOrNull { it.id == id }?.readMs ?: 0L

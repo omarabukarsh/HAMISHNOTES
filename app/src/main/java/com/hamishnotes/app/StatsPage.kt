@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -193,6 +194,20 @@ private fun DrawScope.drawBlocks(area: Rect, segs: List<Pair<Color, Long>>, frac
     }
 }
 
+/** زوايا أجزاء الحلقة: الجزء الصغير يأخذ على الأقل [least] درجة كي لا يلمس جاره، ويُخصم ذلك من الأجزاء الكبيرة. */
+internal fun ringSweeps(shares: List<Float>, least: Float): List<Float> {
+    val min = minOf(least, 360f / shares.size)
+    val small = BooleanArray(shares.size)
+    while (true) {
+        val left = 360f - small.count { it } * min
+        val sum = shares.filterIndexed { i, _ -> !small[i] }.sum().coerceAtLeast(1e-6f)
+        val out = shares.mapIndexed { i, s -> if (small[i]) min else left * s / sum }
+        val next = out.indices.filter { !small[it] && out[it] < min - 0.001f }
+        if (next.isEmpty()) return out
+        next.forEach { small[it] = true }
+    }
+}
+
 /** حلقة المواضيع ومجموع وقتها في وسطها. */
 @Composable
 private fun Donut(r: StudyReport, size: Dp, grow: State<Float>) {
@@ -210,12 +225,15 @@ private fun Donut(r: StudyReport, size: Dp, grow: State<Float>) {
             // نهايات مستديرة: تُحجز لها مسافتها كي لا تلمس الجزء المجاور
             val cap = Math.toDegrees((w / 2f / radius).toDouble()).toFloat()
             val gap = Math.toDegrees(0.045).toFloat()
+            val sweeps = ringSweeps(parts.map { it.second }, 2 * cap + gap + 0.6f)
+            val shown = -90f + 360f * grow.value
             var a = -90f
-            parts.forEach { (color, f) ->
-                val sweep = 360f * f * grow.value
+            parts.forEachIndexed { i, (color, _) ->
                 val start = a + cap + gap / 2
-                drawArc(color, start, (sweep - 2 * cap - gap).coerceAtLeast(0.6f), false, at, box, style = Stroke(w, cap = StrokeCap.Round))
-                a += sweep
+                val end = minOf(a + sweeps[i] - cap - gap / 2, shown - cap)
+                if (end > start || shown >= a + sweeps[i])
+                    drawArc(color, start, (end - start).coerceAtLeast(0.6f), false, at, box, style = Stroke(w, cap = StrokeCap.Round))
+                a += sweeps[i]
             }
         }
         val k = size.value / 190f
@@ -492,13 +510,13 @@ private fun Body(
                     Box(blocker.fillMaxSize()) {
                         BigDay(sz, opened, one, goalMs, open, Modifier.zIndex(1f).padding(start = sz.pad, top = 34.dp).width(dayW - sz.pad * 2 + 4.dp).height(gridH.coerceAtMost(h - 52.dp)), Offset(sz.pad.value, 34f), w)
                         Column(Modifier.padding(start = dayW).fillMaxSize().verticalScroll(rememberScrollState()).padding(start = sz.pad, end = sz.pad, top = 18.dp, bottom = 24.dp)) {
-                            DayDetails(sz, opened.date, one, goalMs, open, onCloseDay)
+                            DayDetails(sz, opened.date, one, log, goalMs, open, onCloseDay)
                         }
                     }
                 } else Column(blocker.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = sz.pad, end = sz.pad, top = 20.dp, bottom = 28.dp)) {
                     BigDay(sz, opened, one, goalMs, open, Modifier.zIndex(1f).fillMaxWidth().height(if (sz.phone) 170.dp else 210.dp), Offset(sz.pad.value, 20f), w)
                     Spacer(Modifier.height(14.dp))
-                    DayDetails(sz, opened.date, one, goalMs, open, onCloseDay)
+                    DayDetails(sz, opened.date, one, log, goalMs, open, onCloseDay)
                 }
             }
         }
@@ -918,10 +936,9 @@ private fun Modifier.rowIn(i: Int, open: State<Float>): Modifier {
 }
 
 @Composable
-private fun DayDetails(sz: StatsSizes, d: LocalDate, r: StudyReport, goalMs: Long, open: State<Float>, onClose: () -> Unit) {
+private fun DayDetails(sz: StatsSizes, d: LocalDate, r: StudyReport, log: StudyLog, goalMs: Long, open: State<Float>, onClose: () -> Unit) {
     val c = AppController
-    val ctx = LocalContext.current
-    // الفترة المفتوحة للتعديل: "p" + بدايتها، أو "t" + موضوع له مدة بلا ساعات، أو "new"
+    // الفترة المفتوحة للتعديل: "p" + بدايتها (و"h" من ساعات الرسم)، أو "t" + موضوع له مدة بلا ساعات، أو "new"
     var editing by remember { mutableStateOf<String?>(null) }
     val periods = c.periods.filter { it.day == d && it.ms >= 60_000L }.sortedBy { it.start }
     Row(Modifier.fillMaxWidth().rowIn(0, open), verticalAlignment = Alignment.CenterVertically) {
@@ -932,17 +949,31 @@ private fun DayDetails(sz: StatsSizes, d: LocalDate, r: StudyReport, goalMs: Lon
         }
         Box(Modifier.offset(x = 11.dp)) { IconPlainButton(R.drawable.ph_close, L("إغلاق", "Close"), onClose) }
     }
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp).rowIn(1, open), horizontalArrangement = Arrangement.SpaceBetween) {
-        val nums = listOf(
+    val hours = log.hours(d, c.periods.toList())
+    val timed = hours.any { it.total >= 60_000L }
+    // الساعة المضغوطة في الرسم: تظهر فتراتها تحته
+    var hour by remember { mutableStateOf<Int?>(null) }
+    val picked = hour?.let { hours[it] }?.takeIf { it.total >= 60_000L }
+    // الموضوع الذي فُتحت قائمة فتراته
+    var listed by remember { mutableStateOf(emptySet<String>()) }
+    val ring = remember { derivedStateOf { part(open.value, 0.45f, 1f) } }
+    DayNumbers(
+        sz, listOf(
             formatReading((r.total - r.topics.sumOf { it.focus }).coerceAtLeast(0L)) to L("قراءة", "Reading"),
             formatReading(r.focus) to L("تركيز", "Focus"),
             "${r.sessions}" to L("جلسات كاملة", "Full sessions"),
             "${r.files}" to L("ملفات مفتوحة", "Files opened")
-        )
-        nums.forEach { (v, l) ->
+        ), r, ring, Modifier.rowIn(1, open), chart = if (!timed) null else { m -> HourBars(d, hours, picked?.hour, ring, m) { hour = if (hour == it) null else it } }
+    )
+    if (picked != null) Column(Modifier.padding(bottom = 14.dp)) {
+        EditorFrame {
             Column {
-                Text(v, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = if (sz.phone) 15.sp else 20.sp, color = Lib.text, maxLines = 1)
-                Text(l, fontSize = if (sz.phone) 12.sp else 13.sp, color = Lib.muted, maxLines = 1)
+                val a = hourStartMs(d, picked.hour)
+                val b = if (picked.hour == 23) dayStartMs(d.plusDays(1)) else hourStartMs(d, picked.hour + 1)
+                c.periods.filter { it.end > a && it.start < b && it.ms >= 60_000L }.sortedBy { it.start }.forEach { p ->
+                    PeriodLine(sz, p, "h${p.start}", editing) { editing = it }
+                }
+                DocLines(picked.docs)
             }
         }
     }
@@ -958,15 +989,22 @@ private fun DayDetails(sz: StatsSizes, d: LocalDate, r: StudyReport, goalMs: Lon
             Column(Modifier.padding(start = 42.dp, bottom = 12.dp).animateContentSize(tween(220, easing = FastOutSlowInEasing))) {
                 DocLines(t.docs)
                 val mine = periods.filter { it.subject == t.subject }
-                mine.forEach { p ->
-                    val id = "p${p.start}"
-                    if (editing == id) PeriodEditor(sz, d, p, t.subject) { editing = null }
-                    else {
-                        val a = clockText(ctx, minuteOf(d, p.start))
-                        val b = clockText(ctx, minuteOf(d, p.end))
-                        TimerLine(L("$a إلى $b", "{1} to {2}", a, b), p.ms) { editing = id }
-                    }
+                val many = mine.size > 2
+                val showAll = !many || t.subject in listed
+                if (many) Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { listed = if (showAll) listed - t.subject else listed + t.subject }
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PhIcon(R.drawable.ph_timer, Lib.accentDeep, 18.dp)
+                    Spacer(Modifier.width(10.dp))
+                    val n = mine.size
+                    Text(L(if (n in 3..10) "$n فترات تركيز" else "$n فترة تركيز", "{1} focus times", n), fontSize = 15.sp, color = Lib.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text(formatReading(mine.sumOf { it.ms }), fontSize = 15.sp, color = Lib.text, maxLines = 1)
+                    Spacer(Modifier.width(14.dp))
+                    PhIcon(R.drawable.ph_caret_down, Lib.muted, 14.dp, null, Modifier.rotate(if (showAll) 180f else 0f))
                 }
+                if (showAll) mine.forEach { p -> PeriodLine(sz, p, "p${p.start}", editing) { editing = it } }
                 // أيام ما قبل تسجيل الساعات: مدة المؤقت وحدها
                 val loose = t.focus - mine.sumOf { it.ms }
                 if (loose >= 60_000L) {
@@ -987,6 +1025,132 @@ private fun DayDetails(sz: StatsSizes, d: LocalDate, r: StudyReport, goalMs: Lon
             PhIcon(R.drawable.ph_plus, Lib.accentDeep, 18.dp)
             Spacer(Modifier.width(10.dp))
             Text(L("إضافة وقت دراسة", "Add study time"), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Lib.accentDeep)
+        }
+    }
+}
+
+/** فترة من المؤقت وزر تعديلها، أو محرّرها إن فُتح. */
+@Composable
+private fun PeriodLine(sz: StatsSizes, p: FocusPeriod, id: String, editing: String?, onEdit: (String?) -> Unit) {
+    val ctx = LocalContext.current
+    if (editing == id) PeriodEditor(sz, p.day, p, p.subject) { onEdit(null) }
+    else {
+        val a = clockText(ctx, minuteOf(p.day, p.start))
+        val b = clockText(ctx, minuteOf(p.day, p.end))
+        TimerLine(L("$a إلى $b", "{1} to {2}", a, b), p.ms) { onEdit(id) }
+    }
+}
+
+@Composable
+private fun DayNumber(v: String, l: String, size: Int, small: Int) = Column {
+    Text(v, fontFamily = Fonts.Display, fontWeight = FontWeight.Bold, fontSize = size.sp, color = Lib.text, maxLines = 1)
+    Text(l, fontSize = small.sp, color = Lib.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/** أرقام اليوم الأربعة مع الحلقة وأعمدة الساعات. في الهاتف الأرقام بجانب الحلقة والأعمدة تحتهما. */
+@Composable
+private fun DayNumbers(sz: StatsSizes, nums: List<Pair<String, String>>, r: StudyReport, ring: State<Float>, modifier: Modifier, chart: (@Composable (Modifier) -> Unit)?) {
+    if (sz.phone || chart == null) Column(modifier.fillMaxWidth().padding(top = 12.dp, bottom = 14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Donut(r, if (sz.phone) 122.dp else 168.dp, ring)
+            Spacer(Modifier.width(if (sz.phone) 20.dp else 32.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (sz.phone) 14.dp else 24.dp)) {
+                nums.chunked(2).forEach { two ->
+                    Row(Modifier.fillMaxWidth()) { two.forEach { (v, l) -> Box(Modifier.weight(1f)) { DayNumber(v, l, if (sz.phone) 16 else 24, if (sz.phone) 12 else 14) } } }
+                }
+            }
+        }
+        if (chart != null) { Spacer(Modifier.height(16.dp)); chart(Modifier.fillMaxWidth()) }
+    } else Column(modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { nums.forEach { (v, l) -> DayNumber(v, l, 20, 13) } }
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Donut(r, 144.dp, ring)
+            Spacer(Modifier.width(32.dp))
+            chart(Modifier.weight(1f))
+        }
+    }
+}
+
+/** أول ساعة وآخر ساعة في الرسم: ساعات الدراسة وما حولها، وثمانٍ على الأقل. */
+internal fun hourRange(hours: List<HourUse>): IntRange {
+    val used = hours.filter { it.total >= 60_000L }
+    var a = used.firstOrNull()?.hour ?: return 0..23
+    var b = used.last().hour
+    while (b - a < 7) {
+        if (a > 0) a--
+        if (b - a < 7 && b < 23) b++
+    }
+    return a..b
+}
+
+/** عمود لكل ساعة بألوان مواضيعها؛ الارتفاع الكامل 60 دقيقة. الضغط على عمود يختار ساعته. */
+@Composable
+private fun HourBars(d: LocalDate, hours: List<HourUse>, picked: Int?, grow: State<Float>, modifier: Modifier, onPick: (Int) -> Unit) {
+    val ctx = LocalContext.current
+    val h24 = remember { android.text.format.DateFormat.is24HourFormat(ctx) }
+    fun name(h: Int) = if (h24) "$h:00" else "${if (h % 12 == 0) 12 else h % 12} ${if (h < 12) L("ص", "AM") else L("م", "PM")}"
+    val line = Lib.divider
+    val measurer = rememberTextMeasurer()
+    val scaleStyle = TextStyle(fontSize = 11.sp, color = Lib.muted, fontFamily = Fonts.Sans)
+    Column(modifier) {
+        Text(L("الدراسة بالساعات", "Study by hour"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1)
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            val range = hourRange(hours)
+            // مكان مقياس الدقائق بعد آخر عمود
+            val scaleW = 32.dp
+            val cell = (maxWidth - scaleW) / range.count()
+            val step = (1..12).first { cell * it >= 46.dp || it == 12 }
+            val top = 18.dp
+            val full = 92.dp
+            Canvas(Modifier.fillMaxWidth().height(top + full)) {
+                val dash = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 5.dp.toPx()))
+                for (m in listOf(60, 30, 0)) {
+                    val y = size.height - full.toPx() * m / 60f - if (m == 0) 0.5.dp.toPx() else 0f
+                    drawLine(line, Offset(0f, y), Offset(size.width, y), 1.dp.toPx(), pathEffect = if (m == 0) null else dash)
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(end = scaleW)) {
+                range.forEach { h ->
+                    val x = hours[h]
+                    val on = x.total >= 60_000L
+                    val sel = picked == h
+                    val segs = x.topics.map { topicColor(it.first) to it.second }
+                    val label = name(h) + if (on) ", " + formatReading(x.total) else ""
+                    Column(
+                        Modifier.weight(1f)
+                            .then(if (on) Modifier.clickable(remember { MutableInteractionSource() }, null) { onPick(h) }.semantics { contentDescription = label; selected = sel } else Modifier),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        val dim = if (picked == null || sel) 1f else 0.35f
+                        Box(Modifier.fillMaxWidth().height(top + full), contentAlignment = Alignment.BottomCenter) {
+                            val frac = (x.total / 3_600_000f).coerceAtMost(1f)
+                            if (on) Canvas(Modifier.width(minOf(40.dp, cell - if (cell < 30.dp) 4.dp else 8.dp)).fillMaxHeight()) {
+                                drawBlocks(Rect(0f, top.toPx(), size.width, size.height), segs, frac * grow.value, 2.dp.toPx(), 6.dp.toPx(), dim)
+                            }
+                            if (sel) Text(
+                                shortTime(x.total), fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, color = Lib.text, maxLines = 1, softWrap = false,
+                                modifier = Modifier.wrapContentWidth(unbounded = true).padding(bottom = full * frac + 2.dp)
+                            )
+                        }
+                        Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.Center) {
+                            if ((h - range.first) % step == 0) Text(
+                                name(h), fontSize = 12.sp, maxLines = 1, softWrap = false, color = if (sel) Lib.text else Lib.muted,
+                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.wrapContentWidth(unbounded = true)
+                            )
+                        }
+                    }
+                }
+            }
+            // مقياس الدقائق في نهاية الخطين
+            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+            Canvas(Modifier.fillMaxWidth().height(top + full)) {
+                for (m in listOf(60, 30)) {
+                    val t = measurer.measure(shortTime(m * 60_000L).let { if (m == 60) L("60د", "{1}m", 60) else it }, scaleStyle)
+                    val y = size.height - full.toPx() * m / 60f
+                    drawText(t, topLeft = Offset(if (rtl) 0f else size.width - t.size.width, y - t.size.height))
+                }
+            }
         }
     }
 }

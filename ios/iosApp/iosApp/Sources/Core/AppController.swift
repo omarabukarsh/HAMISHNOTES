@@ -1246,6 +1246,7 @@ final class AppController: ObservableObject {
     /// الحذف النهائي لملفات مستند خرج من المكتبة.
     private func purge(_ e: DocEntry) {
         pendingRead.removeValue(forKey: e.id)
+        pendingStudy = pendingStudy.filter { !$0.key.hasSuffix("|" + e.id) }
         let suffix = "|" + e.id
         if stats.keys.contains(where: { $0.hasSuffix(suffix) }) {
             stats = stats.filter { !$0.key.hasSuffix(suffix) }
@@ -1257,6 +1258,7 @@ final class AppController: ObservableObject {
     func delete(_ e: DocEntry) {
         if AudioNotes.shared.recordingDoc == e.id { AudioNotes.shared.stop() }
         pendingRead.removeValue(forKey: e.id)
+        pendingStudy = pendingStudy.filter { !$0.key.hasSuffix("|" + e.id) }
         // تفاصيل وقت هذا المستند في الأيام (مجموع كل يوم يبقى)
         let suffix = "|" + e.id
         if stats.keys.contains(where: { $0.hasSuffix(suffix) }) {
@@ -1816,6 +1818,12 @@ final class AppController: ObservableObject {
         guard visible, let id = focusId, nowMs() - lastInteraction < 120_000 else { return }
         // الوقت يُجمع هنا ويُضاف كل نصف دقيقة: لا تُكتب المكتبة ولا تُعاد رسم الواجهة كل 5 ثوانٍ
         pendingRead[id, default: 0] += 5000
+        // أثناء جلسة التركيز يُحسب الوقت مرة واحدة: للتركيز (في المؤقت، حسب مادته) لا للقراءة.
+        // يُقرَّر هنا لا عند الحفظ، فلا تُحسب آخر ثواني الجلسة مرة ثانية بعد انتهائها
+        if !focusRunning {
+            let now = nowMs()
+            StudyLog.read(now - 5000, now, counted: focusCounted, doc: id, &pendingStudy)
+        }
         pendingTicks += 1
         if pendingTicks >= 6 { commitReading() }
     }
@@ -1828,6 +1836,7 @@ final class AppController: ObservableObject {
             saveStudyLog()
         }
         let old = stats.keys.filter { k in
+            if k.hasPrefix("hour|") { return String(k.dropFirst(5).prefix(10)) < limit }
             guard !k.hasPrefix("pomo|"), !k.hasPrefix("focus|"), let bar = k.firstIndex(of: "|") else { return false }
             return String(k[..<bar]) < limit
         }
@@ -1839,6 +1848,10 @@ final class AppController: ObservableObject {
     }
 
     private var pendingRead: [String: Int64] = [:]
+    /// ما سيُضاف إلى الإحصاءات، بمفاتيحها.
+    private var pendingStudy: [String: Int64] = [:]
+    /// آخر لحظة حسبها المؤقت للتركيز.
+    private var focusCounted: Int64 = 0
     private var pendingTicks = 0
 
     /// يضيف وقت القراءة المجموع إلى المستندات والإحصاءات ويحفظه.
@@ -1847,17 +1860,14 @@ final class AppController: ObservableObject {
         guard !pendingRead.isEmpty else { return }
         let add = pendingRead
         pendingRead = [:]
-        let k = todayKey()
         var lib = library
         var st = stats
         for (id, ms) in add {
             if let i = lib.firstIndex(where: { $0.id == id }) { lib[i].readMs += ms }
-            // أثناء جلسة التركيز يُحسب الوقت مرة واحدة: للتركيز (في المؤقت، حسب مادته) لا للقراءة
-            if focusRunning { continue }
-            st[k, default: 0] += ms
-            // وقت كل مستند في كل يوم (للتقرير حسب المادة)، بنفس مفاتيح أندرويد: «اليوم|المستند»
-            st["\(k)|\(id)", default: 0] += ms
         }
+        // «اليوم» و«اليوم|المستند» و«hour|اليوم|الساعة|المستند»، بنفس مفاتيح أندرويد
+        st.merge(pendingStudy, uniquingKeysWith: +)
+        pendingStudy = [:]
         library = lib
         stats = st
         saveLibrary()
@@ -2040,6 +2050,7 @@ final class AppController: ObservableObject {
         guard until > focusTickAt else { return }
         if let last = focusPending.last, last.1 == focusTickAt { focusPending[focusPending.count - 1].1 = until } else { focusPending.append((focusTickAt, until)) }
         focusTickAt = until
+        focusCounted = until
     }
 
     /// يسجّل وقت التركيز المتجمّع في يومه (ولو عبر منتصف الليل) وفي مادة الجلسة ("focus|اليوم|المادة")، ومعه فترته.
@@ -2085,6 +2096,7 @@ final class AppController: ObservableObject {
         pomoLeftMs = c.left
         guard c.phase != was.phase || c.endsAt != was.endsAt || c.paused else { return false }
         focusPending.append(contentsOf: r.studied)
+        if let last = r.studied.last { focusCounted = last.1 }
         focusTickAt = c.tick
         flushFocus()
         if !r.done.isEmpty {

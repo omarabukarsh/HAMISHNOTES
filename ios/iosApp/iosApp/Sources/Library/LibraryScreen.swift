@@ -1476,12 +1476,10 @@ struct FolderArt: View {
     @Environment(\.colorScheme) private var scheme
     var section = false
     var color = FolderColor.blue
-    /// رمادي: بلا موضوع.
-    var gray = false
     var body: some View {
         ZStack {
-            FolderPart(part: .back).fill(gray ? FolderColor.grayBack : section ? color.innerBack : color.back)
-            FolderPart(part: .face).fill(gray ? FolderColor.grayFace : section ? color.innerFace(dark: scheme == .dark) : color.face)
+            FolderPart(part: .back).fill(section ? color.innerBack : color.back)
+            FolderPart(part: .face).fill(section ? color.innerFace(dark: scheme == .dark) : color.face)
             if section { FolderPart(part: .edge).stroke(color.face, lineWidth: 2) }
             FolderPart(part: .bar).fill(section ? color.face : Color.white.opacity(0.85))
         }
@@ -1526,9 +1524,8 @@ struct SmallFolderIcon: View {
     var section = false
     var color = FolderColor.blue
     var size: CGFloat = 22
-    var gray = false
     var body: some View {
-        FolderArt(section: section, color: color, gray: gray).frame(width: size, height: size * 0.8).frame(width: size, height: size)
+        FolderArt(section: section, color: color).frame(width: size, height: size * 0.8).frame(width: size, height: size)
     }
 }
 

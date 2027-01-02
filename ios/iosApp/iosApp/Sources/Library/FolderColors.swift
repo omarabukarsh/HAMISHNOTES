@@ -30,8 +30,8 @@ enum FolderColor: String, CaseIterable {
         }
     }
 
-    /// مجلد «بلا موضوع» في الإحصاءات (ليس لونًا يُختار).
-    static let grayFace = Color(hex: 0xFF6E7B91), grayBack = Color(hex: 0xFF556074)
+    /// لون «بلا موضوع» في الإحصاءات (ليس لونًا يُختار).
+    static let grayFace = Color(hex: 0xFF6E7B91)
 
     var face: Color { Color(hex: faceHex) }
     var back: Color { Color(hex: backHex) }

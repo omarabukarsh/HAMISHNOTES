@@ -20,6 +20,13 @@ struct StudyStatsPage: View {
     @State private var grown = false
     @State private var editing: StudyEdit? = nil
     @State private var expanded: Set<String> = []
+    /// كل المواضيع بجانب الحلقة، لا أكبر خمسة فقط.
+    @State private var allTopics = false
+    /// الساعة المختارة في أعمدة اليوم، والمواضيع التي فُتحت فتراتها.
+    @State private var hour: Int? = nil
+    @State private var listed: Set<String> = []
+    /// المحرر فُتح من فترات الساعة لا من فترات الموضوع.
+    @State private var editInHour = false
     @State private var risen = false
     @State private var goalOpen = false
     @State private var grid = GridPlace()
@@ -192,6 +199,7 @@ struct StudyStatsPage: View {
         open = nil
         grown = false
         editing = nil
+        allTopics = false
         month = m
     }
 
@@ -246,10 +254,11 @@ struct StudyStatsPage: View {
                     single(m) {
                         if !picking {
                             topics(report.info, width: m.sideWidth, narrow: m.narrow)
+                            rule
                             todayBlock(index)
                         }
                         calendar(m, index)
-                        if picking { daysReport(m, index) } else { monthNumbers(report) }
+                        if picking { daysReport(m, index) } else { monthNumbers(report, total: false) }
                     }
                 }
             }
@@ -265,8 +274,10 @@ struct StudyStatsPage: View {
                         daysReport(m, index)
                     } else {
                         topics(report.info, width: m.sideWidth, narrow: false)
+                        rule
                         todayBlock(index)
-                        monthNumbers(report)
+                        rule
+                        numbers(report, total: false, studied: true)
                     }
                 }
                 .opacity(grown ? 0 : 1)
@@ -371,6 +382,8 @@ struct StudyStatsPage: View {
     private func openDay(_ key: String) {
         guard open == nil else { return }
         editing = nil
+        hour = nil
+        listed = []
         open = key
         // تُرسم أولًا في مكان الخانة ثم تكبر منه
         DispatchQueue.main.async { withAnimation(growth) { grown = true } }
@@ -439,15 +452,9 @@ struct StudyStatsPage: View {
             Text(info.total >= goal ? L("\(formatReading(info.total))، تحقق الهدف", "\(formatReading(info.total)), goal reached") : formatReading(info.total))
                 .font(Fonts.sans(13)).foregroundColor(Lib.muted)
         })
-        line(1, HStack(alignment: .top, spacing: 8) {
-            figure(formatReading(info.reading), L("القراءة", "Reading"))
-            Spacer(minLength: 0)
-            figure(formatReading(info.focus), L("التركيز", "Focus"))
-            Spacer(minLength: 0)
-            figure("\(info.sessions)", L("جلسات كاملة", "Full sessions"))
-            Spacer(minLength: 0)
-            figure("\(info.files.count)", L("ملفات مفتوحة", "Files opened"))
-        })
+        let hours = info.byHour(app.studyLog.list(day))
+        line(1, dayNumbers(info, hours, m))
+        if let h = hour, hours[h].ms >= 60_000 { line(2, hourDetails(day, hours[h], m)) }
         VStack(alignment: .leading, spacing: 14) {
             line(2, rule)
             ForEach(Array(info.shares.enumerated()), id: \.element.subject) { i, s in
@@ -471,18 +478,97 @@ struct StudyStatsPage: View {
         }
     }
 
+    /// أرقام اليوم الأربعة مع الحلقة وأعمدة الساعات. في الضيق الأرقام بجانب الحلقة والأعمدة تحتهما.
+    @ViewBuilder private func dayNumbers(_ info: StudyInfo, _ hours: [StudyHour], _ m: Metrics) -> some View {
+        let range = StudyShape.hours(hours)
+        if let range, m.detailWidth >= 440 {
+            let size: CGFloat = 144, space: CGFloat = 28
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .top, spacing: 8) {
+                    readingFigure(info)
+                    Spacer(minLength: 0)
+                    focusFigure(info)
+                    Spacer(minLength: 0)
+                    sessionsFigure(info)
+                    Spacer(minLength: 0)
+                    filesFigure(info)
+                }
+                HStack(alignment: .center, spacing: space) {
+                    dayRing(info, size)
+                    chart(hours, range, m.detailWidth - size - space)
+                }
+            }
+        } else {
+            let size: CGFloat = m.detailWidth >= 440 ? 168 : 122
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 20) {
+                    dayRing(info, size)
+                    Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 14) {
+                        GridRow {
+                            readingFigure(info).frame(maxWidth: .infinity, alignment: .leading)
+                            focusFigure(info).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        GridRow {
+                            sessionsFigure(info).frame(maxWidth: .infinity, alignment: .leading)
+                            filesFigure(info).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                if let range { chart(hours, range, m.detailWidth) }
+            }
+        }
+    }
+
+    private func dayRing(_ info: StudyInfo, _ size: CGFloat) -> some View {
+        StudyRing(values: info.shares.map { $0.ms }, colors: colors(info.shares), total: info.total, size: size)
+    }
+
+    private func chart(_ hours: [StudyHour], _ range: ClosedRange<Int>, _ width: CGFloat) -> some View {
+        // بعد تعديل أو حذف قد لا يبقى شيء في الساعة المختارة
+        StudyHours(hours: hours, range: range, picked: hour.flatMap { hours[$0].ms >= 60_000 ? $0 : nil }, width: width) { h in
+            withAnimation(Motion.std(0.2)) {
+                if editInHour { editing = nil }
+                hour = hour == h ? nil : h
+            }
+        }
+    }
+
+    private func readingFigure(_ i: StudyInfo) -> some View { figure(formatReading(i.reading), L("القراءة", "Reading")) }
+    private func focusFigure(_ i: StudyInfo) -> some View { figure(formatReading(i.focus), L("التركيز", "Focus")) }
+    private func sessionsFigure(_ i: StudyInfo) -> some View { figure("\(i.sessions)", L("جلسات كاملة", "Full sessions")) }
+    private func filesFigure(_ i: StudyInfo) -> some View { figure("\(i.files.count)", L("ملفات مفتوحة", "Files opened")) }
+
+    /// فترات الساعة المختارة وملفاتها، تحت الأعمدة.
+    private func hourDetails(_ day: String, _ h: StudyHour, _ m: Metrics) -> some View {
+        let spans = app.studyLog.list(day).filter { $0.ms >= StudyLog.shown && $0.within(h.hour) > 0 }
+        let docs: [String: Int64] = h.shares.reduce(into: [:]) { $0.merge($1.docs, uniquingKeysWith: +) }
+        return VStack(alignment: .leading, spacing: 7) {
+            ForEach(spans) { x in span(x, day, m, inHour: true) }
+            ForEach(StudyShare(subject: "", docs: docs).files, id: \.id) { f in small(app.entry(f.id)?.name ?? "", f.ms) }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .roundedBorder(Lib.line, radius: 16)
+    }
+
     private var rule: some View { Rectangle().fill(Lib.rule).frame(height: 1) }
 
-    private func figure(_ value: String, _ label: String) -> some View {
+    private func figure(_ value: String, _ label: String, lines: Int = 1) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(Fonts.display(17)).foregroundColor(Lib.text)
-            Text(label).font(Fonts.sans(12)).foregroundColor(Lib.muted)
+            Text(value).font(Fonts.display(17)).foregroundColor(Lib.text).lineLimit(1)
+            Text(label).font(Fonts.sans(12)).foregroundColor(Lib.muted).lineLimit(lines)
         }
-        .lineLimit(1).minimumScaleFactor(0.65)
+        .minimumScaleFactor(0.65)
         .accessibilityElement(children: .combine)
     }
 
-    private func edit(_ e: StudyEdit) { withAnimation(Motion.std(0.2)) { editing = editing == e ? nil : e } }
+    private func isEditing(_ e: StudyEdit, _ inHour: Bool) -> Bool { editing == e && editInHour == inHour }
+
+    private func edit(_ e: StudyEdit, inHour: Bool = false) {
+        withAnimation(Motion.std(0.2)) {
+            editing = isEditing(e, inHour) ? nil : e
+            editInHour = inHour
+        }
+    }
 
     private func editor(_ day: String, _ e: StudyEdit, _ m: Metrics) -> some View {
         let now = Calendar.current.dateComponents([.hour, .minute], from: Date())
@@ -494,7 +580,7 @@ struct StudyStatsPage: View {
         let spans = app.studyLog.list(day, s.subject)
         let rest = app.studyLog.rest(day, s.subject, app.stats)
         return HStack(alignment: .top, spacing: 14) {
-            StudyTopicIcon(subject: s.subject, size: 26)
+            StudyDot(subject: s.subject, size: 14).padding(.top, 3)
             VStack(alignment: .leading, spacing: 9) {
                 HStack {
                     Text(StudyTopic.name(s.subject)).font(Fonts.sans(16, .bold)).foregroundColor(Lib.text).lineLimit(1)
@@ -503,13 +589,36 @@ struct StudyStatsPage: View {
                 }
                 ForEach(s.files, id: \.id) { f in small(app.entry(f.id)?.name ?? "", f.ms) }
                 if s.lost >= 60_000 { small(L("ملفات محذوفة", "Deleted files"), s.lost) }
-                ForEach(spans) { x in
-                    timer(L("\(StudyText.clock(x.fromMin)) إلى \(StudyText.clock(x.toMin))", "\(StudyText.clock(x.fromMin)) to \(StudyText.clock(x.toMin))"), x.ms, .span(x), day, m)
-                }
+                if spans.count > 2 { spansRow(s.subject, spans) }
+                if spans.count <= 2 || listed.contains(s.subject) { ForEach(spans) { x in span(x, day, m) } }
                 // أيام قديمة: مجموع المؤقت بلا بداية ونهاية
                 if rest >= 60_000 { timer(L("وقت التركيز (المؤقت)", "Focus time (timer)"), rest, .rest(s.subject, rest), day, m) }
             }
         }
+    }
+
+    private func span(_ x: StudySpan, _ day: String, _ m: Metrics, inHour: Bool = false) -> some View {
+        let a = StudyText.clock(x.fromMin), b = StudyText.clock(x.toMin)
+        return timer(L("\(a) إلى \(b)", "\(a) to \(b)"), x.ms, .span(x), day, m, inHour: inHour)
+    }
+
+    /// أكثر من فترتين: سطر واحد يُفتح بالضغط.
+    private func spansRow(_ subject: String, _ spans: [StudySpan]) -> some View {
+        let on = listed.contains(subject), n = spans.count
+        return Button {
+            withAnimation(Motion.std(0.2)) { if on { listed.remove(subject) } else { listed.insert(subject) } }
+        } label: {
+            HStack(spacing: 10) {
+                PhIcon("ph_timer", Lib.accentDeep, 18)
+                Text(L(n <= 10 ? "\(n) فترات تركيز" : "\(n) فترة تركيز", "\(n) focus times")).lineLimit(1)
+                Spacer(minLength: 8)
+                Text(formatReading(spans.reduce(0) { $0 + $1.ms })).lineLimit(1).fixedSize()
+                PhIcon("ph_caret_down", Lib.muted, 14).rotationEffect(.degrees(on ? 180 : 0)).frame(width: 17)
+            }
+            .font(Fonts.sans(14)).foregroundColor(Lib.text)
+            .frame(minHeight: 34).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func small(_ name: String, _ ms: Int64) -> some View {
@@ -522,8 +631,8 @@ struct StudyStatsPage: View {
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder private func timer(_ text: String, _ ms: Int64, _ e: StudyEdit, _ day: String, _ m: Metrics) -> some View {
-        Button { edit(e) } label: {
+    @ViewBuilder private func timer(_ text: String, _ ms: Int64, _ e: StudyEdit, _ day: String, _ m: Metrics, inHour: Bool = false) -> some View {
+        Button { edit(e, inHour: inHour) } label: {
             HStack(spacing: 10) {
                 PhIcon("ph_timer", Lib.accentDeep, 18)
                 Text(text).lineLimit(1)
@@ -535,7 +644,7 @@ struct StudyStatsPage: View {
             .frame(minHeight: 34).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        if editing == e { editor(day, e, m) }
+        if isEditing(e, inHour) { editor(day, e, m) }
     }
 
     // ---------------------------------------------------------------- الحلقة والمواضيع
@@ -552,27 +661,29 @@ struct StudyStatsPage: View {
         } else if list < 170 {
             VStack(spacing: 14) {
                 ring.frame(maxWidth: .infinity)
-                topicList(info, percent: true)
+                topicList(info, percent: true, time: true)
             }
         } else {
             HStack(alignment: .top, spacing: 24) {
                 ring
-                topicList(info, percent: list >= 230).frame(minHeight: size, alignment: .center)
+                topicList(info, percent: list >= 230, time: list >= 190).frame(minHeight: size, alignment: .center)
             }
         }
     }
 
-    private func topicList(_ info: StudyInfo, percent: Bool) -> some View {
+    private func topicList(_ info: StudyInfo, percent: Bool, time: Bool) -> some View {
         let pct = StudyShape.percents(info.shares.map { $0.ms })
+        let few = StudyShape.listed(info.shares.count), many = few < info.shares.count
+        let high: CGFloat = info.shares.count > 4 ? 34 : 39
         return VStack(spacing: 0) {
-            ForEach(Array(info.shares.enumerated()), id: \.element.subject) { i, s in
+            ForEach(Array(info.shares.prefix(allTopics ? info.shares.count : few).enumerated()), id: \.element.subject) { i, s in
                 let on = expanded.contains(s.subject)
                 if i > 0 { Rectangle().fill(Lib.line).frame(height: 1) }
                 Button {
                     withAnimation(Motion.std(0.2)) { if on { expanded.remove(s.subject) } else { expanded.insert(s.subject) } }
                 } label: {
                     HStack(spacing: 10) {
-                        StudyTopicIcon(subject: s.subject, size: 20)
+                        StudyDot(subject: s.subject)
                         Text(StudyTopic.name(s.subject)).font(Fonts.sans(15, .bold)).foregroundColor(Lib.text).lineLimit(1)
                         Spacer(minLength: 4)
                         if percent { Text("\(pct[i])%").font(Fonts.sans(13)).foregroundColor(Lib.muted).fixedSize() }
@@ -580,7 +691,7 @@ struct StudyStatsPage: View {
                             .frame(minWidth: percent ? 78 : 0, alignment: .trailing)
                         PhIcon("ph_caret_down", Lib.muted, 13).rotationEffect(.degrees(on ? 180 : 0))
                     }
-                    .frame(minHeight: 39).contentShape(Rectangle())
+                    .frame(minHeight: high).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint(on ? L("إخفاء الملفات", "Hide files") : L("عرض الملفات", "Show files"))
@@ -590,11 +701,45 @@ struct StudyStatsPage: View {
                         if s.lost >= 60_000 { small(L("ملفات محذوفة", "Deleted files"), s.lost) }
                         if s.focus > 0 { small(L("وقت التركيز (المؤقت)", "Focus time (timer)"), s.focus) }
                     }
-                    .padding(.leading, 30).padding(.trailing, 23).padding(.bottom, 12)
+                    .padding(.leading, 22).padding(.trailing, 23).padding(.bottom, 12)
                     .transition(.opacity)
                 }
             }
+            if many {
+                Rectangle().fill(Lib.line).frame(height: 1)
+                moreRow(Array(info.shares.dropFirst(few)), pct.dropFirst(few).reduce(0, +), percent: percent, time: time, high: high)
+            }
         }
+    }
+
+    /// باقي المواضيع في سطر واحد بألوانها ومجموعها، أو «عرض أقل» بعد فتحها.
+    private func moreRow(_ rest: [StudyShare], _ pct: Int, percent: Bool, time: Bool, high: CGFloat) -> some View {
+        let n = rest.count
+        return Button { withAnimation(Motion.std(0.2)) { allTopics.toggle() } } label: {
+            HStack(spacing: 10) {
+                if allTopics {
+                    Text(L("عرض أقل", "Show less")).font(Fonts.sans(15, .bold)).lineLimit(1)
+                    Spacer(minLength: 4)
+                } else {
+                    HStack(spacing: -4) {
+                        ForEach(rest.prefix(3)) { s in StudyDot(subject: s.subject).padding(1).background(Circle().fill(Lib.bg)) }
+                    }
+                    Text(L(n == 2 ? "موضوعان آخران" : n <= 10 ? "\(n) مواضيع أخرى" : "\(n) موضوعًا آخر", "\(n) more topics")).font(Fonts.sans(15, .bold)).lineLimit(1)
+                    Spacer(minLength: 4)
+                    if percent { Text("\(pct)%").font(Fonts.sans(13)).foregroundColor(Lib.muted).fixedSize() }
+                    // عمود ضيق: الاسم أهم من الوقت
+                    if time {
+                        Text(formatReading(rest.reduce(0) { $0 + $1.ms })).font(Fonts.sans(14, .bold)).lineLimit(1).fixedSize()
+                            .frame(minWidth: percent ? 78 : 0, alignment: .trailing)
+                    }
+                }
+                PhIcon("ph_caret_down", Lib.accentDeep, 13).rotationEffect(.degrees(allTopics ? 180 : 0))
+            }
+            .foregroundColor(Lib.accentDeep)
+            .frame(minHeight: high).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("study-more")
     }
 
     // ---------------------------------------------------------------- اليوم والأرقام
@@ -604,6 +749,7 @@ struct StudyStatsPage: View {
         let ms = index[now].total
         let streak = index.streak(to: now)
         let date = StudyText.date(now, "EEEE d")
+        let left = formatReading(StudyShape.left(ms, of: goal))
         let done = min(1, CGFloat(ms) / CGFloat(max(1, goal)))
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
@@ -625,7 +771,7 @@ struct StudyStatsPage: View {
             .accessibilityHidden(true)
             HStack {
                 Text(ms >= goal ? L("تحقق هدف اليوم", "Today’s goal reached")
-                                : L("بقي \(formatReading(goal - ms)) من \(formatReading(goal))", "\(formatReading(goal - ms)) left of \(formatReading(goal))"))
+                                : L("بقي \(left) من \(formatReading(goal))", "\(left) left of \(formatReading(goal))"))
                     .font(Fonts.sans(13)).foregroundColor(Lib.muted).lineLimit(1).minimumScaleFactor(0.7)
                 Spacer(minLength: 8)
                 link(L("تغيير الهدف", "Change goal")) { goalOpen = true }.accessibilityIdentifier("study-goal")
@@ -634,33 +780,27 @@ struct StudyStatsPage: View {
         }
     }
 
-    private func monthNumbers(_ r: StudyReport) -> some View {
+    private func monthNumbers(_ r: StudyReport, total: Bool) -> some View {
         let now = month == thisMonth
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 12) {
             Text(now ? L("هذا الشهر", "This month") : StudyText.month(month, "LLLL yyyy")).font(Fonts.display(19)).foregroundColor(Lib.text)
-            numbers(r, total: now ? L("مجموع الشهر", "Total this month") : L("المجموع", "Total"), studied: true)
+            numbers(r, total: total, studied: true)
         }
     }
 
-    private func numbers(_ r: StudyReport, total: String, studied: Bool) -> some View {
-        var l: [(String, String)] = [(total, formatReading(r.info.total))]
+    /// أرقام التقرير، ثلاثة في كل صف. total: حين لا توجد حلقة تكتب المجموع.
+    private func numbers(_ r: StudyReport, total: Bool, studied: Bool) -> some View {
+        var l: [(name: String, value: String)] = []
+        if total { l.append((L("المجموع", "Total"), formatReading(r.info.total))) }
         if studied { l.append((L("أيام الدراسة", "Study days"), "\(r.studied)")) }
-        l.append((L("حققت الهدف", "Goal reached"), StudyText.days(r.goalDays)))
         l.append((L("متوسط يوم الدراسة", "Average study day"), formatReading(r.average)))
-        l.append((L("مجموع وقت التركيز", "Total focus time"), formatReading(r.info.focus)))
-        l.append((L("جلسات تركيز كاملة", "Full focus sessions"), "\(r.info.sessions)"))
+        l.append((L("حققت الهدف", "Goal reached"), StudyText.days(r.goalDays)))
+        l.append((L("التركيز", "Focus"), formatReading(r.info.focus)))
+        l.append((L("جلسات كاملة", "Full sessions"), "\(r.info.sessions)"))
         l.append((L("ملفات مفتوحة", "Files opened"), "\(r.info.files.count)"))
-        return VStack(spacing: 0) {
-            ForEach(Array(l.enumerated()), id: \.offset) { i, x in
-                if i > 0 { Rectangle().fill(Lib.line).frame(height: 1) }
-                HStack {
-                    Text(x.0).font(Fonts.sans(14)).foregroundColor(Lib.muted).lineLimit(1)
-                    Spacer(minLength: 8)
-                    Text(x.1).font(Fonts.sans(15, .bold)).foregroundColor(Lib.text).lineLimit(1).fixedSize()
-                }
-                .frame(minHeight: 33)
-                .accessibilityElement(children: .combine)
-            }
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .topLeading), count: 3)
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
+            ForEach(l.indices, id: \.self) { i in figure(l[i].value, l[i].name, lines: 2) }
         }
     }
 
@@ -672,7 +812,8 @@ struct StudyStatsPage: View {
             Text(sub).font(Fonts.sans(13)).foregroundColor(Lib.muted).lineLimit(3)
         }
         topics(r.info, width: m.sideWidth, narrow: m.narrow)
-        numbers(r, total: L("المجموع", "Total"), studied: studied)
+        rule
+        numbers(r, total: false, studied: studied)
     }
 
     @ViewBuilder private func daysReport(_ m: Metrics, _ index: StudyIndex) -> some View {
@@ -773,12 +914,12 @@ struct StudyStatsPage: View {
                     }
                     .padding(.top, 6).padding(.bottom, 32)
                 }
-            }, right: { monthNumbers(report) })
+            }, right: { monthNumbers(report, total: true) })
         } else {
             single(m) {
                 todayBlock(index)
                 lastWeek(m, index)
-                monthNumbers(report)
+                monthNumbers(report, total: true)
                 teaser
             }
         }

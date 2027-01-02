@@ -25,13 +25,12 @@ enum StudyTopic {
     static func color(_ app: AppController, _ s: String) -> Color { known(app, s) ? app.folderColor(s).face : FolderColor.grayFace }
 }
 
-struct StudyTopicIcon: View {
+/// لون الموضوع وحده: لا يظهر شكل المجلد في الإحصاءات.
+struct StudyDot: View {
     @EnvironmentObject var app: AppController
     let subject: String
-    var size: CGFloat = 22
-    var body: some View {
-        SmallFolderIcon(color: app.folderColor(subject), size: size, gray: !StudyTopic.known(app, subject))
-    }
+    var size: CGFloat = 12
+    var body: some View { Circle().fill(StudyTopic.color(app, subject)).frame(width: size, height: size) }
 }
 
 enum StudyText {
@@ -64,6 +63,14 @@ enum StudyText {
         if ExamClock.hour12 { return ExamClock.timeText(minute % 1440, hour12: true) }
         let m = minute % 60
         return "\(minute / 60):" + (m < 10 ? "0\(m)" : "\(m)")
+    }
+
+    /// الساعة وحدها تحت الأعمدة: «9 AM» أو «9:00».
+    static func hour(_ h: Int) -> String {
+        guard ExamClock.hour12 else { return "\(h):00" }
+        let f = DateFormatter()
+        f.locale = I18n.locale
+        return "\((h + 11) % 12 + 1) " + (h < 12 ? f.amSymbol : f.pmSymbol)
     }
 
     static func days(_ n: Int) -> String { L(n == 0 ? "0 يوم" : ExamClock.arDays(n), "\(n) {1|day|days}") }
@@ -141,6 +148,113 @@ struct StudyStack: View {
             }
         }
         .frame(width: width, height: height, alignment: .bottom)
+    }
+}
+
+// ---------------------------------------------------------------- أعمدة الساعات
+
+/// خط أفقي متقطع.
+private struct DashLine: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: 0, y: r.midY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.midY))
+        return p
+    }
+}
+
+/// عمود لكل ساعة بألوان مواضيعها، وارتفاعه الكامل 60 دقيقة. الضغط على عمود يختار ساعته.
+struct StudyHours: View {
+    @EnvironmentObject var app: AppController
+    @Environment(\.colorScheme) private var themeTick // يعيد الرسم عند تغيير الثيم
+    let hours: [StudyHour]
+    let range: ClosedRange<Int>
+    let picked: Int?
+    let width: CGFloat
+    let pick: (Int) -> Void
+
+    private static let top: CGFloat = 18, full: CGFloat = 92
+    private var scaleText: CGFloat { max(1, Fonts.scale) }
+
+    var body: some View {
+        // مكان مقياس الدقائق بعد آخر عمود
+        let cell: CGFloat = max(8, (width - 32 * scaleText) / CGFloat(range.count))
+        let step: Int = min(12, max(1, Int((46 * scaleText / cell).rounded(.up))))
+        VStack(alignment: .leading, spacing: 4) {
+            Text(L("الدراسة بالساعات", "Study by hour")).font(Fonts.sans(14, .bold)).foregroundColor(Lib.text).lineLimit(1)
+            ZStack(alignment: .topLeading) {
+                scale
+                HStack(alignment: .top, spacing: 0) {
+                    ForEach(Array(range), id: \.self) { h in column(hours[h], cell: cell, named: named(h, step)) }
+                }
+            }
+            .frame(width: width, alignment: .topLeading)
+        }
+    }
+
+    /// أسماء الساعات متباعدة حسب المكان، واسم الساعة المختارة يظهر دائمًا.
+    private func named(_ h: Int, _ step: Int) -> Bool {
+        if h == picked { return true }
+        guard (h - range.lowerBound) % step == 0 else { return false }
+        guard let p = picked else { return true }
+        return abs(h - p) >= step
+    }
+
+    private var scale: some View {
+        ZStack(alignment: .topLeading) {
+            mark(60)
+            mark(30)
+            Rectangle().fill(Lib.rule).frame(width: width, height: 1).offset(y: Self.top + Self.full - 1)
+        }
+        .frame(width: width, height: Self.top + Self.full, alignment: .topLeading)
+        .accessibilityHidden(true)
+    }
+
+    private func mark(_ m: Int) -> some View {
+        let y: CGFloat = Self.top + Self.full * (1 - CGFloat(m) / 60)
+        let h: CGFloat = 14 * scaleText
+        return ZStack(alignment: .topLeading) {
+            DashLine().stroke(Lib.rule, style: StrokeStyle(lineWidth: 1, dash: [2, 5])).frame(width: width, height: 1).offset(y: y)
+            Text(L("\(m)د", "\(m)m")).font(Fonts.sans(11)).foregroundColor(Lib.muted).lineLimit(1)
+                .frame(width: width, height: h, alignment: .trailing).offset(y: y - h)
+        }
+    }
+
+    @ViewBuilder private func column(_ x: StudyHour, cell: CGFloat, named: Bool) -> some View {
+        if x.ms >= 60_000 {
+            Button { pick(x.hour) } label: { bar(x, cell: cell, named: named).contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(StudyText.hour(x.hour) + ", " + formatReading(x.ms))
+                .accessibilityAddTraits(picked == x.hour ? .isSelected : [])
+        } else {
+            bar(x, cell: cell, named: named).accessibilityHidden(true)
+        }
+    }
+
+    private func bar(_ x: StudyHour, cell: CGFloat, named: Bool) -> some View {
+        let on = x.ms >= 60_000, sel = picked == x.hour
+        let wide: CGFloat = max(4, min(40, cell - (cell < 30 ? 4 : 8)))
+        let high: CGFloat = Self.full * min(1, CGFloat(x.ms) / 3_600_000)
+        return VStack(spacing: 0) {
+            ZStack(alignment: .bottom) {
+                Color.clear
+                if on {
+                    StudyStack(shares: x.shares, colors: x.shares.map { StudyTopic.color(app, $0.subject) }, full: 3_600_000, width: wide, height: Self.full, gap: 2, radius: 6)
+                        .opacity(picked == nil || sel ? 1 : 0.35)
+                }
+                if on && sel {
+                    Text(StudyText.short(x.ms)).font(Fonts.sans(12, .bold)).foregroundColor(Lib.text).lineLimit(1).fixedSize().frame(width: cell)
+                        .padding(.bottom, high + 2)
+                }
+            }
+            .frame(width: cell, height: Self.top + Self.full, alignment: .bottom)
+            ZStack {
+                if named {
+                    Text(StudyText.hour(x.hour)).font(Fonts.sans(12, sel ? .bold : .regular)).foregroundColor(sel ? Lib.text : Lib.muted).lineLimit(1).fixedSize()
+                }
+            }
+            .frame(width: cell, height: 24 * scaleText)
+        }
     }
 }
 
@@ -421,7 +535,7 @@ struct StudyEditor: View {
             ForEach(app.folders, id: \.self) { f in Button(f) { subject = f } }
         } label: {
             HStack(spacing: 10) {
-                StudyTopicIcon(subject: subject, size: 20)
+                StudyDot(subject: subject)
                 Text(StudyTopic.name(subject)).font(Fonts.sans(15, .bold)).foregroundColor(Lib.text).lineLimit(1)
                 Spacer(minLength: 4)
                 PhIcon("ph_caret_down", Lib.muted, 14)

@@ -158,6 +158,58 @@ final class StudyTimeTests: XCTestCase {
         XCTAssertFalse(StudyShape.contiguous([5, 7]))
     }
 
+    func testReadingIsNotCountedTwiceWithTheTimer() {
+        var cal = StudyDay.calendar(TimeZone(identifier: "UTC")!)
+        cal.locale = Locale(identifier: "en_US_POSIX")
+        let t = Int64(cal.date(from: DateComponents(year: 2027, month: 1, day: 2, hour: 9, minute: 30))!.timeIntervalSince1970 * 1000)
+        var st: [String: Int64] = [:]
+        // انتهت الجلسة قبل ثانيتين: لا يُحسب من الثواني الخمس إلا ما بعدها
+        StudyLog.read(t - 5000, t, counted: t - 2000, doc: "a", &st, cal: cal)
+        XCTAssertEqual(st, ["2027-01-02": 2000, "2027-01-02|a": 2000, "hour|2027-01-02|9|a": 2000])
+        StudyLog.read(t - 5000, t, counted: t, doc: "a", &st, cal: cal)
+        XCTAssertEqual(st["2027-01-02"], 2000)
+        // بلا مؤقت، أو بعد إرجاع ساعة الجهاز: كل الوقت
+        StudyLog.read(t - 5000, t, counted: 0, doc: "a", &st, cal: cal)
+        StudyLog.read(t - 5000, t, counted: t + 90_000, doc: "a", &st, cal: cal)
+        XCTAssertEqual(st["2027-01-02|a"], 12_000)
+        // جلسة وقراءة بعدها: المجموع هو الوقت الذي مرّ فعلًا
+        var log = StudyLog(), all: [String: Int64] = [:]
+        log.record(t, t + 63_000, "S", &all, cal: cal)
+        for k in 0..<13 { let n = t + 65_000 + Int64(k) * 5000; StudyLog.read(n - 5000, n, counted: t + 63_000, doc: "a", &all, cal: cal) }
+        XCTAssertEqual(all["2027-01-02"], 125_000)
+    }
+
+    func testHoursJoinReadingAndTimer() {
+        let d = "2027-01-02"
+        let st: [String: Int64] = [d: 35 * min, "\(d)|a": 20 * min, "hour|\(d)|9|a": 12 * min, "hour|\(d)|9|gone": 3 * min, "hour|\(d)|x|a": min]
+        let i = StudyIndex(st) { $0 == "a" ? "Math" : nil }
+        XCTAssertEqual(Array(i.days.keys), [d], "مفاتيح الساعات ليست أيامًا")
+        XCTAssertEqual(i[d].total, 35 * min, "ولا تزيد المجموع")
+        let spans = [StudySpan(id: "1", day: d, from: 9 * 3600 + 1800, to: 11 * 3600 + 600, subject: "Bio", ms: 100 * min)]
+        let h = i[d].byHour(spans)
+        XCTAssertEqual(h.count, 24)
+        XCTAssertEqual(h[9].shares.map { $0.subject }, ["Bio", "Math"])
+        XCTAssertEqual(h[9].shares[1].docs, ["a": 12 * min])
+        XCTAssertEqual([8, 9, 10, 11, 12].map { h[$0].ms / min }, [0, 42, 60, 10, 0])
+        XCTAssertEqual(StudyShape.hours(h), 6...13)
+        XCTAssertNil(StudyShape.hours(StudyInfo().byHour([])))
+        func only(_ a: Int, _ b: Int) -> ClosedRange<Int>? {
+            StudyShape.hours((0..<24).map { StudyHour(hour: $0, shares: $0 == a || $0 == b ? [StudyShare(subject: "", focus: min)] : []) })
+        }
+        XCTAssertEqual(only(0, 0), 0...7)
+        XCTAssertEqual(only(23, 23), 16...23)
+        XCTAssertEqual(only(5, 20), 5...20)
+    }
+
+    func testGoalLeftAndTopicRows() {
+        // 37 دقيقة معروضة من ساعة: يبقى 23 ولو زادت ثوانٍ
+        XCTAssertEqual(StudyShape.left(37 * min + 40_000, of: 60 * min), 23 * min)
+        XCTAssertEqual(StudyShape.left(0, of: 60 * min), 60 * min)
+        XCTAssertEqual(StudyShape.left(20_000, of: 60 * min), 59 * min, "أقل من دقيقة تُعرض دقيقة")
+        XCTAssertEqual(StudyShape.left(61 * min, of: 60 * min), 0)
+        XCTAssertEqual([1, 6, 7, 8].map { StudyShape.listed($0) }, [1, 6, 5, 5])
+    }
+
     private let opt = PomoClock.Options(study: 25, rest: 5, long: false, auto: true)
 
     func testSessionsThatEndedWhileClosedAreCounted() {

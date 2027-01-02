@@ -99,6 +99,12 @@ struct StudySpan: Codable, Equatable, Identifiable {
 
     var fromMin: Int { from / 60 }
     var toMin: Int { to / 60 }
+
+    /// ما يقع من الفترة في هذه الساعة.
+    func within(_ hour: Int) -> Int64 {
+        let a = max(from, hour * 3600), b = min(to, (hour + 1) * 3600)
+        return Int64(max(0, b - a)) * 1000
+    }
 }
 
 /// سجل الفترات. كل تغيير فيه يغيّر الإحصاءات معه (مجموع اليوم ومجموع الموضوع) بالمقدار نفسه.
@@ -111,6 +117,20 @@ struct StudyLog: Equatable {
     static let shown: Int64 = 60_000
 
     static func focusKey(_ day: String, _ subject: String) -> String { "focus|\(day)|\(subject)" }
+
+    /// وقت القراءة في ساعة من اليوم، لأعمدة صفحة اليوم.
+    static func hourKey(_ day: String, _ hour: Int, _ doc: String) -> String { "hour|\(day)|\(hour)|\(doc)" }
+
+    /// يضيف قراءة مستند من a إلى b إلى out بمفاتيح الإحصاءات: اليوم، والمستند، وساعته.
+    /// counted: آخر لحظة سجّلها المؤقت. ما قبلها محسوب للتركيز فلا يُحسب مرة ثانية.
+    static func read(_ a: Int64, _ b: Int64, counted: Int64, doc: String, _ out: inout [String: Int64], cal: Calendar = StudyDay.calendar()) {
+        // counted بعد b: أُرجعت ساعة الجهاز
+        let from = counted > b ? a : max(a, counted)
+        guard from < b else { return }
+        let end = Date(timeIntervalSince1970: Double(b) / 1000)
+        let day = StudyDay.key(end, cal)
+        for k in [day, "\(day)|\(doc)", hourKey(day, cal.component(.hour, from: end), doc)] { out[k, default: 0] += b - from }
+    }
 
     /// يقسم المدة عند منتصف الليل.
     static func pieces(_ a: Int64, _ b: Int64, _ cal: Calendar = StudyDay.calendar()) -> [(day: String, from: Int, to: Int, start: Int64, end: Int64)] {
@@ -185,6 +205,11 @@ struct StudyLog: Equatable {
         spans.remove(at: i)
     }
 
+    /// فترات اليوم كلها، بترتيب وقتها.
+    func list(_ day: String) -> [StudySpan] {
+        spans.filter { $0.day == day }.sorted { ($0.from, $0.to) < ($1.from, $1.to) }
+    }
+
     /// فترات موضوع في يوم، بترتيب وقتها (ما هو أقصر من دقيقة يبقى في rest).
     func list(_ day: String, _ subject: String) -> [StudySpan] {
         spans.filter { $0.day == day && $0.subject == subject && $0.ms >= Self.shown }.sorted { ($0.from, $0.to) < ($1.from, $1.to) }
@@ -247,7 +272,29 @@ struct StudyInfo: Equatable {
     var files: Set<String> = []
     /// من الأكثر وقتًا.
     var shares: [StudyShare] = []
+    /// القراءة في كل ساعة حسب الموضوع (من يوم بدأ حفظها).
+    var hours: [Int: [String: StudyShare]] = [:]
     var reading: Int64 { max(0, total - focus) }
+
+    /// ساعات اليوم الأربع والعشرون: القراءة مع فترات المؤقت، وفي كل ساعة المواضيع من الأكثر وقتًا.
+    func byHour(_ spans: [StudySpan]) -> [StudyHour] {
+        (0..<24).map { h in
+            var parts: [String: StudyShare] = hours[h] ?? [:]
+            for s in spans {
+                let ms = s.within(h)
+                if ms > 0 { parts[s.subject, default: StudyShare(subject: s.subject)].focus += ms }
+            }
+            return StudyHour(hour: h, shares: StudyIndex.sorted(parts.values))
+        }
+    }
+}
+
+/// ما دُرس في ساعة واحدة من اليوم.
+struct StudyHour: Equatable, Identifiable {
+    var hour: Int
+    var shares: [StudyShare]
+    var id: Int { hour }
+    var ms: Int64 { shares.reduce(0) { $0 + $1.ms } }
 }
 
 /// تقرير أيام: اليوم المدروس ما فيه دقيقة أو أكثر.
@@ -282,6 +329,12 @@ struct StudyIndex {
                 guard only?.contains(d) ?? true else { continue }
                 days[d, default: StudyInfo()].focus += v
                 parts[d, default: [:]][s, default: StudyShare(subject: s)].focus += v
+            } else if head == "hour" {
+                let p = tail.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false)
+                guard p.count == 3, let h = Int(p[1]), (0..<24).contains(h) else { continue }
+                let d = String(p[0]), id = String(p[2])
+                guard only?.contains(d) ?? true, let s = topic(id) else { continue }
+                days[d, default: StudyInfo()].hours[h, default: [:]][s, default: StudyShare(subject: s)].docs[id, default: 0] += v
             } else {
                 let d = String(head), id = String(tail)
                 guard only?.contains(d) ?? true else { continue }
@@ -300,7 +353,7 @@ struct StudyIndex {
         }
     }
 
-    private static func sorted<S: Sequence>(_ s: S) -> [StudyShare] where S.Element == StudyShare {
+    static func sorted<S: Sequence>(_ s: S) -> [StudyShare] where S.Element == StudyShare {
         let list: [StudyShare] = s.filter { $0.ms > 0 }
         return list.sorted { (a: StudyShare, b: StudyShare) -> Bool in
             let x = a.ms, y = b.ms
@@ -394,6 +447,23 @@ enum StudyShape {
         let free = room - least * n
         return v.map { least + free * Double($0) / Double(t) }
     }
+
+    /// الساعات التي تُرسم: ما دُرس فيه دقيقة أو أكثر وما بينها، وثمانٍ على الأقل.
+    static func hours(_ v: [StudyHour]) -> ClosedRange<Int>? {
+        let used = v.filter { $0.ms >= 60_000 }.map { $0.hour }
+        guard var a = used.min(), var b = used.max() else { return nil }
+        while b - a < 7 {
+            if a > 0 { a -= 1 }
+            if b - a < 7 && b < 23 { b += 1 }
+        }
+        return a...b
+    }
+
+    /// المواضيع بجانب الحلقة: حتى ستة كلها، وأكثر من ذلك أكبر خمسة والباقي في سطر واحد.
+    static func listed(_ n: Int) -> Int { n > 6 ? 5 : n }
+
+    /// الباقي من الهدف بالدقائق كي يكمل الوقت المكتوب فوقه.
+    static func left(_ ms: Int64, of goal: Int64) -> Int64 { max(0, goal - (ms > 0 ? max(1, ms / 60_000) : 0) * 60_000) }
 
     /// شهور متتالية.
     static func contiguous(_ s: [Int]) -> Bool { zip(s, s.dropFirst()).allSatisfy { $0 + 1 == $1 } }

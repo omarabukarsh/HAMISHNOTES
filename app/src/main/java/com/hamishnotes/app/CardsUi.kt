@@ -2,11 +2,14 @@ package com.hamishnotes.app
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,9 +48,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
@@ -405,7 +415,7 @@ fun CardsScreen(initial: CardPlace, onDismiss: () -> Unit) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val narrow = maxWidth < 640.dp
                 val short = maxHeight < 500.dp
-                Column(Modifier.fillMaxSize().padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 16.dp)) {
+                Column(Modifier.fillMaxSize().padding(start = 22.dp, end = 22.dp, top = if (short) 10.dp else 18.dp, bottom = if (short) 10.dp else 16.dp)) {
                     // الرأس: العنوان والموضوع، ثم الأزرار
                     val buttons: @Composable () -> Unit = {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -503,7 +513,7 @@ fun CardsScreen(initial: CardPlace, onDismiss: () -> Unit) {
                             ) { i ->
                                 val dc = deck[i]
                                 val isFlipped = dc.card.id in flipped
-                                BigFlipCard(dc, isFlipped, showSource = place.kind != CardPlace.DOC) {
+                                BigFlipCard(dc, isFlipped, showSource = place.kind != CardPlace.DOC, short = short && !narrow) {
                                     flipped = if (isFlipped) flipped - dc.card.id else flipped + dc.card.id
                                 }
                             }
@@ -643,9 +653,24 @@ private fun NavCircle(next: Boolean, enabled: Boolean, desc: String, onClick: ()
     }
 }
 
+/** يتلاشى طرف النص حين تكون له بقية في تلك الجهة. */
+private fun Modifier.fadeMore(scroll: ScrollState): Modifier = graphicsLayer {
+    compositingStrategy = if (scroll.maxValue in 1 until Int.MAX_VALUE) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+}.drawWithContent {
+    drawContent()
+    val edge = 28.dp.toPx().coerceAtMost(size.height / 3)
+    if (scroll.canScrollBackward) drawRect(
+        Brush.verticalGradient(listOf(Color.Transparent, Color.Black), 0f, edge), size = Size(size.width, edge), blendMode = BlendMode.DstIn
+    )
+    if (scroll.canScrollForward) drawRect(
+        Brush.verticalGradient(listOf(Color.Black, Color.Transparent), size.height - edge, size.height),
+        topLeft = Offset(0f, size.height - edge), size = Size(size.width, edge), blendMode = BlendMode.DstIn
+    )
+}
+
 /** البطاقة الكبيرة: تنقلب عند النقر، السؤال على الوجه والجواب على خلفية ذهبية فاتحة. */
 @Composable
-private fun BigFlipCard(dc: DeckCard, flipped: Boolean, showSource: Boolean, onFlip: () -> Unit) {
+private fun BigFlipCard(dc: DeckCard, flipped: Boolean, showSource: Boolean, short: Boolean, onFlip: () -> Unit) {
     val angle by animateFloatAsState(if (flipped) 180f else 0f, tween(380), label = "flip")
     val showBack = angle > 90f
     val shape = RoundedCornerShape(22.dp)
@@ -660,8 +685,11 @@ private fun BigFlipCard(dc: DeckCard, flipped: Boolean, showSource: Boolean, onF
             .border(1.5.dp, if (showBack) Palette.Gold else Lib.line, shape)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onFlip)
     ) {
-        Box(Modifier.fillMaxSize().graphicsLayer { rotationY = if (showBack) 180f else 0f }) {
-            Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 14.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        // النص بين الرأس والعبارة السفلية: القصير في الوسط، والطويل يُمرَّر داخل مساحته. ولكل وجه موضع تمريره
+        val scroll = key(showBack) { rememberScrollState() }
+        // السحب من أي مكان في البطاقة يمرّر النص ولا يقلبها
+        Box(Modifier.fillMaxSize().graphicsLayer { rotationY = if (showBack) 180f else 0f }.scrollable(scroll, Orientation.Vertical, reverseDirection = true)) {
+            Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 14.dp, top = if (short) 9.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (showBack) L("الجواب", "ANSWER") else L("السؤال", "QUESTION"),
                     fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.ExtraBold, color = Lib.muted,
@@ -676,8 +704,8 @@ private fun BigFlipCard(dc: DeckCard, flipped: Boolean, showSource: Boolean, onF
                 )
             }
             Column(
-                Modifier.align(Alignment.Center).fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(horizontal = 30.dp, vertical = 48.dp),
+                Modifier.align(Alignment.Center).fillMaxWidth().padding(top = if (short) 36.dp else 42.dp, bottom = if (short) 28.dp else 42.dp).fadeMore(scroll).verticalScroll(scroll)
+                    .padding(horizontal = 30.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 if (!showBack) {
@@ -700,7 +728,7 @@ private fun BigFlipCard(dc: DeckCard, flipped: Boolean, showSource: Boolean, onF
                     )
                 }
             }
-            Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.align(Alignment.BottomCenter).padding(bottom = if (short) 8.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 PhIcon(R.drawable.ph_flip, Lib.muted, 14.dp)
                 Spacer(Modifier.width(6.dp))
                 Text(

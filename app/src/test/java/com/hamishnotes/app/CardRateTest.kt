@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -77,6 +78,25 @@ class CardRateTest {
         assertFalse(hard(first))
         assertEquals(3, WidgetData.srs(ctx)[id(first)]!!.interval)
         rule.onNodeWithText("1 / 2").assertExists()
+    }
+
+    @Test @Config(sdk = [34], qualifiers = "w800dp-h380dp") fun longAnswerScrollsWithoutFlipping() {
+        CardDeck.removeLooseIds(CardDeck.loose.map { it.card.id }.toSet())
+        CardDeck.addLooseManyIds(listOf("Q1" to "Long answer\n".repeat(60)), "")
+        rule.setContent { MyNotesTheme { CardsScreen(CardPlace.All) {} } }
+        settle()
+        rule.onNodeWithText("Q1").press()
+        fun range() = rule.onNode(androidx.compose.ui.test.hasScrollAction() and androidx.compose.ui.test.hasAnyDescendant(androidx.compose.ui.test.hasText("Long answer", substring = true)) and
+            androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange), useUnmergedTree = true)
+            .fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange]
+        val hint = rule.onNodeWithText("Tap to flip back", useUnmergedTree = true)
+        assertTrue("النص أطول من مساحته", range().maxValue() > 0f)
+        // السحب من العبارة السفلية نفسها
+        hint.performTouchInput { down(center); repeat(8) { moveBy(androidx.compose.ui.geometry.Offset(0f, -12f)) }; up() }
+        settle()
+        hint.assertExists()
+        assertTrue("يُمرَّر النص: ${range().value()} من ${range().maxValue()}", range().value() > 0f)
+        rule.onNodeWithText("Good").assertExists()
     }
 
     @Test fun widgetRatingIsShared() = runBlocking {

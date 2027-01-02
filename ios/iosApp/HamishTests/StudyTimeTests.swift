@@ -179,6 +179,24 @@ final class StudyTimeTests: XCTestCase {
         XCTAssertEqual(all["2027-01-02"], 125_000)
     }
 
+    func testFileReadOnlyDuringTheTimerCountsAsOpened() {
+        let cal = StudyDay.calendar(TimeZone(identifier: "UTC")!)
+        var log = StudyLog(), st: [String: Int64] = [:]
+        log.record(0, 25 * min, "S", &st, cal: cal)
+        for k in 1...300 { StudyLog.read(Int64(k - 1) * 5000, Int64(k) * 5000, counted: Int64(k) * 5000, doc: "a", &st, cal: cal) }
+        let d = StudyIndex(st) { _ in "S" }["1970-01-01"]
+        XCTAssertEqual(d.files, ["a"])
+        XCTAssertEqual(d.total, 25 * min, "فُتح بلا وقت زائد")
+        XCTAssertEqual(d.reading, 0)
+        XCTAssertEqual(d.shares.map { $0.ms }, [25 * min])
+        XCTAssertTrue(d.shares[0].files.isEmpty)
+        // ثم قُرئ بعد المؤقت: يبقى ملفًا واحدًا
+        StudyLog.read(25 * min, 26 * min, counted: 25 * min, doc: "a", &st, cal: cal)
+        let e = StudyIndex(st) { _ in "S" }["1970-01-01"]
+        XCTAssertEqual(e.files.count, 1)
+        XCTAssertEqual(e.total, 26 * min)
+    }
+
     func testHoursJoinReadingAndTimer() {
         let d = "2027-01-02"
         let st: [String: Int64] = [d: 35 * min, "\(d)|a": 20 * min, "hour|\(d)|9|a": 12 * min, "hour|\(d)|9|gone": 3 * min, "hour|\(d)|x|a": min]

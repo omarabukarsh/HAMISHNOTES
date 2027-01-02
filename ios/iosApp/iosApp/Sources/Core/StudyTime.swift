@@ -122,13 +122,17 @@ struct StudyLog: Equatable {
     static func hourKey(_ day: String, _ hour: Int, _ doc: String) -> String { "hour|\(day)|\(hour)|\(doc)" }
 
     /// يضيف قراءة مستند من a إلى b إلى out بمفاتيح الإحصاءات: اليوم، والمستند، وساعته.
-    /// counted: آخر لحظة سجّلها المؤقت. ما قبلها محسوب للتركيز فلا يُحسب مرة ثانية.
+    /// counted: آخر لحظة سجّلها المؤقت. ما قبلها محسوب للتركيز فلا يُحسب مرة ثانية،
+    /// ويُسجَّل أن الملف فُتح في هذا اليوم بلا وقت.
     static func read(_ a: Int64, _ b: Int64, counted: Int64, doc: String, _ out: inout [String: Int64], cal: Calendar = StudyDay.calendar()) {
         // counted بعد b: أُرجعت ساعة الجهاز
         let from = counted > b ? a : max(a, counted)
-        guard from < b else { return }
         let end = Date(timeIntervalSince1970: Double(b) / 1000)
         let day = StudyDay.key(end, cal)
+        guard from < b else {
+            out["\(day)|\(doc)", default: 0] += 0
+            return
+        }
         for k in [day, "\(day)|\(doc)", hourKey(day, cal.component(.hour, from: end), doc)] { out[k, default: 0] += b - from }
     }
 
@@ -314,7 +318,8 @@ struct StudyIndex {
     /// topic: موضوع المستند، nil = لم يعد في المكتبة. only: هذه الأيام فقط.
     init(_ stats: [String: Int64], only: Set<String>? = nil, topic: (String) -> String?) {
         var parts: [String: [String: StudyShare]] = [:]
-        for (k, v) in stats where v > 0 {
+        // وقت الملف 0: فُتح أثناء المؤقت فقط
+        for (k, v) in stats where v >= 0 {
             guard let bar = k.firstIndex(of: "|") else {
                 if only?.contains(k) ?? true { days[k, default: StudyInfo()].total = v }
                 continue

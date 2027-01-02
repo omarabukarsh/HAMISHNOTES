@@ -1820,10 +1820,8 @@ final class AppController: ObservableObject {
         pendingRead[id, default: 0] += 5000
         // أثناء جلسة التركيز يُحسب الوقت مرة واحدة: للتركيز (في المؤقت، حسب مادته) لا للقراءة.
         // يُقرَّر هنا لا عند الحفظ، فلا تُحسب آخر ثواني الجلسة مرة ثانية بعد انتهائها
-        if !focusRunning {
-            let now = nowMs()
-            StudyLog.read(now - 5000, now, counted: focusCounted, doc: id, &pendingStudy)
-        }
+        let now = nowMs()
+        StudyLog.read(now - 5000, now, counted: focusRunning ? now : focusCounted, doc: id, &pendingStudy)
         pendingTicks += 1
         if pendingTicks >= 6 { commitReading() }
     }
